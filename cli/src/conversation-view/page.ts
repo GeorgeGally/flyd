@@ -2,6 +2,7 @@ import { LEFT_STYLE } from "./left-column.js";
 import { BASE_STYLE } from "./page/base-style.js";
 import { CHROME_STYLE } from "./page/chrome-style.js";
 import { COMPOSER_STYLE } from "./page/composer-style.js";
+import { PICTURE_STYLE } from "./page/picture-style.js";
 import { FRONT_STYLE } from "./page/front-style.js";
 import { pageMarkup, type PageOptions } from "./page/markup.js";
 import { MACHINE_STYLE } from "./page/machine-style.js";
@@ -45,7 +46,7 @@ function joined(parts: string[]): string {
   return "\n" + parts.map((part) => part.replace(/^\n/, "")).join("");
 }
 
-const STYLE = BASE_STYLE + joined([CHROME_STYLE, MESSAGE_STYLE, COMPOSER_STYLE]) + LEFT_STYLE + SHOW_STYLE + FRONT_STYLE + THREAD_STYLE + MACHINE_STYLE + TODO_STYLE + TODAY_STYLE + WEEK_STYLE;
+const STYLE = BASE_STYLE + joined([CHROME_STYLE, MESSAGE_STYLE, COMPOSER_STYLE]) + LEFT_STYLE + SHOW_STYLE + FRONT_STYLE + THREAD_STYLE + MACHINE_STYLE + TODO_STYLE + TODAY_STYLE + WEEK_STYLE + PICTURE_STYLE;
 
 const SCRIPT = joined([
   CORE_SCRIPT,

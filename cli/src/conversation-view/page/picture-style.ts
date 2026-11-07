@@ -1,0 +1,85 @@
+/**
+ * The front page's frame and the Picture desk inside it. A slim rail of places down the left (an icon with its
+ * name under it), the conversation in the middle, and a right pane that switches between Preview (what was
+ * made) and Canvas (the live work). The Canvas is the Picture desk: one line of how things stand, the running
+ * work as big framed pictures headed by what each job just did, then his calls, then what finished.
+ * The only motion is the breathing dot on running work and its ticking time. No bar is pinned to the bottom.
+ * Comes last in the page's style, so it wins over the top line and column rules it replaces.
+ */
+export const PICTURE_STYLE = `
+.irail { display: none; }
+:root[data-layout="front"] { --irail-w: 76px; --arts-w: clamp(300px, 34vw, 540px); --c-left: calc(var(--irail-w) + var(--gut)); }
+
+/* The rail: places at the top, his own controls at the foot. */
+:root[data-layout="front"] .irail {
+  display: flex; flex-direction: column; justify-content: space-between; position: fixed; z-index: 7; top: 0; left: 0; bottom: 0;
+  width: var(--irail-w); padding: 14px 0 20px; background: var(--paper);
+}
+.irail-places, .irail-tools { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+:root[data-layout="front"] .irail :is(.ctab, .rtab, button, .irail-link) {
+  position: relative; display: flex; flex-direction: column; align-items: center; gap: 5px; width: 64px; height: auto; padding: 10px 0 9px;
+  border: 0; border-radius: 10px; background: none; color: var(--mute); font: 500 11px/1.2 var(--sans); letter-spacing: 0;
+  text-decoration: none; text-transform: none; cursor: pointer; transition: color .2s ease, background-color .2s ease;
+}
+:root[data-layout="front"] .irail :is(.ctab, .rtab, button, .irail-link):hover { color: var(--ink); }
+:root[data-layout="front"] .irail :is(.ctab[aria-pressed="true"], .rtab[aria-pressed="true"], #tv-flip[aria-checked="true"], #prefs-open[aria-expanded="true"]) { color: var(--ink); background: var(--card); }
+:root[data-layout="front"] .irail :is(.ctab, .rtab, button, .irail-link):focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
+.irail-icon { display: block; flex: none; }
+.irail-name { display: block; max-width: 100%; white-space: nowrap; }
+:root[data-layout="front"] .irail :is(.news-dot, .thread-dot) { position: absolute; top: 8px; right: 15px; margin: 0; width: 7px; height: 7px; border-radius: 50%; background: var(--hot); }
+:root[data-layout="front"] .irail :is(.news-dot, .thread-dot)[hidden] { display: none; }
+:root[data-layout="front"] .irail #left-open { display: none !important; }
+
+/* The top line starts beside the rail and holds only who, the day and what is open. */
+:root[data-layout="front"] header { margin-left: var(--irail-w); padding-left: var(--gut); }
+
+/* The right pane's two tabs, and the live mark when work is running. */
+.rlive { display: inline-flex; align-items: center; gap: 6px; margin-left: -4px; font: 500 13px/1 var(--sans); color: #3A8F5C; }
+.rlive[hidden] { display: none; }
+.rlive i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+
+/* The Picture desk, on the Canvas. */
+.pd-head { margin: 6px 0 36px; padding: 0 var(--card-pad); font: 600 30px/1.15 var(--sans); letter-spacing: -0.02em; color: var(--ink); text-wrap: balance; }
+/* Pictures take the pane's width; work with no picture yet sits two to a row, so his calls stay near. */
+.pd-running { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 0 0 56px; }
+.pd-run:not(.text) { grid-column: 1 / -1; }
+.pd-run.text .pd-did { padding-top: 18px; font-size: 16px; line-height: 1.4; font-weight: 500; }
+:root[data-layout="front"] .job.pd-run { display: flex; flex-direction: column; justify-content: flex-start; margin: 0; }
+.pd-frame { display: block; margin: 22px 22px 0; padding: var(--mat-pad); border-radius: 5px; background: var(--mat); aspect-ratio: 16 / 10; overflow: hidden; }
+.pd-frame img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top; border-radius: 3px; }
+.pd-did { display: block; padding: 20px 22px 0; font: 500 19px/1.35 var(--sans); letter-spacing: -0.01em; color: var(--ink); overflow-wrap: anywhere; text-wrap: pretty; }
+.pd-run .jfoot { margin-top: auto; padding-top: 16px; }
+/* The newest stories have News and the Preview; the Canvas opens on the live work. */
+:root[data-layout="front"] .jobs .fresh-news { display: none; }
+.pd-run .jproject { color: var(--ink2); }
+.pd-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: #3A8F5C; animation: pd-breathe 2.4s ease-in-out infinite; }
+@keyframes pd-breathe { 50% { opacity: .3; } }
+@media (prefers-reduced-motion: reduce) { .pd-dot { animation: none; } }
+
+/* A tablet: one top line again, now that the places live on the rail. */
+@media (min-width: 761px) and (max-width: 1100px) {
+  :root[data-layout="front"] { --head-h: 56px; --irail-w: 68px; }
+  :root[data-layout="front"] header { flex-wrap: nowrap; }
+  :root[data-layout="front"] header::after { display: none; }
+  :root[data-layout="front"] .irail :is(.ctab, .rtab, button, .irail-link) { width: 60px; }
+  .pd-head { font-size: 26px; }
+}
+/* A phone: the rail lies along the top under the wordmark, each place still named; the conversation is the page. */
+@media (max-width: 760px) {
+  :root[data-layout="front"] { --irail-w: 0px; --c-left: 0px; }
+  :root[data-layout="front"] header { height: 52px; margin-left: 0; padding-left: var(--gut); }
+  :root[data-layout="front"] header::after { display: none; }
+  :root[data-layout="front"] .irail {
+    flex-direction: row; justify-content: flex-start; top: 52px; bottom: auto; right: 0; width: auto; height: 48px;
+    padding: 0 calc(var(--gut) - 8px); overflow-x: auto; scrollbar-width: none;
+  }
+  .irail::-webkit-scrollbar { display: none; }
+  .irail-places, .irail-tools { flex-direction: row; gap: 0; }
+  :root[data-layout="front"] .irail :is(.ctab, .rtab, button, .irail-link) { flex-direction: row; gap: 6px; width: auto; padding: 8px 10px; font-size: 13px; }
+  :root[data-layout="front"] .irail .irail-icon { width: 18px; height: 18px; }
+  :root[data-layout="front"] .irail :is(.news-dot, .thread-dot) { top: 6px; right: 4px; }
+  .pd-head { margin: 0 0 28px; padding: 0; font-size: 25px; }
+  .pd-running { margin-bottom: 40px; }
+  .pd-running { grid-template-columns: minmax(0, 1fr); }
+}
+`;
