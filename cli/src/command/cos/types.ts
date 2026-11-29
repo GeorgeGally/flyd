@@ -59,6 +59,8 @@ export interface PlannedRun extends Omit<RunBrief, "after"> {
   adapted?: boolean;
   /** The settled result already reviewed (`<ref>:<status>:<updatedAt>`), so each result is reviewed and told once. */
   reviewed?: string;
+  /** Reviewed upstream result, scoped to this exact attempt and result identity, before dependent work can start. */
+  dependencyAcceptance?: { reviewed: string; status: "accepted" | "rejected" | "unknown"; missing?: string };
   /** Left mid-dispatch by a pass that died, and asked again by its request id. */
   reconciled?: boolean;
   /** Its team reported a second result after the first was kept; the first stands. */
