@@ -8,7 +8,7 @@ import type { Dispatch, SentBrief } from "../cos/dispatch.js";
 import { parseIntake } from "../cos/intake.js";
 import { mutateObjective, openObjective, readObjective } from "../cos/objectives.js";
 import { planOf } from "../cos/plan.js";
-import { tellWork } from "../cos/steer.js";
+import { tellWork, workStatus } from "../cos/steer.js";
 import { cosReports, cosTick } from "../cos/tick.js";
 import type { CosReport } from "../cos/types.js";
 import type { sendRunMessage } from "../messages.js";
@@ -129,6 +129,7 @@ describe("chains with parallel joins", () => {
     expect(saved.status).toBe("working");
     expect(saved.plan?.find((run) => run.key === "r1")?.dependencyAcceptance).toMatchObject({ status: "unknown" });
     expect(saved.parked?.reason).toContain("verify a prerequisite");
+    expect(workStatus(id)).toContain("reported complete; prerequisite not verified");
     expect(h.told).toEqual([]);
     h.store.close();
   });
