@@ -1,14 +1,19 @@
 /**
  * The front page's frame and the Picture desk inside it. A slim rail of places down the left (an icon with its
- * name under it), the conversation in the middle, and a right pane that switches between Preview (what was
- * made) and Canvas (the live work). The Canvas is the Picture desk: one line of how things stand, the running
+ * name under it), the conversation in a column of about a third beside it, and a right pane of about two thirds
+ * that switches between Preview (what was made) and Canvas (the live work). The Canvas is the Picture desk: one line of how things stand, the running
  * work as big framed pictures headed by what each job just did, then his calls, then what finished.
  * The only motion is the breathing dot on running work and its ticking time. No bar is pinned to the bottom.
  * Comes last in the page's style, so it wins over the top line and column rules it replaces.
  */
 export const PICTURE_STYLE = `
 .irail { display: none; }
-:root[data-layout="front"] { --irail-w: 76px; --arts-w: clamp(300px, 34vw, 540px); --c-left: calc(var(--irail-w) + var(--gut)); }
+:root[data-layout="front"] { --irail-w: 76px; --c-left: calc(var(--irail-w) + var(--gut)); }
+/* Beside the rail: the conversation takes a third, the Preview/Canvas pane two thirds, with a measure the column can hold. */
+@media (min-width: 761px) {
+  :root[data-layout="front"] { --arts-w: calc((100vw - var(--irail-w)) * 2 / 3 - var(--gut)); --pad-x: clamp(12px, 1.6vw, 28px); }
+  :root[data-layout="front"] :is(.jobs, .rail) { container-type: inline-size; }
+}
 
 /* The rail: places at the top, his own controls at the foot. */
 :root[data-layout="front"] .irail {
@@ -58,6 +63,23 @@ export const PICTURE_STYLE = `
 .pd-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: #3A8F5C; animation: pd-breathe 2.4s ease-in-out infinite; }
 @keyframes pd-breathe { 50% { opacity: .3; } }
 @media (prefers-reduced-motion: reduce) { .pd-dot { animation: none; } }
+
+/* The wide pane uses its room: pictures two or three to a row, text-only work, his calls and the Preview's artefacts in more. */
+@container (min-width: 640px) {
+  .pd-running { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .pd-run:not(.text) { grid-column: span 3; }
+  .pd-run.text { grid-column: span 2; }
+  .fgroup > .fstrip, .fmade .ccards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: start; }
+  .fgroup > .fstrip > .job { margin: 0; }
+  :root[data-layout="front"] .rail .brief-list .art-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container (min-width: 1000px) {
+  .pd-running { grid-template-columns: repeat(12, minmax(0, 1fr)); }
+  .pd-run:not(.text) { grid-column: span 4; }
+  .pd-run.text { grid-column: span 3; }
+  .fgroup > .fstrip, .fmade .ccards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  :root[data-layout="front"] .rail .brief-list .art-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
 
 /* A tablet: one top line again, now that the places live on the rail. */
 @media (min-width: 761px) and (max-width: 1100px) {
