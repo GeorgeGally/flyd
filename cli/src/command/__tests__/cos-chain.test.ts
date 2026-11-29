@@ -127,10 +127,23 @@ describe("chains with parallel joins", () => {
     expect(h.ids()).toEqual([`${id}-r1`, `${id}-r2`]);
     const saved = readObjective(id)!;
     expect(saved.status).toBe("working");
-    expect(saved.plan?.find((run) => run.key === "research")?.dependencyAcceptance).toBeUndefined();
     expect(saved.plan?.find((run) => run.key === "r1")?.dependencyAcceptance).toMatchObject({ status: "unknown" });
     expect(saved.parked?.reason).toContain("verify a prerequisite");
     expect(h.told).toEqual([]);
+    h.store.close();
+  });
+
+  it("does not let a failed upstream acceptance unlock implementation", async () => {
+    const h = harness(crossTeamPlan(), { acceptance: [JSON.stringify({ met: false, missing: "No sourced competitor examples" })] });
+    const { id } = openObjective({ words: "build from sourced competitor research", flydNotes: "", origin: { surface: "chat" } });
+    await cosTick(h.deps);
+    h.finishRun(`${id}-r1`, "completed", "Research claimed done without sources.");
+    h.finishRun(`${id}-r2`, "completed", "A design exists.");
+    await cosTick({ ...h.deps, recoveryJudge: async () => ({ action: "hold" as const, reason: "Evidence missing" }) });
+    expect(h.ids()).not.toContain(`${id}-r3`);
+    expect(readObjective(id)?.parked?.reason).toContain("Evidence missing");
+    expect(readObjective(id)?.plan?.find((run) => run.key === "r1")?.dependencyAcceptance?.status).toBe("rejected");
+    expect(h.said.map((report) => report.kind)).toEqual(["blocked"]);
     h.store.close();
   });
 
