@@ -147,7 +147,7 @@ describe("chains with parallel joins", () => {
     expect(readObjective(id)?.parked).toBeDefined();
     const firstChecks = h.asked.filter((prompt) => prompt.includes("check the finished result")).length;
     await cosTick(deps);
-    expect(h.asked.filter((prompt) => prompt.includes("check the finished result")).toHaveLength(firstChecks);
+    expect(h.asked.filter((prompt) => prompt.includes("check the finished result"))).toHaveLength(firstChecks);
     now += 10 * 60_000 + 1;
     await cosTick(deps);
     expect(h.ids()).toContain(`${id}-r3`);
