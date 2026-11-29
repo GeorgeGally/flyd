@@ -5,6 +5,15 @@
 - `main` is the working branch and source of truth. Do not leave completed work only on feature/PR branches or temporary worktrees; land it on `main` (fast-forward or otherwise) before reporting completion.
 - If local `main` is stale, dirty, or otherwise wrong, preserve any uncommitted work and make `main` match the correct source of truth.
 
+### Merge/pull verification — mandatory
+
+- **Every time changes are merged into `main` or pulled into a local checkout, run verification against the resulting tree before claiming the merge/pull is complete or the installed build is ready.** This includes agent-driven fast-forward merges, branch integrations, `git pull`, and synchronization after another agent's commits. Do not assume tests passed on the source branch or a previous commit.
+- For TypeScript Core changes, from `cli/` run `npm run lint`, the relevant focused Vitest tests, and `npm run build`. For changes to CoS, steering, reporting or domain delegation, include `npm test -- src/command/__tests__/cos-chain.test.ts src/command/__tests__/cos-steer.test.ts src/command/__tests__/cos-end-to-end.test.ts src/command/__tests__/cos-waiting.test.ts`. Run the broader affected test suites; run `npm test` for substantial cross-cutting changes or before declaring a release ready. Run applicable Swift/native tests when `mac-adapter/` changes.
+- Never overwrite, stash, reset or discard local changes merely to make tests run. If the pull is blocked by a dirty checkout or conflicts, preserve the work, resolve through the authorized workflow, then test the final integrated tree.
+- If tests fail, **own the failure**: investigate, fix, rerun the failing tests and the affected verification set. If the failure predates the change, demonstrate this with evidence and explicitly report the remaining blocker. Never silently skip tests or report success based solely on a successful `git pull`/merge.
+- If test execution is unavailable (missing dependencies, Node incompatibility, unavailable machine/runner), record the exact commands not run and the reason. State **merged/pulled but unverified**, not complete or tested. A pull alone does not rebuild/restart the running Core; validate the installed process separately before claiming deployment.
+- Report a concise verification receipt: integrated commit SHA, commands executed, pass/fail results, outstanding failures, and whether the installed Core was actually rebuilt/restarted and checked. Keep routine green output backstage; escalate only genuine blockers.
+
 ## Product architecture
 
 **Flyd has no primary interface. It has a primary presence.** Flyd = intelligence + harness + interface. Product authority: `docs/product/flyd-personal-intelligence-prd.md` (the only one; other PRDs are subordinate or superseded reference).
