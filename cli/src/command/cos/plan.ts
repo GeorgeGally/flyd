@@ -119,7 +119,7 @@ export function followsRun(objective: Objective, runId: string): boolean {
 
 /** A run put back in the queue for another attempt, its last result kept as prior work. */
 export function requeue(run: PlannedRun, extra: Partial<PlannedRun> = {}): Partial<PlannedRun> {
-  return { state: "queued", ref: undefined, sent: undefined, reviewed: undefined, dispatching: undefined, reconciled: undefined, reportedTwice: undefined, unknownAt: undefined, prior: run.ref ? [...new Set([...(run.prior ?? []), run.ref])] : run.prior, ...extra };
+  return { state: "queued", ref: undefined, sent: undefined, reviewed: undefined, dependencyAcceptance: undefined, dispatching: undefined, reconciled: undefined, reportedTwice: undefined, unknownAt: undefined, prior: run.ref ? [...new Set([...(run.prior ?? []), run.ref])] : run.prior, ...extra };
 }
 
 /** Whether one of its dispatched team runs is still waiting on his decision. */
