@@ -1,8 +1,8 @@
 /**
  * The front page's frame and the Picture desk inside it. A slim rail of places down the left (an icon with its
  * name under it), the conversation in a column of about a third beside it, and a right pane of about two thirds
- * that switches between Preview (what was made) and Canvas (the live work). The Canvas is the Picture desk: one line of how things stand, the running
- * work as big framed pictures headed by what each job just did, then his calls, then what finished.
+ * that switches between Preview (what was made) and Canvas (the live work). The Canvas is the Picture desk: one
+ * line of how things stand, the running work as big framed pictures headed by what each job just did, then his calls, then what finished.
  * The only motion is the breathing dot on running work and its ticking time. No bar is pinned to the bottom.
  * Comes last in the page's style, so it wins over the top line and column rules it replaces.
  */
