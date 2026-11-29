@@ -116,6 +116,42 @@ describe("chains with parallel joins", () => {
     h.store.close();
   });
 
+  it("does not release a coding dependency when an upstream completion cannot be checked", async () => {
+    const h = harness(crossTeamPlan(), { acceptance: ["not json", "also not json"] });
+    const { id } = openObjective({ words: "build a pricing page from verified research and design", flydNotes: "", origin: { surface: "chat" } });
+    await cosTick(h.deps);
+    h.finishRun(`${id}-r1`, "completed", "I found three pricing pages (no sources provided).");
+    h.finishRun(`${id}-r2`, "completed", "Picked design direction.");
+    await cosTick(h.deps);
+    await cosTick(h.deps);
+    expect(h.ids()).toEqual([`${id}-r1`, `${id}-r2`]);
+    const saved = readObjective(id)!;
+    expect(saved.status).toBe("working");
+    expect(saved.plan?.find((run) => run.key === "research")?.dependencyAcceptance).toBeUndefined();
+    expect(saved.plan?.find((run) => run.key === "r1")?.dependencyAcceptance).toMatchObject({ status: "unknown" });
+    expect(saved.parked?.reason).toContain("verify a prerequisite");
+    expect(h.told).toEqual([]);
+    h.store.close();
+  });
+
+  it("accepts each upstream result once, retains its review receipt across ticks, then releases the build", async () => {
+    const h = harness(crossTeamPlan());
+    const { id } = openObjective({ words: "build pricing", flydNotes: "", origin: { surface: "chat" } });
+    await cosTick(h.deps);
+    h.finishRun(`${id}-r1`);
+    await cosTick(h.deps);
+    h.finishRun(`${id}-r2`);
+    await cosTick(h.deps);
+    const saved = readObjective(id)!;
+    expect(h.ids()).toContain(`${id}-r3`);
+    expect(saved.plan?.find((run) => run.key === "r1")?.dependencyAcceptance).toMatchObject({ status: "accepted" });
+    expect(saved.plan?.find((run) => run.key === "r2")?.dependencyAcceptance).toMatchObject({ status: "accepted" });
+    const count = h.asked.filter((prompt) => prompt.includes("check the finished result")).length;
+    await cosTick(h.deps);
+    expect(h.asked.filter((prompt) => prompt.includes("check the finished result"))).toHaveLength(count);
+    h.store.close();
+  });
+
   it("with one run active at a time, runs the same plan one by one and still tells George once", async () => {
     process.env.FLYD_COS_MAX_ACTIVE = "1";
     const h = harness(crossTeamPlan());
@@ -301,7 +337,7 @@ describe("adapting before escalating", () => {
     h.store.close();
   });
 
-  it("never counts a check that can't be read as a pass: George hears it is finished but not double-checked", async () => {
+  it("never records an unreadable final check as done or a verified deliverable", async () => {
     const h = harness(JSON.stringify({ team: "knowledge", outcome: "Compare Stripe and Paddle", done_when: ["both fee tables are sourced"] }), {
       acceptance: ["not json", JSON.stringify({ verdict: "looks fine" })],
     });
@@ -313,9 +349,10 @@ describe("adapting before escalating", () => {
     expect(h.asked.filter((prompt) => prompt.includes("check the finished result"))).toHaveLength(2);
     expect(h.told).toEqual([]);
     expect(h.said).toHaveLength(1);
-    expect(h.said[0]).toMatchObject({ kind: "done", detail: "Stripe 2.9%, Paddle 5%." });
-    expect(h.said[0]!.outcome).toContain("is finished, but I couldn't double-check it");
-    expect(readObjective(id)?.status).toBe("done");
+    expect(h.said[0]).toMatchObject({ kind: "blocked", detail: "Stripe 2.9%, Paddle 5%." });
+    expect(h.said[0]!.outcome).toContain("was reported finished, but I couldn't verify it");
+    expect(readObjective(id)?.status).toBe("working");
+    expect(readObjective(id)?.parked?.reason).toContain("verification is unavailable");
     h.store.close();
   });
 
