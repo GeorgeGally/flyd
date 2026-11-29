@@ -581,17 +581,78 @@ async function foundBefore(objective: Objective, run: PlannedRun, deps: CosTickD
   return { synthesis, refs, cancel, add };
 }
 
+/**
+ * FirstMate-style supervision at the CoS/domain boundary: a domain saying
+ * "completed" is not yet evidence that its result is safe to build on.
+ * Check each upstream result against that *run's* doneWhen before releasing
+ * a dependent run. The receipt lives on the existing planned run and is
+ * fenced by its reviewed result identity, not in a second orchestration store.
+ */
+async function verifiedDependencies(objective: Objective, candidate: PlannedRun, deps: CosTickDeps, store: IntelligenceEventStore): Promise<boolean> {
+  for (const key of objective.after?.[candidate.key] ?? []) {
+    const latest = readObjective(objective.id);
+    if (!latest || !["working", "needs_george"].includes(latest.status)) return false;
+    const upstream = planOf(latest).find((run) => run.key === key);
+    if (!upstream || !isValid(upstream, latest) || !upstream.reviewed) return false;
+    if (upstream.dependencyAcceptance?.reviewed === upstream.reviewed) {
+      if (upstream.dependencyAcceptance.status !== "accepted") return false;
+      continue;
+    }
+    const scoped: Objective = {
+      ...latest,
+      ...(latest.brief ? { brief: { ...latest.brief, outcome: upstream.outcome, doneWhen: upstream.doneWhen } } : {}),
+    };
+    const verdict = await accept(scoped, [upstream], deps);
+    const receipt = {
+      reviewed: upstream.reviewed,
+      status: !verdict.checked ? "unknown" as const : verdict.met ? "accepted" as const : "rejected" as const,
+      ...(verdict.missing ? { missing: verdict.missing } : {}),
+    };
+    let recorded = false;
+    mutatePlan(objective.id, (current, plan) => {
+      const run = plan.find((entry) => entry.key === key);
+      if (!run || run.state !== "completed" || !run.reviewed ||
+          run.reviewed !== upstream.reviewed || run.validFor !== (current.briefRevision ?? 0)) return null;
+      run.dependencyAcceptance = receipt;
+      recorded = true;
+      return {};
+    });
+    if (!recorded) return false;
+    if (!verdict.checked) {
+      // No duplicate work and no fabricated success when the reviewer is down.
+      mutateObjective(objective.id, (current) => current && !current.parked
+        ? { ...current, parked: { at: new Date().toISOString(), reason: "I cannot yet verify a prerequisite for the next team." } }
+        : null);
+      return false;
+    }
+    if (!verdict.met) {
+      // The ordinary CoS recovery policy owns bounded rebriefing and parking.
+      await failed(latest, upstream, upstream.reviewed, verdict.missing || "A prerequisite did not meet its acceptance criteria.", "", deps, store, !upstream.ref?.includes(":"));
+      return false;
+    }
+  }
+  return true;
+}
+
 /** Dispatches queued runs whose dependencies are done, while fewer than the limit are active. Each by its own request id. */
 async function release(id: string, deps: CosTickDeps, store: IntelligenceEventStore, now: Date): Promise<void> {
   for (const candidate of releasable(readObjective(id)!)) {
     const objective = readObjective(id);
     if (!objective || !["working", "needs_george"].includes(objective.status)) return;
     if (activeNow() >= maxActive()) return;
-    const join = await foundBefore(objective, candidate, deps);
+    if (!(await verifiedDependencies(objective, candidate, deps, store))) continue;
+    const join = await foundBefore(readObjective(id) ?? objective, candidate, deps);
     // Written `dispatching` before the executor is called, with the brief it is sent: a restart replays exactly this.
     const claimed = mutatePlan(id, (current, plan) => {
       const run = plan.find((found) => found.key === candidate.key);
       if (!run || run.state !== "queued" || !["working", "needs_george"].includes(current.status)) return null;
+      const byKey = new Map(plan.map((entry) => [entry.key, entry]));
+      if (!(current.after?.[run.key] ?? []).every((key) => {
+        const parent = byKey.get(key);
+        return Boolean(parent && isValid(parent, current) &&
+          parent.reviewed && parent.dependencyAcceptance?.reviewed === parent.reviewed &&
+          parent.dependencyAcceptance.status === "accepted");
+      })) return null;
       const attempt = run.attempt + 1;
       Object.assign(run, { state: "dispatching", attempt, dispatching: { pid: process.pid, at: now.toISOString() }, validFor: current.briefRevision ?? 0 });
       run.sent = sentBrief(current, { ...run, sent: undefined }, join).outcome;
@@ -687,12 +748,15 @@ async function finish(id: string, deps: CosTickDeps, store: IntelligenceEventSto
     const jobs = finals.some((run) => run.ref?.startsWith("job:")) ? listJobs() : [];
     const crew = await crewTasks(finals);
     const made: CosReport = {
-      ...plainReport(objective, "done", `${workOf(objective)} is finished, but I couldn't double-check it against what you asked for, so give it a look.`, ""), id: reportId,
+      ...plainReport(objective, "blocked", `${workOf(objective)} was reported finished, but I couldn't verify it against what you asked for.`, "unchecked:" + reportId), id: reportId,
       detail: finals.map((run) => resultText(run.ref!, jobs, crew)).filter(Boolean).join("\n\n"), evidenceRefs: finals.map((run) => linkOf(run.ref!)),
     };
     const seen = finals.length === 1 && finals[0]!.ref && !finals[0]!.ref.includes(":") ? readDomainRun(finals[0]!.ref) : null;
     const told = (seen && shownLine(seen)) || finals.every((run) => run.ref?.startsWith("crew:") && crew.some((task) => task.id === run.ref?.slice(5) && !task.objectiveId));
-    await report(objective, made, deps, store, async () => told ? undefined : (deps.say ?? defaultSay)(made), "done", undefined, "I couldn't double-check it against what you asked for, so give it a look.");
+    await report(objective, made, deps, store, async () => told ? undefined : (deps.say ?? defaultSay)(made), "working");
+    mutateObjective(id, (current) => current && !current.parked
+      ? { ...current, parked: { at: new Date().toISOString(), reason: "Final result reported, but verification is unavailable." } }
+      : null);
     return;
   }
   if (!verdict.met) {
