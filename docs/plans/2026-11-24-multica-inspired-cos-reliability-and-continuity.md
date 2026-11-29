@@ -31,6 +31,24 @@
 
 ---
 
+## R2 trust contract — CoS is accountable for truth, not merely for routing
+
+**Product invariant:** Flyd can delegate an objective to CoS and reasonably rely on CoS's answer. CoS must know which claims are verified, which are reported by a domain boss, which are inferred, and which remain unknown. This is an **outcome accountability contract**, not a requirement to replicate FirstMate's internal scheduler.
+
+For each objective CoS must:
+1. **Maintain authoritative scope:** preserve exact user goal, authorized effects, owner, run graph, correction revisions and durable context; source-specific records remain with domain bosses.
+2. **Reconcile before reporting:** ask the relevant domain boss or query its supported status/receipt interface; use cached status only with provenance and freshness. A missing answer is `unknown`, not `done` or `failed`.
+3. **Verify independently when consequential:** compare deliverables with `doneWhen` and grounded checks (tests, files, externally observable effect, screenshots as appropriate). A model or worker saying "done" is only a claim; reviewer acceptance and demonstrated outcome are different facts.
+4. **Own recovery:** notice stalled work, issue bounded nudges/rebriefs or permitted retries after reconciliation, preserve unknown-effect safety, and continue unaffected siblings without asking the user to manage staff.
+5. **Escalate judiciously:** only ask Flyd to involve George for missing authority, irreversible trade-offs, unresolved external effect or genuinely consequential ambiguity. Internal implementation choices stay with CoS/domain owners.
+6. **Report truthfully:** respond with `verified_done | reviewed_unverified | partial | working | blocked | unknown`, evidence references, freshness, unresolved risk and next action. These are **presentation semantics** derived from existing authoritative records, not a new persistent state machine.
+
+**Adversarial acceptance scenarios:** worker falsely claims success; tests pass but artifact wrong; worker disappears after acknowledging work; provider claims completion for a stale attempt; two domain bosses disagree; an upstream correction invalidates a downstream result; cached status is stale; CoS is restarted mid-review; a source is erased; and a report is accurate but impossible to act upon. For every case, assert what CoS tells Flyd and what it does next. Require evidence of the resulting actions, not prose self-attestation.
+
+**Non-negotiable:** CoS cannot guarantee omniscience or an independently observable check for every task. It earns trust by making the limit visible, not by fabricating certainty. The **COS-ANSWER-01 → COS-STEER-01 → COS-REVIEW-01** gates must enforce this contract before widening automation.
+
+---
+
 ## Goal / tangible outcome
 
 George speaks to Flyd once. Flyd routes substantial work to the CoS. The CoS coordinates existing domain bosses, retains the original intention, steers the *correct current task*, reviews artifacts against explicit acceptance evidence, resumes dependent work without babysitting, and returns one result to Flyd for an appropriate, content-specific manifestation. Operational noise stays backstage. Interrupted or unverifiable operations are described truthfully, not declared done.
