@@ -759,7 +759,7 @@ async function finish(id: string, deps: CosTickDeps, store: IntelligenceEventSto
     // chance, without hammering it on every 15-second CoS tick or bothering
     // George with an internal verifier outage.
     if ((retry?.attempts ?? 0) < 1) {
-      mutateObjective(id, (current) => current && current.status === "working"
+      mutateObjective(id, (current) => current && ["working", "needs_george"].includes(current.status)
         ? { ...current, verificationRetry: { reportId, attempts: 1, after: new Date(now.getTime() + 5 * 60_000).toISOString() } }
         : null);
       return;
