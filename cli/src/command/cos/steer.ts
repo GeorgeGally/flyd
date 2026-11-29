@@ -398,6 +398,12 @@ export function workStatus(objectiveId?: string, now = new Date()): string {
     if (objective.ongoing) lines.push("Meant to keep running");
     const runStatus = plan.flatMap((run) => { const said = plainStatus(run, objective); return said ? [`${plan.length > 1 ? `${run.key}: ` : ""}${said}`] : []; });
     if (runStatus.length) lines.push(`How it went: ${runStatus.join("; ")}`);
+    for (const run of plan) {
+      const check = run.dependencyAcceptance;
+      if (!check || check.reviewed !== run.reviewed) continue;
+      if (check.status === "unknown") lines.push(`${run.key}: reported complete, but prerequisite verification is unavailable (last checked ${check.checkedAt ?? "unknown"})`);
+      if (check.status === "rejected") lines.push(`${run.key}: prerequisite verification did not pass${check.missing ? `: ${check.missing}` : ""}`);
+    }
     for (const item of objective.corrections ?? []) lines.push(`He corrected (${item.run}): ${item.text}`);
     for (const item of objective.adaptations ?? []) lines.push(`Adapted ${item.run}: ${item.reason}`);
     for (const ref of objective.runs) {
@@ -418,8 +424,8 @@ export function workStatus(objectiveId?: string, now = new Date()): string {
   }
   const shown = listObjectives().filter((objective) => OPEN.has(objective.status) || now.getTime() - Date.parse(objective.updatedAt) < RECENT_MS);
   if (!shown.length) return "No work handed off lately.";
-  return shown.map((objective) => {
+  return ["Last-known CoS snapshot (not a live domain-boss check).", ...shown.map((objective) => {
     const stage = objective.snooze ? `snoozed until ${objective.snooze.until}` : objective.parked ? "parked" : STAGE[objective.status];
     return `- ${objective.id}: “${short(objective.words)}” — ${stage}`;
-  }).join("\n");
+  })].join("\n");
 }
