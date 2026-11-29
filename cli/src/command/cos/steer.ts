@@ -388,7 +388,14 @@ export function workStatus(objectiveId?: string, now = new Date()): string {
     if (plan.length > 1) {
       lines.push("Plan:", ...plan.map((run) => {
         const waits = objective.after?.[run.key] ?? [];
-        const stage = run.state === "queued" && waits.length ? `waiting on ${waits.join(", ")}` : RUN_STAGE[run.state];
+        const feedsDependent = Object.values(objective.after ?? {}).some((deps) => deps.includes(run.key));
+        const currentCheck = run.dependencyAcceptance?.reviewed === run.reviewed ? run.dependencyAcceptance : undefined;
+        const stage = run.state === "queued" && waits.length ? `waiting on ${waits.join(", ")}`
+          : run.state === "completed" && feedsDependent && currentCheck?.status !== "accepted"
+            ? currentCheck?.status === "rejected" ? "prerequisite review failed"
+              : currentCheck?.status === "unknown" ? "reported complete; prerequisite not verified"
+              : "reported complete; prerequisite review pending"
+            : RUN_STAGE[run.state];
         return `- ${run.key} (${run.team}): ${short(run.outcome, 80)} — ${stage}`;
       }));
     }
