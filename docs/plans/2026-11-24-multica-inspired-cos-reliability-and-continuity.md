@@ -1,3 +1,170 @@
+# Flyd × Multica — CoS Reliability and Cross-Domain Continuity Plan (R2)
+
+**Original:** 2026-11-24 · **Reviewed/updated:** 2026-11-29  
+**Status:** Updated, actionable gap-closure plan. **No R2 implementation or installed-Mac acceptance claimed.**  
+**Repository comparison:** original plan commit `6917d74b5a97bd8b8a2dd43dd74c9a62d795dd2d` → current main observed at `8da739a6f462c6c890411ba01af960126db73fe7` (33 commits ahead at review).  
+**Product authority:** `docs/product/flyd-personal-intelligence-prd.md`, `AGENTS.md`, `docs/product/flyd-command-architecture-prd.md`.  
+**Related active work:** `docs/plans/2026-11-26-fix-chief-of-staff-cutover-plan.md` (cutover/provenance/installed acceptance); `docs/plans/2026-11-21-rounds-firstmate-work-canvas.md` (versioned artifacts/reviews, not a competing runtime).  
+**External inspiration:** https://github.com/multica-ai/multica — architecture patterns only, no source vendoring or runtime dependency.
+
+> **Decision:** The goal and invariants of R1 remain valid, but R1's phases and ordering no longer represent the best build plan. This R2 section is **normative**. The original R1 is preserved below as historical rationale, not an instruction to rebuild existing facilities.
+
+## Goal / tangible outcome
+
+George speaks to Flyd once. Flyd routes substantial work to the CoS. The CoS coordinates existing domain bosses, retains the original intention, steers the *correct current task*, reviews artifacts against explicit acceptance evidence, resumes dependent work without babysitting, and returns one result to Flyd for an appropriate, content-specific manifestation. Operational noise stays backstage. Interrupted or unverifiable operations are described truthfully, not declared done.
+
+**Non-goals:** embedding Multica, replacing FirstMate, a second scheduler/DAG, another memory or skills authority, an agent dashboard as Flyd's home, reintroducing Rails, or automatic downstream actions without applicable user authority.
+
+## 1. Review verdict and changed assumptions (29 Nov)
+
+| R1 phase | Finding on current main | R2 decision |
+|---|---|---|
+| P0: audit | **Substantially advanced, not completed.** `cli/src/command/__tests__/cos-end-to-end.test.ts`, `conversation-view/__tests__/cos-fleet.test.ts` and the Nov 26 cutover audit now characterize CoS routes and fault behavior. No complete Multica-specific gap-and-evidence matrix established here. | Reduce to focused acceptance baseline and targeted failing tests. Do not repeat the full CoS architecture audit. |
+| P1: steering | **Partial.** `cos/steer.ts` has targeted correction, `pendingCorrections`, `briefRevision`, selective `downstreamOf` invalidation. `command/messages.ts` still hashes `run.id + kind + trimmed body` and exposes delivery rather than demonstrated worker-applied state. | Preserve steering logic; fix target identity and receipt semantics only where contract tests prove gaps. |
+| P2: cross-domain | **Core exists.** `cos/plan.ts` already handles dependencies, attempts, `releasable` and cycle checks; `cos/tick.ts` reviews settled results, handles unknowns, does report delivery and downstream dispatch. A separate acceptance-envelope type specified in R1 isn't present. | Do not build a DAG. Test whether existing review records prove the exact acceptance needed; add minimal provenance fields only on a failing case. |
+| P3: runtime identity | **Highest-risk missing integration.** `conversation-view/cos-jobs.ts` projects report and request lineage; the Nov 26 cutover notes say FirstMate's supported `request_id` → worker provenance was not yet integrated or validated on the installed system as of Nov 27. | Promote canonical FirstMate identity and snapshot capability checks to first priority. Avoid inferred ownership and worker-generation guesses. |
+| P4: evidence/delivery | **Partial.** CoS reports, domain review and semantic presentation exist. Jobs projection now tries to hide unreviewed CoS-owned machine output; missing/omitted provenance can also suppress legitimate independent work. | Fix exact attribution and delivery honesty; then improve evidence-linked manifestation. No new board or generic WorkEvidenceSummary store. |
+| P5: learned procedures | **Existing governed learning**, including routines and Skillify policy. No evidence that R1's proposed candidate promotion is integrated end-to-end for cross-team work. | Defer until outcome provenance is trustworthy and retain existing learning authority. |
+| CoS cutover (cross-cutting) | **Code default-on.** `cos/enabled.ts` enables CoS unless explicit `0/off/false/no`; Nov 27 cutover plan recorded remaining FirstMate integration, conflicting curated memory entries and installed-Mac acceptance. | Treat the newer cutover plan as **owner of this work**. R2 cannot declare shipped based on default-on source code or fake transport tests. |
+
+**Evidence level:** Current default-branch source inspected, diff from R1 commit inspected, and cutover status notes inspected. No live machine, FirstMate integrated installation, all-suite test execution, or production trace was run during this review. Notes about FirstMate's unfinished branch are historical as of Nov 27; verify upstream current head and contract before modifying anything. No unverified claim of unimplemented behavior should become a rewrite.
+
+### Decisions that supersede R1
+
+1. **The CoS cutover is no longer R1 Phase 0.** It has its own plan and owned tasks. This plan consumes its validated interfaces rather than redefining its flags or launch instructions.
+2. **FirstMate provenance precedes steering improvements.** A delivery receipt to a guessed task or stale generation can be worse than an undelivered correction.
+3. **No blanket requirement for a new acceptance-envelope store.** First inspect `tick.ts` review and `reviewed`/report identities; only add compact evidence metadata where an adversarial test demonstrates a false positive or missing join.
+4. **Do not promise full live interruption for all domain bosses.** A queued note for Librarian/Design Manager is a valid contract if the UI communicates checkpoint delivery and later application distinctly.
+5. **No automatic recipe promotion until verified effect provenance exists.** This avoids learning a flawed workflow from a merely accepted request.
+6. **Default-on source is not the same as running installed Core.** On-device checks, Node version, transport and FirstMate snapshot version are explicit release conditions.
+
+## 2. Narrow critical path (replaces R1 phase order)
+
+### R2-A — Finish external identity/provenance cutover [P0/P3 overlap; BLOCKER]
+
+**Owner:** existing CoS cutover implementation plus FirstMate's supported request/snapshot contract.  
+**Inspect:** `cli/src/command/{firstmate,types}.ts`, `cli/src/command/cos/{dispatch,objectives,tick}.ts`, `cli/src/conversation-view/{cos-jobs,artefact}.ts`; FirstMate current inbox/worker snapshot specification, `request_id` and optional spawn generation.
+
+**Work:**
+1. Recheck FirstMate **main** for merged provenance support; separately identify local/feature-branch features without mistaking them for a deployed contract. Obtain exact snapshot schema/version and omission markers.
+2. Map `objectiveId → runKey/attempt/briefRevision → DomainRun requestId → FirstMate accepted inbox requestId → actual taskId` using explicit producer-owned fields. Worker generation is a separate verified attribute; unknown is not generation 0. No join by task title, file path, repo, timestamp or vague text.
+3. Treat partial snapshots, `omitted[]`, stale/cached data and unreachable providers as **unknown coverage**, never “no owned tasks”. An unbound task is not automatically legacy. Preserve independently sourced work and actionable decisions without exposing raw CoS-owned worker chatter as final results.
+4. Document snapshot freshness, cross-home/SecondMate limitations and read-only fallback. Remote writing is disallowed absent explicit trusted transport support.
+5. Merge with the newer cutover plan's U2 provenance and U5/U6 installation gates. Do not implement this under a parallel protocol.
+
+**Tests:** one objective bound to several tasks; same request after restart; task reborn with new spawn generation; binding missing; corrupted request_id type; `omitted[]`; refresh loses/recovers ownership; independent task, legacy task, SecondMate task; raw decision preserved and actionable; provider timeout/unknown effect. Assertions include positive/negative ownership proof and no duplicate work.
+
+**Gate A:** A current first-party FirstMate contract is integrated and version-checked, all synthetic ownership tests pass, and installed snapshot behavior is checked read-only. If upstream support is absent, hold narrowly and report blocker; do not guess identities or fabricate completion.
+
+### R2-B — Truthful corrections and checkpoint steering [R1 P1 narrowed]
+
+**Owner:** CoS + domain adapters.  
+**Inspect:** `cli/src/command/cos/steer.ts`, `command/messages.ts`, `command/cos/types.ts`, FirstMate message receipts and domain manager wake paths.
+
+**Work:**
+1. Characterize existing correction lifecycle: author→accepted by CoS→queued→transport accepted→worker/manager checkpoint acknowledged→applied/rejected/superseded. Only persist/report states that a real adapter can substantiate. `deliveredAt` remains a **transport** receipt, never proof of applied change.
+2. Extend existing `pendingCorrections` with the *minimal* immutable target tuple `objectiveId/runKey/attempt/briefRevision/correctionRevision`, provider request identity and optional generation. Include revision identity in the idempotency key: identical wording on two task/artifact revisions is two valid corrections, while retries of the same revision are one delivery.
+3. Reconcile unknown send outcomes by original stable request ID. A canceled/stale/changed-generation task does not inherit a queued correction; create an explicitly attributed follow-up only when authorized.
+4. Maintain selective `downstreamOf` invalidation and unaffected sibling results. Never silently promote an old-brief result into the new brief. If active manager lacks a live interrupt, queue for the next safe manager checkpoint rather than claim applied.
+5. Use existing CoS `tell_work` and domain transports; no new inbox daemon, correction scheduler or generic protocol.
+
+**Tests:** same text new revision, duplicate send same revision, concurrent completion and cancel, uncertain provider acceptance, stale generation, correction to upstream run while sibling finished, manager offline/restart, permission-increasing injected correction. Verify each status wording against its factual receipt.
+
+**Gate B:** Every correction in replay is either accurately pending, accepted, acknowledged, applied, rejected, superseded or unknown; never falsely shown as applied and never duplicated across restart.
+
+### R2-C — Prove reviewed dependency release [R1 P2 narrowed]
+
+**Owner:** existing CoS tick and review path.  
+**Inspect:** `cli/src/command/cos/{tick,plan,types}.ts`; domain completion, verification and report contracts.
+
+**Work:**
+1. Record exact predicates by which `reviewed`, `isValid` and `releasable` permit next-run dispatch. Verify that domain “completed” is not confused with independently accepted artifact/outcome; `doneWhen` must have support or be honestly labeled human/model-reviewed.
+2. Create a frozen 3-team chain knowledge→design→coding. A deliberate invalid or missing artifact, failed verification, stale completion and overruled correction must not launch dependent implementation.
+3. Keep raw upstream output/evidence references accessible to the next specialist and to later review. Use bounded summary to brief without replacing canonical originals.
+4. If false releases are reproducible, introduce the smallest typed verification reference on `PlannedRun` or current reviewed result and gate `releasable` on it. **No second record authority**, broad schema migration or redundant acceptance-envelope system by default.
+5. Require independent safety authority for downstream effects. Successful public research or initiative mandate is not permission to modify a repository.
+
+**Tests:** cycles, siblings, partial result, unsupported artifact, review rejected, stale briefRevision, out-of-order completion, duplicate settled receipt, crash at each transition, false-success model summary, revoked source. Run end-to-end with fake transports and then real installed flow where possible.
+
+**Gate C:** Valid accepted dependencies wake children without George; invalid/unknown ones never release consequential work. Exactly one reviewed objective-level outcome is delivered.
+
+### R2-D — Complete result and UI evidence binding [R1 P4 narrowed]
+
+**Owner:** Flyd delivery, semantic surface and existing CoS reports.  
+**Inspect:** `cli/src/conversation-view/{cos-jobs,semantic,artefact}.ts`, `cli/src/runtime/delivery.ts`, CoS report projection, Rounds work-canvas implementation state.
+
+**Work:**
+1. Treat `cos.report` as the reviewed authoritative delivered outcome, not arbitrary FirstMate activity, while ownership stays independently sourced from run/task lineage.
+2. Resolve report evidence links to the correct artifact content revision and provenance; distinguish `verified`, `reviewed-but-unverified`, `partial`, `blocked` and `unknown` without introducing a new persisted WorkEvidenceSummary store.
+3. Flyd's manifestation planner chooses the best shape for the **specific result** (artifact stage, comparison, decision, short text). Don't hard-map kind→layout or turn the interface into a task board.
+4. Preserve useful readouts; ensure “needs you” counts and navigation use the same semantic objects; remove inert controls rather than conceal truth; never render untrusted HTML with privileged bridge or credentials.
+5. Source erasure/revocation retracts derived visible content without claiming to undo external actions.
+
+**Tests:** exact revision link, missing/broken evidence, orphaned report, unknown owned worker, independent work still visible, decision actionable, count→destination consistency, malicious preview, privacy/revocation, two competing report attempts.
+
+**Gate D:** In representative live and replayed tasks the primary surface cannot falsely imply that an unverified or merely accepted worker result has shipped; links open the exact version.
+
+### R2-E — Optional runtime adapter capabilities [R1 P3 remainder]
+
+Build **only after A–D**, and only if new transport diversity demonstrates a failure. Expose optional capabilities (`targetedSteer`, `checkpointAck`, `reconcile`, `cancel`, `artifactManifest`) as a view over existing adapters. Omit unsupported fields. No agent identity registry, node supervisor, worker polling loop or remote deployment. Prove benefit on a second transport before generalizing.
+
+**Gate E:** A second transport needs the abstraction, its contract tests pass, and it adds no duplicate operational state or polling.
+
+### R2-F — Verified cross-domain recipes [R1 P5 remainder]
+
+Keep Skillify, policy registry, routines and event/outcome evidence as authorities. Suggest a scoped reusable recipe only after several **independently verified effects** and holdout/failure replay, with version, provenance, limitations, explicit applicable authority and rollback. One successful task or three similar prompts do not count. Do not grant a recipe standing action permission. If verification references from A–D remain incomplete, **do not start F**.
+
+**Gate F:** One candidate passes adverse replay, cannot broaden execution grants, can be disabled, and retracts on source erasure. Initial rollout is suggestion-only.
+
+## 3. Test and proof standard
+
+### Mandatory scenario matrix (minimum 8 × 8)
+
+Rows: `single coding`, `knowledge→design→coding`, `parallel siblings`, `midflight correction`, `decision answer`, `cancel/revision`, `legacy+independent fleet`, `source-erasure/initiative`.  
+Columns: `normal`, `duplicate event`, `restart`, `provider timeout`, `stale generation`, `missing provenance`, `rejected/partial evidence`, `unsupported capability`.
+
+For **each of 64 cells**, record test ID/fixture, exact expected state/side-effect, observed result, logs or receipt refs, and any not-applicable justification. Coverage is **not** 64 green checkboxes without evidence. Supplement with on-Mac recordings/screenshots for UI-impactful behavior. Existing tests can fill cells if their assertions really match.
+
+**System-level tests:**
+- Unit/property: graph closure, idempotency, revision monotonicity and evidence-state truth.
+- Contract: FirstMate versioned snapshot and inbox semantics, Design Mate, Librarian, independent crew/SecondMate boundaries.
+- Restart/replay: kill at persist/dispatch/ack/review/report boundaries; reconcile unknown effects without blind retry.
+- Safety: spoofed worker, prompt-injected research, stale grant, cross-home identity, malicious artifact, privacy/erasure.
+- User acceptance: actual launched Core flags and Node/runtime, actual provider integration, a live correction, three-domain handoff, report delivery and undo/rollback semantics.
+- Performance: snapshot source remains single-flight; baseline and after values for provider traffic, background CPU, correction/checkpoint latency and unnecessary interruptions. Never invent benchmark outcomes.
+
+### Release gates
+
+A→B→C→D are mandatory and sequential at runtime (parallel fixture work permitted). E is optional and justified by measured gap. F follows verified evidence. **No “fully implemented” claim** until the actual installed Mac and FirstMate contract pass the relevant journey; default-on flag and passing fake transport tests alone are not acceptance.
+
+Rollback via existing `FLYD_COS=0` must preserve known objectives and pending receipts; it cannot replay ambiguous work or leak objective-owned raw worker reports. Rebuild/restart only after verifying in-flight safety. AgentRun's Node/package requirement is a separate feature gate; never confuse it with CoS readiness.
+
+## 4. Prioritized work tickets (ordered)
+
+1. **IDENTITY-01 (blocking):** Establish present FirstMate main snapshot/request lineage, including omissions and spawn generation, and reconcile with CoS fleet projection. Coordinate with Nov 26 plan—do not duplicate it.
+2. **ACCEPT-00:** Capture current CoS integration tests and populate 64-case evidence matrix; mark already-proven behavior as closed.
+3. **STEER-01:** Fix revision-aware correction idempotency and truthful accepted/acknowledged/applied states only where evidence can prove them.
+4. **CHAIN-01:** Adversarial accepted→dependent-dispatch test; patch current `tick/plan` review predicate only on demonstrated false release.
+5. **DELIVERY-01:** Correct owned/legacy/independent work visibility and version-linked CoS report manifestation.
+6. **MAC-01:** Run real FirstMate + installed Core acceptance, voice steering, correction/cancellation, report, restart and rollback; record build SHA and observed logs.
+7. **ADAPTER-01 (conditional):** Optional capability declaration if actual second provider requires it.
+8. **LEARN-01 (deferred):** Governed successful-procedure extraction with independent outcomes.
+
+For each ticket: owner, actual failure reproduction, exact affected source files, stable identifiers, data compatibility, positive and negative tests, proof log/fixture, expected user-visible behavior, rollback and deployment acceptance. Work in `main` as repository policy requires. Never claim a ticket closed because a source comment or plan says “implemented.”
+
+## 5. Adversarial review
+
+**Critic's strongest objection:** R2 may still add observability schemas where the CoS already behaves correctly. Answer: identity and acknowledgment work are conditional on proving the corresponding observable failure. Treat new fields as migrations only where absolutely necessary, and prefer source-native receipts.  
+**Other risks:** FirstMate may not supply worker acknowledgment; show transport acceptance and defer applied claims. Over-strict verification may stall harmless tasks; gate consequential dependents and allow independent authorized siblings. Partial snapshots may hide legitimate activity; distinguish unknown coverage from negative evidence. Model-generated completion can fool reviewers; require external checks when the request demands them. A “learned” recipe can multiply a mistake; do not promote without negative replay and revocation tests.
+
+## 6. One next action
+
+**Resolve IDENTITY-01 against current FirstMate main and installed Flyd/FirstMate, then capture the first failing provenance/steering fixture.** This is the shortest path to new capability without rebuilding existing orchestration.
+
+---
+
+# Historical R1 plan (superseded by R2 above; retained for provenance)
+
 # Flyd × Multica — CoS Reliability and Cross-Domain Continuity Plan
 
 **Date:** 2026-11-24  
@@ -199,3 +366,4 @@ Each ticket must contain a failure reproduction, code owner, modified canonical 
 A cold restart, duplicate receipt, stale worker, overlapping user correction, missing artifact, or untrusted source cannot cause Flyd to claim false completion, run an unintended duplicate effect, or lose the original intent. A genuine 3-team objective can finish without manual babysitting, and Flyd shows the right result in the right form with traceable evidence. All test gates and the actual on-Mac pilot are recorded with commit IDs and measured results.
 
 **Next implementation action:** Run P0 audit and add failing end-to-end fixtures before touching architecture.
+
