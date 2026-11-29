@@ -1,3 +1,99 @@
+# R3 validation addendum — FirstMate-style trustworthy supervision (29 November 2026)
+
+**Decision:** **VALID WITH MATERIAL CORRECTIONS.** Retain the CoS/FirstMate split, existing scheduler, durable objectives, domain bosses, recovery and user-facing Flyd. Reorder remaining work around observable truth, independent supervision and honest completion. This section is the **current implementation authority** for the Multica plan; R2 and R1 below remain historical rationale. Do not implement superseded R2-A identity-first or broad runtime-adapter/schema proposals.
+
+**Review basis:** Flyd default-branch source inspected on 2026-11-29: `cli/src/command/cos/{tick,plan,steer,recovery,dispatch}.ts`, `cli/src/command/{scheduler,messages}.ts`, and `cli/src/command/__tests__/{cos-end-to-end,cos,cos-steer}.test.ts`; FirstMate `AGENTS.md` supervision sections, `docs/architecture.md` event-driven supervision, `docs/fleet-ledger.md`, `docs/verification/runtime-backends.md`. This is a **source/contract review**, not an executed test suite or installed Mac check. Validate on current head before modifying code.
+
+## Product invariant
+
+**Flyd asks CoS. CoS owns the outcome. Domain bosses own their workers.** Flyd must not inspect FirstMate worker IDs or reconstruct the fleet to answer an objective-status question. CoS must not replicate FirstMate's own watcher, worktree manager, steering inbox, harness logic, or worker control. It obtains a truthful, sufficiently fresh domain-level answer through already supported team interfaces, acts on it, checks the actual deliverable, and reports evidence, limitations, and consequential decisions to Flyd.
+
+Borrow from FirstMate **the supervision discipline**, not its Bash stack:
+
+- **Event is not current truth:** FirstMate drains wake events, then reconciles current state before taking action. CoS must similarly distinguish a cached DomainRun snapshot from current status when freshness matters.
+- **One supervisor per level:** FirstMate supervises crewmates and Secondmates; CoS supervises *domain bosses* and objective dependencies, not every coding worker.
+- **Acknowledge after handling:** FirstMate's watcher queue `--ack-through` occurs only after processing. CoS may mark a report/decision handled only when the corresponding durable transition succeeded; transport acceptance, worker acknowledgment and verified effect remain separate.
+- **Recover without fabricating new work:** FirstMate preserves unlanded work and reconciles dead endpoints before relaunching. CoS preserves objective, original request, external-effect ambiguity and previously accepted evidence, then asks the owning boss to recover.
+- **Only meaningful interruptions:** FirstMate suppresses unchanged progress and escalates actual decisions. CoS does the same across domains, and Flyd remains the only user voice.
+- **No new infrastructure without a failing test.** FirstMate explicitly favors direct paths over redundant control planes.
+
+## Verified reuse vs actual risk
+
+| Area | Source-level observation | Decision |
+|---|---|---|
+| CoS hierarchy & graph | `cos/plan.ts` supplies `releasable`, `isValid`, `downstreamOf`; `cos/steer.ts` applies selective correction invalidation; `cos/dispatch.ts` uses request-ID replay | **Keep**. No new graph, boss or worker registry |
+| Periodic reconciliation | `command/scheduler.ts` synchronizes FirstMate, Librarian and Design Mate, then calls `cosTick` on an existing 15-second interval | **Keep as baseline**, instrument effective boss freshness and wake-to-action latency. Do not transplant FirstMate watcher or add a second poll loop. Event-triggered fast path is **conditional** on measured delay or missed wake |
+| Status semantics | `cos/steer.ts:workStatus` reads saved objective and DomainRun records, no fresh boss consultation | **Concrete question to test:** can Flyd ask “Is it done?” just after the boss state changed and get a stale or overconfident answer? A snapshot is acceptable if source timestamp/freshness and uncertainty are represented; on-demand reconciliation only if the request needs it |
+| Dependency release | `cos/tick.ts:settle` calls `completed` for a returned domain `completed` result; `plan.ts:isValid` only checks `state === completed` and `validFor`; `release` consults `releasable` | **Real design risk:** a reported completion can unlock consequential downstream work before its own outcome is independently verified. Add adversarial failing fixture; narrow release guard by risk and trustworthy boss acceptance, not a universal new envelope |
+| Objective final check | `cos/tick.ts:accept` compares finals to `doneWhen` using an independent model-family check where configured; but if both attempts are unreadable, `finish` emits a `CosReport(kind='done')` saying “finished, but couldn't double-check” and sets objective `done` | **Concrete truth-contract mismatch:** unverified must be an explicit checked-unknown/needs-review outcome, never indistinguishable from verified done in machine semantics. Preserve useful artifact disclosure without false completion |
+| One-off jobs and crew | `tick.ts:settle` calls `completed` for `job.status === ok` and legacy crew `ready/landed`; crew objective-owned `ready` correctly produces a decision about landing | **Test** whether job `ok` and crew `ready` have task-appropriate acceptance evidence before downstream execution; keep merge authority distinct |
+| Corrections | `cos/steer.ts` persists revision/pending corrections; `command/messages.ts:messageId` hashes `run+kind+body`, and `deliveredAt` proves a transport receipt, not applied effect | **Test identity and wording**, including same correction text for different revisions. FirstMate's inbox acknowledgment proves handling, not necessarily successful effect |
+| Stuck work | `cos/tick.ts:attend` uses `STUCK_MS=24h` and domain type; `command/scheduler.ts` syncs bosses first | **Test** whether 24h misses practical stalls, whether paused/blocked waits are understood, and whether it duplicates FirstMate chasing. Parameterize policy only on measured failures; never treat unchanged progress as success |
+| Existing tests | CoS end-to-end covers fake transports, idempotent dispatch, review, decisions, rollback; steering suite covers corrections and retained status | **Preserve as baselines**, extend with adversarial truth scenarios; do not assert real-Mac trust from synthetic tests |
+
+## Revised implementation order (four mandatory work packages, no second architecture)
+
+### TRUST-01 — Fresh answers from CoS (first)
+
+**Question:** When Flyd asks CoS about active work, can CoS distinguish a saved event, currently confirmed boss state, stale state, and unavailable boss?
+
+1. Trace `work_status` from Flyd to `workStatus` and the command tick's `syncFirstmateDomainRuns / syncLibrarianDomainRuns / syncDesignMateRuns`.
+2. Add a test where domain boss changes state just after the last scheduler tick. Check what CoS answers before and after reconciliation; include stale snapshot, unreadable/partial boss snapshot, canceled task, genuine completion, still-working and unknown delivery.
+3. For active status questions, use the **existing manager status interface** or bounded immediate sync when supported and necessary; otherwise give “last confirmed” with source/time and uncertainty. Do not make routine status questions trigger fresh model calls or broad fleet scans.
+4. Provide structured semantic readout backstage (current claim, source/freshness, known blocker, evidence, next CoS action); keep Flyd output concise. Build no parallel task store.
+
+**Gate:** No fresh question about an active objective can silently turn stale boss status into a confirmed completion. Snapshot-only answers are explicitly qualified.
+
+### TRUST-02 — Verified dependency and completion semantics (second; highest safety impact)
+
+1. Add adversarial 3-team fixture: research boss marks `completed` while its required evidence is missing/contradictory; assert implementation task does **not** dispatch if it depends consequentially on that research. Repeat for stale revision, false-success model text, wrong artifact, bad screenshot, job `ok` with no artifact, and dependent autonomous effect without matching grant.
+2. Inspect existing `decideRun`, domain result contracts and `doneWhen`. Reuse domain-boss verified outcome if available. If not, add the **smallest per-run accepted/rejected/unknown evidence reference** to current CoS records; release only when appropriate acceptance is established. Do not demand heavyweight independent verification for harmless parallel background research; distinguish “may continue exploration” from “may commit/publish/send.”
+3. Fix the unchecked `accept()` branch so report/semantic outcome cannot represent *verified done* or close a consequential objective when `checked:false`. Preserve artifact access and a human-readable “not yet verified” result; an unavailable verifier must not be disguised as a successful check.
+4. Distinguish *worker reported*, *CoS reviewed*, *externally verified* and *actually landed*. Confirm a PR-ready coding result is not described as merged, and claimed external actions are confirmed before completion.
+5. Confirm one objective-level report per accepted outcome, consistent revision/attempt identity, and no duplicate external effect under restart.
+
+**Gate:** An intentionally false “done” claim cannot authorize consequential dependent effects or appear as verified completion. Legitimate accepted work still progresses without arbitrary bureaucracy.
+
+### TRUST-03 — Supervisory recovery and durable steering (third)
+
+1. Compare CoS `attend`, `failed`, `confirm` and correction flushing with FirstMate's owner-scoped recovery, single watcher and inbox-ack semantics. Delegate FirstMate-internal stuck recovery to FirstMate. CoS owns domain escalation and objective continuation.
+2. Test silent worker (alive but no effect), dead boss, explicitly paused external wait, old `done` event, stalled verification gate owned by supervisor, duplicate wake, lost correction ack, and provider-timeout/unknown effect. CoS must identify who owes the next action and never blindly recreate uncertain work.
+3. Correct idempotency only where failing tests show different user correction revisions collapse. Preserve immutable original user words and target identity through CoS; do not require Flyd to know worker generation.
+4. Acknowledge a CoS event only after the intended durable action or explicit retained uncertainty. Measure the existing 15s sync + 24h stale policy before adding event-driven accelerators. No extra daemon or competing timer.
+5. Capture recovery attempts, reason, outcome, escalation rationale and evidence in existing records, not user-visible chatter.
+
+**Gate:** CoS can recover or accurately explain a blocked objective after restart; no lost correction, duplicated effect or false “someone is working on it.”
+
+### TRUST-04 — Evidence-backed delivery and on-device acceptance (fourth)
+
+1. Route status and completion responses from CoS to Flyd only; no Flyd-owned FirstMate fleet correlation for objective truth. Keep explicit legacy/independent FirstMate views separate.
+2. Validate that the report's artifact/deep link points to the right version; untrusted pages remain sandboxed. Ensure coherent status for verified, reported-but-unverified, partial, blocked, unknown and cancelled.
+3. Use the current manifestation planner per specific result. No fixed semantic-kind layouts, default Kanban, second evidence UI or repetitive progress notifications.
+4. Run the existing real-Mac cutover gates, FirstMate supported inbox status, Design Mate and Librarian journeys. Exercise spoken steering, restart, stale status, critical false completion, cancellation and rollback on the **actually launched** Core.
+5. Record test artifacts and user-facing screen evidence. A source-level code flag or fake manager suite is not proof of deployed behavior.
+
+**Gate:** Flyd can confidently relay CoS's status within the evidence actually available, without requiring George to supervise a team, and does not call an unchecked result verified.
+
+## Measurable 8 × 8 trust matrix
+
+Reuse R2's 64-case matrix but make its rows explicitly: `coding success`, `research→design→coding`, `parallel siblings`, `steering`, `deliberate false completion`, `stalled/paused`, `legacy/independent work`, `source erasure/authorization`. Columns: `normal`, `duplicate event`, `restart`, `boss unavailable`, `stale event`, `missing evidence`, `contradictory evidence`, `unknown effect`. Each cell requires executable assertion and observed receipt/log or documented not-applicable reason. Not yet executed as part of this review.
+
+**Release metrics:** false-positive completion rate; unverified consequential downstream releases; status freshness at response; orphaned/pending correction rate; stuck-to-CoS-action latency; duplicate effects; objective reports vs actual accepted outcomes; model/tool overhead and needless user interruptions. Collect baselines before specifying numerical targets.
+
+## Design objections and decisions
+
+- **Objection: CoS already has a final `doneWhen` check.** Correct, but that check happens after some dependent runs have already been dispatched. Prove the gap with a failing fixture and move only the necessary guard earlier.
+- **Objection: Fresh queries will slow Flyd.** Avoid unconditional live consultation. Preserve fast cached queries where their provenance and freshness are adequate; reconcile on-demand only if the answer would otherwise be misleading.
+- **Objection: Model verification is imperfect.** Correct. State its assurance level and require source-grounded proof for higher-stakes effects; never call an unreadable check a pass.
+- **Objection: FirstMate already supervises everything coding-related.** Exactly. CoS should not duplicate FirstMate's internal health probes, only inspect whether FirstMate meets the delegated objective and act when it doesn't.
+- **Objection: 64 cases are excessive for a small patch.** Reuse existing tests to fill matrix cells; implement only missing behavioral assertions and collect evidence rather than write 64 redundant new integration tests.
+
+## Immediate ticket
+
+**Start with TRUST-01 and TRUST-02 characterization tests in the current CoS test suites.** These should reproduce the stale status and false-dependent-release cases before any implementation changes. No new persistence layer or watcher until a test demonstrates need.
+
+---
+
 # Flyd × Multica — CoS Reliability and Cross-Domain Continuity Plan (R2)
 
 **Original:** 2026-11-24 · **Reviewed/updated:** 2026-11-29  
