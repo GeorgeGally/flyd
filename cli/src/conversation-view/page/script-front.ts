@@ -1,7 +1,8 @@
 /**
  * The front page: the one open job (or the conversation) in the middle; the
- * right column is the home sidebar (Now), Projects and the page's own artefact
- * column (Made; #rail: artefacts, notices, news), restyled as cards by front-style.ts.
+ * right pane is Preview (the page's own artefact column, #rail: artefacts, notices,
+ * news) and Canvas (the Picture desk, #jobs), with Projects opened in the same pane
+ * from the left rail, restyled as cards by front-style.ts and picture-style.ts.
  * When the stream sends update.jobs, those are the cards: a project George is
  * moving, with the digest already stored on it. The page never asks for a new
  * reading while drawing. Core places every card (placement.ts); the page never re-sorts them.
@@ -39,21 +40,22 @@ export const FRONT_SCRIPT = `
   var DONE_FEW_FRONT = 5;
   var MOVING_FEW_FRONT = 8;
 
-  // The right column's tabs; the choice is remembered.
+  // The right pane's tabs (Preview, Canvas) and Projects on the rail; the choice is remembered.
   var rtabs = document.getElementById("rtabs");
   var rtabDot = document.getElementById("rtab-dot");
+  var rtabLive = document.getElementById("rtab-live");
   function frontTab(name) {
     frontRoot.dataset.rtab = name;
-    rtabs.querySelectorAll(".rtab").forEach(function (tab) { tab.setAttribute("aria-pressed", String(tab.dataset.rtab === name)); });
+    document.querySelectorAll(".rtab").forEach(function (tab) { tab.setAttribute("aria-pressed", String(tab.dataset.rtab === name)); });
     try { localStorage.setItem(FRONT_TAB_KEY, name); } catch (_) {}
   }
-  // Artefacts is where the column opens; a tab he picks since is remembered (a fresh key, so the old default to Now is not).
-  var FRONT_TAB_KEY = "flyd-front-tab-2";
-  var savedTab = "arts";
-  try { savedTab = localStorage.getItem(FRONT_TAB_KEY) || "arts"; } catch (_) {}
-  frontTab(savedTab === "jobs" || savedTab === "threads" ? savedTab : "arts");
-  rtabs.addEventListener("click", function (event) {
-    var tab = event.target.closest(".rtab");
+  // The pane opens on the Canvas, the live work; a tab he picks since is remembered (a fresh key, so the old Artefacts default is not).
+  var FRONT_TAB_KEY = "flyd-front-tab-3";
+  var savedTab = "jobs";
+  try { savedTab = localStorage.getItem(FRONT_TAB_KEY) || "jobs"; } catch (_) {}
+  frontTab(savedTab === "arts" || savedTab === "threads" ? savedTab : "jobs");
+  document.addEventListener("click", function (event) {
+    var tab = event.target.closest && event.target.closest(".rtab");
     if (!tab) return;
     frontTab(tab.dataset.rtab);
     frontKeepTyping();
@@ -77,7 +79,7 @@ export const FRONT_SCRIPT = `
       .replace(/^act on flyd's note about task \\S+[:.]?\\s*/i, "")
       .replace(/\\bgeorge's\\b/gi, "your")
       .replace(/\\bgeorge\\b/gi, "you")
-      .replace(/\\bthe captain's\\b/gi, "your")
+      .replace(/\\b(?:the )?captain's\\b/gi, "your")
       .replace(/\\bthe captain\\b/gi, "you")
       .replace(/https?:\\/\\/(?:www\\.)?([^\\/\\s]+)\\S*/g, "$1");
   }
@@ -296,6 +298,38 @@ export const FRONT_SCRIPT = `
       if (event.target.closest(".job, .ccard, .art-card, .sheet-close")) frontRoot.removeAttribute("data-sheet");
     });
   }
+  // The Canvas opens with one line of how things stand, in words: "Four running. Six need you."
+  var FRONT_NUMBERS = ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve"];
+  function frontCount(n, first) {
+    var word = n < FRONT_NUMBERS.length ? FRONT_NUMBERS[n] : String(n);
+    return first || n >= FRONT_NUMBERS.length ? word : word.toLowerCase();
+  }
+  function frontDeskLine(running, needs) {
+    var run = running ? frontCount(running, true) + " running." : "Nothing running.";
+    var need = needs ? " " + frontCount(needs, false).replace(/^./, function (c) { return c.toUpperCase(); }) + " need" + (needs === 1 ? "s" : "") + " you." : " Nothing needs you.";
+    return run + need;
+  }
+  // How long running work has run, ticking with the page's minute.
+  function frontRan(job) {
+    var from = frontDay(job.started || job.at);
+    if (isNaN(from)) return "";
+    var minutes = Math.max(0, Math.floor((Date.now() - from.getTime()) / 60000));
+    if (minutes < 1) return "just started";
+    if (minutes < 60) return minutes + " min";
+    if (minutes < 1440) return Math.floor(minutes / 60) + " h " + (minutes % 60) + " min";
+    return Math.floor(minutes / 1440) + " d";
+  }
+  // Running work leads as a big framed picture, headed by what the job just did; the dot breathes while it runs.
+  function frontRunning(job) {
+    var pic = job.shots && job.shots.length
+      ? '<span class="pd-frame"><img src="' + frontEsc(job.shots[0].src) + '" alt="" loading="lazy"></span>' : "";
+    var ran = frontRan(job);
+    return '<button type="button" class="job pd-run' + (pic ? "" : " text") + (job.id === frontActive ? " on" : "") + '" data-job="' + frontEsc(job.id) + '"'
+      + (job.id === frontActive ? ' aria-current="true"' : "") + '>' + pic
+      + '<span class="pd-did">' + frontEsc(sideNowLine(frontLine(job))) + '</span>'
+      + '<span class="jfoot"><i class="pd-dot" aria-hidden="true"></i><span class="jproject">' + frontEsc(job.project || sideNowLine(job.title, 40)) + '</span>'
+      + (ran ? '<span class="w">' + frontEsc(ran) + '</span>' : "") + '</span></button>';
+  }
   // His move first, as Core placed it; then one line a job for what is moving and what finished; what waits folds under Next.
   function frontDrawJobs(jobs) {
     var listed = !!(frontUpdate && Array.isArray(frontUpdate.jobs));
@@ -313,10 +347,15 @@ export const FRONT_SCRIPT = `
     });
     frontLinesSaid = said;
     rtabDot.hidden = !needs.length;
+    if (rtabLive) rtabLive.hidden = !moving.length;
     if (listed) frontStrip(needs, lines);
     frontDrawMade(listed);
+    // The Canvas: the line of how things stand, the running work as pictures, his calls, then what finished as lines.
+    var running = moving.length ? '<div class="pd-running">' + moving.map(frontRunning).join("") + '</div>' : "";
     var top = !listed ? '<p class="fempty">Checking…</p>'
-      : frontSection("needs", PLACE_WORDS.needs, needs, "No decision is waiting.", Infinity) + frontNow(moving, done);
+      : '<h1 class="pd-head" data-running="' + moving.length + '"' + (frontUpdate.jobsFleetKnown === false ? ' data-unread' : "") + '>'
+        + frontEsc(frontUpdate.jobsFleetKnown === false ? "Checking your work…" : frontDeskLine(moving.length, needs.length)) + '</h1>'
+        + running + frontSection("needs", PLACE_WORDS.needs, needs, "No decision is waiting.", Infinity) + (done.length ? frontNow([], done) : "");
     var rest = !listed ? "" : frontNext(next);
     var html = top + rest;
     if (html === frontDrawn.jobs) return;
@@ -328,12 +367,14 @@ export const FRONT_SCRIPT = `
     if (todosEl && needsGroup) needsGroup.insertBefore(todosEl, needsGroup.querySelector(".fstrip").nextSibling);
     frontNeedsCount();
   }
-  // Needs you counts his calls and his own to-dos alike.
+  // Needs you counts his calls and his own to-dos alike, and so does the Canvas's opening line.
   function frontNeedsCount() {
     var needsGroup = jobsList.querySelector(".fgroup");
     var todos = needsGroup && needsGroup.querySelector("#todos");
     if (!todos) return;
     var count = needsGroup.querySelectorAll(".fstrip .job").length + todos.querySelectorAll(".todo").length;
+    var deskHead = jobsList.querySelector(".pd-head");
+    if (deskHead && !deskHead.hasAttribute("data-unread")) deskHead.textContent = frontDeskLine(Number(deskHead.dataset.running) || 0, count);
     var empty = needsGroup.querySelector(":scope > .fempty");
     if (empty) empty.hidden = count > 0;
     needsGroup.querySelector(".fhead span:last-child").textContent = count ? String(count) : "0";
@@ -705,7 +746,7 @@ export const FRONT_SCRIPT = `
       id: job.id, group: job.group, state: job.state || "", title: job.verbatim === true ? frontText(job.title) : frontTitle(job.title), verbatim: job.verbatim === true, project: job.project || "",
       at: job.at || "", toldAt: job.toldAt || "", next: job.next || "", owner: job.owner || "", ask: job.ask || "", questionIdentity: job.questionIdentity || "", because: job.because || "",
       digest: job.digest || null, shots: frontShots(job.shots), links: job.links || [], files: job.files || [],
-      threads: job.threads || [], detail: job.detail || "", decision: job.decision || null, task: job.task || "", domainRun: job.domainRun || "",
+      threads: job.threads || [], detail: job.detail || "", started: job.started || "", decision: job.decision || null, task: job.task || "", domainRun: job.domainRun || "",
       choices: Array.isArray(job.choices) ? job.choices : [], recommended: job.recommended || "", labels: job.labels && typeof job.labels === "object" ? job.labels : {},
       decisions: Array.isArray(job.decisions) ? job.decisions : [],
       handled: job.handled && job.handled.decisionId ? { decisionId: job.handled.decisionId, task: job.handled.task || "" } : null,

@@ -175,7 +175,7 @@ describe("tell_work", () => {
       request: { id, domain: "knowledge", originalMessage: "Research pricing", intendedOutcome: "Research pricing", doneWhen: ["done"], createdAt: at, objectiveId: objective.id } });
     mutateObjective(objective.id, (current) => current && { ...current, status: "working", runs: [id], brief: { team: "knowledge", outcome: "Research pricing", doneWhen: ["done"], decisions: { comesBack: [], settledByPolicy: [] } } });
     const answer = await runAssistantTool("tell_work", { message: "Use EUR", kind: "correction" }, { targetTaskId: id, userMessage: "Use EUR" });
-    expect(answer).toContain("existing work has the instruction");
+    expect(answer).toContain("durably routed the instruction to the existing work");
     expect(readDomainRun(id)?.messages?.[0]).toMatchObject({ kind: "correction", body: "Use EUR" });
     expect(readObjective(objective.id)?.corrections?.[0]?.text).toBe("Use EUR");
   });
@@ -184,7 +184,7 @@ describe("tell_work", () => {
     const objective = underWay("Research pricing", "knowledge");
     mutateDomainRun(`${objective}-r1`, (current) => current && { ...current, owner: "Librarian", transport: { kind: "native", requestId: current.id } });
     const answer = await runAssistantTool("tell_work", { kind: "correction" }, { targetTaskId: objective, userMessage: "Make it blue" });
-    expect(answer).toContain("existing work has the instruction");
+    expect(answer).toContain("durably routed the instruction to the existing work");
     expect(readDomainRun(`${objective}-r1`)?.messages?.[0]).toMatchObject({ kind: "correction", body: "Make it blue" });
   });
   it("delivers to the one matching objective, asks one question when two match, and forwards nothing unrelated", async () => {

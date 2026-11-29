@@ -2250,7 +2250,7 @@ describe("the side column's type", () => {
 
   it("sets the top bar and the empty page in the same sans", async () => {
     await drawColumn();
-    for (const selector of ["header", "header .site", "header .controls a", ".empty"]) {
+    for (const selector of ["header", "header .site", ".irail .irail-link", ".empty"]) {
       expect(style(selector).fontFamily, selector).toMatch(SANS);
       expect(style(selector).fontFamily, selector).not.toMatch(MONO);
     }
@@ -3873,34 +3873,53 @@ describe("the front page", () => {
       job({ id: "held", group: "moving", state: "Blocked", title: "Held up" }),
       job({ id: "bare", group: "done", state: "Done", title: "Finished", next: "This is done.", bare: true }),
     ] });
-    expect(groups()).toEqual([["Needs you", "No decision is waiting."], ["Now", 1], ["Artefacts", "Nothing made yet."], ["Next", 2]]);
+    // Work under way leads the Canvas as its own picture card; what waits folds under Next.
+    expect(Array.from(document.querySelectorAll("#jobs-list .pd-running .job")).map((card) => (card as HTMLElement).dataset.job)).toEqual(["run"]);
+    expect(groups()).toEqual([["Needs you", "No decision is waiting."], ["Artefacts", "Nothing made yet."], ["Next", 2]]);
     const next = document.querySelector<HTMLDetailsElement>("#jobs-list details.fnext")!;
     expect(next.open).toBe(false);
     expect(document.querySelector('#stream > .msg.work[data-job="bare"]')).toBeNull();
   });
 
-  it("tells what is moving as one whole line a job, with a small dot whose rollover says where it stands, and lets a changed line rise in", async () => {
+  it("leads the Canvas with running work as a framed picture headed by what the job just did, its project and how long it has run", async () => {
     const stream = await opened();
     const job = (over: Record<string, unknown>) => ({ project: "Logan", next: "", owner: "", ask: "", because: "", shots: [], links: [], files: [], threads: [], digest: null, at: new Date().toISOString(), ...over });
     const said = "The swatch row is back at the top of the colour panel. The smart swatches sit underneath it and the HSB sliders below them, on a branch.";
-    const board = (next: string) => stream.emit("update", { order: ["u1"], messages: [], working: false, show: SHOW, jobsFleetKnown: true, jobs: [
-      job({ id: "logan", group: "moving", state: "Working", title: "Logan swatches", next }),
+    const started = new Date(Date.now() - 75 * 60_000).toISOString();
+    const board = (next: string, shots: unknown[] = []) => stream.emit("update", { order: ["u1"], messages: [], working: false, show: SHOW, jobsFleetKnown: true, jobs: [
+      job({ id: "logan", group: "moving", state: "Working", title: "Logan swatches", next, started, shots }),
+      job({ id: "pick", group: "needs", state: "Needs you", title: "Which hero", ask: "Which hero should ship?" }),
     ] });
     board(said);
-    const line = document.querySelector<HTMLElement>('#jobs-list .job.line[data-job="logan"]')!;
-    expect(line.querySelector(".jproject")!.textContent).toBe("Logan");
-    expect(line.querySelector(".next")!.textContent).toBe("The swatch row is back at the top of the colour panel.");
-    expect(line.textContent).not.toContain("…");
-    // No word for its state: the dot says it when pointed at, and no picture rides on a line.
-    expect(line.querySelector(".ldot")!.getAttribute("title")).toMatch(/^Working in Logan, /);
-    expect(line.textContent).not.toContain("Working");
-    expect(line.querySelector("img")).toBeNull();
-    expect(line.querySelector(".next")!.classList.contains("swap-in")).toBe(false);
-    board("Sliders now sit under the swatches.");
-    expect(document.querySelector('#jobs-list .job.line[data-job="logan"] .next')!.classList.contains("swap-in")).toBe(true);
-    // On a phone the same line leads the one live strip, named by its project.
+    expect(document.querySelector("#jobs-list .pd-head")!.textContent).toBe("One running. One needs you.");
+    const card = document.querySelector<HTMLElement>('#jobs-list .pd-running .job[data-job="logan"]')!;
+    expect(card.querySelector(".pd-did")!.textContent).toBe("The swatch row is back at the top of the colour panel.");
+    expect(card.querySelector(".jproject")!.textContent).toBe("Logan");
+    expect(card.querySelector(".w")!.textContent).toBe("1 h 15 min");
+    expect(card.querySelector(".pd-dot")).not.toBeNull();
+    expect(card.textContent).not.toContain("Working");
+    expect(card.querySelector("img")).toBeNull();
+    // Running work leads; his calls follow it.
+    const order = Array.from(document.querySelectorAll<HTMLElement>("#jobs-list .job")).map((one) => one.dataset.job);
+    expect(order.indexOf("logan")).toBeLessThan(order.indexOf("pick"));
+    board("Sliders now sit under the swatches.", [{ src: "/api/image?id=1", label: "Swatches" }]);
+    const pictured = document.querySelector<HTMLElement>('#jobs-list .pd-running .job[data-job="logan"]')!;
+    expect(pictured.querySelector(".pd-frame img")!.getAttribute("src")).toMatch(/^\/api\/image\?id=1(&|$)/);
+    expect(document.getElementById("rtab-live")!.hidden).toBe(false);
+    // On a phone his call leads the one live strip that opens the Canvas.
     expect(document.getElementById("now-strip")!.hidden).toBe(false);
-    expect(document.getElementById("now-strip-text")!.textContent).toBe("Logan: Sliders now sit under the swatches.");
+    expect(document.getElementById("now-strip-text")!.textContent).toBe("Logan: Which hero should ship?");
+    pictured.click();
+    expect(document.documentElement.getAttribute("data-job")).toBe("logan");
+  });
+
+  it("opens the Canvas with how things stand, and says it is still checking before the work is read", async () => {
+    const stream = await opened();
+    stream.emit("update", { order: ["u1"], messages: [], working: false, show: SHOW, jobsFleetKnown: false, jobs: [] });
+    expect(document.querySelector("#jobs-list .pd-head")!.textContent).toBe("Checking your work…");
+    expect(document.getElementById("rtab-live")!.hidden).toBe(true);
+    stream.emit("update", { order: ["u1"], messages: [], working: false, show: SHOW, jobsFleetKnown: true, jobs: [] });
+    expect(document.querySelector("#jobs-list .pd-head")!.textContent).toBe("Nothing running. Nothing needs you.");
   });
 
   it("keeps his newest Made artefacts on the home column as the Made tab draws them, whatever order they arrive in", async () => {
@@ -3917,8 +3936,8 @@ describe("the front page", () => {
       rail: { conversations: [], artefacts },
     });
     update("Wiring it");
-    expect(document.documentElement.getAttribute("data-rtab")).toBe("arts");
-    expect(groups().map(([name]) => name)).toEqual(["Needs you", "Now", "Artefacts"]);
+    expect(document.documentElement.getAttribute("data-rtab")).toBe("jobs");
+    expect(groups().map(([name]) => name)).toEqual(["Needs you", "Artefacts"]);
     const made = document.querySelector<HTMLElement>("#jobs-list .fmade")!;
     expect(made.querySelector(".fhead span:last-child")!.textContent).toBe("5");
     const cards = Array.from(made.querySelectorAll<HTMLElement>(".art-card"));
@@ -3928,7 +3947,7 @@ describe("the front page", () => {
     const frame = cards[1]!.querySelector<HTMLIFrameElement>("iframe")!;
     expect(frame.getAttribute("src")).toBe("http://127.0.0.1:8097/");
     update("Testing it");
-    expect(document.querySelector("#jobs-list .job.line .next")!.textContent).toBe("Testing it");
+    expect(document.querySelector("#jobs-list .pd-run .pd-did")!.textContent).toBe("Testing it");
     expect(document.querySelector("#jobs-list .fmade iframe")).toBe(frame);
     const all = made.querySelector<HTMLElement>("[data-made-all]")!;
     expect(all.textContent).toBe("See all");
@@ -4058,7 +4077,7 @@ describe("the front page", () => {
     document.documentElement.setAttribute("data-layout", "front");
     const stream = await opened();
     stream.emit("update", { order: ["u1"], messages: [], working: false, show: SHOW, jobsFleetKnown: true, jobs: [
-      { id: "logan", group: "moving", state: "Working", title: "Logan swatches", project: "Logan", next: "Sliders now sit under the swatches.", owner: "", ask: "", because: "", shots: [], links: [], files: [], threads: [], digest: null, at: new Date().toISOString() },
+      { id: "logan", group: "done", state: "Done", title: "Logan swatches", project: "Logan", next: "Sliders now sit under the swatches.", owner: "", ask: "", because: "", shots: [], links: [], files: [], threads: [], digest: null, at: new Date().toISOString() },
     ] });
     const line = document.querySelector<HTMLElement>('#jobs-list .job.line[data-job="logan"]')!;
     // The stylesheet is in force: the dot is the small fixed size it is drawn at.
@@ -4387,9 +4406,9 @@ describe("the front page", () => {
     const stream = await opened();
     stream.emit("update", { order: ["u1"], messages: [], working: false, jobs: [], jobsFleetKnown: false, show: { title: "", summary: "", items: [], counts: {}, live: false } });
     expect(document.body.textContent).not.toContain("Not read yet");
+    expect(document.querySelector("#jobs-list .pd-head")!.textContent).toBe("Checking your work…");
     expect(groups()).toEqual([
       ["Needs you", "No decision is waiting."],
-      ["Now", "Nothing is under way right now."],
       ["Artefacts", "Nothing made yet."],
     ]);
     stream.emit("update", {
@@ -4470,7 +4489,8 @@ describe("his own to-dos, in Needs you", () => {
   it("sit in Needs you under the calls, with no tab of their own", async () => {
     const stream = await opened();
     stream.emit("update", { order: [], messages: [], working: false, todos: LIST, jobs: [], jobsFleetKnown: true });
-    expect(Array.from(document.querySelectorAll(".rtab")).map((tab) => tab.textContent)).toEqual(["Artefacts", "Now", "Projects"]);
+    expect(Array.from(document.querySelectorAll("#rtabs .rtab")).map((tab) => tab.textContent)).toEqual(["Preview", "Canvas"]);
+    expect(document.querySelector('.irail .rtab[data-rtab="threads"]')!.textContent).toBe("Projects");
     const needs = document.querySelector("#jobs-list .fgroup")!;
     expect(needs.querySelector(".fhead")!.textContent).toContain("Needs you");
     expect(needs.querySelector("#todos")).not.toBeNull();
@@ -4780,7 +4800,7 @@ describe("the Machines screen", () => {
     load("");
     await settle();
     expect(Array.from(document.querySelectorAll(".ctab")).map((one) => one.textContent)).toEqual(["Conversation", "News", "Week", "Machines"]);
-    expect(Array.from(document.querySelectorAll(".rtab")).map((one) => one.textContent)).toEqual(["Artefacts", "Now", "Projects"]);
+    expect(Array.from(document.querySelectorAll("#rtabs .rtab")).map((one) => one.textContent)).toEqual(["Preview", "Canvas"]);
     expect(reads(fetcher)).toBe(0);
     tab().click();
     await settle();
@@ -5093,3 +5113,4 @@ describe("the Machines screen", () => {
     expect(field.value).toBe("half typed");
   });
 });
+
