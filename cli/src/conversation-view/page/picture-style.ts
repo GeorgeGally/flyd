@@ -32,6 +32,9 @@ export const PICTURE_STYLE = `
 
 /* The top line starts beside the rail and holds only who, the day and what is open. */
 :root[data-layout="front"] header { margin-left: var(--irail-w); padding-left: var(--gut); }
+/* Full-page views start beside the rail, so its places and the Artefacts switch stay in reach. */
+:root[data-layout="front"] .tv,
+:root[data-layout="front"][data-centre="week"]:not([data-job]) .week-page { left: var(--irail-w); }
 
 /* The right pane's two tabs, and the live mark when work is running. */
 .rlive { display: inline-flex; align-items: center; gap: 6px; margin-left: -4px; font: 500 13px/1 var(--sans); color: #3A8F5C; }
@@ -67,7 +70,7 @@ export const PICTURE_STYLE = `
 /* A phone: the rail lies along the top under the wordmark, each place still named; the conversation is the page. */
 @media (max-width: 760px) {
   :root[data-layout="front"] { --irail-w: 0px; --c-left: 0px; }
-  :root[data-layout="front"] header { height: 52px; margin-left: 0; padding-left: var(--gut); }
+  :root[data-layout="front"] header { height: 52px; margin: 0 0 48px; padding-left: var(--gut); }
   :root[data-layout="front"] header::after { display: none; }
   :root[data-layout="front"] .irail {
     flex-direction: row; justify-content: flex-start; top: 52px; bottom: auto; right: 0; width: auto; height: 48px;
