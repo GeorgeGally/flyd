@@ -130,6 +130,8 @@ export interface Objective {
   reportIds: string[];
   /** Durable exclusive claim for one report delivery; lease allows recovery after process death. */
   pendingReport?: { id: string; token: string; at: string };
+  /** Bounded delayed retry when the final reviewer cannot answer; never a false completed state. */
+  verificationRetry?: { reportId: string; after: string; attempts: number };
   /** Intake taken by a process, so two ticks never brief it twice; a claim older than the lease is taken over. */
   claim?: { pid: number; at: string };
 }
