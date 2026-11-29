@@ -134,7 +134,7 @@ async function correct(objective: Objective, message: string, team: DomainId | u
 
 /**
  * Retry accepted corrections from the objective's durable outbox. sendRunMessage
- * deduplicates messages by run/kind/body; a crash after send but before ack is safe.
+ * deduplicates by run/kind/body plus correction revision; a crash after send but before ack is safe.
  */
 export async function flushPendingCorrections(id: string, send: typeof sendRunMessage = sendRunMessage): Promise<boolean> {
   const objective = readObjective(id);
@@ -143,7 +143,7 @@ export async function flushPendingCorrections(id: string, send: typeof sendRunMe
   for (const pending of objective.pendingCorrections) {
     const run = readDomainRun(pending.runId);
     if (!run) { allDelivered = false; continue; }
-    const outcome = await send({ run, kind: "correction", body: pending.text }).catch(() => ({ delivered: false }));
+    const outcome = await send({ run, kind: "correction", body: pending.text, idempotencyKey: `${id}:${pending.revision}:${pending.runId}` }).catch(() => ({ delivered: false }));
     if (!outcome.delivered) { allDelivered = false; continue; }
     mutateObjective(id, (current) => current && ({
       ...current,
