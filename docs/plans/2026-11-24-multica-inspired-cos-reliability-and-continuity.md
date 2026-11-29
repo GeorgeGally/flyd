@@ -1,3 +1,32 @@
+## R3 implementation record — 29 November 2026 (source committed; acceptance pending)
+
+**Scope delivered to `main`:**
+- `cli/src/command/cos/tick.ts`: a dependent run cannot dispatch merely because an upstream boss reported `completed`. Before dispatch, CoS uses the existing independent acceptance path against that upstream run's own `doneWhen`; a per-run, reviewed-result-scoped receipt is retained on `PlannedRun` (not a new work authority). Missing/failed checks prevent release. A rejected check routes into existing bounded CoS recovery.
+- `cos/types.ts`, `cos/plan.ts`: optional, backward-compatible dependency acceptance metadata and clearing on requeue, with dispatch-time revalidation to guard revision races.
+- Unavailable prerequisite review is retried once after a ten-minute cooldown, and a recovered review clears its specific verification hold. No unconditional repeated model calls per scheduler tick.
+- An unreadable *final* acceptance check no longer writes `kind:done` or changes the objective to `done`. CoS schedules one retry after five minutes; if still unreadable it retains an explicitly blocked/unverified report and parks the objective without falsely claiming success.
+- `cos/steer.ts`: read-only work-status answers identify retained versus live information, show unverified/rejected prerequisite states, and avoid labeling an unchecked upstream result `done`.
+- `command/messages.ts`, `cos/steer.ts`: repeated corrections with identical wording to one run but a different objective revision have distinct idempotency IDs. Existing legacy message IDs remain unchanged.
+- `runtime/assistant-tools.ts`: Flyd no longer treats a CoS/domain steering receipt as proof the requested change was applied.
+- Focused additions/updates in `cli/src/command/__tests__/{cos-chain,cos-steer}.test.ts`: unknown/rejected prerequisite, delayed successful dependency verification, final verifier outage/recovery, correction revision isolation, and truthful status displays.
+
+**Not yet claimed:** these tests have been **authored but not executed** in this session. GitHub connector exposes no execution/CI dispatch and no workflow run was available for the pushed commit; the private repository was not mountable in the local container. Installed Mac/FirstMate acceptance, integrated screenshot and UI checks, performance/latency measurements and the full 64-case evidence matrix remain open. **Do not call R3 fully shipped or deployed.**
+
+**Required validation on a real checkout:**
+```bash
+cd cli
+npm run lint
+npm test -- src/command/__tests__/cos-chain.test.ts src/command/__tests__/cos-steer.test.ts src/command/__tests__/cos-end-to-end.test.ts src/command/__tests__/cos-waiting.test.ts
+npm run build
+```
+Then run the relevant broader suite and on-Mac acceptance with the actual running Core, FirstMate inbox, Librarian and Design Mate. Preserve evidence, test logs and negative cases. Investigate any new failure before enabling conclusions about reliability.
+
+**Remaining important work:** `TRUST-01` on-demand freshness from domain bosses (retained status is now truthfully labeled, but there is no unconditional live boss query); `TRUST-02` grounded non-model verification where the task needs it (CoS's acceptance judgment is not proof of every external effect); `TRUST-03` real recovery, exact applied/acknowledged correction evidence, stalled-boss latency and on-Mac exercise; `TRUST-04` artifact-version deep-link and semantic manifestation verification. Do not build another scheduler or worker registry for any of these.
+
+**Current next action:** run the commands above and resolve failures, then test a real knowledge→design→coding objective against false-upstream-completion and restart cases. If source code and installed behavior diverge, the installed reality wins.
+
+---
+
 # R3 validation addendum — FirstMate-style trustworthy supervision (29 November 2026)
 
 **Decision:** **VALID WITH MATERIAL CORRECTIONS.** Retain the CoS/FirstMate split, existing scheduler, durable objectives, domain bosses, recovery and user-facing Flyd. Reorder remaining work around observable truth, independent supervision and honest completion. This section is the **current implementation authority** for the Multica plan; R2 and R1 below remain historical rationale. Do not implement superseded R2-A identity-first or broad runtime-adapter/schema proposals.
