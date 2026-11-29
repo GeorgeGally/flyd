@@ -588,16 +588,20 @@ async function foundBefore(objective: Objective, run: PlannedRun, deps: CosTickD
  * a dependent run. The receipt lives on the existing planned run and is
  * fenced by its reviewed result identity, not in a second orchestration store.
  */
-async function verifiedDependencies(objective: Objective, candidate: PlannedRun, deps: CosTickDeps, store: IntelligenceEventStore): Promise<boolean> {
+async function verifiedDependencies(objective: Objective, candidate: PlannedRun, deps: CosTickDeps, store: IntelligenceEventStore, now: Date): Promise<boolean> {
   for (const key of objective.after?.[candidate.key] ?? []) {
     const latest = readObjective(objective.id);
     if (!latest || !["working", "needs_george"].includes(latest.status)) return false;
     const upstream = planOf(latest).find((run) => run.key === key);
     if (!upstream || !isValid(upstream, latest) || !upstream.reviewed) return false;
-    if (upstream.dependencyAcceptance?.reviewed === upstream.reviewed) {
-      if (upstream.dependencyAcceptance.status !== "accepted") return false;
-      continue;
-    }
+    const previous = upstream.dependencyAcceptance?.reviewed === upstream.reviewed
+      ? upstream.dependencyAcceptance : undefined;
+    if (previous?.status === "accepted") continue;
+    if (previous?.status === "rejected") return false;
+    // One bounded, delayed recheck after a verifier outage, never every scheduler tick.
+    if (previous?.status === "unknown" && (previous.attempts ?? 1) >= 2) return false;
+    if (previous?.status === "unknown" && Number.isFinite(Date.parse(previous.checkedAt ?? "")) &&
+        now.getTime() - Date.parse(previous.checkedAt!) < 10 * 60_000) return false;
     const scoped: Objective = {
       ...latest,
       ...(latest.brief ? { brief: { ...latest.brief, outcome: upstream.outcome, doneWhen: upstream.doneWhen } } : {}),
@@ -607,6 +611,8 @@ async function verifiedDependencies(objective: Objective, candidate: PlannedRun,
       reviewed: upstream.reviewed,
       status: !verdict.checked ? "unknown" as const : verdict.met ? "accepted" as const : "rejected" as const,
       ...(verdict.missing ? { missing: verdict.missing } : {}),
+      checkedAt: now.toISOString(),
+      attempts: (previous?.attempts ?? 0) + 1,
     };
     let recorded = false;
     mutatePlan(objective.id, (current, plan) => {
@@ -625,6 +631,10 @@ async function verifiedDependencies(objective: Objective, candidate: PlannedRun,
         : null);
       return false;
     }
+    if (verdict.met && previous?.status === "unknown") {
+      mutateObjective(objective.id, (current) => current?.parked?.reason === "I cannot yet verify a prerequisite for the next team."
+        ? { ...current, parked: undefined } : null);
+    }
     if (!verdict.met) {
       // The ordinary CoS recovery policy owns bounded rebriefing and parking.
       await failed(latest, upstream, upstream.reviewed, verdict.missing || "A prerequisite did not meet its acceptance criteria.", "", deps, store, !upstream.ref?.includes(":"));
@@ -640,7 +650,7 @@ async function release(id: string, deps: CosTickDeps, store: IntelligenceEventSt
     const objective = readObjective(id);
     if (!objective || !["working", "needs_george"].includes(objective.status)) return;
     if (activeNow() >= maxActive()) return;
-    if (!(await verifiedDependencies(objective, candidate, deps, store))) continue;
+    if (!(await verifiedDependencies(objective, candidate, deps, store, now))) continue;
     const join = await foundBefore(readObjective(id) ?? objective, candidate, deps);
     // Written `dispatching` before the executor is called, with the brief it is sent: a restart replays exactly this.
     const claimed = mutatePlan(id, (current, plan) => {
