@@ -296,6 +296,24 @@ describe("durable correction delivery", () => {
   });
 });
 
+describe("correction revision receipts", () => {
+  it("distinguishes the same words on successive revisions without resubmitting an earlier receipt", async () => {
+    const id = underWay("Polish the pricing page", "coding");
+    const first = readObjective(id)!;
+    const run = readDomainRun(first.runs[0]!)!;
+    const { messageId } = await import("../messages.js");
+    const raw = messageId(run, "correction", "make it simpler");
+    const once = messageId(run, "correction", "make it simpler", `${id}:1:${run.id}`);
+    const replay = messageId(run, "correction", "make it simpler", `${id}:1:${run.id}`);
+    const twice = messageId(run, "correction", "make it simpler", `${id}:2:${run.id}`);
+    expect(once).toBe(replay);
+    expect(once).not.toBe(twice);
+    expect(raw).not.toBe(once);
+    const same = (await import("../messages.js")).messageId(run, "correction", "make it simpler");
+    expect(same).toBe(raw);
+  });
+});
+
 describe("work_status", () => {
   it("answers a follow-up from the retained result, dispatching nothing", () => {
     const id = underWay("Compare Stripe and Paddle", "knowledge", {
@@ -304,6 +322,8 @@ describe("work_status", () => {
     });
     expect(workStatus()).toContain("“Compare Stripe and Paddle” — under way");
     expect(workStatus(id)).toContain("Detailed report:\nStripe 1.5% + 25c; Paddle 5% + 50c.");
+    expect(workStatus(id)).toContain("not a live boss check");
+    expect(workStatus(id)).toContain("not independently refreshed for this answer");
     expect(listObjectives()).toHaveLength(1);
   });
 });
