@@ -265,8 +265,8 @@ function resultText(ref: string, jobs?: Array<{ id: string; result?: string }>, 
   // they are claims to inspect, not automatic proof of a successful effect.
   return [
     result.brief,
-    ...(result.evidence.length ? [`Evidence references:\n${result.evidence.slice(0, 24).join("\n")}`] : []),
-    ...(result.artifacts.length ? [`Artifact references:\n${result.artifacts.slice(0, 24).join("\n")}`] : []),
+    ...((result.evidence ?? []).length ? [`Evidence references:\n${(result.evidence ?? []).slice(0, 24).join("\n")}`] : []),
+    ...((result.artifacts ?? []).length ? [`Artifact references:\n${(result.artifacts ?? []).slice(0, 24).join("\n")}`] : []),
     result.detailedReport,
   ].filter((part) => part.trim()).join("\n\n");
 }
