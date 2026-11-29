@@ -9,8 +9,10 @@ export function activeDomainRuns(domain?: DomainId): DomainRun[] {
   return listDomainRuns().filter((run) => !isSettled(run.status) && run.request.source !== "flyd" && (!domain || run.request.domain === domain));
 }
 
-export function messageId(run: DomainRun, kind: DomainMessageKind, body: string): string {
-  const digest = createHash("sha256").update(`${run.id}\0${kind}\0${body.trim()}`).digest("hex").slice(0, 20);
+export function messageId(run: DomainRun, kind: DomainMessageKind, body: string, idempotencyKey?: string): string {
+  const source = `${run.id}\0${kind}\0${body.trim()}`;
+  // Preserve legacy message IDs; a scoped correction revision gets its own receipt.
+  const digest = createHash("sha256").update(idempotencyKey === undefined ? source : `${source}\0${idempotencyKey}`).digest("hex").slice(0, 20);
   return `${run.id}:${kind}:${digest}`;
 }
 
@@ -41,12 +43,13 @@ export async function sendRunMessage(input: {
   kind: DomainMessageKind;
   body: string;
   from?: "flyd";
+  idempotencyKey?: string;
   transport?: FirstmateDomainTransport;
 }): Promise<DomainMessageOutcome> {
   const { run } = input;
   const body = input.body.trim();
   if (!body) return { delivered: false, reason: "delivery_failed", error: "Empty domain message" };
-  const id = messageId(run, input.kind, body);
+  const id = messageId(run, input.kind, body, input.idempotencyKey);
   if (run.messages?.some((message) => message.id === id && message.deliveredAt)) return { delivered: true, run };
 
   const pending: DomainMessage = { id, kind: input.kind, body, at: new Date().toISOString(), ...(input.from ? { from: input.from } : {}) };
