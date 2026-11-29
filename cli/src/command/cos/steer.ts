@@ -379,6 +379,10 @@ export function workStatus(objectiveId?: string, now = new Date()): string {
     const objective = readObjective(objectiveId);
     if (!objective) return `Error: no objective ${objectiveId}`;
     const lines = [`He asked: ${objective.words}`, `Stage: ${STAGE[objective.status]}`];
+    // FirstMate's distinction: a stored event is not a live status check.
+    if (objective.status === "working" || objective.status === "needs_george") {
+      lines.push("Status source: retained CoS and domain records; not a live boss check.");
+    }
     if (objective.brief) lines.push(`Brief: ${objective.brief.outcome}`, `Done when: ${objective.brief.doneWhen.join("; ")}`);
     const plan = planOf(objective);
     if (plan.length > 1) {
@@ -399,7 +403,7 @@ export function workStatus(objectiveId?: string, now = new Date()): string {
     for (const ref of objective.runs) {
       const run = ref.includes(":") ? null : readDomainRun(ref);
       if (!run) continue;
-      lines.push(`Run status: ${run.status}`);
+      lines.push(`Run status: ${run.status} (last recorded ${run.updatedAt}; not independently refreshed for this answer)`);
       const result = run.result;
       if (result) {
         lines.push(`Brief report: ${result.brief}`);
