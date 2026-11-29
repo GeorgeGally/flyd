@@ -372,22 +372,50 @@ describe("adapting before escalating", () => {
     h.store.close();
   });
 
-  it("never records an unreadable final check as done or a verified deliverable", async () => {
+  it("retries an unavailable final verifier once, then retains uncertainty without claiming done", async () => {
     const h = harness(JSON.stringify({ team: "knowledge", outcome: "Compare Stripe and Paddle", done_when: ["both fee tables are sourced"] }), {
-      acceptance: ["not json", JSON.stringify({ verdict: "looks fine" })],
+      acceptance: ["not json", JSON.stringify({ verdict: "looks fine" }), "still not json", "no verdict"],
     });
+    let now = Date.now();
+    const deps = { ...h.deps, now: () => new Date(now) };
     const { id } = openObjective({ words: "stripe or paddle?", flydNotes: "", origin: { surface: "chat" } });
-    await cosTick(h.deps);
+    await cosTick(deps);
     h.finishRun(`${id}-r1`, "completed", "Stripe 2.9%, Paddle 5%.");
-    await cosTick(h.deps);
-    await cosTick(h.deps);
+    await cosTick(deps);
+    await cosTick(deps);
     expect(h.asked.filter((prompt) => prompt.includes("check the finished result"))).toHaveLength(2);
+    expect(h.said).toEqual([]);
+    expect(readObjective(id)?.status).toBe("working");
+    expect(readObjective(id)?.verificationRetry?.attempts).toBe(1);
+    now += 5 * 60_000 + 1;
+    await cosTick(deps);
+    expect(h.asked.filter((prompt) => prompt.includes("check the finished result"))).toHaveLength(4);
     expect(h.told).toEqual([]);
     expect(h.said).toHaveLength(1);
     expect(h.said[0]).toMatchObject({ kind: "blocked", detail: "Stripe 2.9%, Paddle 5%." });
     expect(h.said[0]!.outcome).toContain("was reported finished, but I couldn't verify it");
     expect(readObjective(id)?.status).toBe("working");
     expect(readObjective(id)?.parked?.reason).toContain("verification is unavailable");
+    h.store.close();
+  });
+
+  it("completes after the delayed final verifier recovers without another user request", async () => {
+    const h = harness(JSON.stringify({ team: "knowledge", outcome: "Compare Stripe and Paddle", done_when: ["both fee tables are sourced"] }), {
+      acceptance: ["bad", "still bad", JSON.stringify({ met: true })],
+    });
+    let now = Date.now();
+    const deps = { ...h.deps, now: () => new Date(now) };
+    const { id } = openObjective({ words: "stripe or paddle?", flydNotes: "", origin: { surface: "chat" } });
+    await cosTick(deps);
+    h.finishRun(`${id}-r1`);
+    await cosTick(deps);
+    expect(readObjective(id)?.verificationRetry?.attempts).toBe(1);
+    expect(h.told).toEqual([]);
+    now += 5 * 60_000 + 1;
+    await cosTick(deps);
+    expect(readObjective(id)?.status).toBe("done");
+    expect(readObjective(id)?.verificationRetry).toBeUndefined();
+    expect(h.told).toHaveLength(1);
     h.store.close();
   });
 
