@@ -735,7 +735,7 @@ async function accept(objective: Objective, finals: PlannedRun[], deps: CosTickD
  * The one delivery: only once every run holds for the latest revision (the delivery rule, in code), and the result
  * meets done_when. Short of it, the final run gets its one alternative; after that, George gets one decision.
  */
-async function finish(id: string, deps: CosTickDeps, store: IntelligenceEventStore, decisions: Map<string, ExecutiveDecisionRecord>): Promise<void> {
+async function finish(id: string, deps: CosTickDeps, store: IntelligenceEventStore, decisions: Map<string, ExecutiveDecisionRecord>, now: Date): Promise<void> {
   const objective = readObjective(id);
   if (!objective || !["working", "needs_george"].includes(objective.status)) return;
   const plan = planOf(objective);
@@ -748,12 +748,23 @@ async function finish(id: string, deps: CosTickDeps, store: IntelligenceEventSto
   const finalsKey = finals.map((run) => run.reviewed).join("+");
   const shortKey = `short:${finalsKey}`;
   if (objective.reportIds.includes(reportId)) return;
+  const retry = objective.verificationRetry?.reportId === reportId ? objective.verificationRetry : undefined;
+  if (retry && (retry.attempts >= 2 || now.getTime() < Date.parse(retry.after))) return;
   // He took a result that fell short as it is: delivered without asking the check again.
   const taken = objective.takenAsIs === finalsKey;
   if (!taken && objective.reportIds.includes(`${id}:${shortKey}`)) return;
   const verdict = taken ? { met: true, missing: "", checked: true } : await accept(objective, finals, deps);
   if (!verdict.checked) {
-    // The check couldn't be read twice: not a pass and not a shortfall. He hears it plainly, with the result to look at.
+    // The model checker itself may be temporarily down. Give it one later
+    // chance, without hammering it on every 15-second CoS tick or bothering
+    // George with an internal verifier outage.
+    if ((retry?.attempts ?? 0) < 1) {
+      mutateObjective(id, (current) => current && current.status === "working"
+        ? { ...current, verificationRetry: { reportId, attempts: 1, after: new Date(now.getTime() + 5 * 60_000).toISOString() } }
+        : null);
+      return;
+    }
+    // Twice unreadable is a retained, inspectable *unverified* outcome, not done.
     const { listJobs } = await import("../../runtime/background-jobs.js");
     const jobs = finals.some((run) => run.ref?.startsWith("job:")) ? listJobs() : [];
     const crew = await crewTasks(finals);
@@ -768,6 +779,10 @@ async function finish(id: string, deps: CosTickDeps, store: IntelligenceEventSto
       ? { ...current, parked: { at: new Date().toISOString(), reason: "Final result reported, but verification is unavailable." } }
       : null);
     return;
+  }
+  if (retry) {
+    mutateObjective(id, (current) => current && current.verificationRetry?.reportId === reportId
+      ? { ...current, verificationRetry: undefined } : null);
   }
   if (!verdict.met) {
     const missing = verdict.missing || "it does not yet meet what done means";
@@ -855,7 +870,7 @@ async function advance(id: string, deps: CosTickDeps, store: IntelligenceEventSt
       if (domain?.status === "completed" && `${run.ref}:completed:${domain.updatedAt}` !== run.reviewed) changeRun(id, run.key, () => ({ reportedTwice: true }));
     }
   }
-  await finish(id, deps, store, decisions);
+  await finish(id, deps, store, decisions, now);
   await release(id, deps, store, now);
   await attend(id, deps, store, now);
 }
