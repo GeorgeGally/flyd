@@ -133,6 +133,28 @@ describe("chains with parallel joins", () => {
     h.store.close();
   });
 
+  it("rechecks an unknown prerequisite once after cooldown and recovers without another user request", async () => {
+    const h = harness(crossTeamPlan(), { acceptance: ["not json", "still not json", JSON.stringify({ met: true }), JSON.stringify({ met: true })] });
+    const { id } = openObjective({ words: "research and design before implementation", flydNotes: "", origin: { surface: "chat" } });
+    let now = Date.now();
+    const deps = { ...h.deps, now: () => new Date(now) };
+    await cosTick(deps);
+    h.finishRun(`${id}-r1`);
+    h.finishRun(`${id}-r2`);
+    await cosTick(deps);
+    expect(h.ids()).toHaveLength(2);
+    expect(readObjective(id)?.parked).toBeDefined();
+    const firstChecks = h.asked.filter((prompt) => prompt.includes("check the finished result")).length;
+    await cosTick(deps);
+    expect(h.asked.filter((prompt) => prompt.includes("check the finished result")).toHaveLength(firstChecks);
+    now += 10 * 60_000 + 1;
+    await cosTick(deps);
+    expect(h.ids()).toContain(`${id}-r3`);
+    expect(readObjective(id)?.parked).toBeUndefined();
+    expect(readObjective(id)?.plan?.find((run) => run.key === "r1")?.dependencyAcceptance).toMatchObject({ status: "accepted", attempts: 2 });
+    h.store.close();
+  });
+
   it("does not let a failed upstream acceptance unlock implementation", async () => {
     const h = harness(crossTeamPlan(), { acceptance: [JSON.stringify({ met: false, missing: "No sourced competitor examples" })] });
     const { id } = openObjective({ words: "build from sourced competitor research", flydNotes: "", origin: { surface: "chat" } });
