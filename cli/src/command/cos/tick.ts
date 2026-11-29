@@ -260,7 +260,15 @@ function resultText(ref: string, jobs?: Array<{ id: string; result?: string }>, 
   if (ref.startsWith("job:")) return jobs?.find((job) => job.id === ref.slice(4))?.result ?? "";
   if (ref.startsWith("crew:")) { const task = crew?.find((found) => found.id === ref.slice(5)); return [task?.summary, task?.diffStat].filter(Boolean).join("\n\n"); }
   const result = readDomainRun(ref)?.result;
-  return result ? [result.brief, result.detailedReport].filter((part) => part.trim()).join("\n\n") : "";
+  if (!result) return "";
+  // Keep source references visible to CoS review and downstream briefs;
+  // they are claims to inspect, not automatic proof of a successful effect.
+  return [
+    result.brief,
+    ...(result.evidence.length ? [`Evidence references:\n${result.evidence.slice(0, 24).join("\n")}`] : []),
+    ...(result.artifacts.length ? [`Artifact references:\n${result.artifacts.slice(0, 24).join("\n")}`] : []),
+    result.detailedReport,
+  ].filter((part) => part.trim()).join("\n\n");
 }
 
 /** Asks the executor where a run left `dispatching` stands, by its request id; one that can't answer leaves it `unknown`. */
@@ -704,6 +712,7 @@ export function acceptancePrompt(objective: Objective, finals: Array<{ run: Plan
     `Done when: ${(objective.brief?.doneWhen ?? []).join("; ")}`,
     ...(objective.corrections?.length ? [`His corrections since: ${objective.corrections.map((item) => item.text).join("; ")}`] : []),
     "",
+    "A worker saying done, a plausible summary, or an unverified reference is not independent proof. Judge each criterion against the concrete result and supporting evidence; if missing or contradictory, return met:false.",
     "The finished result:",
     ...finals.map(({ run, text }) => `--- ${run.team}: ${run.outcome}\n${text.slice(0, 6_000) || "(no written result)"}`),
     "",
@@ -713,7 +722,7 @@ export function acceptancePrompt(objective: Objective, finals: Array<{ run: Plan
 
 /**
  * Whether the finished result meets done_when. A reply that can't be read is asked once more; still unreadable, the
- * result is not counted as met: it is unchecked (`checked: false`), and George hears it is finished but not double-checked.
+ * result is not counted as met: it is unchecked (`checked: false`), and CoS retries once before holding it as unverified.
  */
 async function accept(objective: Objective, finals: PlannedRun[], deps: CosTickDeps): Promise<{ met: boolean; missing: string; checked: boolean }> {
   const { listJobs } = await import("../../runtime/background-jobs.js");
