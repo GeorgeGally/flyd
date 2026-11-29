@@ -9,6 +9,28 @@
 
 > **Decision:** The goal and invariants of R1 remain valid, but R1's phases and ordering no longer represent the best build plan. This R2 section is **normative**. The original R1 is preserved below as historical rationale, not an instruction to rebuild existing facilities.
 
+## R2 architectural correction — 29 Nov: CoS knows its teams; Flyd asks CoS
+
+**This correction supersedes R2-A as the blanket first priority, the R2 tickets' original ordering, and any R2 text implying Flyd must ingest FirstMate worker provenance to answer George.**
+
+**Ownership boundary:**
+- **Flyd** knows the user's intent and asks CoS through existing `work_status` / `tell_work` / `hand_off` contracts; it formats the answer. Flyd must never correlate FirstMate tasks, reconcile worker generations, or inspect the fleet as a substitute for asking CoS.
+- **CoS** already owns the objective graph, dispatch, corrections, dependencies, review, reporting, and reconciliation. It knows who owns each piece of work by its canonical objective and domain-run records. It asks the relevant boss for operational details as necessary, and returns an attributed answer plus only the actual decisions needing the user.
+- **FirstMate (and other domain bosses)** own their internal worker orchestration and task identifiers, including any worker-generation and inbox details. Those details are *not* a new Flyd-wide data model. A domain may return an opaque receipt/reference and a trustworthy status sufficient for CoS to act.
+- **UI/status** projects CoS's reviewed objective view and results; a standalone FirstMate/legacy canvas remains a separate explicitly requested diagnostic/work surface. Avoid making an internal fleet snapshot Flyd's authoritative answer about objective progress.
+
+**Revised critical path:**
+1. **COS-ANSWER-01:** End-to-end test `Flyd → work_status → CoS → domain boss → CoS → Flyd`. Prove truthful answers for normal, stale, unavailable, multi-run, partial and ambiguous cases, without Flyd independently rebuilding task ownership. Include no-tool-fabrication and once-only report cases.
+2. **COS-STEER-01:** Test `Flyd → tell_work → CoS → correct domain boss` with revisions, restarts, simultaneous completions, an offline manager and a stale worker. Distinguish queued/accepted/applied when the boss actually supplies that evidence. Do **not** require universal live interruption.
+3. **COS-REVIEW-01:** Test the existing `cos/tick.ts` review and dependency release against a 3-team objective. Patch only proven false-positive acceptance, lost corrections or missing wakeups.
+4. **COS-DELIVER-01:** Have Flyd manifest CoS's attributed review and artifact, not raw worker status. Fix legacy/independent work visibility only where a concrete UI test fails.
+5. **COS-CONTRACT-01 (conditional, CoS/domain-level only):** If the tests prove CoS cannot map *its own* FirstMate request to the right task or cannot tell whether a transport accepted a correction, add the smallest supported opaque request correlation or checkpoint receipt inside the CoS↔FirstMate adapter. Coordinate with the existing Nov 26 cutover plan. This is not a new runtime provenance service, an excuse to inspect workers in Flyd, or a prerequisite to testing CoS's current abilities.
+6. **COS-LEARN-01 (deferred):** Use existing verified-outcome Skillify after the above gates.
+
+**Release standard:** first demonstrate what the existing CoS can already do with its supported team interfaces; only build missing contracts when a failing integration test proves their necessity. Keep the original R2-A identity discussion below as a conditional failure remediation, not mandatory up-front construction. Installed-Mac acceptance is still required before claiming deployment.
+
+---
+
 ## Goal / tangible outcome
 
 George speaks to Flyd once. Flyd routes substantial work to the CoS. The CoS coordinates existing domain bosses, retains the original intention, steers the *correct current task*, reviews artifacts against explicit acceptance evidence, resumes dependent work without babysitting, and returns one result to Flyd for an appropriate, content-specific manifestation. Operational noise stays backstage. Interrupted or unverifiable operations are described truthfully, not declared done.
