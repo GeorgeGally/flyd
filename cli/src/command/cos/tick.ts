@@ -765,6 +765,9 @@ async function finish(id: string, deps: CosTickDeps, store: IntelligenceEventSto
       return;
     }
     // Twice unreadable is a retained, inspectable *unverified* outcome, not done.
+    mutateObjective(id, (current) => current && current.verificationRetry?.reportId === reportId
+      ? { ...current, verificationRetry: { reportId, attempts: 2, after: now.toISOString() } }
+      : null);
     const { listJobs } = await import("../../runtime/background-jobs.js");
     const jobs = finals.some((run) => run.ref?.startsWith("job:")) ? listJobs() : [];
     const crew = await crewTasks(finals);
