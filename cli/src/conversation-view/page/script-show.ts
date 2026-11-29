@@ -1,8 +1,8 @@
 /**
  * The Artefacts view: Flyd on TV. One artefact at a time fills the screen, its picture big and its
  * headline big under it, with ← and → (or the arrow keys) to move between them. The Artefacts
- * switch at the top right (or Escape) flips back to the conversation, and the choice is remembered.
- * It draws the same artefacts the right column's Artefacts tab does, pictures first.
+ * switch at the foot of the left rail (or Escape) flips back to the conversation, and the choice is
+ * remembered. It draws the same artefacts the right pane's Preview tab does, pictures first.
  */
 export const SHOW_SCRIPT = `
   var tvEl = document.getElementById("tv");

@@ -1,7 +1,8 @@
 /**
  * The front page: the one open job (or the conversation) in the middle; the
- * right column is the home sidebar (Now), Projects and the page's own artefact
- * column (Made; #rail: artefacts, notices, news), restyled as cards by front-style.ts.
+ * right pane is Preview (the page's own artefact column, #rail: artefacts, notices,
+ * news) and Canvas (the Picture desk, #jobs), with Projects opened in the same pane
+ * from the left rail, restyled as cards by front-style.ts and picture-style.ts.
  * When the stream sends update.jobs, those are the cards: a project George is
  * moving, with the digest already stored on it. The page never asks for a new
  * reading while drawing. Core places every card (placement.ts); the page never re-sorts them.

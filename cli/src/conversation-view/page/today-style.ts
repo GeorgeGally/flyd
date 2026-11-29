@@ -1,5 +1,5 @@
 /**
- * The header's tabs, the News page with its weather card, the job
+ * The place tabs (on the left rail), the News page with its weather card, the job
  * cards (project and time along the top, the picture flush with the words, the
  * next step in real counts).
  * Comes last in the page's style, so it wins over the older front rules it
