@@ -9,10 +9,15 @@
 export const PICTURE_STYLE = `
 .irail { display: none; }
 :root[data-layout="front"] { --irail-w: 76px; --c-left: calc(var(--irail-w) + var(--gut)); }
-/* Beside the rail: the conversation takes a third, the Preview/Canvas pane two thirds, with a measure the column can hold. */
+/* Beside the rail: the Preview/Canvas pane takes two thirds, the conversation a third on the right edge, with a measure the column can hold. */
 @media (min-width: 761px) {
-  :root[data-layout="front"] { --arts-w: calc((100vw - var(--irail-w)) * 2 / 3 - var(--gut)); --pad-x: clamp(12px, 1.6vw, 28px); }
+  :root[data-layout="front"] {
+    --arts-w: calc((100vw - var(--irail-w)) * 2 / 3 - var(--gut)); --pad-x: clamp(12px, 1.6vw, 28px);
+    --arts-left: calc(var(--irail-w) + var(--gut)); --c-left: calc(var(--arts-left) + var(--arts-w)); --c-right: var(--gut);
+  }
   :root[data-layout="front"] :is(.jobs, .rail) { container-type: inline-size; }
+  :root[data-layout="front"] :is(.rtabs, .jobs, .rail, .threads, .mach-tools),
+  :root[data-layout="front"][data-centre="news"]:not([data-job]) .news-side { right: auto; left: var(--arts-left); }
 }
 
 /* The rail: places at the top, his own controls at the foot. */
