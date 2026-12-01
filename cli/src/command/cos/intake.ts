@@ -114,6 +114,26 @@ export function parseIntake(raw: string, objective: Pick<Objective, "project">, 
   };
 }
 
+/** Flyd's own doing, or the cards, messages and answers it puts on his screen: what a question about Flyd is about. */
+const FLYDS_DOING = /\b(?:you|u|your|ur|flyd)\b|\b(?:cards?|messages?|notifications?|alerts?|pings?|replies|answers?|pop-?ups?|greetings?)\b/i;
+/** Asked why it happened ("why are u sending old messages to firstmate?"). */
+const ASKS_WHY = /\b(?:why|how come)\b/i;
+/** Complaining about it ("why am i still getting nosense cards?"). */
+const COMPLAINS = /\b(?:nonsense|nosense|rubbish|garbage|junk|crap|broken|useless|wrong|spam|annoying|stupid|daft|pointless)\b/i;
+const ITS_OUTPUT = /\b(?:cards?|messages?|notifications?|alerts?|pings?|replies|answers?|pop-?ups?|greetings?)\b/i;
+
+/**
+ * Whether his words are a question or complaint about Flyd itself, which
+ * nothing outside Flyd can answer: it is answered in the conversation and
+ * never handed off as work. A question about the world ("why is the sky
+ * blue?") or about a project ("why is the page blank?") is not one. Pure.
+ */
+export function askedAboutFlyd(words: string): boolean {
+  const said = words.replace(/\s+/g, " ").trim();
+  if (!said || !FLYDS_DOING.test(said)) return false;
+  return ASKS_WHY.test(said) || (COMPLAINS.test(said) && ITS_OUTPUT.test(said));
+}
+
 /** Runs intake for an objective: the brief, or why it was refused. */
 export async function intakeObjective(objective: Objective, complete: Complete, context?: IntakeContext): Promise<CosBrief | { refused: string }> {
   let ctx = context;

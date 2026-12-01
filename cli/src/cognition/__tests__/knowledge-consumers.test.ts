@@ -5,6 +5,8 @@ import { beforeEach, afterEach, describe, it, expect, vi } from "vitest";
 vi.mock("../../lib/brain-retrieval.js",()=>({retrieveLiveBrainEvidence:vi.fn(async()=>({matches:[]}))}));
 import { IntelligenceEventStore } from "../../intelligence/event-store.js";
 import { ingestKnowledgeCorrection } from "../curator/knowledge-repair.js";
+import { knowledgeVersion } from "../curator/knowledge-repair.js";
+import { replayWorldModel } from "../../intelligence/world/replay-cache.js";
 import { captureKnowledgeSnapshot, verifyKnowledgeRead } from "../knowledge-verification.js";
 import { buildEvalContext } from "../../evals/episodes/context.js";
 import { liveKnowledgeRefresh } from "../live-knowledge.js";
@@ -31,6 +33,13 @@ describe("knowledge consumers",()=>{
     expect(store.readRecords("knowledge.verification")).toHaveLength(2);
     store.eraseSource("chat.cognition");
     expect((await buildEvalContext("current","Harbor",10,after)).text).not.toContain("2030-06-12");
+  });
+
+  it("keeps one version across the instant a fact was captured",()=>{
+    ingestKnowledgeCorrection("Harbor launch date is 2030-06-10","first",store);
+    const claim=replayWorldModel(store).claims[0]!;
+    const captured=Date.parse(claim.observedAt??claim.capturedAt);
+    expect(knowledgeVersion(store,new Date(captured))).toBe(knowledgeVersion(store,new Date(captured+5)));
   });
 
   it("refreshes a long-lived session once per change and refuses a raced compilation",async()=>{

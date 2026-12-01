@@ -127,13 +127,27 @@ function named(project: string): string {
   return name ? name.charAt(0).toUpperCase() + name.slice(1) : "";
 }
 
+/** How much of its own subject a card carries before it is shortened. */
+const SUBJECT_CHARS = 60;
+
+/** The item's own words as a card can carry them: one line, closing punctuation dropped, shortened at a word; empty when they still talk like a developer. Pure. */
+function plainSubject(subject: string): string {
+  const line = subject.replace(/\s+/g, " ").trim().replace(/[?!.,;:]+$/, "");
+  if (!line || jargonIn(line)) return "";
+  if (line.length <= SUBJECT_CHARS) return line;
+  const cut = line.slice(0, SUBJECT_CHARS);
+  return `${(cut.slice(0, cut.lastIndexOf(" ") + 1) || cut).trim()}…`;
+}
+
 /**
  * What a card says while its own words are not ready, or could not be said
  * plainly: never the raw line, and never more than its state says. A card
  * that needs him says what it needs (his look, or his answer); held-up or
- * waiting work is never called finished. Pure.
+ * waiting work is never called finished. A card with no project name says what
+ * is under way in its own words (`subject`), and with none to give it has
+ * nothing to show. Pure.
  */
-export function fallbackWords(project: string, group: Place, state = "", asks = true): CardWords {
+export function fallbackWords(project: string, group: Place, state = "", asks = true, subject = ""): CardWords {
   const name = named(project);
   const lead = (said: string) => (name ? `${name}: ${said}` : said.charAt(0).toUpperCase() + said.slice(1));
   // Words that ask nothing never come back as a request for his answer.
@@ -143,7 +157,10 @@ export function fallbackWords(project: string, group: Place, state = "", asks = 
     if (/^ready for you$/i.test(state)) return { title: lead("ready for you to look over"), body: "This is finished. Have a look when you can and tell me if anything should change." };
     return { title: lead("needs your answer"), body: "I need your answer on this before it can go any further." };
   }
-  if (group === "moving" && state === STATE_WORDS.running) return { title: lead("work is under way"), body: "I'm working on this now." };
+  if (group === "moving" && state === STATE_WORDS.running) {
+    const what = name ? "work is under way" : placeholderLine(subject) ? "" : plainSubject(subject);
+    return what ? { title: lead(what), body: "I'm working on this now." } : { title: "", body: "" };
+  }
   if (group === "done") return { title: lead("finished"), body: "This is done." };
   if (/^blocked$/i.test(state)) return { title: lead("held up for now"), body: "This is held up. I'll tell you if it needs you." };
   if (/^paused$/i.test(state)) return { title: lead("paused for now"), body: "This is paused for now." };

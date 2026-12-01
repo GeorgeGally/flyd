@@ -1,0 +1,86 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { IntelligenceEventStore } from "../../intelligence/event-store.js";
+import type { ExecutiveDecisionRecord } from "../../intelligence/executive/decision-step.js";
+import type { Dispatch } from "../cos/dispatch.js";
+import { askedAboutFlyd } from "../cos/intake.js";
+import { listObjectives, openObjective, readObjective } from "../cos/objectives.js";
+import { cosTick } from "../cos/tick.js";
+import type { CosReport } from "../cos/types.js";
+import type { sendRunMessage } from "../messages.js";
+import { createDomainRun } from "../store.js";
+import { runAssistantTool } from "../../runtime/assistant-tools.js";
+
+let home: string;
+beforeEach(() => {
+  home = mkdtempSync(join(tmpdir(), "flyd-cos-questions-"));
+  process.env.FLYD_COMMAND_DIR = join(home, "command");
+  process.env.FLYD_COS = "1";
+});
+afterEach(() => {
+  delete process.env.FLYD_COMMAND_DIR;
+  delete process.env.FLYD_COS;
+  rmSync(home, { recursive: true, force: true });
+});
+
+const decision = (): ExecutiveDecisionRecord => ({
+  schema: "flyd.executive-decision.v1", decisionId: "decision-questions", sourceId: "domain.knowledge", sourceEventId: "event-questions", taskId: "x",
+  disposition: "handle_internally", reason: "finished", summary: "Done.", evidenceRefs: [],
+  verification: { status: "verified", evidenceRefs: [] }, show: true, notify: true, createdAt: "2026-12-01T00:00:00.000Z",
+});
+
+/** Teams that accept a request once; intake refuses every brief, which is how work that can't start looks. */
+function harness() {
+  const store = new IntelligenceEventStore({ path: join(home, "intelligence.sqlite") });
+  const said: CosReport[] = [];
+  const dispatch: Dispatch = async (objective, brief, requestId) => {
+    const at = new Date().toISOString();
+    return { ref: createDomainRun({
+      id: requestId, owner: brief.team, status: "working", createdAt: at, updatedAt: at, transport: { kind: "native", requestId },
+      request: { id: requestId, domain: brief.team, originalMessage: objective.words, intendedOutcome: brief.outcome, doneWhen: brief.doneWhen, createdAt: at, objectiveId: objective.id },
+    }).run.id };
+  };
+  const deps = {
+    store, dispatch,
+    send: (async () => ({ delivered: true })) as unknown as typeof sendRunMessage,
+    complete: async () => JSON.stringify({}),
+    decide: async () => decision(),
+    tell: async () => undefined,
+    say: async (report: CosReport) => { said.push(report); },
+  };
+  return { store, said, deps };
+}
+
+describe("a question about Flyd is never work", () => {
+  it("knows his questions and complaints about Flyd itself from every other ask", () => {
+    expect(askedAboutFlyd("why am i still getting nosense cards?")).toBe(true);
+    expect(askedAboutFlyd("why are u sending old messages to firstmate?")).toBe(true);
+    expect(askedAboutFlyd("these cards are nonsense")).toBe(true);
+    for (const work of ["fix the footer on the easel page", "compare Stripe and Paddle fees for the print shop", "why is the pricing page blank?", "why are the tests failing?", "stop sending me cards", ""]) {
+      expect(askedAboutFlyd(work)).toBe(false);
+    }
+  });
+
+  it("refuses to open work for one, and still opens it for real work", async () => {
+    const refused = await runAssistantTool("hand_off", { words: "why am i still getting nosense cards?" }, { userMessage: "why am i still getting nosense cards?" });
+    expect(refused).toContain("asking about you");
+    expect(listObjectives(join(home, "command"))).toEqual([]);
+    const accepted = await runAssistantTool("hand_off", { words: "fix the footer on the easel page" }, { userMessage: "fix the footer on the easel page" });
+    expect(accepted).toContain("Work recorded");
+    expect(listObjectives(join(home, "command"))).toHaveLength(1);
+  });
+
+  it("never asks him to say more when a question's start fails", async () => {
+    const h = harness();
+    const { id } = openObjective({ words: "why am i still getting nosense cards?", flydNotes: "", origin: { surface: "chat" } });
+    await cosTick(h.deps);
+    await cosTick(h.deps);
+    const outcomes = h.said.map((report) => report.outcome);
+    expect(outcomes).toEqual(["I couldn't answer “why am i still getting nosense cards?”; no work was started for it."]);
+    expect(outcomes.join(" ")).not.toMatch(/tell me a bit more/);
+    expect(readObjective(id)?.status).toBe("needs_george");
+    h.store.close();
+  });
+});

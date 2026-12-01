@@ -15,7 +15,7 @@ import { cameBack, isAtWork } from "../run-state.js";
 import { shownLine } from "../report.js";
 import type { DomainRun } from "../types.js";
 import { dispatchBrief, type Dispatch, type Dispatched, type SentBrief } from "./dispatch.js";
-import { intakeObjective, readRun, type Complete } from "./intake.js";
+import { askedAboutFlyd, intakeObjective, readRun, type Complete } from "./intake.js";
 import { cosEnabled, listObjectives, mutateObjective, readObjective } from "./objectives.js";
 import { flushPendingCorrections } from "./steer.js";
 import { awaitsDecision, backTo, crewReadyReportId, isActive, isGone, isValid, maxActive, planFromBrief, planOf, planRequestId, releasable, requeue, sinks } from "./plan.js";
@@ -166,8 +166,9 @@ async function answerFrom(objective: Objective, raw: string, deps: CosTickDeps):
   } catch { return trimmed; }
 }
 
-/** The wait for work that couldn't start: his words brief it again. */
+/** The wait for work that couldn't start: his words brief it again — unless he asked about Flyd, which is never work and never asks him for more. */
 function couldntStart(objective: Objective): string {
+  if (askedAboutFlyd(objective.words)) return `I couldn't answer “${shortWords(objective.words)}”; no work was started for it.`;
   return `I couldn't get “${shortWords(objective.words)}” started; tell me a bit more and I'll set it going.`;
 }
 

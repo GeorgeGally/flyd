@@ -245,6 +245,14 @@ describe("card words", () => {
     }
   });
 
+  it("says what is under way in the item's own words, and says nothing at all when it has none", () => {
+    expect(fallbackWords("", "moving", "Working", true, "redo the pricing page")).toEqual({ title: "Redo the pricing page", body: "I'm working on this now." });
+    expect(fallbackWords("", "moving", "Working", true, "Reorganise the whole pricing page and every plan card on it, then check the mobile widths hold up").title.length).toBeLessThanOrEqual(61);
+    expect(fallbackWords("", "moving", "Working")).toEqual({ title: "", body: "" });
+    expect(fallbackWords("", "moving", "Working", true, "Under way")).toEqual({ title: "", body: "" });
+    expect(fallbackWords("", "moving", "Working", true, "why are u sending old messages to firstmate?")).toEqual({ title: "", body: "" });
+  });
+
   it("asks the model once per raw line, with the line and project, and caches the reading on disk", async () => {
     vi.spyOn(console, "info").mockImplementation(() => undefined);
     const path = pathFor();
