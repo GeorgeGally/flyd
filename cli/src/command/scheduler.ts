@@ -79,6 +79,7 @@ export async function decideRun(
     state: run.status,
     label: run.request.intendedOutcome,
     request: hisWords(run.request),
+    staleRequest: staleRequest(run, new Date().toISOString()),
     detail: [detail, ...(result?.evidence ?? [])].join("\n"),
     evidenceRefs: [`domain-run:${run.id}`],
     authority: authorityForStaffRun({

@@ -56,6 +56,37 @@ describe("executive decision step", () => {
     expect(decision).not.toHaveProperty("action");
   });
 
+  it("keeps stale requests backstage instead of deciding or returning them to the boss", () => {
+    expect(decideExecutiveStep({ ...eitherOr, staleRequest: true })).toMatchObject({
+      disposition: "backstage",
+      show: false,
+      notify: false,
+    });
+  });
+
+  it("does not interpret or auto-decide a stale FirstMate decision", async () => {
+    const complete = vi.fn(async () => JSON.stringify({
+      kind: "question",
+      summary: "Merge or hold?",
+      question: "Merge or hold?",
+      questionEvidence: "merge or hold",
+      options: ["merge", "hold"],
+      evidenceRefs: [],
+    }));
+    const result = await processFirstmateChange({
+      eventId: "stale-run",
+      kind: "decision",
+      state: "needs_decision",
+      label: "Old request",
+      detail: "Merge or hold?",
+      evidenceRefs: [],
+      staleRequest: true,
+    }, { complete });
+    expect(complete).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ disposition: "backstage", show: false, notify: false });
+    expect(result).not.toHaveProperty("action");
+  });
+
   it("keeps a raw paused-worker update backstage", () => {
     const decision = decideExecutiveStep({
       sourceId: "firstmate.status",

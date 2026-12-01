@@ -505,7 +505,8 @@ export async function syncFirstmateDomainRuns(options: {
       // (the inbox replayed it): its question was already put, or overtaken. It is history,
       // never a fresh decision for George.
       const predates = Boolean(reply.at) && Date.parse(reply.at!) < Date.parse(run.createdAt);
-      const status: DomainRunStatus = outcome === "unclear" ? "working" : predates && outcome === "needs_decision" ? "cancelled" : outcome;
+      const staleDecision = outcome === "needs_decision" && staleRequest(next, new Date(nowMs).toISOString());
+      const status: DomainRunStatus = outcome === "unclear" ? "working" : (predates || staleDecision) && outcome === "needs_decision" ? "cancelled" : outcome;
       const { notified, failure, incompleteReason: _previous, statusAskedAt, handoffRetry: _retry, ...rest } = next as DomainRun & { handoffRetry?: unknown };
       const news = !predates && (status !== run.status || JSON.stringify(parsed.result) !== JSON.stringify(run.result));
       const settledAt = reply.at ?? (options.now ?? (() => new Date()))().toISOString();
@@ -514,6 +515,11 @@ export async function syncFirstmateDomainRuns(options: {
         status,
         result: parsed.result,
         updatedAt: settledAt,
+        ...(staleDecision ? {
+          notified: true,
+          closedBy: { by: "firstmate" as const, reason: "the request is stale", evidenceRefs: ["stale-request"], at: settledAt },
+          report: quietReport("cancelled", settledAt),
+        } : {}),
         transport: { ...next.transport, replyCursor: reply.cursor },
         // A new outcome is announced again; the same one is not, nor an old reply replayed.
         ...(predates ? { notified: true } : notified !== undefined && !news ? { notified } : {}),
@@ -521,7 +527,7 @@ export async function syncFirstmateDomainRuns(options: {
         // A reply after work was sent back to its boss is reviewed afresh even when it says the same (as is one on a run
         // recorded before the report record that was never announced).
         ...(cameBack(status) && (predates || news || (run.report ? run.report.sentBack : !notified))
-          ? { report: predates ? quietReport(status, settledAt) : dueReport(status, settledAt) } : {}),
+          ? { report: predates || staleDecision ? quietReport(status, settledAt) : dueReport(status, settledAt) } : {}),
         ...(status === "failed" ? { failure: parsed.result.brief } : failure !== undefined && !news ? { failure } : {}),
         ...(statusAskedAt && outcome === "unclear" ? { statusAskedAt } : {}),
       };

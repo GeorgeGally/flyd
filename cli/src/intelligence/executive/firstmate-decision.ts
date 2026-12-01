@@ -45,6 +45,7 @@ export interface FirstmateChange {
   questionIdentity?: string;
   /** An old call firstmate still holds, kept quietly in his list (artefact.ts `withCurrentCalls`): it is worded, never acted on. */
   quiet?: boolean;
+  staleRequest?: boolean;
 }
 
 export interface FirstmateDecisionOptions {
@@ -214,6 +215,13 @@ export function sourceEventKey(change: Pick<FirstmateChange, "eventId" | "kind" 
 }
 
 export async function processFirstmateChange(change: FirstmateChange, options: FirstmateDecisionOptions): Promise<ExecutiveDecisionRecord> {
+  if (change.staleRequest) return decideExecutiveStep({
+    sourceId: change.sourceId ?? "firstmate.change",
+    sourceEventId: change.eventId,
+    sourceText: "",
+    proposal: { kind: "routine", summary: "Stale request stays quiet.", evidenceRefs: [] },
+    staleRequest: true,
+  }, options.now?.() ?? new Date());
   const store = options.store ?? new IntelligenceEventStore();
   const ownsStore = options.store === undefined;
   const sourceId = change.sourceId ?? "firstmate.change";
@@ -289,6 +297,7 @@ export async function processFirstmateChange(change: FirstmateChange, options: F
       ...(verification ? { verification } : {}),
       ...(change.sentToBoss?.length ? { sentToBoss: change.sentToBoss } : {}),
       ...(change.requested ? { requested: true } : {}),
+      ...(change.staleRequest ? { staleRequest: true } : {}),
       ...(change.state === "failed" && !change.stopped?.length ? { sourceFailed: true } : {}),
       ...(change.label ? { label: text(change.label, 160) } : {}),
       ...(change.openCalls?.length ? { openCalls: change.openCalls } : {}),
