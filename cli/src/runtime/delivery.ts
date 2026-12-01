@@ -171,7 +171,7 @@ function detailLines(report: Report, lead: string): string[] {
   return lines;
 }
 
-const UNCHECKED = " is finished; I haven't checked it yet.";
+const UNCHECKED = " is finished.";
 
 /** A finished line over the lead line's length shortens the request it quotes, or drops the quote, never its outcome clause. Pure. */
 function shortQuote(line: string): string {

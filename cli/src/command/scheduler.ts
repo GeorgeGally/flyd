@@ -9,7 +9,7 @@ import { gateNotice, noticeKind, type GatedNotice } from "./notice.js";
 import { judgeOperationalQuestion } from "./cos/operational-judgment.js";
 import type { GeorgeKind } from "../lib/reaches-george.js";
 import { listDomainRuns, mutateDomainRun, readDomainRun, updateDomainRun } from "./store.js";
-import { cameBack, isOpen } from "./run-state.js";
+import { cameBack, isOpen, staleRequest } from "./run-state.js";
 import type { DomainRun } from "./types.js";
 import { readObjective } from "./cos/objectives.js";
 import { followsRun } from "./cos/plan.js";
@@ -328,7 +328,9 @@ export async function tellRun(
 ): Promise<{ notice: string | null; owed: boolean; waiting: boolean }> {
   // Settled once George was told, or quietly when nothing is left for him or Flyd; otherwise Flyd holds it in view.
   const gated = noticeForDecision(run, decision);
-  let notice = gated.text;
+  // Finished work on a request he last spoke to days before it finished is old news: recorded, never rung, and not held in view.
+  const stale = run.status === "completed" && decision.delivery !== undefined && staleRequest(run, run.report?.since ?? run.updatedAt);
+  let notice = stale ? null : gated.text;
   // An implementation call is Flyd's: the Chief of Staff makes it and tells the boss. One it will not take, or could
   // not deliver, is brought to George, screened like any notice, never left quiet.
   let madeCall = false;
@@ -336,8 +338,8 @@ export async function tellRun(
     madeCall = await flydMakesCall(run, decision, options.send ?? sendRunMessage, options.judge);
     if (!madeCall) notice = noticeForDecision(run, decision, true).text;
   }
-  const unsettled = run.status !== "completed" || decision.disposition === "ask_george" || decision.show && decision.notify
-    || decision.action !== undefined || decision.reason === FENCE_HELD || decision.reason === HELD_FOR_ATTENTION;
+  const unsettled = !stale && (run.status !== "completed" || decision.disposition === "ask_george" || decision.show && decision.notify
+    || decision.action !== undefined || decision.reason === FENCE_HELD || decision.reason === HELD_FOR_ATTENTION);
   // The report this telling belongs to: the run's own, or (a Chief of Staff report on a run without one) its current outcome's.
   const from = run.report;
   let owed = false;
