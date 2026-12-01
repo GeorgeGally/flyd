@@ -2406,6 +2406,8 @@ export class ArtefactFeed {
         extra.at = (await stat(status)).mtime.toISOString();
         last = (await readFile(status, "utf8")).trim().split("\n").at(-1) ?? "";
         if (last) extra.note = statusNote(last);
+        const boards = proseLinks(last).filter((url) => LIESEL_BOARD.test(url));
+        if (boards.length) extra.boards = boards.slice(0, 4);
       } catch {
         // No status file: no time or note to show.
       }
@@ -2444,7 +2446,7 @@ export class ArtefactFeed {
           .map(async (folder) => (await readdir(join(dir, folder.name))).slice(0, 100).map((name) => join(folder.name, name))));
         const names = [...top.filter((entry) => !entry.isDirectory()).map((entry) => entry.name), ...nested.flat()]
           .filter((name) => TEXT_FILE.has(extname(name).toLowerCase())).slice(0, 24);
-        const boards = new Set<string>();
+        const boards = new Set<string>(extra.boards);
         for (const name of names) {
           const info = await stat(join(dir, name));
           if (info.size > 256_000) continue;

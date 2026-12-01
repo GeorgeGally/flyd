@@ -48,10 +48,10 @@ export async function runMobile(args: string[] = []): Promise<void> {
       },
       rateStory: ({ n, url, verdict, reason }) => scout.latestEdition()?.items.find((item) => item.n === n)?.url === url && Boolean(scout.recordScoutFeedback(n, verdict, scout.scoutDir(), new Date(), reason as Parameters<typeof scout.recordScoutFeedback>[4])),
       ...(mail ? { mail: (action: string, input: Record<string, unknown>) => mail.run(action, input) } : {}),
-      answer: (message, history, id) => respondToConversation({
+      answer: (message, history, id, askUser) => respondToConversation({
         surface: "mobile", mobileAccounts: accounts,
         sessionId: "mobile", turnNumber: requests.list().findIndex(row => row.id === id) + 1,
-        message, history, memory: { verdict: "insufficient", matches: [] }, situation: null, onToken: () => {},
+        message, history, memory: { verdict: "insufficient", matches: [] }, situation: null, onToken: () => {}, askUser,
       }),
       ...(accounts ? { whatsapp: async (name: string, input: Record<string, unknown>) => {
         const { runWhatsAppTool } = await import("../connectors/whatsapp-tools.js");

@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MOBILE_PAGE, MOBILE_SCRIPT } from "../surface.js";
 
-const state = { csrf: "session-csrf", voice: true, accountsEnabled: true, requests: [] as unknown[] };
+const state = { csrf: "session-csrf", voice: true, accountsEnabled: true, requests: [] as unknown[], confirm: undefined as undefined | { id: string; prompt: string } };
 let calls: Array<{ url: string; body?: Record<string, unknown> }>;
 let sendResult: Promise<Response>, resumeAudio: Promise<void>, stopped: ReturnType<typeof vi.fn>;
 const closed = vi.fn(async () => {});
@@ -10,7 +10,7 @@ let refreshTick: (() => void) | undefined;
 function json(data: unknown): Response { return new Response(JSON.stringify(data)); }
 async function flush(): Promise<void> { for (let i=0;i<15;i++) await Promise.resolve(); }
 beforeEach(() => {
-  calls = []; state.requests = []; refreshTick = undefined;
+  calls = []; state.requests = []; state.confirm = undefined; refreshTick = undefined;
   sendResult = Promise.resolve(json({ status: "accepted" })); resumeAudio = Promise.resolve(); stopped = vi.fn(); closed.mockClear();
   document.body.innerHTML = MOBILE_PAGE.match(/<body>([\s\S]*)<\/body>/)![1];
   vi.stubGlobal("fetch", vi.fn(async (url: string, options?: { body?: string }) => {
@@ -31,6 +31,14 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllGlobals(); document.body.innerHTML = ""; });
 
 describe("phone reconnect and microphone lifecycle", () => {
+  it("renders an approval as text and sends the selected decision", async () => {
+    state.confirm = { id: "approval-id", prompt: "Allow <script>this</script>?" };
+    new Function(MOBILE_SCRIPT)(); await flush();
+    expect(document.getElementById("confirmation-prompt")!.textContent).toBe("Allow <script>this</script>?");
+    expect(document.querySelector("#confirmation-prompt script")).toBeNull();
+    document.getElementById("confirmation-decline")!.click(); await flush();
+    expect(calls.find(call => call.url === "/api/confirm")?.body).toEqual({ id: "approval-id", allow: false });
+  });
   it("polling can acknowledge a request before POST returns without corrupting the composer", async () => {
     let complete!: (value: Response) => void;
     sendResult = new Promise(resolve => { complete = resolve; });

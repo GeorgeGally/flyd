@@ -114,8 +114,8 @@ export class FlydConversationSource implements ConversationSource {
     return WINDOW_SESSION.test(sessionId) ? { id: sessionId, title: "New conversation", updatedAt: new Date().toISOString() } : undefined;
   }
 
-  resolveConfirm(id: string, allow: boolean): boolean {
-    return this.options.desk.resolveConfirm(id, allow);
+  resolveConfirm(id: string, allow: boolean, sessionId: string): boolean {
+    return this.options.desk.resolveConfirm(id, allow, sessionId);
   }
 
   exchanges(): Exchange[] {

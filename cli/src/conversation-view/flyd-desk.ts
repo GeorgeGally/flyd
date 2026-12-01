@@ -21,7 +21,6 @@ import { collectRoutingCase, routingHash, safeRoutingValue, type RoutingTrace } 
 import type { RouteReading } from "../runtime/turn-plan.js";
 import type { TurnUnderstanding } from "../runtime/conversation-presence.js";
 import { projectNamed } from "../council/projects.js";
-import { isArticleSession } from "./article-chat.js";
 import { learnNameCorrection } from "../dictation/names.js";
 
 function isIterationAnswer(answer: string): boolean {
@@ -326,7 +325,7 @@ export class FlydDesk {
   private readonly startedAt = Date.now();
   private resumed = false;
   /** A remember from an article chat, held until George says yes or the wait runs out. */
-  private readonly confirms = new Map<string, { sessionId: string; prompt: string; resolve: (answer: boolean | "always") => void; timer: ReturnType<typeof setTimeout> }>();
+  private readonly confirms = new Map<string, { sessionId: string; turnId: string; prompt: string; resolve: (answer: boolean | "always") => void; timer: ReturnType<typeof setTimeout> }>();
   /** What Flyd is doing on each question it is answering, said the moment it changes. */
   private readonly steps = new Map<string, string>();
   /** Parsed records by file name, with the size and mtime they were read at; a file is read again only when those change. */
@@ -456,17 +455,17 @@ export class FlydDesk {
   }
 
   /** The memory save this article chat is holding, if George has not answered it yet. */
-  pendingConfirm(sessionId: string): { id: string; prompt: string } | undefined {
+  pendingConfirm(sessionId: string): { id: string; prompt: string; sessionId: string } | undefined {
     for (const [id, pending] of this.confirms) {
-      if (pending.sessionId === sessionId) return { id, prompt: pending.prompt };
+      if (pending.sessionId === sessionId) return { id, prompt: pending.prompt, sessionId };
     }
     return undefined;
   }
 
   /** His answer to that save. False when nothing is waiting. */
-  resolveConfirm(id: string, allow: boolean): boolean {
+  resolveConfirm(id: string, allow: boolean, sessionId?: string): boolean {
     const pending = this.confirms.get(id);
-    if (!pending) return false;
+    if (!pending || (sessionId !== undefined && pending.sessionId !== sessionId)) return false;
     clearTimeout(pending.timer);
     this.confirms.delete(id);
     pending.resolve(allow);
@@ -551,19 +550,19 @@ export class FlydDesk {
       }
       this.steps.set(record.id, clipKeepingLinks(shown.replace(/[.…]+$/, ""), MAX_STEP_CHARS, 40));
     };
-    const askUser = isArticleSession(sessionId)
-      ? (prompt: string): Promise<boolean | "always"> => new Promise((resolve) => {
-          const timer = setTimeout(() => this.resolveConfirm(record.id, false), 3 * 60_000);
-          timer.unref?.();
-          this.confirms.set(record.id, { sessionId: conversation, prompt, resolve, timer });
-        })
-      : undefined;
+    const askUser = (prompt: string): Promise<boolean | "always"> => new Promise((resolve) => {
+      if (!live()) { resolve(false); return; }
+      const confirmId = randomBytes(24).toString("hex");
+      const timer = setTimeout(() => this.resolveConfirm(confirmId, false), 3 * 60_000);
+      timer.unref?.();
+      this.confirms.set(confirmId, { sessionId: conversation, turnId: id, prompt, resolve, timer });
+    });
     const turn = {
       source: { turnId: `ask:${id}`, sessionId: `view:${sessionId}`, surface: "view" as const, text: record.text,
         context: earlier
           .slice(-4).map(earlier => ({ ref: `ask:${earlier.id}`, text: earlier.text.slice(0, 350) })),
         revision: 1, consentRef: `conversation:view:${sessionId}`, final: true as const, retention: "local_default" as const },
-      ...(askUser ? { askUser } : {}),
+      askUser,
       ...(scope ? { scope } : {}),
       ...(record.targetTaskId ? { targetTaskId: record.targetTaskId } : {}),
       ...((kept.length || filed.length) ? { attachmentRefs: [...kept.map((image) => join(this.dir, "images", image.slice(1))), ...filed.map((file) => file.path)] } : {}),
@@ -597,6 +596,9 @@ export class FlydDesk {
       : this.answerer(record.text, history, onStep, turn);
     const settle = (): void => {
       if (!live()) return;
+      for (const [confirmId, pending] of this.confirms) {
+        if (pending.turnId === id) this.resolveConfirm(confirmId, false);
+      }
       this.inFlight.delete(id);
       this.steps.delete(id);
     };

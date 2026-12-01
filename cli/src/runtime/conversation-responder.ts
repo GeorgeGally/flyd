@@ -685,6 +685,7 @@ function createToolHandler(
   personalToolDeps: PersonalToolDependencies = {},
   articleChat = false,
   outside = false,
+  mobileSurface = false,
 ): ToolHandler {
   const canonicalRoot = (value: string): string | null => {
     try { return realpathSync(resolve(value)); } catch { return null; }
@@ -912,14 +913,19 @@ function createToolHandler(
     // Flyd decides what to keep, but a note saved after web, mail or message content was read
     // is kept as outside content: never as George's own words, and never above what he confirmed.
     const input = name === "remember" && policy.tainted ? { ...given, from_outside: true } : given;
-    const decision = decideToolCall(name, input, policy);
+    const originalDecision = decideToolCall(name, input, policy);
+    const decision = originalDecision.kind === "allow" && mobileSurface && name === "todos" && input.action !== "list" && (policy.tainted || input.action === "replace")
+      ? policy.declined?.has("local")
+        ? { kind: "deny" as const, category: "local" as const, reason: "George already declined this kind of action this turn" }
+        : { kind: "confirm" as const, category: "local" as const, reason: policy.tainted ? "change your to-dos after reading outside content" : "replace your to-do list" }
+      : originalDecision;
     let semanticAction = semanticActionForToolCall(name, input, policy);
     if (semanticAction) onAction?.(semanticAction);
     if (decision.kind === "deny") {
       return `Not approved: ${decision.reason}. Do not try another way; tell him what you would do and let him run it or approve it.`;
     }
     if (decision.kind === "confirm") {
-      const approved = askUser ? await askUser(`Flyd wants to ${decision.reason}. Allow?`) : false;
+      const approved = askUser ? await askUser(`Flyd wants to ${decision.reason}.\n\nAction: ${name}\nDetails: ${JSON.stringify(input)}\n\nAllow?`) : false;
       if (approved === "always") allowForSession(decision.category);
       if (!approved) {
         // Only George's own no holds for the turn; an unattended run has no one to ask.
@@ -1413,7 +1419,7 @@ export async function respondToConversation(
     onCodingHandoff: input.onCodingHandoff,
     background: Boolean(personalToolDeps.background),
     ...(input.sessionId ? { sessionId: input.sessionId } : {}),
-  }, input.sessionId?.match(/^job-([0-9a-f]{8})$/)?.[1], input.signal, input.onAction, personalToolDeps, Boolean(input.article), Boolean(input.outside));
+  }, input.sessionId?.match(/^job-([0-9a-f]{8})$/)?.[1], input.signal, input.onAction, personalToolDeps, Boolean(input.article), Boolean(input.outside), mobile);
   // A failed attempt may only be replayed on another provider if it changed nothing.
   let attemptMutated = false;
   const repeats = createRepeatGuard();

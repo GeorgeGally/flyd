@@ -1286,3 +1286,25 @@ describe("FlydDesk structured answers", () => {
     expect(exchange!.answer!.form).toMatchObject({ form: "diagnosis" });
   });
 });
+
+describe("conversation action confirmations", () => {
+  it("asks in a normal conversation and does not reuse an approval for the next action", async () => {
+    const desk = new FlydDesk({ dir, answer: async (_question, _history, _step, turn) => {
+      const first = await turn!.askUser!("First action?");
+      const second = await turn!.askUser!("Second action?");
+      return `${first}/${second}`;
+    } });
+    const session = "window:abcdefgh";
+    desk.ask("Do two things", [], session);
+    const first = await until(() => desk.pendingConfirm(session));
+    expect(first.prompt).toBe("First action?");
+    expect(desk.resolveConfirm(first.id, true, "window:other123")).toBe(false);
+    expect(desk.resolveConfirm(first.id, true)).toBe(true);
+    const second = await until(() => desk.pendingConfirm(session));
+    expect(second.id).not.toBe(first.id);
+    expect(desk.resolveConfirm(first.id, true)).toBe(false);
+    expect(desk.resolveConfirm(second.id, false)).toBe(true);
+    await until(() => desk.exchanges(session).find((item) => item.answer)?.answer);
+    expect(desk.exchanges(session)[0].answer?.text).toBe("true/false");
+  });
+});

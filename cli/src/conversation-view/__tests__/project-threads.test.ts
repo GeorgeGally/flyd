@@ -627,7 +627,7 @@ describe("withProjectThreads", () => {
   });
 
   it("exposes and clears the target session confirmation in reads and follows", async () => {
-    let confirmation: ConversationSnapshot["confirm"] = { id: "approval", prompt: "Continue?" };
+    let confirmation: ConversationSnapshot["confirm"] = { id: "approval", prompt: "Continue?", sessionId: "window:project-dir" };
     let publish: ((snapshot: ConversationSnapshot) => void) | undefined;
     let closed = false;
     const source = base({

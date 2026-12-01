@@ -107,7 +107,7 @@ export interface ConversationSnapshot {
   /** How full the assistant's context window is, when the source knows. */
   context?: { tokens: number; window: number };
   /** A memory save from an article chat, waiting for him to say yes. */
-  confirm?: { id: string; prompt: string };
+  confirm?: { id: string; prompt: string; sessionId: string };
 }
 
 export interface SessionSummary {
@@ -192,7 +192,7 @@ export interface ConversationSource {
   /** Every question asked from the window, to firstmate or to Flyd, for the right column. */
   exchanges?(): Exchange[];
   /** His yes or no to a memory save the article chat is holding. */
-  resolveConfirm?(id: string, allow: boolean): boolean;
+  resolveConfirm?(id: string, allow: boolean, sessionId: string): boolean;
   /**
    * Firstmate's own-chat answer to one note, when it answered in its own chat
    * rather than with a formal reply: read from the session that was live when

@@ -541,7 +541,7 @@ export function withProjectThreads(source: ConversationSource, threads: ProjectT
     commands: () => source.commands(),
     image: (sessionId, imageId) => (isThread(sessionId) ? threads.image(imageId) : source.image(sessionId, imageId)),
     ...(source.exchanges ? { exchanges: () => source.exchanges!() } : {}),
-    ...(source.resolveConfirm ? { resolveConfirm: (id: string, allow: boolean) => source.resolveConfirm!(id, allow) } : {}),
+    ...(source.resolveConfirm ? { resolveConfirm: (id: string, allow: boolean, sessionId: string) => source.resolveConfirm!(id, allow, sessionId) } : {}),
     ...(source.noteAnswer ? { noteAnswer: (id: string) => source.noteAnswer!(id) } : {}),
     projectThreads: () => threads.list(),
   };

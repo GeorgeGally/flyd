@@ -485,7 +485,7 @@ button.jv-thread { cursor: pointer; }
 .article-starters button:hover { color: var(--hot, var(--accent)); }
 .composer .article-confirm { max-width: calc(36em * 1.25); margin: 0 auto 10px; padding: 0 1.875em; }
 .composer .article-confirm[hidden] { display: none; }
-.composer .article-confirm p { margin: 0 0 8px; font: 400 15px/1.4 var(--sans); color: var(--ink2, var(--fg)); }
+.composer .article-confirm p { margin: 0 0 8px; font: 400 15px/1.4 var(--sans); color: var(--ink2, var(--fg)); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 35vh; overflow-y: auto; }
 .composer .article-confirm button { margin: 0 14px 0 0; padding: 0; border: 0; background: none; cursor: pointer; font: 500 14px/1 var(--sans); color: var(--ink, var(--fg)); }
 .history-article { display: inline-block; margin: 0 0 4px 8px; font: 400 12px/1.3 var(--sans); color: var(--mute, var(--muted)); text-decoration: none; }
 .history-article:hover { color: var(--ink, var(--fg)); }

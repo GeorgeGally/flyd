@@ -2627,14 +2627,14 @@ describe("what Flyd shows of its staff, at a glance", () => {
       return json({ ok: true, sessions: SESSIONS });
     });
     const stream = open("window:article-0123456789abcdef", []);
-    stream.emit("update", { order: [], messages: [], working: true, confirm: { id: "ask-1", prompt: "Flyd wants to save to memory: \"weights\" (from an article; confirm before saving). Allow?" } });
+    stream.emit("update", { order: [], messages: [], working: true, confirm: { id: "ask-1", sessionId: "window:article-0123456789abcdef", prompt: "Flyd wants to save to memory: \"weights\" (from an article; confirm before saving). Allow?" } });
     await settle();
     const bar = document.getElementById("article-confirm")!;
     expect(bar.hidden).toBe(false);
     expect(bar.textContent).toContain("from an article");
     document.getElementById("article-confirm-no")!.click();
     await settle();
-    expect(posted).toEqual([{ id: "ask-1", allow: false }]);
+    expect(posted).toEqual([{ id: "ask-1", allow: false, sessionId: "window:article-0123456789abcdef" }]);
     expect(bar.hidden).toBe(true);
   });
 
@@ -3751,7 +3751,7 @@ describe("the front page", () => {
     vi.mocked(fetch).mockImplementation(async (url: string | URL | Request) => json(url === "/api/article-chat" ? { session: "window:article-0123456789abcdef" } : { id: "sent" }));
     await type("Remember this");
     const article = FakeEventSource.instances.at(-1)!;
-    article.emit("update", { order: [], messages: [], working: true, confirm: { id: "confirm-news", prompt: "Remember this?" } });
+    article.emit("update", { order: [], messages: [], working: true, confirm: { id: "confirm-news", sessionId: "window:article-0123456789abcdef", prompt: "Remember this?" } });
     const bar = document.getElementById("article-confirm")!;
     expect(bar.hidden).toBe(false);
     stream.emit("update", { order: ["u1"], messages: [], working: false });
@@ -3764,7 +3764,7 @@ describe("the front page", () => {
     document.getElementById("article-confirm-yes")!.click();
     await settle();
     const call = vi.mocked(fetch).mock.calls.find(([url]) => url === "/api/article-confirm")!;
-    expect(JSON.parse(String(call[1]!.body))).toEqual({ id: "confirm-news", allow: true });
+    expect(JSON.parse(String(call[1]!.body))).toEqual({ id: "confirm-news", allow: true, sessionId: "window:article-0123456789abcdef" });
   });
 
   it("shows and sends quote and statistic content to article chat", async () => {

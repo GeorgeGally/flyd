@@ -86,9 +86,10 @@ export const COMPOSER_SCRIPT = `
   function paintConfirm(confirm) {
     var box = document.getElementById("article-confirm");
     if (!box) return;
-    if (!confirm || !confirm.id) { box.hidden = true; delete box.dataset.id; return; }
+    if (!confirm || !confirm.id) { box.hidden = true; delete box.dataset.id; delete box.dataset.sessionId; return; }
     box.hidden = false;
     box.dataset.id = confirm.id;
+    box.dataset.sessionId = confirm.sessionId;
     var q = document.getElementById("article-confirm-q");
     if (q.textContent !== (confirm.prompt || "")) q.textContent = confirm.prompt || "";
   }
@@ -97,7 +98,7 @@ export const COMPOSER_SCRIPT = `
     var id = box && box.dataset.id;
     if (!id) return;
     box.hidden = true;
-    tokenFetch("/api/article-confirm", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: id, allow: allow }) }, true).catch(function () { if (box.dataset.id === id) box.hidden = false; });
+    tokenFetch("/api/article-confirm", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: id, allow: allow, sessionId: box.dataset.sessionId }) }, true).catch(function () { if (box.dataset.id === id) box.hidden = false; });
   }
   var confirmYes = document.getElementById("article-confirm-yes");
   var confirmNo = document.getElementById("article-confirm-no");

@@ -1,5 +1,5 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import { timingSafeEqual } from "node:crypto";
+import { randomBytes, timingSafeEqual } from "node:crypto";
 import { COOKIE, MobileAuth, type Session } from "./auth.js";
 import { MobileRequests } from "./requests.js";
 import { renderMarkdown } from "../conversation-view/markdown.js";
@@ -11,7 +11,7 @@ export interface MobileServerOptions {
   origin: string;
   auth: MobileAuth;
   requests: MobileRequests;
-  answer(text: string, history: Array<{ role: "user" | "assistant"; content: string }>, requestId: string): Promise<string>;
+  answer(text: string, history: Array<{ role: "user" | "assistant"; content: string }>, requestId: string, askUser: (prompt: string) => Promise<boolean>): Promise<string>;
   transcribe?(pcm: Buffer): Promise<string>;
   mail?(action: string, input: Record<string, unknown>): Promise<unknown>;
   whatsapp?(name: string, input: Record<string, unknown>): Promise<unknown>;
@@ -54,6 +54,8 @@ export class MobileServer {
   private recording = false;
   private peopleBusy = false;
   private mailBusy = false;
+  private readonly confirmations = new Map<string, { session: string; requestId: string; prompt: string; resolve: (allow: boolean) => void; timer: ReturnType<typeof setTimeout> }>();
+  private closing = false;
   private loginWindow = { start: Date.now(), count: 0 };
   constructor(private readonly options: MobileServerOptions) {
     this.origin = new URL(options.origin);
@@ -77,6 +79,8 @@ export class MobileServer {
     return (server.address() as { port: number }).port;
   }
   async close(): Promise<void> {
+    this.closing = true;
+    for (const id of this.confirmations.keys()) this.resolveConfirm(id, false);
     const server = this.server;
     if (server) { server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); }
     // Accepted work survives browser disconnects; service shutdown waits for receipts.
@@ -85,6 +89,23 @@ export class MobileServer {
   }
   private news(): MobileNews | null {
     try { return this.options.news?.() ?? null; } catch { return null; }
+  }
+  private resolveConfirm(id: string, allow: boolean, session?: string): boolean {
+    const pending = this.confirmations.get(id);
+    if (!pending || (session !== undefined && session !== pending.session)) return false;
+    clearTimeout(pending.timer);
+    this.confirmations.delete(id);
+    pending.resolve(allow);
+    return true;
+  }
+  private askUser(session: string, requestId: string, prompt: string): Promise<boolean> {
+    if (this.closing) return Promise.resolve(false);
+    return new Promise(resolve => {
+      const id = randomBytes(24).toString("hex");
+      const timer = setTimeout(() => this.resolveConfirm(id, false), 3 * 60_000);
+      timer.unref?.();
+      this.confirmations.set(id, { session, requestId, prompt, resolve, timer });
+    });
   }
   private validOrigin(req: IncomingMessage): boolean { return req.headers.origin === this.origin.origin; }
   private csrf(req: IncomingMessage, session: Session): void {
@@ -141,11 +162,19 @@ export class MobileServer {
     if (req.method === "GET" && path === "/api/state") {
       json(res, 200, { csrf: session.csrf, accountsEnabled: !!this.options.whatsapp, mac: "not_connected", voice: !!this.options.transcribe,
         news: this.news(),
+        confirm: [...this.confirmations.entries()].filter(([, item]) => item.session === session.digest).map(([id, item]) => ({ id, requestId: item.requestId, prompt: item.prompt }))[0],
         requests: this.options.requests.list().slice(-40).map(row => ({ ...row, html: row.answer ? renderMarkdown(row.answer) : undefined })) }); return;
     }
     if (req.method === "POST" && path === "/auth/logout") {
+      for (const [id, pending] of this.confirmations) if (pending.session === session.digest) this.resolveConfirm(id, false);
       this.options.auth.revoke(session);
       res.setHeader("Set-Cookie", `${COOKIE}=; Secure; HttpOnly; SameSite=Strict; Path=/; Max-Age=0`); json(res, 200, { ok: true }); return;
+    }
+    if (req.method === "POST" && path === "/api/confirm") {
+      const value = await parse(req);
+      if (typeof value.id !== "string" || typeof value.allow !== "boolean") throw new HttpError(400, "Invalid confirmation");
+      if (!this.resolveConfirm(value.id, value.allow, session.digest)) throw new HttpError(404, "Nothing is waiting for that");
+      json(res, 200, { ok: true }); return;
     }
     if (req.method === "POST" && path === "/api/send") {
       const value = await parse(req);
@@ -161,7 +190,7 @@ export class MobileServer {
           this.options.requests.settle(id, "running");
           const history = this.options.requests.list().filter(item => item.status === "succeeded" && item.id !== id).slice(-12)
             .flatMap(item => [{ role: "user" as const, content: item.text }, { role: "assistant" as const, content: item.answer ?? "" }]);
-          try { this.options.requests.settle(id, "succeeded", await this.options.answer(text, history, id)); }
+          try { this.options.requests.settle(id, "succeeded", await this.options.answer(text, history, id, prompt => this.options.auth.session(req.headers.cookie)?.digest === session.digest ? this.askUser(session.digest, id, prompt) : Promise.resolve(false))); }
           catch { this.options.requests.settle(id, "unknown", "I couldn't confirm the result. Check any account changes before trying again; I haven't retried this request."); }
         }).catch(() => { /* Persistence failed: restart recovery marks it unknown. Never dispatch it again. */ })
           .finally(() => this.queued.delete(id));

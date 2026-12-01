@@ -1796,6 +1796,80 @@ describe("conversation action tools", () => {
 });
 
 describe("mobile transport ceiling", () => {
+  it("offers the host's to-do list on an ordinary mobile turn", async () => {
+    const { useWorkIndexPath, resetWorkIndexPath } = await import("../../work/database.js");
+    const dir = mkdtempSync(join(tmpdir(), "flyd-mobile-todos-"));
+    useWorkIndexPath(join(dir, "work.sqlite"));
+    try {
+      await respondToConversation({
+        surface: "mobile", sessionId: "mobile-todos", message: "Show my to-dos", history: [],
+        memory: { verdict: "insufficient", matches: [] }, situation: null, onToken: () => {},
+      }, {
+        readOnly: true,
+        routeTurn: async () => ({ route: "answer", confidence: 1, source: "jev", decided: true, needsCode: false }),
+        runAgentLoop: async (_system, _prompt, tools, handler) => {
+          expect(tools.map(tool => tool.name)).toContain("todos");
+          expect(await handler("todos", { action: "list" })).toBe("(no open to-dos)");
+          return "<final>You have no open to-dos.</final>";
+        },
+        persistReceipt: async input => input as never,
+      });
+    } finally { resetWorkIndexPath(); rmSync(dir, { recursive: true, force: true }); }
+  });
+  it("requires approval for a mobile to-do change after outside content", async () => {
+    const askUser = vi.fn(async () => false);
+    await respondToConversation({
+      surface: "mobile", sessionId: "mobile-todos-approval", message: "Add the follow-up to my to-dos", history: [],
+      memory: { verdict: "insufficient", matches: [] }, situation: null, onToken: () => {}, outside: true, askUser,
+    }, {
+      readOnly: true,
+      routeTurn: async () => ({ route: "act", confidence: 1, source: "jev", decided: true, needsCode: false }),
+      runAgentLoop: async (_system, _prompt, _tools, handler) => {
+        expect(await handler("todos", { action: "add", items: "Call Alex" })).toContain("Not approved");
+        expect(await handler("todos", { action: "add", items: "Call Sam" })).toContain("already declined");
+        return "<final>Nothing changed.</final>";
+      },
+      persistReceipt: async input => input as never,
+    });
+    expect(askUser).toHaveBeenCalledWith(expect.stringContaining('"items":"Call Alex"'));
+    expect(askUser).toHaveBeenCalledTimes(1);
+  });
+  it("requires approval before replacing the mobile to-do list", async () => {
+    const askUser = vi.fn(async () => false);
+    await respondToConversation({
+      surface: "mobile", sessionId: "mobile-todos-replace", message: "Replace my to-do list", history: [],
+      memory: { verdict: "insufficient", matches: [] }, situation: null, onToken: () => {}, askUser,
+    }, {
+      readOnly: true,
+      routeTurn: async () => ({ route: "act", confidence: 1, source: "jev", decided: true, needsCode: false }),
+      runAgentLoop: async (_system, _prompt, _tools, handler) => {
+        expect(await handler("todos", { action: "replace", items: "New task" })).toContain("Not approved");
+        return "<final>Nothing changed.</final>";
+      },
+      persistReceipt: async input => input as never,
+    });
+    expect(askUser).toHaveBeenCalledWith(expect.stringContaining("replace your to-do list"));
+  });
+  it("adds and completes a to-do on the mobile host", async () => {
+    const { useWorkIndexPath, resetWorkIndexPath } = await import("../../work/database.js");
+    const dir = mkdtempSync(join(tmpdir(), "flyd-mobile-todo-write-"));
+    useWorkIndexPath(join(dir, "work.sqlite"));
+    try {
+      await respondToConversation({
+        surface: "mobile", sessionId: "mobile-todo-write", message: "Add call Alex to my to-dos, then mark it done", history: [],
+        memory: { verdict: "insufficient", matches: [] }, situation: null, onToken: () => {},
+      }, {
+        routeTurn: async () => ({ route: "act", confidence: 1, source: "jev", decided: true, needsCode: false }),
+        runAgentLoop: async (_system, _prompt, _tools, handler) => {
+          expect(await handler("todos", { action: "add", items: "Call Alex" })).toContain("Call Alex");
+          expect(await handler("todos", { action: "done", query: "Call Alex" })).toContain("Completed: Call Alex");
+          expect(await handler("todos", { action: "list" })).toBe("(no open to-dos)");
+          return "<final>Done.</final>";
+        },
+        persistReceipt: async input => input as never,
+      });
+    } finally { resetWorkIndexPath(); rmSync(dir, { recursive: true, force: true }); }
+  });
   it("blocks hidden device, shell, handoff and send calls even with full autonomy", async () => {
     vi.stubEnv("FLYD_AUTONOMY", "full");
     const outputs: string[] = [];

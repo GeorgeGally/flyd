@@ -222,3 +222,29 @@ describe("today's news on the phone", () => {
     expect((await request("/api/news/feedback", { n: 1, url: "https://hackaday.test/doom", verdict: "more" })).status).toBe(503);
   });
 });
+
+describe("mobile action confirmations", () => {
+  it("declines a pending action when the originating session signs out", async () => {
+    await start({ answer: async (_text, _history, _id, askUser) => (await askUser("Allow?")) ? "Done" : "Declined" });
+    await request("/api/send", { id: "logout-confirm-123456", text: "Do it" });
+    await vi.waitFor(async () => expect((await (await request("/api/state")).json()).confirm).toBeTruthy());
+    expect((await request("/auth/logout", {})).status).toBe(200);
+    await vi.waitFor(() => expect(rows.get("logout-confirm-123456")?.answer).toBe("Declined"));
+  });
+  it("binds one approval to its originating session and cannot reuse it", async () => {
+    const answer = vi.fn(async (_text, _history, _id, askUser) => (await askUser("Allow this exact action?")) ? "Done" : "Declined");
+    await start({ answer });
+    await request("/api/send", { id: "mobile-confirm-123456", text: "Do it" });
+    let pending: { id: string; prompt: string } | undefined;
+    await vi.waitFor(async () => {
+      pending = (await (await request("/api/state")).json()).confirm;
+      expect(pending?.prompt).toBe("Allow this exact action?");
+    });
+    const other = auth.login(auth.pair())!;
+    const otherHeaders = { Cookie: `${COOKIE}=${other.token}`, "x-flyd-view-token": other.session.csrf };
+    expect((await request("/api/confirm", { id: pending!.id, allow: true }, otherHeaders)).status).toBe(404);
+    expect((await request("/api/confirm", { id: pending!.id, allow: true })).status).toBe(200);
+    expect((await request("/api/confirm", { id: pending!.id, allow: true })).status).toBe(404);
+    await vi.waitFor(() => expect(rows.get("mobile-confirm-123456")?.answer).toBe("Done"));
+  });
+});

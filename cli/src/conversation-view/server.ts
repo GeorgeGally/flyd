@@ -1768,18 +1768,18 @@ export class ConversationViewServer {
   /** His yes or no to remembering something from an article chat. */
   private async articleConfirm(req: IncomingMessage, res: ServerResponse): Promise<void> {
     if (!this.viewPost(req)) { sendJson(res, 403, { error: "forbidden" }); return; }
-    let payload: { id?: unknown; allow?: unknown };
+    let payload: { id?: unknown; allow?: unknown; sessionId?: unknown };
     try {
       payload = JSON.parse(await readBody(req, 4 * 1024)) as typeof payload;
     } catch {
       sendJson(res, 400, { error: "invalid body" });
       return;
     }
-    if (typeof payload.id !== "string" || payload.id.length > 80 || typeof payload.allow !== "boolean") {
-      sendJson(res, 400, { error: "expected { id, allow }" });
+    if (typeof payload.id !== "string" || payload.id.length > 80 || typeof payload.allow !== "boolean" || typeof payload.sessionId !== "string" || payload.sessionId.length > 160) {
+      sendJson(res, 400, { error: "expected { id, allow, sessionId }" });
       return;
     }
-    if (!this.source.resolveConfirm?.(payload.id, payload.allow)) {
+    if (!this.source.resolveConfirm?.(payload.id, payload.allow, payload.sessionId)) {
       sendJson(res, 404, { error: "nothing is waiting for that" });
       return;
     }
