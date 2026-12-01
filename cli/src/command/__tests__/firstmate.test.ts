@@ -199,7 +199,10 @@ describe("FirstMate domain transport", () => {
       replies: [],
       reply_cursor: "000000000001",
     }), stderr: "" });
-    const changed = await syncFirstmateDomainRuns({ transport: new FirstmateDomainTransport({ script: "/fake/fm-inbox.sh", exec }) });
+    const changed = await syncFirstmateDomainRuns({
+      transport: new FirstmateDomainTransport({ script: "/fake/fm-inbox.sh", exec }),
+      now: () => new Date("2026-10-09T01:01:00.000Z"),
+    });
 
     expect(changed[0]!.status).toBe("needs_decision");
     expect(changed[0]!.result?.brief).toContain("architecture choice");
@@ -635,6 +638,23 @@ describe("FirstMate domain transport", () => {
     expect(sent.some((message) => message.includes("is blocked"))).toBe(true);
     expect(sent.some((message) => message.includes("footer link"))).toBe(false);
     expect(listDomainRuns().find((run) => run.id === "domain-done")?.notified).toBe(true);
+  });
+
+  it("settles a stale needs-decision reply quietly", async () => {
+    saveDomainRun(queuedRun());
+    const body = JSON.stringify({ status: "needs_decision", brief: "Should I merge this?" });
+    const exec: FirstmateExec = async () => ({ stdout: JSON.stringify({
+      pending: [],
+      handled: [{ id: "note-1", request_id: "domain-test-1", acknowledged: true, reply: { id: "note-1", at: "2026-10-13T00:00:00.000Z", body, cursor: "1" } }],
+    }), stderr: "" });
+    const notified: string[] = [];
+    const [settled] = await syncFirstmateDomainRuns({
+      transport: new FirstmateDomainTransport({ script: "/fake/fm-inbox.sh", exec }),
+      now: () => new Date("2026-10-17T00:00:00.000Z"),
+      onChanged: (run) => notifyRun(run, async (_title, message) => { notified.push(message); }),
+    });
+    expect(settled).toMatchObject({ status: "cancelled", notified: true, report: { state: "quiet", status: "cancelled" } });
+    expect(notified).toEqual([]);
   });
 
   it.each([

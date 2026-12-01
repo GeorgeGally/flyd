@@ -5,8 +5,9 @@ import { dirname, join } from "node:path";
 import { reachesGeorge, type GeorgeKind } from "../lib/reaches-george.js";
 import { FirstmateDomainTransport, type FirstmateExec, type FirstmateReceipts } from "./firstmate.js";
 import { sendRunMessage } from "./messages.js";
-import { commandDir, listDomainRuns } from "./store.js";
-import { isSettled } from "./run-state.js";
+import { commandDir, listDomainRuns, mutateDomainRun } from "./store.js";
+import { isSettled, staleRequest } from "./run-state.js";
+import { quietReport } from "./report.js";
 import type { DomainRun } from "./types.js";
 
 // Flyd watches its coding staff (FirstMate) from Core, read-only: the staff's
@@ -55,6 +56,7 @@ export interface StaffHandoff {
   status: DomainRun["status"];
   /** When Flyd last heard anything new on it, ISO. */
   lastHeard: string;
+  stale?: boolean;
 }
 
 export interface StaffSnapshot {
@@ -220,7 +222,7 @@ export function assessStaff(snapshot: StaffSnapshot, unreachableSince: string | 
   const concerns: StaffConcern[] = [];
   for (const handoff of snapshot.handoffs) {
     const quiet = now - Date.parse(handoff.lastHeard);
-    if (!OPEN_HANDOFF.has(handoff.status) || !(quiet > STALE_HANDOFF_MS)) continue;
+    if (!OPEN_HANDOFF.has(handoff.status) || handoff.stale || !(quiet > STALE_HANDOFF_MS)) continue;
     concerns.push({
       key: `handoff:${handoff.id}:${handoff.lastHeard}`,
       kind: "handoff_stale",
@@ -406,7 +408,7 @@ export class StaffMonitor {
     const handoffs = runs.map((run): StaffHandoff => {
       const heard = state.heard[run.id];
       const lastHeard = heard && heard.progress === progressOf(run) ? heard.since : run.updatedAt;
-      return { id: run.id, outcome: run.request.intendedOutcome, status: run.status, lastHeard };
+      return { id: run.id, outcome: run.request.intendedOutcome, status: run.status, lastHeard, ...(staleRequest(run, at) ? { stale: true } : {}) };
     });
     const session = readiness.lock === "held" && readiness.pid ? sessionOfPid(readiness.pid, this.options.sessionsDir) : undefined;
     return { at, available: true, readiness, ...(session ? { session } : {}), workers, waitingOnHim, queued: Number.isFinite(queued) ? queued : 0, handoffs };
@@ -418,8 +420,15 @@ export class StaffMonitor {
     this.running = true;
     try {
       const state = this.loadState();
-      const snapshot = await this.read(state);
       const now = this.now();
+      const at = new Date(now).toISOString();
+      for (const run of listDomainRuns(this.dir())) {
+        if (run.transport.kind !== "firstmate" || run.request.source === "flyd" || run.status === "completed" || run.status === "cancelled" || !staleRequest(run, at)) continue;
+        mutateDomainRun(run.id, (current) => current && current.status !== "completed" && current.status !== "cancelled" && staleRequest(current, at)
+          ? { ...current, status: "cancelled", updatedAt: at, closedBy: { by: "firstmate", reason: "the request is stale", evidenceRefs: ["stale-request"], at }, report: quietReport("cancelled", at) }
+          : null, this.dir());
+      }
+      const snapshot = await this.read(state);
       const runs = new Map(listDomainRuns(this.dir()).map((run) => [run.id, run]));
       state.heard = Object.fromEntries(snapshot.handoffs.flatMap((handoff) => {
         const run = runs.get(handoff.id);

@@ -158,6 +158,25 @@ describe("Flyd's watch on its coding staff", () => {
     expect(told).toEqual([]);
   });
 
+  it("quietly cancels a stale request instead of chasing or notifying", async () => {
+    saveDomainRun(run(), dir);
+    const now = T0 + 4 * 24 * 60 * 60_000;
+    const told: string[] = [];
+    let nudges = 0;
+    const view = await monitor(() => now, {
+      notify: async (_title, message) => { told.push(message); },
+      sendRun: async () => { nudges++; return { delivered: true }; },
+    }).tick();
+    expect(nudges).toBe(0);
+    expect(told).toEqual([]);
+    expect(view!.concerns.filter((concern) => concern.runId)).toEqual([]);
+    expect(readDomainRun("domain-quiet", dir)).toMatchObject({
+      status: "cancelled",
+      closedBy: { by: "firstmate", reason: "the request is stale" },
+      report: { state: "quiet", status: "cancelled" },
+    });
+  });
+
   it("asks again for real every six hours: each re-chase reaches the inbox as its own note", async () => {
     const before = process.env.FLYD_COMMAND_DIR;
     process.env.FLYD_COMMAND_DIR = dir;
@@ -216,7 +235,7 @@ describe("Flyd's watch on its coding staff", () => {
     expect(told).toEqual([]);
   });
 
-  it("chases a stall that is already days old when Flyd first sees it, and tells George nothing", async () => {
+  it("quietly settles a request that is already stale when Flyd first sees it", async () => {
     saveDomainRun(run(), dir);
     const now = T0 + 10 * 24 * 60 * 60_000;
     const told: Array<{ message: string; kind?: string }> = [];
@@ -225,8 +244,9 @@ describe("Flyd's watch on its coding staff", () => {
     const watch = monitor(() => now, { notify: async (_title, message, kind?: string) => { told.push({ message, kind }); }, sendRun });
 
     await watch.tick();
-    expect(nudges).toBe(1);
+    expect(nudges).toBe(0);
     expect(told).toEqual([]);
+    expect(readDomainRun("domain-quiet", dir)?.status).toBe("cancelled");
   });
 
   it("forgets a stall once the staff answers", async () => {

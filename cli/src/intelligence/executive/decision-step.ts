@@ -55,6 +55,7 @@ export interface ExecutiveDecisionInput {
   sourceFailed?: boolean;
   /** George asked for this outcome himself, so its verified result is his news. */
   requested?: boolean;
+  staleRequest?: boolean;
   /** His recorded preferences, read once per decision; with a standing-rules grant, the calls they settle are answered for him. */
   standing?: string;
   /** He took back an answer Flyd gave for him on this task: its calls are his until he answers. */
@@ -242,6 +243,7 @@ function decide(input: ExecutiveDecisionInput, now = new Date()): ExecutiveDecis
     notify: false,
     createdAt: now.toISOString(),
   };
+  if (input.staleRequest) return { ...decision, reason: "stale request stays quiet" };
 
   // Finished work is always told, in one line: checked when Flyd could read the outcome, honestly unchecked when not.
   if (input.finished && proposal.kind !== "question") {
