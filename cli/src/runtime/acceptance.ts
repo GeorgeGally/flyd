@@ -101,19 +101,27 @@ const LOCATION_TASK = /\b(?:find|locat(?:e|ed|ing|ion)|where)\b.{0,80}?\b(?:file
 const FOUND = /\b(?:found|located)\b/gi;
 const NEGATED_BEFORE = /(?:\b(?:not|never|no)\b|n't)(?:\s+\w+){0,2}\s+$/i;
 const NEGATED_AFTER = /^\W*(?:nothing|none|no|zero|0)\b/i;
-const NEGATED = /\b(?:not|no|nothing|none|never|zero|0|missing|absent)\b|n't\b/i;
+const NO_RESULT = /\b(?:no (?:results?|match(?:es)?|hits?|copies|files?)|nothing|none|missing|absent|does(?:n't| not) exist|(?:couldn't|could not|can't|cannot|didn't|did not) (?:find|locate))\b/i;
 const SEARCHED = /\b(?:search(?:ed|ing)?|looked|checked|grep(?:ped)?|ran)\b/i;
+const CITED = /https?:\/\/\S+|`[^`\n]*`|\S*\/\S*|\S*\w\.\w\S*/g;
 
-function affirmsFind(part: string): boolean {
-  return [...part.matchAll(FOUND)].some((match) =>
-    !NEGATED_BEFORE.test(part.slice(0, match.index)) && !NEGATED_AFTER.test(part.slice(match.index! + match[0].length)));
+/** The words around the citations: paths, URLs and quoted commands say where, never what happened. */
+function prose(text: string): string {
+  return text.replace(CITED, " ");
+}
+
+function findOutcomes(text: string): boolean[] {
+  return [...text.matchAll(FOUND)].map((match) =>
+    !NEGATED_BEFORE.test(text.slice(0, match.index)) && !NEGATED_AFTER.test(text.slice(match.index! + match[0].length)));
 }
 
 /** An artefact-location point is backed by a plainly affirmative find at a location, or by the searches that came up empty. */
 function supportsLocation(clause: string, evidence: string): boolean {
   if (!LOCATION_TASK.test(clause)) return true;
-  const found = evidence.split(/[;,]|\.\s/).some((part) => affirmsFind(part) && LOCATION.some((pattern) => pattern.test(part)));
-  return found || (NEGATED.test(evidence) && SEARCHED.test(evidence) && citesEvidence(evidence));
+  const found = evidence.split(/;|\.\s/).some((part) => findOutcomes(prose(part)).includes(true) && LOCATION.some((pattern) => pattern.test(part)));
+  const words = prose(evidence);
+  const empty = findOutcomes(words).includes(false) || NO_RESULT.test(words);
+  return found || (empty && SEARCHED.test(words) && citesEvidence(evidence));
 }
 
 const STOP_WORDS = new Set("about after also been before both does done each every from have into just made make must only over report should some such than that their them then there they this were what when which will with your".split(" "));
