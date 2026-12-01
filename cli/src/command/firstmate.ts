@@ -6,7 +6,7 @@ import { firstmateHome, firstmateInboxScript } from "../lib/firstmate-home.js";
 import { FLYD_DIR } from "../lib/config.js";
 import { defaultProseJudge, parseDomainResult, proseOutcomeByWords, type ProseJudge, type ProseOutcome } from "./result.js";
 import { commitDomainRun, listDomainRuns, mutateDomainRun, readDomainRun } from "./store.js";
-import { cameBack, isSettled } from "./run-state.js";
+import { cameBack, staleRequest, isSettled } from "./run-state.js";
 import { dueReport, quietReport } from "./report.js";
 import type { DomainMessage, DomainRequest, DomainRun, DomainRunStatus } from "./types.js";
 import { decisionsLines } from "./types.js";
@@ -575,13 +575,22 @@ export async function syncFirstmateDomainRuns(options: {
         };
       }
     }
-    // Work FirstMate has since closed or seen overtaken is called off quietly: housekeeping, never news for George.
+    // Work FirstMate has since seen overtaken, or closed on a request he has not spoken to for days, is housekeeping:
+    // settled quietly, never news for George. A recent request it closed as finished is told like any finished work.
     const closedBy = own.map((item) => item.follow_up)
       .find((item) => (item?.kind === "closed" || item?.kind === "overtaken") && (!item.cursor || !next.transport.replyCursor || cursorOrder(item.cursor) > cursorOrder(next.transport.replyCursor)));
     if (closedBy) {
       const settledAt = closedBy.at ?? (options.now ?? (() => new Date()))().toISOString();
-      const { statusAskedAt: _asked, ...rest } = next;
-      next = { ...rest, status: "cancelled", notified: true, updatedAt: settledAt, report: quietReport("cancelled", settledAt), transport: { ...next.transport, ...(closedBy.cursor ? { replyCursor: closedBy.cursor } : {}) } };
+      const { statusAskedAt: _asked, notified: _notified, failure: _failure, ...rest } = next;
+      const transport = { ...next.transport, ...(closedBy.cursor ? { replyCursor: closedBy.cursor } : {}) };
+      const quiet = closedBy.kind === "overtaken" || staleRequest(next, settledAt);
+      const parsed = quiet || next.status === "completed" ? undefined : parseDomainResult(closedBy.body ?? "");
+      const finished = parsed ? (parsed.status ?? (parsed.result.format === "raw" ? await proseOutcome(closedBy.body ?? "", next, judge) : "completed")) === "completed" : false;
+      next = next.status === "completed"
+        ? { ...next, transport, ...(quiet ? { notified: true, report: quietReport("completed", settledAt) } : {}) }
+        : finished && parsed
+          ? { ...rest, status: "completed", result: parsed.result, updatedAt: settledAt, report: dueReport("completed", settledAt), transport }
+          : { ...rest, status: "cancelled", notified: true, updatedAt: settledAt, report: quietReport("cancelled", settledAt), transport };
       statusUnclear = false;
     }
     // A note still queued says why while FirstMate is not running, and stops saying it once FirstMate is.

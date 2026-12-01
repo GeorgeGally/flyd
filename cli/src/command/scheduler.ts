@@ -9,7 +9,7 @@ import { gateNotice, noticeKind, type GatedNotice } from "./notice.js";
 import { judgeOperationalQuestion } from "./cos/operational-judgment.js";
 import type { GeorgeKind } from "../lib/reaches-george.js";
 import { listDomainRuns, mutateDomainRun, readDomainRun, updateDomainRun } from "./store.js";
-import { cameBack, isOpen } from "./run-state.js";
+import { cameBack, isOpen, staleRequest } from "./run-state.js";
 import type { DomainRun } from "./types.js";
 import { readObjective } from "./cos/objectives.js";
 import { followsRun } from "./cos/plan.js";
@@ -247,8 +247,6 @@ export async function notifyRun(
 
 /** A failure older than this is not rung: he was not told when it happened, and a day late it is old news. */
 const STALE_FAILURE_MS = 24 * 60 * 60_000;
-/** How long a request stays his recent work: finished work on one older than this is never rung. */
-const STALE_REQUEST_MS = 3 * 24 * 60 * 60_000;
 
 /** A design lab or build that stopped. Its runner already retried what a retry could fix, so it goes to George, not back to the team. */
 function designFailure(run: DomainRun): boolean {
@@ -331,7 +329,7 @@ export async function tellRun(
   // Settled once George was told, or quietly when nothing is left for him or Flyd; otherwise Flyd holds it in view.
   const gated = noticeForDecision(run, decision);
   // Finished work on a request he last spoke to days before it finished is old news: recorded, never rung, and not held in view.
-  const stale = run.status === "completed" && decision.delivery !== undefined && Date.parse(run.report?.since ?? run.updatedAt) - Math.max(Date.parse(run.createdAt), ...(run.messages ?? []).filter((message) => message.from !== "flyd").map((message) => Date.parse(message.at))) > STALE_REQUEST_MS;
+  const stale = run.status === "completed" && decision.delivery !== undefined && staleRequest(run, run.report?.since ?? run.updatedAt);
   let notice = stale ? null : gated.text;
   // An implementation call is Flyd's: the Chief of Staff makes it and tells the boss. One it will not take, or could
   // not deliver, is brought to George, screened like any notice, never left quiet.

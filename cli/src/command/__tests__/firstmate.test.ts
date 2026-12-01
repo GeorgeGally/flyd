@@ -224,25 +224,44 @@ describe("FirstMate domain transport", () => {
     expect(changed!.result?.brief).toContain("drop it");
   });
 
-  it("calls off quietly a run FirstMate followed up as closed or overtaken, never telling George", async () => {
-    for (const kind of ["overtaken", "closed"]) {
-      saveDomainRun(queuedRun());
-      const exec: FirstmateExec = async () => ({ stdout: JSON.stringify({
-        pending: [],
-        handled: [{
-          id: "note-1", request_id: "domain-test-1", acknowledged: true,
-          reply: { id: "note-1", at: "2026-10-09T01:00:00Z", body: JSON.stringify({ status: "needs_decision", brief: "Keep the lab on main, or drop it?" }), cursor: "000000000001" },
-          follow_up: { id: "note-1", at: "2026-10-09T02:00:00Z", body: "the site went live; nothing to pick", cursor: "000000000002", kind },
-        }],
-      }), stderr: "" });
-      const sent: string[] = [];
-      const [changed] = await syncFirstmateDomainRuns({
-        transport: new FirstmateDomainTransport({ script: "/fake/fm-inbox.sh", exec }),
-        onChanged: (run) => notifyWithTestDecision(run, async (_title, message) => { sent.push(message); }),
-      });
-      expect(changed, kind).toMatchObject({ status: "cancelled", notified: true, report: { state: "quiet" }, transport: { replyCursor: "000000000002" } });
-      expect(sent, kind).toEqual([]);
+  const followedUp = (kind: string, at: string, body: string): FirstmateExec => async () => ({ stdout: JSON.stringify({
+    pending: [],
+    handled: [{
+      id: "note-1", request_id: "domain-test-1", acknowledged: true,
+      reply: { id: "note-1", at: "2026-10-09T01:00:00Z", body: JSON.stringify({ status: "needs_decision", brief: "Keep the lab on main, or drop it?" }), cursor: "000000000001" },
+      follow_up: { id: "note-1", at, body, cursor: "000000000002", kind },
+    }],
+  }), stderr: "" });
+
+  async function syncFollowUp(exec: FirstmateExec): Promise<{ changed: DomainRun | undefined; sent: string[] }> {
+    saveDomainRun(queuedRun());
+    const sent: string[] = [];
+    const [changed] = await syncFirstmateDomainRuns({
+      transport: new FirstmateDomainTransport({ script: "/fake/fm-inbox.sh", exec }),
+      judge: async () => "unclear",
+      onChanged: (run) => notifyWithTestDecision(run, async (_title, message) => { sent.push(message); }),
+    });
+    return { changed, sent };
+  }
+
+  it("calls off quietly a run FirstMate saw overtaken, or closed days after he last spoke to it, never telling George", async () => {
+    const finished = JSON.stringify({ status: "completed", brief: "The footer link now points to the contact page." });
+    for (const [kind, at, body] of [
+      ["overtaken", "2026-10-09T02:00:00Z", "the site went live; nothing to pick"],
+      ["overtaken", "2026-10-09T02:00:00Z", finished],
+      ["closed", "2026-10-20T02:00:00Z", finished],
+      ["closed", "2026-10-09T02:00:00Z", "the site went live; nothing to pick"],
+    ] as const) {
+      const { changed, sent } = await syncFollowUp(followedUp(kind, at, body));
+      expect(changed, `${kind} ${at}`).toMatchObject({ status: "cancelled", notified: true, report: { state: "quiet" }, transport: { replyCursor: "000000000002" } });
+      expect(sent, `${kind} ${at}`).toEqual([]);
     }
+  });
+
+  it("tells George a recent request FirstMate closed as finished, as finished work", async () => {
+    const { changed, sent } = await syncFollowUp(followedUp("closed", "2026-10-09T02:00:00Z", JSON.stringify({ status: "completed", brief: "The footer link now points to the contact page." })));
+    expect(changed).toMatchObject({ status: "completed", transport: { replyCursor: "000000000002" } });
+    expect(sent).toEqual(["The footer link now points to the contact page."]);
   });
 
   it("never destroys detail when FirstMate replies with prose", async () => {

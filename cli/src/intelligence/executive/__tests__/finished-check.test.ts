@@ -64,7 +64,8 @@ describe("finished work, checked by Flyd", () => {
     const request = "the footer link is broken";
     const said = async (detail: string) => (await checkFinished({ label: "Fix the footer", detail, request }, readers(null))).line;
     expect(await said("The footer link now points to the contact page.\nTests pass.")).toBe("The footer link now points to the contact page.");
-    for (const detail of ["Here's what I changed:\n- the footer link", "Want me to also update the header?", "**Fixed** the footer link today", "- fixed the footer link today", "## Footer link fixed today"]) {
+    expect(await said("I fixed the footer link and\nupdated its tests.\n\nNothing else changed.")).toBe("I fixed the footer link and updated its tests.");
+    for (const detail of ["Here's what I changed:\n- the footer link", "Want me to also update the header?", "**Fixed** the footer link today.", "I fixed the footer link and", "- fixed the footer link today", "## Footer link fixed today"]) {
       expect(await said(detail), detail).toBe("Your request “the footer link is broken” is finished.");
     }
   });

@@ -1,4 +1,4 @@
-import type { DomainRunStatus } from "./types.js";
+import type { DomainRun, DomainRunStatus } from "./types.js";
 
 // A domain run's life, in one place: which status it may start in, which moves it may make, and what each
 // status means to its readers. `mutateDomainRun` (command/store.ts) checks every status change against this
@@ -57,4 +57,13 @@ export function isFinal(status: DomainRunStatus): boolean {
 /** Still George's business: not over for good (a failed run is open until it is restarted or called off). */
 export function isOpen(status: DomainRunStatus): boolean {
   return !isFinal(status);
+}
+
+/** How long a request stays his recent work: one he last spoke to longer ago than this is old news. */
+const STALE_REQUEST_MS = 3 * 24 * 60 * 60_000;
+
+/** Whether, at `at`, George last spoke to this request (made it, or wrote on it since) more than three days before. */
+export function staleRequest(run: Pick<DomainRun, "createdAt" | "messages">, at: string): boolean {
+  const spoke = Math.max(Date.parse(run.createdAt), ...(run.messages ?? []).filter((message) => message.from !== "flyd").map((message) => Date.parse(message.at)));
+  return Date.parse(at) - spoke > STALE_REQUEST_MS;
 }

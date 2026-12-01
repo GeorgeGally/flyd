@@ -181,9 +181,10 @@ export async function checkFinished(
   // A reply marked complete that leads with work still running ("Both under way: …") only
   // dispatched it; calling that finished tells George the opposite of what happened.
   const outcome = !url && STILL_RUNNING.test(input.detail.slice(0, 240)) ? "started" : "unchecked";
-  // Unchecked, the report's own first line says what changed when it is a complete plain statement fit to show him.
-  const said = input.detail.split("\n")[0]!.replace(/\s+/g, " ").trim();
-  const statement = !/[:?]$/.test(said) && !/[*_`#]|^(?:[-+>]|\d+\.)\s/.test(said);
-  const changed = outcome === "unchecked" && statement && said.length <= 220 && /\S+\s+\S+\s+\S+/.test(said) && sayable(said) ? said : "";
+  // Unchecked, the report's own first sentence says what changed when it is a complete plain statement fit to show him.
+  const paragraph = input.detail.trim().split(/\n\s*\n/)[0]!.replace(/\s+/g, " ");
+  const said = /^.+?[.!](?=\s|$)/.exec(paragraph)?.[0] ?? "";
+  const plain = !/[*_`#]|^(?:[-+>]|\d+\.)\s/.test(said);
+  const changed = outcome === "unchecked" && plain && said.length <= 220 && /\S+\s+\S+\s+\S+/.test(said) && sayable(said) ? said : "";
   return { checked: false, landed: false, ...(url ? { url } : {}), line: changed ? url && !changed.includes(url) ? `${changed} ${url}` : changed : finishedLine(what, outcome, url), evidenceRefs: [] };
 }
