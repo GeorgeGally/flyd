@@ -68,13 +68,17 @@ describe("acceptance", () => {
     expect(doneWhenStatus(check("Not found in /tmp"))).toBe("short");
     expect(doneWhenStatus(check("Could not find it at /tmp/x"))).toBe("short");
     expect(doneWhenStatus(check("No results in ~/Documents/capfive"))).toBe("short");
+    expect(doneWhenStatus(check("found nothing in ~/Documents/capfive"))).toBe("short");
+    expect(doneWhenStatus(check("no such file at /tmp/lab.html"))).toBe("short");
+    expect(doneWhenStatus(check("lab file is missing from ~/Documents"))).toBe("short");
+    expect(doneWhenStatus(check("Not found in /tmp; found no copies"))).toBe("short");
     expect(doneWhenStatus(check("Found it at /Users/george/Documents/firstmate/data/capfive/lab.html"))).toBe("done");
     expect(doneWhenStatus(check("Not found after searching `~/Documents/firstmate/data` and `~/Documents/capfive`"))).toBe("done");
     expect(doneWhenStatus(check("Found it at ~/Documents/capfive/lab.html; not found elsewhere"))).toBe("done");
-    expect(doneWhenStatus(check("Locate the board reveal: design DAGk3x9QbZ1"))).toBe("done");
+    expect(doneWhenStatus(check("Located the board reveal: design DAGk3x9QbZ1"))).toBe("done");
   });
 
-  it("leaves saved-artefact points that aren't about finding something to the ordinary evidence rule", () => {
+  it("leaves points that aren't about locating an artefact to the ordinary evidence rule", () => {
     const check = (criterion: string, evidence: string) => doneWhenStatus(evaluateDoneWhen({
       criteria: [criterion],
       report: "",
@@ -82,5 +86,6 @@ describe("acceptance", () => {
     }));
     expect(check("the design is saved in Canva", "design DAGk3x9QbZ1")).toBe("done");
     expect(check("the PDF is saved", "wrote deck.pdf")).toBe("done");
+    expect(check("Find and fix the flaky test", "`npm test` exit 0")).toBe("done");
   });
 });
