@@ -98,14 +98,21 @@ export function citesEvidence(text: string): boolean {
 }
 
 const LOCATION_TASK = /\b(?:find|locat(?:e|ed|ing|ion)|where)\b.{0,80}?\b(?:files?|artefacts?|artifacts?|paths?|urls?|links?|saved|pages?|boards?|folders?)\b/i;
-const FOUND = /\b(?:found|located)\b/i;
+const FOUND = /\b(?:found|located)\b/gi;
+const NEGATED_BEFORE = /(?:\b(?:not|never|no)\b|n't)(?:\s+\w+){0,2}\s+$/i;
+const NEGATED_AFTER = /^\W*(?:nothing|none|no|zero|0)\b/i;
 const NEGATED = /\b(?:not|no|nothing|none|never|zero|0|missing|absent)\b|n't\b/i;
 const SEARCHED = /\b(?:search(?:ed|ing)?|looked|checked|grep(?:ped)?|ran)\b/i;
+
+function affirmsFind(part: string): boolean {
+  return [...part.matchAll(FOUND)].some((match) =>
+    !NEGATED_BEFORE.test(part.slice(0, match.index)) && !NEGATED_AFTER.test(part.slice(match.index! + match[0].length)));
+}
 
 /** An artefact-location point is backed by a plainly affirmative find at a location, or by the searches that came up empty. */
 function supportsLocation(clause: string, evidence: string): boolean {
   if (!LOCATION_TASK.test(clause)) return true;
-  const found = evidence.split(/[;,]|\.\s/).some((part) => FOUND.test(part) && !NEGATED.test(part) && LOCATION.some((pattern) => pattern.test(part)));
+  const found = evidence.split(/[;,]|\.\s/).some((part) => affirmsFind(part) && LOCATION.some((pattern) => pattern.test(part)));
   return found || (NEGATED.test(evidence) && SEARCHED.test(evidence) && citesEvidence(evidence));
 }
 

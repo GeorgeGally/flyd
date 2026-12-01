@@ -81,6 +81,10 @@ describe("acceptance", () => {
     expect(doneWhenStatus(check("Found it at /Users/george/Documents/firstmate/data/capfive/lab.html"))).toBe("done");
     expect(doneWhenStatus(check("Not found after searching `~/Documents/firstmate/data` and `~/Documents/capfive`"))).toBe("done");
     expect(doneWhenStatus(check("Found it at ~/Documents/capfive/lab.html; not found elsewhere"))).toBe("done");
+    expect(doneWhenStatus(check("Found it at http://127.0.0.1:4387/session/32c80f7d792cf265"))).toBe("done");
+    expect(doneWhenStatus(check("Found it at ~/labs/capfive-v1.0/lab.html"))).toBe("done");
+    expect(doneWhenStatus(check("Found it at ~/Documents/capfive/lab.html (no other copies)"))).toBe("done");
+    expect(doneWhenStatus(check("Found the board reveal at /x/lab.html with no changes needed"))).toBe("done");
     expect(doneWhenStatus(check("Located the board reveal: design DAGk3x9QbZ1"))).toBe("done");
   });
 
