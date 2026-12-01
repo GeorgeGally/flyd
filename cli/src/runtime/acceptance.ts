@@ -75,21 +75,53 @@ export function successClauses(criteria: string[]): string[] {
   return criteria.map((criterion) => splitClauses(criterion).success);
 }
 
-// A concrete reference someone else could check: a URL, a path or file, a
-// quoted command or its output, an opaque id (a Canva design, a commit, a pid).
-const EVIDENCE = [
+// Where something is: a URL, a path or file, an opaque id (a Canva design, a commit).
+const LOCATION = [
   /\bhttps?:\/\/\S+/i,
   /(?:^|[\s("'`])(?:~|\.{1,2})?\/[\w.@%+-]+/,
   /\b[\w.-]+\/(?=[\s"'`),:;]|$)/,
   /\b[\w-]+(?:\/[\w.-]+)*\.(?:html?|css|[cm]?[jt]sx?|json|md|txt|csv|log|pdf|png|jpe?g|gif|webp|svg|mp[34]|wav|m4a|mov|py|sh|ya?ml|toml|pptx?|docx?|xlsx?|key|zip)\b/i,
-  /`[^`\n]+`/,
   /(?<![\w-])(?=\w*\d)(?=\w*[a-z])\w{8,}(?![\w-])/i,
   /\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b/i,
+];
+
+// A concrete reference someone else could check: a location, a quoted
+// command or its output, an exit status or pid.
+const EVIDENCE = [
+  ...LOCATION,
+  /`[^`\n]+`/,
   /\b(?:exit(?:ed)?(?: with)?(?: code| status)?|HTTP|status|pid) ?:? ?\d{1,6}\b/i,
 ];
 
 export function citesEvidence(text: string): boolean {
   return EVIDENCE.some((pattern) => pattern.test(text));
+}
+
+const LOCATION_TASK = /\b(?:find|locat(?:e|ed|ing|ion)|where)\b.{0,80}?\b(?:files?|artefacts?|artifacts?|paths?|urls?|links?|saved|pages?|boards?|folders?)\b/i;
+const FOUND = /\b(?:found|located)\b/gi;
+const NEGATED_BEFORE = /(?:\b(?:not|never|no)\b|n't)(?:\s+\w+){0,2}\s+$/i;
+const NEGATED_AFTER = /^\W*(?:nothing|none|no|zero|0)\b/i;
+const NO_RESULT = /\b(?:no (?:results?|match(?:es)?|hits?|copies|files?)|nothing|none|missing|absent|does(?:n't| not) exist|(?:couldn't|could not|can't|cannot|didn't|did not) (?:find|locate))\b/i;
+const SEARCHED = /\b(?:search(?:ed|ing)?|looked|checked|grep(?:ped)?|ran)\b/i;
+const CITED = /https?:\/\/\S+|`[^`\n]*`|\S*\/\S*|\S*\w\.\w\S*/g;
+
+/** The words around the citations: paths, URLs and quoted commands say where, never what happened. */
+function prose(text: string): string {
+  return text.replace(CITED, " ");
+}
+
+function findOutcomes(text: string): boolean[] {
+  return [...text.matchAll(FOUND)].map((match) =>
+    !NEGATED_BEFORE.test(text.slice(0, match.index)) && !NEGATED_AFTER.test(text.slice(match.index! + match[0].length)));
+}
+
+/** An artefact-location point is backed by a plainly affirmative find at a location, or by the searches that came up empty. */
+function supportsLocation(clause: string, evidence: string): boolean {
+  if (!LOCATION_TASK.test(clause)) return true;
+  const found = evidence.split(/;|\.\s/).some((part) => findOutcomes(prose(part)).includes(true) && LOCATION.some((pattern) => pattern.test(part)));
+  const words = prose(evidence);
+  const empty = findOutcomes(words).includes(false) || NO_RESULT.test(words);
+  return found || (empty && SEARCHED.test(words) && citesEvidence(evidence));
 }
 
 const STOP_WORDS = new Set("about after also been before both does done each every from have into just made make must only over report should some such than that their them then there they this were what when which will with your".split(" "));
@@ -138,7 +170,9 @@ export function evaluateDoneWhen(input: DoneWhenEvidence): AcceptanceCheck[] {
     const { success, blocker } = splitClauses(criterion);
     const verdict = input.verdicts?.[index];
     if (verdict?.unchecked) return { ...verdict, criterion: success };
-    const cited = verdict?.met && citesEvidence(verdict.note) ? verdict.note : reportEvidence(success, input.report, onlyPoint);
+    const cited = verdict?.met && citesEvidence(verdict.note) && supportsLocation(success, verdict.note)
+      ? verdict.note
+      : reportEvidence(success, input.report, onlyPoint, (line) => supportsLocation(success, line));
     if ((verdict?.met ?? true) && cited) return { criterion: success, met: true, note: verdict?.note || cited };
     const why = verdict && !verdict.met ? verdict.note : "nothing concrete shows it (no file, command output, link or id)";
     if (blocker) {

@@ -55,4 +55,52 @@ describe("acceptance", () => {
     expect(doneWhenStatus(leftover)).toBe("short");
     expect(unresolvedItems(leftover)).toEqual(["nothing it started is left running: still running: pid 9 `python3 -m http.server`"]);
   });
+
+  it("requires a verified location or search evidence for a missing CapFive artefact", () => {
+    const criteria = ['Find the saved "CapFive: board reveal saved in a lab file" artefact'];
+    const check = (evidence: string) => evaluateDoneWhen({
+      criteria,
+      report: "",
+      verdicts: parseVerdicts(criteria, `MET 1: ${evidence}`),
+    });
+    expect(doneWhenStatus(check("nothing found"))).toBe("short");
+    expect(doneWhenStatus(check("checked `ls`"))).toBe("short");
+    expect(doneWhenStatus(check("Not found in /tmp"))).toBe("short");
+    expect(doneWhenStatus(check("Could not find it at /tmp/x"))).toBe("short");
+    expect(doneWhenStatus(check("No results in ~/Documents/capfive"))).toBe("short");
+    expect(doneWhenStatus(check("found nothing in ~/Documents/capfive"))).toBe("short");
+    expect(doneWhenStatus(check("no such file at /tmp/lab.html"))).toBe("short");
+    expect(doneWhenStatus(check("lab file is missing from ~/Documents"))).toBe("short");
+    expect(doneWhenStatus(check("Not found in /tmp; found no copies"))).toBe("short");
+    expect(doneWhenStatus(check("wasn't found in ~/Documents/capfive"))).toBe("short");
+    expect(doneWhenStatus(check("could not be found in /tmp"))).toBe("short");
+    expect(doneWhenStatus(check("never found in ~/Documents"))).toBe("short");
+    expect(doneWhenStatus(check("no such file found at /tmp/lab.html"))).toBe("short");
+    expect(doneWhenStatus(check("Found 0 results in ~/Documents/capfive"))).toBe("short");
+    expect(doneWhenStatus(check("Found: none at /tmp"))).toBe("short");
+    expect(doneWhenStatus(check("checked http://127.0.0.1:4387/session/32c80f7d792cf265"))).toBe("short");
+    expect(doneWhenStatus(check("ran `ls ~/labs/capfive-v1.0`"))).toBe("short");
+    expect(doneWhenStatus(check("looked in ~/Documents; not sure which copy is current"))).toBe("short");
+    expect(doneWhenStatus(check("Found it at /Users/george/Documents/firstmate/data/capfive/lab.html"))).toBe("done");
+    expect(doneWhenStatus(check("Not found after searching `~/Documents/firstmate/data` and `~/Documents/capfive`"))).toBe("done");
+    expect(doneWhenStatus(check("Found it at ~/Documents/capfive/lab.html; not found elsewhere"))).toBe("done");
+    expect(doneWhenStatus(check("Found it at http://127.0.0.1:4387/session/32c80f7d792cf265"))).toBe("done");
+    expect(doneWhenStatus(check("Found it at ~/labs/capfive-v1.0/lab.html"))).toBe("done");
+    expect(doneWhenStatus(check("Found it at ~/Documents/capfive/lab.html (no other copies)"))).toBe("done");
+    expect(doneWhenStatus(check("Found the board reveal at /x/lab.html with no changes needed"))).toBe("done");
+    expect(doneWhenStatus(check("Found it, saved at ~/Documents/capfive/lab.html"))).toBe("done");
+    expect(doneWhenStatus(check("No results after searching ~/Documents/capfive and ~/labs"))).toBe("done");
+    expect(doneWhenStatus(check("Located the board reveal: design DAGk3x9QbZ1"))).toBe("done");
+  });
+
+  it("leaves points that aren't about locating an artefact to the ordinary evidence rule", () => {
+    const check = (criterion: string, evidence: string) => doneWhenStatus(evaluateDoneWhen({
+      criteria: [criterion],
+      report: "",
+      verdicts: parseVerdicts([criterion], `MET 1: ${evidence}`),
+    }));
+    expect(check("the design is saved in Canva", "design DAGk3x9QbZ1")).toBe("done");
+    expect(check("the PDF is saved", "wrote deck.pdf")).toBe("done");
+    expect(check("Find and fix the flaky test", "`npm test` exit 0")).toBe("done");
+  });
 });
