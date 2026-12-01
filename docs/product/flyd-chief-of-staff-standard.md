@@ -114,7 +114,7 @@ authoritative path. This change does not rewrite historical private entries.
     is the exception: it keeps its outcome clause and its link, passes only
     `relayShortfalls`, and a long one shortens or drops the request it quotes
     instead of being cut; it never falls back to "Done:" (an unchecked one
-    unfit to show becomes "<work> is finished; I haven't checked it yet.").
+    unfit to show becomes "<work> is finished.").
     The line sent is kept on the run (`told`) for the next chat turn.
   - A domain run's notice follows his focus (`cli/src/runtime/attention.ts`),
     read from his recent commits, the foreground repo, his last chat turn and a
