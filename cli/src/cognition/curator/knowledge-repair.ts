@@ -45,7 +45,8 @@ export function targetRevision(store: IntelligenceEventStore, key: FactKey): str
 
 export function knowledgeVersion(store: IntelligenceEventStore, now = new Date()): string {
   const state = deriveWorldState(replayWorldModel(store), now);
-  return hash([state.current.map((c) => [c.claimId, c.value, c.disputed, c.evidenceRefs, Math.floor(c.freshness*4)]), state.conflicts.map((c) => c.active.claimId), state.staleEntityIds, state.unresolvedEntityIds, store.replayFingerprint().erased]);
+  // Freshness counts up in quarters of a half-life, rounding up so a claim captured this instant and the same claim a millisecond later are one version.
+  return hash([state.current.map((c) => [c.claimId, c.value, c.disputed, c.evidenceRefs, Math.ceil(c.freshness*4)]), state.conflicts.map((c) => c.active.claimId), state.staleEntityIds, state.unresolvedEntityIds, store.replayFingerprint().erased]);
 }
 
 function append(store: IntelligenceEventStore, source: StoredEvent, key: string, payload: Record<string, unknown>, evidenceRefs: string[], kind: ContextEnvelope["kind"] = "observation") {
