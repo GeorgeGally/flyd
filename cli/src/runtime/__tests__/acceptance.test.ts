@@ -72,6 +72,12 @@ describe("acceptance", () => {
     expect(doneWhenStatus(check("no such file at /tmp/lab.html"))).toBe("short");
     expect(doneWhenStatus(check("lab file is missing from ~/Documents"))).toBe("short");
     expect(doneWhenStatus(check("Not found in /tmp; found no copies"))).toBe("short");
+    expect(doneWhenStatus(check("wasn't found in ~/Documents/capfive"))).toBe("short");
+    expect(doneWhenStatus(check("could not be found in /tmp"))).toBe("short");
+    expect(doneWhenStatus(check("never found in ~/Documents"))).toBe("short");
+    expect(doneWhenStatus(check("no such file found at /tmp/lab.html"))).toBe("short");
+    expect(doneWhenStatus(check("Found 0 results in ~/Documents/capfive"))).toBe("short");
+    expect(doneWhenStatus(check("Found: none at /tmp"))).toBe("short");
     expect(doneWhenStatus(check("Found it at /Users/george/Documents/firstmate/data/capfive/lab.html"))).toBe("done");
     expect(doneWhenStatus(check("Not found after searching `~/Documents/firstmate/data` and `~/Documents/capfive`"))).toBe("done");
     expect(doneWhenStatus(check("Found it at ~/Documents/capfive/lab.html; not found elsewhere"))).toBe("done");

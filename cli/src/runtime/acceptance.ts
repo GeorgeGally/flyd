@@ -98,15 +98,15 @@ export function citesEvidence(text: string): boolean {
 }
 
 const LOCATION_TASK = /\b(?:find|locat(?:e|ed|ing|ion)|where)\b.{0,80}?\b(?:files?|artefacts?|artifacts?|paths?|urls?|links?|saved|pages?|boards?|folders?)\b/i;
-const FOUND = /(?<!\bnot\s+)\b(?:found|located)\b(?!\s+(?:nothing|none|no)\b)/i;
-const NEGATED = /\b(?:not|no|nothing|none|missing|absent)\b|n't\b/i;
+const FOUND = /\b(?:found|located)\b/i;
+const NEGATED = /\b(?:not|no|nothing|none|never|zero|0|missing|absent)\b|n't\b/i;
 const SEARCHED = /\b(?:search(?:ed|ing)?|looked|checked|grep(?:ped)?|ran)\b/i;
 
-/** An artefact-location point is backed by where it was found, or by the searches that came up empty. */
+/** An artefact-location point is backed by a plainly affirmative find at a location, or by the searches that came up empty. */
 function supportsLocation(clause: string, evidence: string): boolean {
   if (!LOCATION_TASK.test(clause)) return true;
-  if (FOUND.test(evidence) && LOCATION.some((pattern) => pattern.test(evidence))) return true;
-  return NEGATED.test(evidence) && SEARCHED.test(evidence) && citesEvidence(evidence);
+  const found = evidence.split(/[;,]|\.\s/).some((part) => FOUND.test(part) && !NEGATED.test(part) && LOCATION.some((pattern) => pattern.test(part)));
+  return found || (NEGATED.test(evidence) && SEARCHED.test(evidence) && citesEvidence(evidence));
 }
 
 const STOP_WORDS = new Set("about after also been before both does done each every from have into just made make must only over report should some such than that their them then there they this were what when which will with your".split(" "));
