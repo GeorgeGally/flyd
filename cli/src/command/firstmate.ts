@@ -576,22 +576,33 @@ export async function syncFirstmateDomainRuns(options: {
       }
     }
     // Work FirstMate has since seen overtaken, or closed on a request he has not spoken to for days, is housekeeping:
-    // settled quietly, never news for George. A recent request it closed as finished is told like any finished work.
+    // settled quietly, never news for George. A recent request it closed is read like any reply and told as usual.
     const closedBy = own.map((item) => item.follow_up)
       .find((item) => (item?.kind === "closed" || item?.kind === "overtaken") && (!item.cursor || !next.transport.replyCursor || cursorOrder(item.cursor) > cursorOrder(next.transport.replyCursor)));
     if (closedBy) {
       const settledAt = closedBy.at ?? (options.now ?? (() => new Date()))().toISOString();
-      const { statusAskedAt: _asked, notified: _notified, failure: _failure, ...rest } = next;
+      const { statusAskedAt, notified: _notified, failure: _failure, ...rest } = next;
       const transport = { ...next.transport, ...(closedBy.cursor ? { replyCursor: closedBy.cursor } : {}) };
       const quiet = closedBy.kind === "overtaken" || staleRequest(next, settledAt);
-      const parsed = quiet || next.status === "completed" ? undefined : parseDomainResult(closedBy.body ?? "");
-      const finished = parsed ? (parsed.status ?? (parsed.result.format === "raw" ? await proseOutcome(closedBy.body ?? "", next, judge) : "completed")) === "completed" : false;
-      next = next.status === "completed"
-        ? { ...next, transport, ...(quiet ? { notified: true, report: quietReport("completed", settledAt) } : {}) }
-        : finished && parsed
-          ? { ...rest, status: "completed", result: parsed.result, updatedAt: settledAt, report: dueReport("completed", settledAt), transport }
-          : { ...rest, status: "cancelled", notified: true, updatedAt: settledAt, report: quietReport("cancelled", settledAt), transport };
-      statusUnclear = false;
+      if (next.status === "completed") {
+        next = { ...next, transport, ...(quiet ? { notified: true, report: quietReport("completed", settledAt) } : {}) };
+        statusUnclear = false;
+      } else if (quiet) {
+        next = { ...rest, status: "cancelled", notified: true, updatedAt: settledAt, report: quietReport("cancelled", settledAt), transport };
+        statusUnclear = false;
+      } else {
+        const parsed = parseDomainResult(closedBy.body ?? "");
+        const outcome: ProseOutcome = parsed.status ?? (parsed.result.format === "raw" ? await proseOutcome(closedBy.body ?? "", next, judge) : "completed");
+        const status: DomainRunStatus = outcome === "unclear" ? "working" : outcome;
+        next = {
+          ...rest, status, result: parsed.result, updatedAt: settledAt, transport,
+          ...(cameBack(status) ? { report: dueReport(status, settledAt) } : {}),
+          ...(status === "failed" ? { failure: parsed.result.brief } : {}),
+          ...(statusAskedAt && outcome === "unclear" ? { statusAskedAt } : {}),
+        };
+        statusUnclear = outcome === "unclear";
+        unclearFrom = closedBy.cursor;
+      }
     }
     // A note still queued says why while FirstMate is not running, and stops saying it once FirstMate is.
     const waiting = next.status === "queued" && !running ? FIRSTMATE_WAITING : undefined;

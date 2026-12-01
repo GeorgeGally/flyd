@@ -250,12 +250,21 @@ describe("FirstMate domain transport", () => {
       ["overtaken", "2026-10-09T02:00:00Z", "the site went live; nothing to pick"],
       ["overtaken", "2026-10-09T02:00:00Z", finished],
       ["closed", "2026-10-20T02:00:00Z", finished],
-      ["closed", "2026-10-09T02:00:00Z", "the site went live; nothing to pick"],
+      ["closed", "2026-10-20T02:00:00Z", "the site went live; nothing to pick"],
     ] as const) {
       const { changed, sent } = await syncFollowUp(followedUp(kind, at, body));
       expect(changed, `${kind} ${at}`).toMatchObject({ status: "cancelled", notified: true, report: { state: "quiet" }, transport: { replyCursor: "000000000002" } });
       expect(sent, `${kind} ${at}`).toEqual([]);
     }
+  });
+
+  it("reads a recent request FirstMate closed unfinished as its outcome, never calling it off quietly", async () => {
+    const failed = await syncFollowUp(followedUp("closed", "2026-10-09T02:00:00Z", JSON.stringify({ status: "failed", brief: "The PR was closed without merging; it conflicts with main." })));
+    expect(failed.changed).toMatchObject({ status: "failed", report: { state: "due" }, transport: { replyCursor: "000000000002" } });
+    expect(failed.changed?.notified).not.toBe(true);
+    expect(failed.sent).toHaveLength(1);
+    const unclear = await syncFollowUp(followedUp("closed", "2026-10-09T02:00:00Z", "the site went live; nothing to pick"));
+    expect(unclear.changed).toMatchObject({ status: "working", transport: { replyCursor: "000000000002" } });
   });
 
   it("tells George a recent request FirstMate closed as finished, as finished work", async () => {
