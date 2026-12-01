@@ -238,6 +238,7 @@ describe("the chief-of-staff checks", () => {
 
 describe("before display", () => {
   let commandDir: string;
+  const recentRequestAt = new Date().toISOString();
   let previous: string | undefined;
   let previousFlydDir: string | undefined;
   let previousReviewDir: string | undefined;
@@ -273,9 +274,9 @@ describe("before display", () => {
     const parsed = parseDomainResult(JSON.stringify({ status: "needs_decision", brief }));
     return {
       id: "domain-cos-1",
-      request: { id: "domain-cos-1", domain: "coding", originalMessage: "Add a turn-end guard", intendedOutcome: "Add a turn-end guard", doneWhen: ["it holds"], createdAt: "2026-10-14T00:00:00.000Z" },
+      request: { id: "domain-cos-1", domain: "coding", originalMessage: "Add a turn-end guard", intendedOutcome: "Add a turn-end guard", doneWhen: ["it holds"], createdAt: recentRequestAt },
       owner: "FirstMate", status: "needs_decision",
-      createdAt: "2026-10-14T00:00:00.000Z", updatedAt: "2026-10-14T00:00:00.000Z",
+      createdAt: recentRequestAt, updatedAt: recentRequestAt,
       transport: { kind: "firstmate", requestId: "domain-cos-1" },
       result: parsed.result,
     };
@@ -378,7 +379,7 @@ describe("before display", () => {
   it("brings George the boss's next reply after sending it back, even the same question again", async () => {
     // A reply meeting the handoff contract, so the only note Flyd sends is the send-back itself.
     const ask = JSON.stringify({ status: "needs_decision", brief: INTERNAL_DECISION, detailed_report: "The work is verified and waits on this call.", evidence: ["https://github.com/george/flyd/pull/9"] });
-    const original = { id: "note-1", request_id: "domain-cos-1", acknowledged: true, reply: { id: "note-1", at: "2026-10-14T01:00:00.000Z", body: ask, cursor: "000000000001" } };
+    const original = { id: "note-1", request_id: "domain-cos-1", acknowledged: true, reply: { id: "note-1", at: recentRequestAt, body: ask, cursor: "000000000001" } };
     const handled: unknown[] = [original];
     const sentNotes: string[] = [];
     const exec: FirstmateExec = async (_script, args, options) => {
@@ -401,7 +402,7 @@ describe("before display", () => {
     expect(shown).toEqual([]);
 
     const flydNote = readDomainRun("domain-cos-1")!.messages!.find((message) => message.from === "flyd")!;
-    handled.push({ id: "note-2", request_id: flydNote.id, acknowledged: true, reply: { id: "note-2", at: "2026-10-14T02:00:00.000Z", body: ask, cursor: "000000000002" } });
+    handled.push({ id: "note-2", request_id: flydNote.id, acknowledged: true, reply: { id: "note-2", at: recentRequestAt, body: ask, cursor: "000000000002" } });
     await syncFirstmateDomainRuns({ transport, onChanged });
     expect(shown).toHaveLength(1);
     expect(sentNotes).toHaveLength(1);
