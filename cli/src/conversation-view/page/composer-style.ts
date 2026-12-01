@@ -1,10 +1,10 @@
 /** The message box: what it is replying to, attachments, voice and the command list. */
 export const COMPOSER_STYLE = `
-.composer .replying { display: flex; flex: 0 0 100%; box-sizing: border-box; align-items: center; gap: 8px; min-width: 0; margin: 0; padding: 2px 0 4px 9px; border-left: 2px solid var(--accent); }
+.composer .replying { display: flex; flex: 0 0 100%; box-sizing: border-box; align-items: center; gap: 6px; min-width: 0; margin: 0 0 2px; padding: 5px 8px; border-radius: 7px; background: color-mix(in srgb, var(--fg) 5%, transparent); }
 .composer .replying[hidden] { display: none; }
-.composer .replying-to { flex: 1; min-width: 0; margin: 0; font: 400 13px/1.4 var(--sans); color: var(--muted); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.composer .replying-to span { color: var(--strong); }
-.composer .replying-clear { flex: none; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 5px; background: none; cursor: pointer; font: 400 12px/20px var(--sans); color: var(--muted); }
+.composer .replying-quote { flex: none; color: var(--muted); font: 500 18px/1 var(--sans); }
+.composer .replying-to { flex: 1; min-width: 0; margin: 0; font: 400 13px/1.4 var(--sans); color: var(--strong); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.composer .replying-clear { flex: none; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 5px; background: none; cursor: pointer; font: 400 12px/22px var(--sans); color: var(--muted); }
 .composer .replying-clear:hover { color: var(--strong); background: var(--faint); }
 .composer .row {
   position: relative; max-width: calc(36em * 1.25); margin: 0 auto; padding: 0 1.875em;
