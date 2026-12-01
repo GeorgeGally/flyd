@@ -79,14 +79,14 @@ ${FRONT_HTML}
       <button type="button" id="article-confirm-no">Not now</button>
     </div>
     <div class="scope-line"><button class="scope" id="scope" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="scope-menu"><span id="scope-name">Project</span></button><ul class="scope-menu" id="scope-menu" role="listbox" aria-label="Where this message goes" hidden></ul></div>
-    <div class="field">
-      <div class="replying" id="replying" hidden><p class="replying-to">Replying to <span id="replying-title"></span></p><button class="replying-clear" type="button" id="replying-clear" aria-label="Stop replying to this">✕</button></div>
+      <div class="field">
+      <div class="replying" id="replying" hidden><span class="replying-quote" aria-hidden="true">“</span><p class="replying-to" id="replying-title"></p><button class="replying-clear" type="button" id="replying-clear" aria-label="Clear reply">✕</button></div>
       <button class="attach" id="attach" type="button" aria-label="Attach images or documents" title="Attach images or documents">+</button>
       <input type="file" id="attach-input" multiple hidden tabindex="-1">
       <span class="story-chip" id="story-chip" hidden><span class="story-chip-name" id="story-chip-name"></span><button type="button" id="story-chip-clear" aria-label="Stop asking about this story">✕</button></span>
       <div class="typing">
         <div class="prediction-layer" id="prediction-layer" aria-hidden="true" hidden><span class="prediction-prefix" id="prediction-prefix"></span><span class="prediction-suffix" id="prediction-suffix"></span></div>
-        <textarea id="input" rows="1" placeholder="Message" aria-label="Message"></textarea>
+        <textarea id="input" rows="1" placeholder="Write a message..." aria-label="Message"></textarea>
       </div>
       <span class="voice-wait" id="voice-wait" role="status" hidden><span class="spokes" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span><span class="voice-wait-said" id="voice-wait-said"></span></span>
       <button class="prediction-toggle" id="prediction-toggle" type="button" aria-label="Toggle typing suggestions" aria-pressed="true">↹</button>

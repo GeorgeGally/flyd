@@ -1326,7 +1326,7 @@ describe("conversation page", () => {
   it("uses a plain message placeholder without naming Flyd", () => {
     document.body.innerHTML = /<body[^>]*>([\s\S]*)<\/body>/.exec(renderPage({ assistantLabel: "Flyd", sendToken: "a".repeat(48) }))![1]!.replace(/<script>[\s\S]*<\/script>/, "");
     const input = document.getElementById("input") as HTMLTextAreaElement;
-    expect(input.placeholder).toBe("Message");
+    expect(input.placeholder).toBe("Write a message...");
     expect(input.getAttribute("aria-label")).toBe("Message");
     expect(document.getElementById("scope")!.textContent).toBe("Project");
     expect(document.body.textContent).not.toContain("To: Flyd");
@@ -1753,7 +1753,7 @@ describe("header and artefact view", () => {
     pop.querySelector<HTMLButtonElement>(".passage-open")!.click();
     expect(pop.hidden).toBe(true);
     expect(document.getElementById("replying")!.hidden).toBe(false);
-    expect(document.getElementById("replying-title")!.textContent).toBe("“island”");
+    expect(document.getElementById("replying-title")!.textContent).toBe("island");
     expect(document.getElementById("replying")!.parentElement).toBe(document.querySelector(".field"));
     const input = document.getElementById("input") as HTMLTextAreaElement;
     input.value = "Faster";
@@ -3435,7 +3435,7 @@ describe("the front page", () => {
     const input = document.getElementById("input") as HTMLTextAreaElement;
     // No story is talked about until he picks one: the box is the conversation's.
     expect(chip()).toBe("");
-    expect(input.placeholder).toBe("Message");
+    expect(input.placeholder).toBe("Write a message...");
     // "Chat about this" under the source puts that story in the box, by name.
     shown[1]!.querySelector<HTMLElement>(".story-chat")!.click();
     expect(chip()).toBe("Infinite Mac adds support for BeOS");
@@ -3460,7 +3460,7 @@ describe("the front page", () => {
     expect([...talk.children].map((line) => [line.className, line.textContent])).toEqual([["q", "Which tab?"], ["a", "Any browser tab."]]);
     // Back on Today the box is the conversation's again.
     document.querySelector<HTMLElement>('.ctab[data-centre="talk"]')!.click();
-    expect(input.placeholder).toBe("Message");
+    expect(input.placeholder).toBe("Write a message...");
   });
 
   it("keeps an in-flight News reply live and closes it after completion", async () => {
@@ -3541,7 +3541,7 @@ describe("the front page", () => {
     document.getElementById("news-page")!.dispatchEvent(new Event("scroll"));
     expect(chip()).toBe("Second updated");
     update([]);
-    expect(input.placeholder).toBe("Message");
+    expect(input.placeholder).toBe("Write a message...");
   });
 
   it("shows a quote on News once, with who said it and where it came from", async () => {
@@ -3580,7 +3580,7 @@ describe("the front page", () => {
     expect(chip()).toBe("Right");
     document.getElementById("story-chip-clear")!.click();
     expect(chip()).toBe("");
-    expect((document.getElementById("input") as HTMLTextAreaElement).placeholder).toBe("Message");
+    expect((document.getElementById("input") as HTMLTextAreaElement).placeholder).toBe("Write a message...");
     expect(document.querySelector('#news-cols .story-chat[aria-pressed="true"]')).toBeNull();
   });
 
@@ -3591,14 +3591,14 @@ describe("the front page", () => {
     showNews(null);
     const input = document.getElementById("input") as HTMLTextAreaElement;
     stream.emit("session", { id: "project:dir", title: "DIR", updatedAt: "2026-10-05T20:00:00.000Z", assistantLabel: "firstmate" });
-    expect(input.placeholder).toBe("Message about DIR");
-    expect(input.getAttribute("aria-label")).toBe("Message about DIR");
+    expect(input.placeholder).toBe("Write a message... about DIR");
+    expect(input.getAttribute("aria-label")).toBe("Write a message... about DIR");
     showNews(0);
     expect(input.placeholder).toBe("Ask about this story");
     document.getElementById("story-chip-clear")!.click();
-    expect(input.placeholder).toBe("Message about DIR");
+    expect(input.placeholder).toBe("Write a message... about DIR");
     document.querySelector<HTMLElement>('.ctab[data-centre="talk"]')!.click();
-    expect(input.placeholder).toBe("Message");
+    expect(input.placeholder).toBe("Write a message...");
   });
 
   it("sends a News attachment without text to the article session", async () => {
@@ -5113,4 +5113,3 @@ describe("the Machines screen", () => {
     expect(field.value).toBe("half typed");
   });
 });
-
