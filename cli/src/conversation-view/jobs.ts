@@ -548,7 +548,7 @@ export function jobsFrom(input: {
     const stored = input.cardWords!.get(source.key);
     if (!stored) timeline.push(source);
     const { full: _full, ...rest } = thread;
-    return { ...rest, title: (stored ?? fallbackWords(project, item.group, item.state)).title, ...(stored ? { full: stored.body } : {}) };
+    return { ...rest, title: (stored ?? fallbackWords(project, item.group, item.state, true, item.title || item.line)).title, ...(stored ? { full: stored.body } : {}) };
   };
   for (const bucket of buckets.values()) {
     const project = projects.find((item) => item.id === bucket.id);
@@ -595,7 +595,7 @@ export function jobsFrom(input: {
     const notice = lead.group === "needs" && !lead.persistentDecision && !asks && (raw?.asks === false || Boolean(reading && NOTHING_WANTED.test(reading.body)));
     // Needs you is decided by the record (an open call, a run's unresolved question), never by the words of a reading.
     const group: JobGroup = notice ? "done" : lead.group;
-    const fallback = fallbackWords(bucket.name ?? "", group, state, raw?.asks !== false);
+    const fallback = fallbackWords(bucket.name ?? "", group, state, raw?.asks !== false, bucket.title || lead.next);
     const named = raw ? input.cardWords!.get(raw.key) ?? fallback : undefined;
     // A question with its own answers keeps its words while they are plain; asked in developer words, it is said plainly and its answers stay. Only a question the run put to him is ever shown as asked: a staff status line never is.
     const unread = Boolean(raw && group === "needs" && lead.raw?.asked && jargonIn(lead.ask) && !input.cardWords!.has(raw.key) && input.exhausted?.has(raw.key));
@@ -604,6 +604,8 @@ export function jobsFrom(input: {
     const blind = Boolean(words && asks && !input.cardWords!.has(raw!.key));
     const labels = blind ? {} : { ...decisionLabels, ...Object.assign({}, ...(severalLabels ?? []).map((said) => said ?? {})), ...shownAnswers };
     if (raw && !input.cardWords!.has(raw.key) && !untranslated.some((item) => item.key === raw.key)) untranslated.push(raw);
+    // A card always says what is under way: with no project name and no words of its own to give, it is not shown at all.
+    if (group === "moving" && !bucket.name && named && !named.title) continue;
     if (raw && words && !lead.raw!.thread) bucket.threads.push({ id: `note:${raw.key}`, title: words.title, ...(input.cardWords!.has(raw.key) ? { full: words.body } : {}), at: lead.at || at, kind: "run" });
     jobs.push(shownPlainly({
       id: bucket.id,

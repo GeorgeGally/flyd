@@ -82,6 +82,16 @@ describe("chief-of-staff jobs", () => {
     const board = jobsFrom({ runs: cosJobRuns([run], [done], [finished], now), now });
     expect(board.jobs[0]).toMatchObject({ group: "done", next: "The page is ready" });
   });
+
+  it("never shows a running card that cannot say what is under way", () => {
+    const working = { ...objective, status: "working" as const, waitingOn: undefined, reportIds: [], runs: ["run-one"], updatedAt: new Date(now).toISOString() };
+    // His words about Flyd itself carry words no card may show, and the item names no project: there is nothing to show.
+    const asked = { ...working, words: "why are u sending old messages to firstmate?" };
+    expect(jobsFrom({ runs: cosJobRuns([run], [asked], [], now), now, cardWords: new Map() }).jobs).toEqual([]);
+    // With words a card can show, it says them instead of that work is merely under way.
+    const plain = { ...working, words: "redo the pricing page" };
+    expect(jobsFrom({ runs: cosJobRuns([run], [plain], [], now), now, cardWords: new Map() }).jobs[0]).toMatchObject({ group: "moving", title: "Redo the pricing page", next: "I'm working on this now." });
+  });
 });
 
 describe("readCosOwners", () => {

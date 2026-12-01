@@ -401,6 +401,9 @@ export async function runAssistantTool(
         // His own message is the record of what he asked; the model's copy only stands in when there is none.
         const words = (context.userMessage ?? String(input.words ?? "")).trim();
         if (!words) return "Error: hand_off needs his words";
+        // A question or complaint about Flyd itself is his to hear answered here, never work for a team.
+        const { askedAboutFlyd } = await import("../command/cos/intake.js");
+        if (askedAboutFlyd(words)) return "Error: that is George asking about you, not work to hand off. Answer it in this turn from what he said and what you can see; start nothing.";
         const urgency = ["now", "today", "whenever"].includes(String(input.urgency)) ? input.urgency as "now" | "today" | "whenever" : undefined;
         const project = handOffProject(context);
         const objective = openObjective({
