@@ -330,8 +330,8 @@ export async function tellRun(
 ): Promise<{ notice: string | null; owed: boolean; waiting: boolean }> {
   // Settled once George was told, or quietly when nothing is left for him or Flyd; otherwise Flyd holds it in view.
   const gated = noticeForDecision(run, decision);
-  // Finished work on a request he made days before it finished is old news: recorded, never rung, and not held in view.
-  const stale = run.status === "completed" && decision.delivery !== undefined && Date.parse(run.report?.since ?? run.updatedAt) - Date.parse(run.createdAt) > STALE_REQUEST_MS;
+  // Finished work on a request he last spoke to days before it finished is old news: recorded, never rung, and not held in view.
+  const stale = run.status === "completed" && decision.delivery !== undefined && Date.parse(run.report?.since ?? run.updatedAt) - Math.max(Date.parse(run.createdAt), ...(run.messages ?? []).filter((message) => message.from !== "flyd").map((message) => Date.parse(message.at))) > STALE_REQUEST_MS;
   let notice = stale ? null : gated.text;
   // An implementation call is Flyd's: the Chief of Staff makes it and tells the boss. One it will not take, or could
   // not deliver, is brought to George, screened like any notice, never left quiet.

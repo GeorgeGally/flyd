@@ -60,6 +60,15 @@ describe("finished work, checked by Flyd", () => {
     expect(finishedLine({ request: "fm/pc-secondmate" }, "unchecked")).toBe("A piece of your work is finished.");
   });
 
+  it("says an unchecked finish in the report's own first line only when it is a complete plain statement", async () => {
+    const request = "the footer link is broken";
+    const said = async (detail: string) => (await checkFinished({ label: "Fix the footer", detail, request }, readers(null))).line;
+    expect(await said("The footer link now points to the contact page.\nTests pass.")).toBe("The footer link now points to the contact page.");
+    for (const detail of ["Here's what I changed:\n- the footer link", "Want me to also update the header?", "**Fixed** the footer link today", "- fixed the footer link today", "## Footer link fixed today"]) {
+      expect(await said(detail), detail).toBe("Your request “the footer link is broken” is finished.");
+    }
+  });
+
   it("says a reply that only started the work has started, never that it is finished", async () => {
     // The Guido reply: marked complete, but its brief said both fixes were only under way.
     const detail = "Both under way: Guido error being reproduced in a test Chrome; Flyd delegation fix dispatched.\n~/Documents/guido 17b7e71 pushed";

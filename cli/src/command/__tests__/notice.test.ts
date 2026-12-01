@@ -343,6 +343,12 @@ describe("notifyRun", () => {
     await notifyRun(finished("recent-bare", "Done.", "2026-11-29T09:00:00.000Z"), notify, undefined, decide, () => false);
     expect(sent).toEqual(["Codex is back on for every project.", "Your request “turn codex back on” is finished."]);
     sent.length = 0;
+    // Made a week ago, but he answered it this morning: his request is recent, so its finish is told.
+    const answered = { ...finished("answered-today", "Codex is back on for every project.", "2026-11-24T09:00:00.000Z"), messages: [{ id: "m-today", kind: "correction" as const, body: "also turn it on for Logan", at: "2026-12-01T08:00:00.000Z" }] };
+    saveDomainRun(answered);
+    await notifyRun(answered, notify, undefined, decide, () => false);
+    expect(sent).toEqual(["Codex is back on for every project."]);
+    sent.length = 0;
     // A backlog sweep closing requests made weeks ago, unchecked or checked: none of them rings, and none is held in view.
     await notifyRun(finished("stale-unchecked", "Codex is back on for every project.", "2026-11-10T09:00:00.000Z"), notify, undefined, decide, () => false);
     const landed: ExecutiveDecisionRecord = {
