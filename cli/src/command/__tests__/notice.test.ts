@@ -324,7 +324,19 @@ describe("notifyRun", () => {
     // Another conversation (or the News tab) open does not show his reply under his message: told, once.
     await notifyRun(fromWindow("domain-notice-1"), notify, undefined, decide, (session) => session === "session-b");
     await notifyRun(fromWindow("domain-notice-1"), notify, undefined, decide, (session) => session === "session-b");
-    expect(sent).toEqual(["The work on “Fix the island” is finished; I haven't checked it yet."]);
+    expect(sent).toEqual([]);
+  });
+
+  it("does not notify for an overtaken reply", async () => {
+    const sent: string[] = [];
+    const decision: ExecutiveDecisionRecord = {
+      schema: "flyd.executive-decision.v1", decisionId: "decision-overtaken", sourceId: "firstmate.change",
+      sourceEventId: "event-overtaken", taskId: "domain-notice-1", disposition: "handle_internally", reason: "closed as overtaken",
+      summary: "The request was overtaken and closed as housekeeping.", delivery: { line: "The request was overtaken and closed as housekeeping.", checked: true },
+      evidenceRefs: [], verification: { status: "verified", evidenceRefs: [] }, show: true, notify: true, createdAt: new Date().toISOString(),
+    };
+    await notifyRun(run("The request was overtaken and closed as housekeeping."), async (_title, message) => { sent.push(message); }, undefined, async () => decision);
+    expect(sent).toEqual([]);
   });
 
   it("keeps a report it could not deliver owed, and the tick's sweep tells it once when delivery comes back", async () => {
@@ -537,14 +549,7 @@ describe("notifyRun", () => {
     // A message sent from an artefact card or a decision: the window's addressing line is not his, the words under it are.
     await notifyRun(finished("chat-card", { source: "chat", originalMessage: "About the artefact \"Logan\"\n\nin liesel settings, let me choose every screen format", intendedOutcome: "Let Liesel's settings toggle every screen format" }), notify, undefined, decide, closed);
     await notifyRun(finished("desk-card", { source: "view", session: "s", originalMessage: "About the artefact \"Map\"\nthe pins are off by a block", intendedOutcome: "About the artefact \"Map\"" }), notify, undefined, decide, closed);
-    expect(sent).toEqual([
-      "A piece of your work is finished; I haven't checked it yet.",
-      "Your request “The footer link is broken” is finished; I haven't checked it yet.",
-      "Your request “can you make the island quieter” is finished; I haven't checked it yet.",
-      "A piece of your work is finished; I haven't checked it yet.",
-      "Your request “in liesel settings, let me choose every screen format” is finished; I haven't checked it yet.",
-      "Your request “the pins are off by a block” is finished; I haven't checked it yet.",
-    ]);
+    expect(sent).toEqual([]);
   });
 
   it("announces each finished FirstMate run once under its own id, unless its reply already shows in the open conversation", async () => {

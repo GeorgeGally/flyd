@@ -328,7 +328,8 @@ export async function tellRun(
 ): Promise<{ notice: string | null; owed: boolean; waiting: boolean }> {
   // Settled once George was told, or quietly when nothing is left for him or Flyd; otherwise Flyd holds it in view.
   const gated = noticeForDecision(run, decision);
-  let notice = gated.text;
+  const housekeepingClose = /\b(?:overtaken|closed as housekeeping|closed without going in)\b/i.test(decision.delivery?.line ?? "");
+  let notice = decision.delivery?.checked === false && run.status === "completed" || housekeepingClose ? null : gated.text;
   // An implementation call is Flyd's: the Chief of Staff makes it and tells the boss. One it will not take, or could
   // not deliver, is brought to George, screened like any notice, never left quiet.
   let madeCall = false;
