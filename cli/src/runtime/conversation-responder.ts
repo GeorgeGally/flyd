@@ -23,7 +23,7 @@ import { decisionPolicyBlock, decisionPolicyVersion } from "../lib/decision-poli
 import { roomBrief, type RoomInput } from "./read-the-room.js";
 import type { RoutingTrace } from "./routing-learning.js";
 import { authorSummary } from "../conversation-view/summaries.js";
-import { artefactRequiredViolation, honestyRewritePrompt, retiredPhraseProblems, retiredPhrasesIn, styleProblems, unsupportedClaims } from "./honesty-check.js";
+import { artefactRequiredViolation, honestyRewritePrompt, retiredPhraseProblems, retiredPhrasesIn, roleProblems, styleProblems, unsupportedClaims } from "./honesty-check.js";
 import { isMutatingToolCall, PERSONAL_TOOL_NAMES, personalTools, runPersonalTool, type PersonalToolDependencies } from "./personal-tools.js";
 import { ASSISTANT_TOOL_NAMES, assistantTools, runAssistantTool, type AssistantToolContext } from "./assistant-tools.js";
 import { fetchPublicUrl } from "./url-guard.js";
@@ -1559,7 +1559,7 @@ export async function respondToConversation(
     // allowlist can wave a name through.
     const groundingText = [facts, evidence, request.grounding, input.attached ?? "", ...toolOutputs].join("\n");
     const flagged = ungroundedSpans(final, groundingText, input.message);
-    const problems = [...unsupportedClaims(final, toolCalls, isMutatingToolCall), ...styleProblems(final), ...retiredPhraseProblems(final), ...groundingProblems(flagged)];
+    const problems = [...unsupportedClaims(final, toolCalls, isMutatingToolCall), ...styleProblems(final), ...retiredPhraseProblems(final), ...roleProblems(final), ...groundingProblems(flagged)];
     if (problems.length) {
       // One honest rewrite; if that fails, the original stands rather than nothing.
       const rewrite = dependencies.rewrite ?? (async (prompt: string) => (process.env.VITEST ? "" : (await import("../lib/llm.js")).query(prompt, usedModel)));

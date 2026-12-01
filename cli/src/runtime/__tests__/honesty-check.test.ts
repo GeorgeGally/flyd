@@ -177,6 +177,23 @@ describe("style check", () => {
   });
 });
 
+describe("role consistency", () => {
+  it("rejects a reply that claims the chief-of-staff role for itself", async () => {
+    const { roleProblems } = await import("../honesty-check.js");
+    expect(roleProblems("I'm your chief of staff. I use a tool, with the chain being you, me, then firstmate.")[0]).toMatch(/personal assistant/);
+    expect(roleProblems("As your chief of staff, I'd keep that in-house.")).toHaveLength(1);
+    expect(roleProblems("I’m George’s chief of staff.")).toHaveLength(1);
+  });
+
+  it("passes a reply that knows it is George's personal assistant and leaves the chief of staff to someone else", async () => {
+    const { roleProblems } = await import("../honesty-check.js");
+    expect(roleProblems("I'm your personal assistant. The chief of staff is a separate role inside me.")).toEqual([]);
+    expect(roleProblems("I'm not your chief of staff, I'm your personal assistant.")).toEqual([]);
+    expect(roleProblems("I'll ask the chief of staff to pick that up.")).toEqual([]);
+    expect(roleProblems("The chief of staff is handling it; I'll tell you when it's back.")).toEqual([]);
+  });
+});
+
 describe("contrast framing", () => {
   it("flags the constructions George dislikes", async () => {
     const { styleProblems } = await import("../honesty-check.js");
