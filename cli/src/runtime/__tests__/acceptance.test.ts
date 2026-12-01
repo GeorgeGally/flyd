@@ -55,4 +55,16 @@ describe("acceptance", () => {
     expect(doneWhenStatus(leftover)).toBe("short");
     expect(unresolvedItems(leftover)).toEqual(["nothing it started is left running: still running: pid 9 `python3 -m http.server`"]);
   });
+
+  it("requires a verified location or search evidence for a missing CapFive artefact", () => {
+    const criteria = ['Find the saved "CapFive: board reveal saved in a lab file" artefact'];
+    const check = (evidence: string) => evaluateDoneWhen({
+      criteria,
+      report: "",
+      verdicts: parseVerdicts(criteria, `MET 1: ${evidence}`),
+    });
+    expect(doneWhenStatus(check("nothing found"))).toBe("short");
+    expect(doneWhenStatus(check("Found it at /Users/george/Documents/firstmate/data/capfive/lab.html"))).toBe("done");
+    expect(doneWhenStatus(check("Not found after searching `~/Documents/firstmate/data` and `~/Documents/capfive`"))).toBe("done");
+  });
 });

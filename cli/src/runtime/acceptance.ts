@@ -92,6 +92,14 @@ export function citesEvidence(text: string): boolean {
   return EVIDENCE.some((pattern) => pattern.test(text));
 }
 
+function supportsArtifactLocation(clause: string, evidence: string): boolean {
+  if (!/\b(?:find|locat|where|saved|artifact|artefact|file|path)\b/i.test(clause)) return true;
+  if (/\b(?:not found|no result|no match|couldn't find|could not find|doesn't exist)\b/i.test(evidence)) {
+    return /\b(?:search(?:ed|ing)?|looked|checked|find)\b/i.test(evidence) && /`[^`\n]+`|https?:\/\/\S+|\/[\w.@%+-]+/.test(evidence);
+  }
+  return /https?:\/\/\S+|(?:~|\.{1,2})?\/[\w.@%+-]+|[\w.-]+\/[\w.-]+|[\w-]+\.(?:html?|json|md|txt|png|svg)\b/i.test(evidence);
+}
+
 const STOP_WORDS = new Set("about after also been before both does done each every from have into just made make must only over report should some such than that their them then there they this were what when which will with your".split(" "));
 
 function stems(text: string): Set<string> {
@@ -138,7 +146,9 @@ export function evaluateDoneWhen(input: DoneWhenEvidence): AcceptanceCheck[] {
     const { success, blocker } = splitClauses(criterion);
     const verdict = input.verdicts?.[index];
     if (verdict?.unchecked) return { ...verdict, criterion: success };
-    const cited = verdict?.met && citesEvidence(verdict.note) ? verdict.note : reportEvidence(success, input.report, onlyPoint);
+    const cited = verdict?.met && citesEvidence(verdict.note) && supportsArtifactLocation(success, verdict.note)
+      ? verdict.note
+      : reportEvidence(success, input.report, onlyPoint, (line) => supportsArtifactLocation(success, line));
     if ((verdict?.met ?? true) && cited) return { criterion: success, met: true, note: verdict?.note || cited };
     const why = verdict && !verdict.met ? verdict.note : "nothing concrete shows it (no file, command output, link or id)";
     if (blocker) {
