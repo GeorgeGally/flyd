@@ -64,7 +64,23 @@ describe("acceptance", () => {
       verdicts: parseVerdicts(criteria, `MET 1: ${evidence}`),
     });
     expect(doneWhenStatus(check("nothing found"))).toBe("short");
+    expect(doneWhenStatus(check("checked `ls`"))).toBe("short");
+    expect(doneWhenStatus(check("Not found in /tmp"))).toBe("short");
+    expect(doneWhenStatus(check("Could not find it at /tmp/x"))).toBe("short");
+    expect(doneWhenStatus(check("No results in ~/Documents/capfive"))).toBe("short");
     expect(doneWhenStatus(check("Found it at /Users/george/Documents/firstmate/data/capfive/lab.html"))).toBe("done");
     expect(doneWhenStatus(check("Not found after searching `~/Documents/firstmate/data` and `~/Documents/capfive`"))).toBe("done");
+    expect(doneWhenStatus(check("Found it at ~/Documents/capfive/lab.html; not found elsewhere"))).toBe("done");
+    expect(doneWhenStatus(check("Locate the board reveal: design DAGk3x9QbZ1"))).toBe("done");
+  });
+
+  it("leaves saved-artefact points that aren't about finding something to the ordinary evidence rule", () => {
+    const check = (criterion: string, evidence: string) => doneWhenStatus(evaluateDoneWhen({
+      criteria: [criterion],
+      report: "",
+      verdicts: parseVerdicts([criterion], `MET 1: ${evidence}`),
+    }));
+    expect(check("the design is saved in Canva", "design DAGk3x9QbZ1")).toBe("done");
+    expect(check("the PDF is saved", "wrote deck.pdf")).toBe("done");
   });
 });
