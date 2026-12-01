@@ -18,6 +18,7 @@ import type { ExecutiveDecisionRecord } from "../../intelligence/executive/decis
 
 function run(reply: string, status?: DomainRunStatus): DomainRun {
   const parsed = parseDomainResult(reply);
+  const createdAt = new Date().toISOString();
   return {
     id: "domain-notice-1",
     request: {
@@ -26,12 +27,12 @@ function run(reply: string, status?: DomainRunStatus): DomainRun {
       originalMessage: "Fix the island",
       intendedOutcome: "Fix the island",
       doneWhen: ["the island is quiet"],
-      createdAt: "2026-10-09T00:00:00.000Z",
+      createdAt,
     },
     owner: "FirstMate",
     status: status ?? parsed.status ?? "completed",
-    createdAt: "2026-10-09T00:00:00.000Z",
-    updatedAt: "2026-10-09T00:00:00.000Z",
+    createdAt,
+    updatedAt: createdAt,
     transport: { kind: "firstmate", requestId: "domain-notice-1" },
     result: parsed.result,
   };
