@@ -340,6 +340,8 @@ interface FirstmateNote {
   /** Whether its wake is on FirstMate's queue; null when the note predates that record. */
   announced?: boolean | null;
   reply?: FirstmateReply | null;
+  /** FirstMate's once-per-note follow-up: the work its reply described has since closed or been overtaken. */
+  follow_up?: (FirstmateReply & { kind?: string | null }) | null;
 }
 
 export interface FirstmateReceipts {
@@ -572,6 +574,15 @@ export async function syncFirstmateDomainRuns(options: {
           ...(cameBack(parsed.status) ? { report: (stale && parsed.status === "completed" ? quietReport : dueReport)(parsed.status, (options.now ?? (() => new Date()))().toISOString()) } : {}),
         };
       }
+    }
+    // Work FirstMate has since closed or seen overtaken is called off quietly: housekeeping, never news for George.
+    const closedBy = own.map((item) => item.follow_up)
+      .find((item) => (item?.kind === "closed" || item?.kind === "overtaken") && (!item.cursor || !next.transport.replyCursor || cursorOrder(item.cursor) > cursorOrder(next.transport.replyCursor)));
+    if (closedBy) {
+      const settledAt = closedBy.at ?? (options.now ?? (() => new Date()))().toISOString();
+      const { statusAskedAt: _asked, ...rest } = next;
+      next = { ...rest, status: "cancelled", notified: true, updatedAt: settledAt, report: quietReport("cancelled", settledAt), transport: { ...next.transport, ...(closedBy.cursor ? { replyCursor: closedBy.cursor } : {}) } };
+      statusUnclear = false;
     }
     // A note still queued says why while FirstMate is not running, and stops saying it once FirstMate is.
     const waiting = next.status === "queued" && !running ? FIRSTMATE_WAITING : undefined;

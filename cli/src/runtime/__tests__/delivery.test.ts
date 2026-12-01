@@ -202,7 +202,7 @@ describe("finished work's line, its outcome clause whole", () => {
   for (const [outcome, clause, checked] of [
     ["waiting", "is finished and waiting to go in.", true],
     ["closed", "is finished, but its change was closed without going in.", true],
-    ["unchecked", "is finished; I haven't checked it yet.", false],
+    ["unchecked", "is finished.", false],
   ] as const) {
     it(`shortens the quoted request of a long ${outcome} line, never its outcome clause, and never says "Done:"`, () => {
       const line = finishedLine({ request }, outcome, url);
@@ -229,7 +229,7 @@ describe("finished work's line, its outcome clause whole", () => {
   }
 
   it("tells an unchecked line unfit to show by its work, still unchecked, never \"Done:\"", () => {
-    expect(notice("The firstmate session is finished; I haven't checked it yet.", false)).toBe(`The checkout button works on mobile is finished; I haven't checked it yet. ${url}`);
+    expect(notice("The firstmate session is finished.", false)).toBe(`The checkout button works on mobile is finished. ${url}`);
   });
 });
 

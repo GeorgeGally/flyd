@@ -301,8 +301,8 @@ describe("notifyRun", () => {
       taskId: "domain-notice-1",
       disposition: "handle_internally",
       reason: "finished work; its outcome could not be checked",
-      summary: "The work on “Fix the island” is finished; I haven't checked it yet.",
-      delivery: { line: "The work on “Fix the island” is finished; I haven't checked it yet.", checked: false },
+      summary: "The work on “Fix the island” is finished.",
+      delivery: { line: "The work on “Fix the island” is finished.", checked: false },
       evidenceRefs: ["domain-notice-1"],
       verification: { status: "unknown", evidenceRefs: [] },
       show: true,
@@ -324,19 +324,50 @@ describe("notifyRun", () => {
     // Another conversation (or the News tab) open does not show his reply under his message: told, once.
     await notifyRun(fromWindow("domain-notice-1"), notify, undefined, decide, (session) => session === "session-b");
     await notifyRun(fromWindow("domain-notice-1"), notify, undefined, decide, (session) => session === "session-b");
-    expect(sent).toEqual([]);
+    expect(sent).toEqual(["The work on “Fix the island” is finished."]);
   });
 
-  it("does not notify for an overtaken reply", async () => {
+  it("tells a recent request's finish, checked or not, and never rings for one made days before it finished", async () => {
+    const sent: string[] = [];
+    const notify = async (_title: string, message: string) => { sent.push(message); };
+    const decide = (item: DomainRun, deliver: Parameters<typeof decideRun>[1]) => decideRun(item, deliver, async () => "{}");
+    const finished = (id: string, brief: string, createdAt: string): DomainRun => {
+      const base = run(JSON.stringify({ status: "completed", brief }));
+      const made: DomainRun = { ...base, id, createdAt, updatedAt: "2026-12-01T09:00:00.000Z", request: { ...base.request, id, source: "view", session: "s", originalMessage: "turn codex back on", intendedOutcome: "turn codex back on" }, transport: { kind: "firstmate", requestId: id } };
+      saveDomainRun(made);
+      return made;
+    };
+    // Made this morning, finished unchecked: told in one line of what changed, with no "haven't checked" filler.
+    await notifyRun(finished("recent-unchecked", "Codex is back on for every project.", "2026-12-01T08:00:00.000Z"), notify, undefined, decide, () => false);
+    // Made two days ago with nothing to say beyond "done": his request, finished.
+    await notifyRun(finished("recent-bare", "Done.", "2026-11-29T09:00:00.000Z"), notify, undefined, decide, () => false);
+    expect(sent).toEqual(["Codex is back on for every project.", "Your request “turn codex back on” is finished."]);
+    sent.length = 0;
+    // A backlog sweep closing requests made weeks ago, unchecked or checked: none of them rings, and none is held in view.
+    await notifyRun(finished("stale-unchecked", "Codex is back on for every project.", "2026-11-10T09:00:00.000Z"), notify, undefined, decide, () => false);
+    const landed: ExecutiveDecisionRecord = {
+      schema: "flyd.executive-decision.v1", decisionId: "decision-stale-checked", sourceId: "firstmate.change", sourceEventId: "event-stale-checked",
+      taskId: "stale-checked", disposition: "handle_internally", reason: "finished work, checked", summary: "Done: codex is back on.",
+      delivery: { line: "Done: codex is back on. https://github.com/GeorgeGally/flyd/pull/9", checked: true },
+      evidenceRefs: [], verification: { status: "verified", evidenceRefs: [] }, show: true, notify: true, createdAt: "2026-12-01T09:00:00.000Z",
+    };
+    await notifyRun(finished("stale-checked", "Codex is back on.", "2026-11-10T09:00:00.000Z"), notify, undefined, async () => landed, () => false);
+    expect(sent).toEqual([]);
+    expect([readDomainRun("stale-unchecked")?.report?.state, readDomainRun("stale-checked")?.report?.state]).toEqual(["quiet", "quiet"]);
+  });
+
+  it("still tells recent real work whose change was closed without going in", async () => {
     const sent: string[] = [];
     const decision: ExecutiveDecisionRecord = {
-      schema: "flyd.executive-decision.v1", decisionId: "decision-overtaken", sourceId: "firstmate.change",
-      sourceEventId: "event-overtaken", taskId: "domain-notice-1", disposition: "handle_internally", reason: "closed as overtaken",
-      summary: "The request was overtaken and closed as housekeeping.", delivery: { line: "The request was overtaken and closed as housekeeping.", checked: true },
-      evidenceRefs: [], verification: { status: "verified", evidenceRefs: [] }, show: true, notify: true, createdAt: new Date().toISOString(),
+      schema: "flyd.executive-decision.v1", decisionId: "decision-closed-pr", sourceId: "firstmate.change",
+      sourceEventId: "event-closed-pr", taskId: "domain-closed-pr", disposition: "handle_internally", reason: "finished work; its change was closed",
+      summary: "Fix the overtaken banner is finished, but its change was closed without going in.",
+      delivery: { line: "Fix the overtaken banner is finished, but its change was closed without going in. https://github.com/GeorgeGally/flyd/pull/8", checked: true },
+      evidenceRefs: [], verification: { status: "verified", evidenceRefs: [] }, show: true, notify: true, createdAt: "2026-10-09T00:00:00.000Z",
     };
-    await notifyRun(run("The request was overtaken and closed as housekeeping."), async (_title, message) => { sent.push(message); }, undefined, async () => decision);
-    expect(sent).toEqual([]);
+    const base = run("Captain, done.");
+    await notifyRun({ ...base, id: "domain-closed-pr", transport: { kind: "firstmate", requestId: "domain-closed-pr" } }, async (_title, message) => { sent.push(message); }, undefined, async () => decision);
+    expect(sent).toEqual(["Fix the overtaken banner is finished, but its change was closed without going in. https://github.com/GeorgeGally/flyd/pull/8"]);
   });
 
   it("keeps a report it could not deliver owed, and the tick's sweep tells it once when delivery comes back", async () => {
@@ -549,7 +580,14 @@ describe("notifyRun", () => {
     // A message sent from an artefact card or a decision: the window's addressing line is not his, the words under it are.
     await notifyRun(finished("chat-card", { source: "chat", originalMessage: "About the artefact \"Logan\"\n\nin liesel settings, let me choose every screen format", intendedOutcome: "Let Liesel's settings toggle every screen format" }), notify, undefined, decide, closed);
     await notifyRun(finished("desk-card", { source: "view", session: "s", originalMessage: "About the artefact \"Map\"\nthe pins are off by a block", intendedOutcome: "About the artefact \"Map\"" }), notify, undefined, decide, closed);
-    expect(sent).toEqual([]);
+    expect(sent).toEqual([
+      "A piece of your work is finished.",
+      "Your request “The footer link is broken” is finished.",
+      "Your request “can you make the island quieter” is finished.",
+      "A piece of your work is finished.",
+      "Your request “in liesel settings, let me choose every screen format” is finished.",
+      "Your request “the pins are off by a block” is finished.",
+    ]);
   });
 
   it("announces each finished FirstMate run once under its own id, unless its reply already shows in the open conversation", async () => {

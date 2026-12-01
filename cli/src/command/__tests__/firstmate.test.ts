@@ -224,6 +224,27 @@ describe("FirstMate domain transport", () => {
     expect(changed!.result?.brief).toContain("drop it");
   });
 
+  it("calls off quietly a run FirstMate followed up as closed or overtaken, never telling George", async () => {
+    for (const kind of ["overtaken", "closed"]) {
+      saveDomainRun(queuedRun());
+      const exec: FirstmateExec = async () => ({ stdout: JSON.stringify({
+        pending: [],
+        handled: [{
+          id: "note-1", request_id: "domain-test-1", acknowledged: true,
+          reply: { id: "note-1", at: "2026-10-09T01:00:00Z", body: JSON.stringify({ status: "needs_decision", brief: "Keep the lab on main, or drop it?" }), cursor: "000000000001" },
+          follow_up: { id: "note-1", at: "2026-10-09T02:00:00Z", body: "the site went live; nothing to pick", cursor: "000000000002", kind },
+        }],
+      }), stderr: "" });
+      const sent: string[] = [];
+      const [changed] = await syncFirstmateDomainRuns({
+        transport: new FirstmateDomainTransport({ script: "/fake/fm-inbox.sh", exec }),
+        onChanged: (run) => notifyWithTestDecision(run, async (_title, message) => { sent.push(message); }),
+      });
+      expect(changed, kind).toMatchObject({ status: "cancelled", notified: true, report: { state: "quiet" }, transport: { replyCursor: "000000000002" } });
+      expect(sent, kind).toEqual([]);
+    }
+  });
+
   it("never destroys detail when FirstMate replies with prose", async () => {
     const prose = "Short answer.\n\nA very specific technical finding follows here and must survive unchanged.";
     const run: DomainRun = {

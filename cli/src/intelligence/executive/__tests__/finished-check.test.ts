@@ -54,10 +54,10 @@ describe("finished work, checked by Flyd", () => {
 
   it("still says it is done when nothing can be checked, and never says nothing", async () => {
     const check = await checkFinished({ label: "logan-make-transparent", detail: "ready in branch fm/logan-make-transparent" }, readers(null));
-    expect(check).toMatchObject({ checked: false, landed: false, line: "Logan: make transparent is finished; I haven't checked it yet." });
+    expect(check).toMatchObject({ checked: false, landed: false, line: "Logan: make transparent is finished." });
     // His words are quoted only as he said them: a request naming backstage is told as the bare fact, never misquoted.
-    expect(finishedLine({ request: "Set up a remote firstmate on the PC" }, "unchecked")).toBe("A piece of your work is finished; I haven't checked it yet.");
-    expect(finishedLine({ request: "fm/pc-secondmate" }, "unchecked")).toBe("A piece of your work is finished; I haven't checked it yet.");
+    expect(finishedLine({ request: "Set up a remote firstmate on the PC" }, "unchecked")).toBe("A piece of your work is finished.");
+    expect(finishedLine({ request: "fm/pc-secondmate" }, "unchecked")).toBe("A piece of your work is finished.");
   });
 
   it("says a reply that only started the work has started, never that it is finished", async () => {
@@ -80,7 +80,7 @@ describe("finished work, checked by Flyd", () => {
     expect((await checkFinished({ label: "the GNM hero is too tall on phones", detail: commit, request: "the GNM hero is too tall on phones" }, readers(null, true))).line)
       .toBe(`Your request “the GNM hero is too tall on phones” is done. ${commit}`);
     expect((await checkFinished({ label: "the GNM hero is too tall on phones", detail: "ready", request: "the GNM hero is too tall on phones" }, readers(null))).line)
-      .toBe("Your request “the GNM hero is too tall on phones” is finished; I haven't checked it yet.");
+      .toBe("Your request “the GNM hero is too tall on phones” is finished.");
     // A title read from the change keeps its own capitals.
     expect((await checkFinished({ label: "gnm-hero", detail: PR }, readers({ merged: true, title: "GNM hero fits phones" }))).line)
       .toBe(`Done: GNM hero fits phones. ${PR}`);
@@ -104,7 +104,7 @@ describe("finished work, checked by Flyd", () => {
     expect(first).toMatchObject({ disposition: "handle_internally", show: true, notify: true, summary: `Done: Hide the card. ${PR}`, delivery: { checked: true, url: PR } });
     expect(asked).toBe(0);
     const unchecked = await processFirstmateChange({ ...change, eventId: "result:logan-page-drag", taskId: "logan-page-drag", label: "logan-page-drag", detail: "ready in branch fm/logan-page-drag" }, { ...options, finishedReaders: readers(null) });
-    expect(unchecked).toMatchObject({ disposition: "handle_internally", show: true, notify: true, reason: "finished work; its outcome could not be checked", delivery: { line: "Logan: page drag is finished; I haven't checked it yet.", checked: false } });
+    expect(unchecked).toMatchObject({ disposition: "handle_internally", show: true, notify: true, reason: "finished work; its outcome could not be checked", delivery: { line: "Logan: page drag is finished.", checked: false } });
     // A result that still asks George something keeps the question path rather than a finished line.
     let interpreted = 0;
     const open = await processFirstmateChange({ ...change, eventId: "result:gnm-open", taskId: "gnm-open", label: "gnm-open", detail: "Shipped.\nShould the old hero stay for one release?", unresolved: true },

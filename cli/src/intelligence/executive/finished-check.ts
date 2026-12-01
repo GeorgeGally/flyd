@@ -12,7 +12,7 @@ import { plainTitle, verifyStaffOutcome } from "./verify-outcome.js";
 // commit is checked against the repository's default branch, and the task's own
 // report is what remains when neither is named. Whatever it finds, it says one
 // line: what changed, plus the link. When nothing could be checked it still
-// says the work is finished, honestly, and never says nothing.
+// says what the report says changed, or that the work is finished, and never says nothing.
 
 /** The opening of a report that says its work is still running rather than finished. */
 const STILL_RUNNING = /\b(?:under ?way|in progress|still (?:running|working)|(?:has|have|was|were) (?:been )?(?:started|dispatched|handed (?:off|over)))\b/i;
@@ -129,7 +129,7 @@ export function finishedLine(what: { title: string } | { request: string }, outc
       : outcome === "waiting" ? `${named} is finished and waiting to go in.`
         : outcome === "closed" ? `${named} is finished, but its change was closed without going in.`
           : outcome === "started" ? `${named} has started; it isn't finished yet.`
-            : `${named} is finished; I haven't checked it yet.`;
+            : `${named} is finished.`;
     return url ? `${body} ${url}` : body;
   };
   const subject = ("title" in what ? what.title : what.request).trim();
@@ -138,8 +138,7 @@ export function finishedLine(what: { title: string } | { request: string }, outc
     const line = lines(candidate);
     if (sayable(line)) return line;
   }
-  const bare = outcome === "unchecked" ? "A piece of your work is finished; I haven't checked it yet."
-    : outcome === "started" ? "A piece of your work has started; it isn't finished yet." : "A piece of your work is finished.";
+  const bare = outcome === "started" ? "A piece of your work has started; it isn't finished yet." : "A piece of your work is finished.";
   return url && sayable(`${bare} ${url}`) ? `${bare} ${url}` : bare;
 }
 
@@ -182,5 +181,8 @@ export async function checkFinished(
   // A reply marked complete that leads with work still running ("Both under way: …") only
   // dispatched it; calling that finished tells George the opposite of what happened.
   const outcome = !url && STILL_RUNNING.test(input.detail.slice(0, 240)) ? "started" : "unchecked";
-  return { checked: false, landed: false, ...(url ? { url } : {}), line: finishedLine(what, outcome, url), evidenceRefs: [] };
+  // Unchecked, the report's own first line says what changed when it is a plain sentence fit to show him.
+  const said = input.detail.split("\n")[0]!.replace(/\s+/g, " ").trim();
+  const changed = outcome === "unchecked" && said.length <= 220 && /\S+\s+\S+\s+\S+/.test(said) && sayable(said) ? said : "";
+  return { checked: false, landed: false, ...(url ? { url } : {}), line: changed ? url && !changed.includes(url) ? `${changed} ${url}` : changed : finishedLine(what, outcome, url), evidenceRefs: [] };
 }
