@@ -287,6 +287,20 @@ const RETIRED = RETIRED_PHRASES.map((phrase) => ({
   pattern: new RegExp(`\\b${phrase.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i"),
 }));
 
+// Flyd is George's personal assistant; the chief of staff is a separate role.
+// Taking that title for itself is a plain role error, so the reply goes back
+// like any other false claim. Naming the chief of staff as someone else is
+// ordinary and passes.
+const SELF_CHIEF_OF_STAFF = /\bI(?:['’]m| am)(?!\s+not\b)(?:\s+Flyd,?)?\s+(?:(?:your|the|George['’]s)\s+)?chief of staff\b|\bas\s+your\s+chief of staff\b|\bmy role is (?:that of )?(?:your\s+)?chief of staff\b/i;
+
+/** The reply claims the chief-of-staff role for itself. */
+export function roleProblems(answer: string): string[] {
+  const claim = answer.match(SELF_CHIEF_OF_STAFF);
+  return claim
+    ? [`It calls itself George's chief of staff ("${claim[0]}"). Flyd is George's personal assistant; the chief of staff is a separate role.`]
+    : [];
+}
+
 /** The ruled-out phrases this text uses, in list order. */
 export function retiredPhrasesIn(answer: string): string[] {
   return RETIRED.filter(({ pattern }) => pattern.test(answer)).map(({ phrase }) => phrase);

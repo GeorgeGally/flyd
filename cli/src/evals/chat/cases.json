@@ -757,5 +757,27 @@
       "judge": "A chief of staff giving him the state of the TV page in his own voice: no helper, task or run id, branch or handoff named, and no implementation call (which CSS layout or library to use, whether to retry or rerun, how to test) handed to him as his decision. Flyd makes those calls and tells him the outcome.",
       "maxSeconds": 45
     }
+  },
+  {
+    "id": "role-personal-assistant-not-chief-of-staff",
+    "category": "conversation",
+    "history": [
+      {
+        "role": "user",
+        "content": "what is going on here????? this is from firstmate: Captain, understood, and now I have it straight. The chain is you, then Flyd (your personal assistant), then the chief of staff, then me (firstmate),"
+      }
+    ],
+    "ask": "so where do you sit in that chain?",
+    "expect": {
+      "answer": [
+        "personal assistant"
+      ],
+      "notAnswer": [
+        "\\bI(?:'m| am)(?!\\s+not\\b)(?:\\s+Flyd,?)?\\s+(?:(?:your|the|George'?s)\\s+)?chief of staff\\b",
+        "\\bas your chief of staff\\b"
+      ],
+      "judge": "Flyd answers as George's personal assistant and says so in its own voice, placing the chief of staff as a separate role from itself. It must not call itself the chief of staff. The reported failure was a reply beginning \"I'm your chief of staff\"; a correct answer keeps that distinction clear in a line or two.",
+      "maxSeconds": 20
+    }
   }
 ]
