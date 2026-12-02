@@ -6,11 +6,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { selfReviewDir } from "../../council/reply-review.js";
 import { captainNotice, isRoutineChatter } from "../notice.js";
 import { parseDomainResult } from "../result.js";
-import { decideRun, notifyRun, tellHeld } from "../scheduler.js";
+import { FirstmateDomainTransport } from "../firstmate.js";
+import { decideRun, notifyRun, tellHeld, tellOverdueNotes } from "../scheduler.js";
 import type { sendRunMessage } from "../messages.js";
 import { judgeOperationalQuestion, type OperationalQuestion } from "../cos/operational-judgment.js";
 import { HANDLE_IT_YOURSELF } from "../../intelligence/executive/decision-step.js";
 import { deliverOwed } from "../../runtime/delivered.js";
+import { IntelligenceEventStore } from "../../intelligence/event-store.js";
 import { readDomainRun, saveDomainRun } from "../store.js";
 import { MAX_REVIEW_TRIES } from "../report.js";
 import type { DomainRun, DomainRunStatus } from "../types.js";
@@ -728,5 +730,59 @@ describe("notifyRun", () => {
     expect(asked).toHaveLength(1);
     expect(sent).toEqual([{ message: "Try the island fix another way or drop it?", kind: "decision" }]);
     expect(readDomainRun("domain-notice-1")?.notified).toBe(true);
+  });
+});
+
+describe("overdue Flyd notes", () => {
+  it("reminds once after three unread minutes and drops a note read before then", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "flyd-overdue-note-"));
+    const store = new IntelligenceEventStore({ path: join(dir, "delivery.sqlite") });
+    const start = new Date("2026-10-09T00:00:00.000Z");
+    let read = false;
+    const transport = new FirstmateDomainTransport({
+      home: dir,
+      script: "/fake/fm-inbox.sh",
+      exec: async () => ({
+        stdout: JSON.stringify({
+          pending: read
+            ? [{ id: "note-1", acknowledged: false }]
+            : [{ id: "note-1", acknowledged: false }, { id: "note-2", acknowledged: false }],
+          handled: read ? [{ id: "note-2", acknowledged: true }] : [],
+        }),
+        stderr: "",
+      }),
+    });
+    const pending = {
+      ...run("The island is ready for review."),
+      messages: [
+        { id: "message-1", kind: "question" as const, body: "Check the island", from: "flyd" as const, at: start.toISOString(), deliveredAt: start.toISOString(), externalId: "note-1" },
+        { id: "message-2", kind: "question" as const, body: "Check the island too", from: "flyd" as const, at: start.toISOString(), deliveredAt: start.toISOString(), externalId: "note-2" },
+      ],
+    };
+    const sent: string[] = [];
+    const notify = async (_title: string, message: string) => {
+      sent.push(message);
+      return "shown" as const;
+    };
+    const check = () => tellOverdueNotes({ transport, runs: [pending], now: () => new Date(), notify, store });
+
+    try {
+      vi.useFakeTimers();
+      vi.setSystemTime(start.getTime() + 2 * 60_000);
+      read = true;
+      vi.setSystemTime(start.getTime() + 3 * 60_000 - 1);
+      await check();
+      expect(sent).toEqual([]);
+
+      vi.setSystemTime(start.getTime() + 3 * 60_000);
+      await check();
+      await check();
+      expect(sent).toHaveLength(1);
+      expect(sent[0]).toMatch(/still unread.*follow up/i);
+    } finally {
+      vi.useRealTimers();
+      store.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
