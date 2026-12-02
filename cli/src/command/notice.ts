@@ -192,7 +192,7 @@ export function overdueNoteReports(run: DomainRun, receipts: NoteReceipts, now =
     return [{
       key: `domain-note:${message.id}:overdue`,
       line: `The note about ${quotedWork(work) || "this work"} is still unread. Check whether to follow up.`,
-      kind: "silence",
+      kind: "blocker",
       work,
       evidenceRefs: [`domain-message:${message.id}`],
     }];

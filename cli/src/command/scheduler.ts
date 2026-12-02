@@ -9,7 +9,7 @@ import { gateNotice, noticeKind, overdueNoteReports, type GatedNotice } from "./
 import { judgeOperationalQuestion } from "./cos/operational-judgment.js";
 import type { GeorgeKind } from "../lib/reaches-george.js";
 import { listDomainRuns, mutateDomainRun, readDomainRun, updateDomainRun } from "./store.js";
-import { cameBack, isOpen, staleRequest } from "./run-state.js";
+import { cameBack, isOpen, isSettled, staleRequest } from "./run-state.js";
 import type { DomainRun } from "./types.js";
 import { readObjective } from "./cos/objectives.js";
 import { followsRun } from "./cos/plan.js";
@@ -448,6 +448,9 @@ export async function tellOverdueNotes(options: {
   notify?: Notify;
   store?: IntelligenceEventStore;
 } = {}): Promise<void> {
+  const runs = (options.runs ?? listDomainRuns()).filter((run) =>
+    run.transport.kind === "firstmate" && !isSettled(run.status) && run.messages?.some((message) => message.from === "flyd" && message.externalId && message.deliveredAt));
+  if (!runs.length) return;
   let receipts;
   try {
     receipts = await (options.transport ?? new FirstmateDomainTransport()).receipts();
@@ -455,7 +458,7 @@ export async function tellOverdueNotes(options: {
     return;
   }
   const now = options.now?.() ?? new Date();
-  const reports = (options.runs ?? listDomainRuns()).flatMap((run) => overdueNoteReports(run, receipts, now));
+  const reports = runs.flatMap((run) => overdueNoteReports(run, receipts, now));
   if (!reports.length) return;
   await deliverOnce(reports, {
     ...(options.store ? { store: options.store } : {}),
