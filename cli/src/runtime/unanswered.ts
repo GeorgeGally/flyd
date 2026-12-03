@@ -12,9 +12,9 @@ const SUBSTANTIAL = 700;
 
 export const ASKED_ON = "I've asked for this to be looked into properly and I'll report back here as soon as I know.";
 
-/** Whether this reply gives up on a question Flyd had tools to answer or find out. `usedTools`: a tool call succeeded this turn. Pure. */
-export function admitsDefeat(reply: string, usedTools: boolean): boolean {
-  if (!usedTools || reply.trim().length > SUBSTANTIAL) return false;
+/** Whether this reply gives up on a question Flyd should have answered or found out. `onWork`: a work/project turn, or its tool-call budget was reached. Pure. */
+export function admitsDefeat(reply: string, onWork: boolean): boolean {
+  if (!onWork || reply.trim().length > SUBSTANTIAL) return false;
   return LIMIT.test(reply) || CANNOT.test(reply);
 }
 

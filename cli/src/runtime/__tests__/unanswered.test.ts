@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { admitsDefeat, handOnQuestion } from "../unanswered.js";
 
-const ask = (reply: string, usedTools = true) => admitsDefeat(reply, usedTools);
+const ask = (reply: string, onWork = true) => admitsDefeat(reply, onWork);
 
 describe("a reply that gives up", () => {
   it("catches the captain's two useless answers", () => {
@@ -14,7 +14,7 @@ describe("a reply that gives up", () => {
     expect(ask("I can't verify that claim.", false)).toBe(false);
   });
 
-  it("never hands on a personal chat where no tool ran", () => {
+  it("never hands on a personal chat that is neither a work turn nor out of tool calls", () => {
     expect(ask("I can't really say for sure why you put things off, but it often comes from dread.", false)).toBe(false);
     expect(ask("I've reached Flyd's tool-call limit.", false)).toBe(false);
   });

@@ -1,4 +1,5 @@
 import { admitsDefeat, ASKED_ON, handOnQuestion } from "./unanswered.js";
+import { askedAboutFlyd } from "../command/cos/intake.js";
 import { cosEnabled } from "../command/cos/enabled.js";
 import { shellEnv } from "../lib/shell-env.js";
 import { writeContextTrace } from "./context-trace.js";
@@ -181,7 +182,7 @@ export function turnBudget(
   const scheduled = sessionId?.startsWith("agenda-") ?? false;
   // Finding out why something happened, where it stands or what went wrong takes the room of a task: Flyd answers
   // from what it finds, and only hands the question on when the evidence is still not there.
-  const investigating = INVESTIGATIVE_QUESTION.test(message.trim()) && QUESTION_LIKE_TEXT.test(message.trim());
+  const investigating = INVESTIGATIVE_QUESTION.test(message.trim()) && QUESTION_LIKE_TEXT.test(message.trim()) && (WORK_SUBJECT.test(message) || askedAboutFlyd(message));
   if (scheduled || investigating || !QUESTION_LIKE_TEXT.test(message.trim())) {
     return { iterations: TASK_MAX_ITERATIONS, answerMs: TASK_ANSWER_BUDGET_MS, toolCalls: TASK_TOOL_CALLS };
   }
@@ -196,6 +197,8 @@ const CURRENT_WORK_QUESTION =
 const CURRENT_WORK_MAX_CHARS = 280;
 /** Why / status / investigate questions: the ones Flyd must find out, not announce it cannot. */
 const INVESTIGATIVE_QUESTION = /\b(?:why|how come|what happened|what went wrong|investigate|find out|what(?:'s|s| is) going on|how(?:'s| is| are) .{0,40}\b(?:going|doing))/i;
+/** What makes a why / what-happened question about work, a project or Flyd itself, not about George's own life. */
+const WORK_SUBJECT = /\b(?:runs?|objectives?|projects?|repos?|builds?|deploy\w*|tasks?|jobs?|agents?|crew|branch\w*|commits?|sweeps?|reports?|dispatch\w*|hand-?offs?|pipeline|tests?|flyd)\b/i;
 const QUESTION_LIKE_TEXT = /^(?:so\s+)?(?:how|why|what|when|where|who)\b|[?？]\s*$/i;
 
 export function isCurrentWorkQuestion(message: string): boolean {
@@ -1564,7 +1567,7 @@ export async function respondToConversation(
     // A why / status / investigate question that ends in "I can't verify" or "I reached my limit" is not an answer:
     // the question is handed on, and George hears that in one plain sentence.
     if (!mobile && !input.article && !dependencies.readOnly && !attemptMutated && !unattended
-      && admitsDefeat(final, toolCalls.some((call) => call.succeeded && call.name !== DESCRIBE_ANSWER_TOOL.name))
+      && admitsDefeat(final, projectTurn || toolCalls.length >= budget.toolCalls)
       && !toolCalls.some((call) => call.succeeded && (call.name === "hand_off" || call.name === "pass_on_question"))) {
       const found = toolOutputs.slice(-3).join("\n").slice(0, 1200);
       if (await handOnQuestion(handler, input.message, found)) {
