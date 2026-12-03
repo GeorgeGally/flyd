@@ -81,6 +81,7 @@ import type { WeatherReader } from "./weather.js";
 import type { WeekReader } from "./week.js";
 import { ComposerPredictions, eligibleDraft, boundedPredictionMessages } from "./composer-predictions.js";
 import { ComposerDrafts, draftKey } from "./drafts.js";
+import { ClearedChats, clearableSession } from "./cleared.js";
 import { concernKind, readStaffView, type StaffView } from "../command/fleet-monitor.js";
 import { labsDir } from "../command/design-mate.js";
 import { reachesGeorge } from "../lib/reaches-george.js";
@@ -883,6 +884,8 @@ export class ConversationViewServer {
   private readonly jobWake = new Set<() => void>();
   /** Each open stream's way to bring the exchanges above what it has drawn, by the id its page was told. */
   private readonly earlierOf = new Map<string, () => void>();
+  /** Open streams per conversation, redrawn when it is cleared. */
+  private readonly refreshOf = new Map<string, Set<() => void>>();
   /** The jobs the column last drew: a tick on a Flyd ask is checked against these. */
   private boardJobs: Job[] = [];
   private boardJobsAt = 0;
@@ -915,6 +918,8 @@ export class ConversationViewServer {
     private readonly machines?: MachinesBoard,
     /** The Week tab's eight days, hour by hour; without it the tab says it has nothing to show. */
     private readonly week?: WeekReader,
+    /** Where each general chat was last cleared from the window; its history is never deleted. */
+    private readonly cleared = new ClearedChats(),
   ) {}
 
 
@@ -1156,6 +1161,10 @@ export class ConversationViewServer {
     }
     if (req.method === "POST" && url.pathname === "/api/send") {
       await this.send(req, res);
+      return;
+    }
+    if (req.method === "POST" && url.pathname === "/api/clear") {
+      await this.clear(req, res);
       return;
     }
     if (req.method === "POST" && url.pathname === "/api/earlier") {
@@ -1477,6 +1486,22 @@ export class ConversationViewServer {
     const held = this.notices.add(input);
     if (!held) { sendJson(res, 400, { error: "a notice needs a message" }); return; }
     sendJson(res, 200, { id: held.id, kind: held.kind, count: held.count });
+  }
+
+  /** "Clear" under the message box: the general chat's window empties; its transcript stays archived. */
+  private async clear(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const origin = req.headers.origin;
+    if (!this.source.canSend || (origin !== undefined && !isLoopbackHost(origin.replace(/^http:\/\//, ""), this.port)) || !sameToken(req.headers["x-flyd-view-token"], this.token)) {
+      sendJson(res, 403, { error: "forbidden" }); return;
+    }
+    if (!(req.headers["content-type"] ?? "").startsWith("application/json")) { sendJson(res, 415, { error: "expected application/json" }); return; }
+    let session: unknown;
+    try { session = (JSON.parse(await readBody(req, 1024)) as { session?: unknown }).session; }
+    catch { sendJson(res, 400, { error: "invalid body" }); return; }
+    if (!clearableSession(session)) { sendJson(res, 400, { error: "only Flyd's general chat can be cleared" }); return; }
+    this.cleared.clear(session);
+    for (const refresh of this.refreshOf.get(session) ?? []) refresh();
+    sendJson(res, 200, { ok: true });
   }
 
   /** He scrolled to the top of a long conversation: its stream draws the exchanges before the ones it shows. */
@@ -2963,7 +2988,8 @@ export class ConversationViewServer {
       organisationSignature = signature;
       sseEvent(res, "organisation", organisation);
     };
-    const emitUpdate = (snapshot: ConversationSnapshot) => {
+    const emitUpdate = (raw: ConversationSnapshot) => {
+      const snapshot = { ...raw, messages: this.cleared.visible(session.id, raw.messages) };
       const update = differ.next(snapshot);
       sseEvent(res, "update", {
         ...update,
@@ -2973,6 +2999,8 @@ export class ConversationViewServer {
       });
       emitOrganisation();
     };
+    const redraw = () => { if (!closed && latest) emitUpdate(latest); };
+    (this.refreshOf.get(session.id) ?? this.refreshOf.set(session.id, new Set()).get(session.id)!).add(redraw);
     this.earlierOf.set(streamId, () => {
       differ.showEarlier();
       if (!closed && latest) emitUpdate(latest);
@@ -2981,8 +3009,9 @@ export class ConversationViewServer {
       session.id,
       (snapshot) => {
         latest = snapshot;
-        this.cachePredictionContext(session.id, snapshot.messages);
-        this.chaseArtefact(session.id, snapshot);
+        const visible = { ...snapshot, messages: this.cleared.visible(session.id, snapshot.messages) };
+        this.cachePredictionContext(session.id, visible.messages);
+        this.chaseArtefact(session.id, visible);
         emitUpdate(snapshot);
       },
       (error) => sseEvent(res, "problem", { error: error.message }),
@@ -3000,7 +3029,7 @@ export class ConversationViewServer {
     });
     // A notice came: the column shows it.
     const stopNotices = this.notices.onChange(() => {
-      if (!closed && latest) sseEvent(res, "update", differ.next(latest));
+      if (!closed && latest) emitUpdate(latest);
     });
     // Flyd did or started something: the left column's cards change.
     const stopActivity = this.activity?.onChange(() => {
@@ -3054,6 +3083,7 @@ export class ConversationViewServer {
       stopActivity?.();
       this.jobWake.delete(wakeJobs);
       this.earlierOf.delete(streamId);
+      this.refreshOf.get(session.id)?.delete(redraw);
       stopNotices();
       follower.close();
       this.predictionContexts.delete(session.id);

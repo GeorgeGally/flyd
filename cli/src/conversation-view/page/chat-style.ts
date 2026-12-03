@@ -14,8 +14,12 @@ button { font: inherit; color: inherit; }
 .stream > * { width: 100%; max-width: 44rem; margin-inline: auto; flex: none; }
 
 .msg { min-width: 0; overflow-wrap: anywhere; }
-.msg.user { align-self: flex-end; max-width: 36rem; width: fit-content; margin-inline: auto 0; padding: 10px 16px; border-radius: 16px; background: var(--tint); color: var(--strong); }
-.stream > .msg.user { margin-inline-start: auto; margin-inline-end: max(0px, calc((100% - 44rem) / 2)); }
+.msg.user { align-self: flex-start; max-width: 36rem; width: fit-content; margin-inline: 0 auto; padding: 10px 16px; border-radius: 16px; background: var(--tint); color: var(--strong); }
+.stream > .msg.user { margin-inline-end: auto; margin-inline-start: max(0px, calc((100% - 44rem) / 2)); }
+.msg.assistant { align-self: flex-end; max-width: 36rem; width: fit-content; margin-inline: auto 0; }
+.stream > .msg.assistant { margin-inline-start: auto; margin-inline-end: max(0px, calc((100% - 44rem) / 2)); }
+.composer .clear { display: block; margin: 2px auto 6px; padding: 2px 8px; border: 0; background: none; color: var(--muted); font: 400 12px/1.4 var(--sans); cursor: pointer; }
+.composer .clear:hover { color: var(--strong); text-decoration: underline; }
 .msg.routine { color: var(--muted); font-size: 15px; }
 .body > :first-child { margin-top: 0; }
 .body > :last-child { margin-bottom: 0; }

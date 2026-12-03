@@ -33,6 +33,7 @@ export function pageMarkup(options: PageOptions, style: string, script: string):
         <textarea id="input" rows="1" placeholder="Write a message..." aria-label="Message"></textarea>
         <button class="send" id="send" type="submit" disabled aria-label="Send message">↑</button>
       </div>
+      <button class="clear" id="clear" type="button" hidden>Clear chat</button>
     </form>
   </section>
   <aside class="org" id="org" aria-label="Organisation">
