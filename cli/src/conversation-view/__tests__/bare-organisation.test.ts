@@ -177,6 +177,13 @@ describe("Bare organisation dependencies and proof", () => {
     const withEvidence = bareOrganisation([claimed], [domainRun({ status: "completed", result: { evidence: ["https://example.com/proof"], artifacts: [] } as never })], now);
     expect(withEvidence.nodes.find((n) => n.label === "Build the feature")?.proof).toBe("evidenced");
   });
+  it("does not read verified for an accepted dependency on a still-working objective", () => {
+    const o = chained();
+    o.plan![0]!.dependencyAcceptance = { reviewed: "domain-1:completed:x", status: "accepted" };
+    const node = bareOrganisation([o], [domainRun({ status: "completed" })], now).nodes.find((n) => n.label === "Research it")!;
+    expect(node.state).toBe("review");
+    expect(node.proof).toBe("reviewed");
+  });
   it("renders dependency edges in Pele", () => {
     const result = bareOrganisation([chained()], [domainRun({ status: "completed" })], now);
     expect(() => render(result.mermaid)).not.toThrow();
