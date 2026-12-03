@@ -1564,11 +1564,12 @@ export async function respondToConversation(
     // A why / status / investigate question that ends in "I can't verify" or "I reached my limit" is not an answer:
     // the question is handed on, and George hears that in one plain sentence.
     if (!mobile && !input.article && !dependencies.readOnly && !attemptMutated && !unattended
-      && admitsDefeat(final, { message: input.message, hitLimit: toolCalls.length >= budget.toolCalls, aboutWork: projectTurn || INVESTIGATIVE_QUESTION.test(input.message) })
+      && admitsDefeat(final, toolCalls.some((call) => call.succeeded && call.name !== DESCRIBE_ANSWER_TOOL.name))
       && !toolCalls.some((call) => call.succeeded && (call.name === "hand_off" || call.name === "pass_on_question"))) {
       const found = toolOutputs.slice(-3).join("\n").slice(0, 1200);
       if (await handOnQuestion(handler, input.message, found)) {
         toolCalls.push({ name: "hand_off", input: { words: input.message }, succeeded: true });
+        if (input.onDeferred && plan?.route === "answer" && source?.surface === "view") { input.onDeferred(); return ""; }
         final = ASKED_ON;
       }
     }

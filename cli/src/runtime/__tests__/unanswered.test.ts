@@ -1,8 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { admitsDefeat, handOnQuestion } from "../unanswered.js";
 
-const ask = (reply: string, extra: Partial<{ message: string; hitLimit: boolean; aboutWork: boolean }> = {}) =>
-  admitsDefeat(reply, { message: "why was the second run created?", hitLimit: false, aboutWork: true, ...extra });
+const ask = (reply: string, usedTools = true) => admitsDefeat(reply, usedTools);
 
 describe("a reply that gives up", () => {
   it("catches the captain's two useless answers", () => {
@@ -12,7 +11,12 @@ describe("a reply that gives up", () => {
 
   it("lets a real answer, and an unrelated aside, through", () => {
     expect(ask("The second run was created because the first fell short of done: it had no dependency inventory.")).toBe(false);
-    expect(ask("I can't verify that claim.", { message: "is the sky blue?", aboutWork: false })).toBe(false);
+    expect(ask("I can't verify that claim.", false)).toBe(false);
+  });
+
+  it("never hands on a personal chat where no tool ran", () => {
+    expect(ask("I can't really say for sure why you put things off, but it often comes from dread.", false)).toBe(false);
+    expect(ask("I've reached Flyd's tool-call limit.", false)).toBe(false);
   });
 
   it("does not hand on a long useful answer that holds one hedge", () => {

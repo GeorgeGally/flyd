@@ -1,5 +1,3 @@
-import { askedAboutFlyd } from "../command/cos/intake.js";
-
 // A reply that announces Flyd cannot verify, or has reached its tool-call limit, answers nothing. When a why / status /
 // investigate question ends that way, the harness hands the question on through the existing hand-off (the Chief of
 // Staff, then FirstMate's note path) and says so in one plain sentence; the answer lands in the chat when it is found.
@@ -14,11 +12,10 @@ const SUBSTANTIAL = 700;
 
 export const ASKED_ON = "I've asked for this to be looked into properly and I'll report back here as soon as I know.";
 
-/** Whether this reply gives up on a question Flyd should have answered or found out. Pure. */
-export function admitsDefeat(reply: string, turn: { message: string; hitLimit: boolean; aboutWork: boolean }): boolean {
-  if (reply.trim().length > SUBSTANTIAL) return false;
-  if (LIMIT.test(reply)) return true;
-  return CANNOT.test(reply) && (turn.hitLimit || turn.aboutWork || askedAboutFlyd(turn.message));
+/** Whether this reply gives up on a question Flyd had tools to answer or find out. `usedTools`: a tool call succeeded this turn. Pure. */
+export function admitsDefeat(reply: string, usedTools: boolean): boolean {
+  if (!usedTools || reply.trim().length > SUBSTANTIAL) return false;
+  return LIMIT.test(reply) || CANNOT.test(reply);
 }
 
 type Handler = (name: string, input: Record<string, unknown>) => string | Promise<string>;
