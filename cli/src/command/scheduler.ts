@@ -449,7 +449,7 @@ export async function tellOverdueNotes(options: {
   store?: IntelligenceEventStore;
 } = {}): Promise<void> {
   const runs = (options.runs ?? listDomainRuns()).filter((run) =>
-    run.transport.kind === "firstmate" && !isSettled(run.status) && run.messages?.some((message) => message.from === "flyd" && message.externalId && message.deliveredAt));
+    run.transport.kind === "firstmate" && !isSettled(run.status) && !run.waiting && run.messages?.some((message) => message.from === "flyd" && message.externalId && message.deliveredAt));
   if (!runs.length) return;
   let receipts;
   try {

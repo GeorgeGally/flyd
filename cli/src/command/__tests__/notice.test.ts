@@ -792,6 +792,17 @@ describe("overdue Flyd notes", () => {
     }
   });
 
+  it("skips runs waiting for FirstMate without reading the inbox", async () => {
+    const exec = vi.fn(async () => ({ stdout: JSON.stringify({ pending: [{ id: "note-1", acknowledged: false }] }), stderr: "" }));
+    const transport = new FirstmateDomainTransport({ home: tmpdir(), script: "/fake/fm-inbox.sh", exec });
+    const at = "2026-10-09T00:00:00.000Z";
+    const queued: DomainRun = { ...run("Queued.", "queued"), waiting: "waiting for FirstMate to be running", messages: [{ id: "message-1", kind: "question", body: "x", from: "flyd", at, deliveredAt: at, externalId: "note-1" }] };
+    const notify = vi.fn(async () => "shown" as const);
+    await tellOverdueNotes({ transport, runs: [queued], now: () => new Date(Date.parse(at) + 10 * 60_000), notify });
+    expect(exec).not.toHaveBeenCalled();
+    expect(notify).not.toHaveBeenCalled();
+  });
+
   it("skips settled runs without reading the inbox", async () => {
     const exec = vi.fn(async () => ({ stdout: JSON.stringify({ pending: [{ id: "note-1", acknowledged: false }] }), stderr: "" }));
     const transport = new FirstmateDomainTransport({ home: tmpdir(), script: "/fake/fm-inbox.sh", exec });
