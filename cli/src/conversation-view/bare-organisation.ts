@@ -1,68 +1,189 @@
-/**
- * Flyd Bare: a bounded, deterministic Pele/Mermaid view of canonical COS records.
- * Pele owns rendering and layout; this module never creates SVG or invokes a model.
- */
+import { createHash } from "node:crypto";
+import type { DomainRun, DomainId } from "../command/types.js";
 import type { Objective, PlannedRun } from "../command/cos/types.js";
 
-export type BareState = "queued" | "working" | "review" | "blocked" | "done" | "failed" | "unknown";
-export interface BareNode { id: string; label: string; state: BareState; parent: string; }
-export interface BareOrganisation { nodes: BareNode[]; mermaid: string; }
-
-const TEAMS = ["coding", "creative", "knowledge", "life"] as const;
-const NAMES: Record<string, string> = { coding: "FirstMate", creative: "Design Mate", knowledge: "Librarian", life: "Life" };
-const MAX_RUNS = 24;
-
-function runState(run: PlannedRun): BareState {
-  switch (run.state) {
-    case "queued": return "queued";
-    case "dispatching":
-    case "dispatched": return "working";
-    case "completed": return run.dependencyAcceptance?.status === "rejected" ? "review" : "done";
-    case "failed": return "failed";
-    case "unknown": return "unknown";
-    case "dropped":
-    case "cancelled": return "failed";
-  }
+export type BareState = "queued" | "working" | "review" | "blocked" | "stale" | "done" | "failed" | "unknown" | "cancelled";
+export interface BareNode {
+  id: string;
+  label: string;
+  state: BareState;
+  parent: string;
+  objectiveId?: string;
+  project?: string;
+  updatedAt?: string;
+  evidenceUrl?: string;
+  blocker?: string;
 }
+export interface BareOrganisation { nodes: BareNode[]; mermaid: string; workItems: BareNode[]; }
+
+const TEAMS = ["coding", "creative", "knowledge", "life"] as const satisfies readonly DomainId[];
+const NAMES: Record<DomainId, string> = { coding: "FirstMate", creative: "Design Mate", knowledge: "Librarian", life: "Life" };
+const MAX_RUNS = 16;
+const MAX_OBJECTIVES = 16;
+const TERMINAL_KEEP_MS = 24 * 60 * 60_000;
+const STALE_AFTER_MS = 24 * 60 * 60_000;
+const STATE_PRIORITY: BareState[] = ["blocked", "failed", "unknown", "stale", "review", "working", "queued", "done"];
+
+function stateOf(run: PlannedRun, objective: Objective, domain: DomainRun | undefined, now: number): BareState {
+  if (objective.status === "cancelled" || run.state === "dropped" || run.state === "cancelled" || domain?.status === "cancelled") return "cancelled";
+  if (run.state === "failed" || domain?.status === "failed") return "failed";
+  if (run.state === "unknown") return "unknown";
+  if (domain?.status === "needs_decision") return "blocked";
+  if (run.state === "queued" || domain?.status === "queued") return "queued";
+  if (run.state === "completed") {
+    return objective.status === "done" && run.validFor === (objective.briefRevision ?? 0) ? "done" : "review";
+  }
+  if (domain?.status === "completed" || domain?.status === "incomplete") return "review";
+  if (run.state !== "dispatched" || !domain) return "unknown";
+  if (domain.status === "accepted" || domain.status === "working") {
+    const updatedAt = Date.parse(domain.updatedAt);
+    if (!Number.isFinite(updatedAt)) return "unknown";
+    return now - updatedAt > STALE_AFTER_MS ? "stale" : "working";
+  }
+  return "unknown";
+}
+
 function safeLabel(value: string): string {
-  // Labels are plain text, never executable Mermaid syntax or HTML.
   return value.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/[<>"'\\\[\]{}|#&;]/g, "").replace(/\s+/g, " ").trim().slice(0, 68);
 }
+
 function token(value: string): string {
-  // Stable and collision-resistant across differing objective/run strings.
-  return Array.from(new TextEncoder().encode(value)).map(b => b.toString(16).padStart(2, "0")).join("");
+  return createHash("sha256").update(value).digest("hex").slice(0, 20);
 }
-export function bareOrganisation(objectives: readonly Objective[]): BareOrganisation {
-  const nodes: BareNode[] = [
-    { id: "flyd", label: "Flyd", state: "working", parent: "" },
-    { id: "cos", label: "Chief of Staff", state: "working", parent: "flyd" },
-    ...TEAMS.map(team => ({ id: "team_" + team, label: NAMES[team]!, state: "queued" as BareState, parent: "cos" })),
-  ];
-  const recent = [...objectives].sort((a,b) => b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id));
+
+function resultUrl(run: DomainRun | undefined): string | undefined {
+  for (const candidate of [...(run?.result?.artifacts ?? []), ...(run?.result?.evidence ?? [])]) {
+    try {
+      const url = new URL(candidate);
+      if (url.protocol === "https:" && !url.username && !url.password) return url.href;
+    } catch {}
+  }
+  return undefined;
+}
+
+function detailFor(state: BareState): string | undefined {
+  if (state === "blocked") return "Waiting for your decision.";
+  if (state === "stale") return "There has been no recent update.";
+  if (state === "unknown") return "The current state is unconfirmed.";
+  if (state === "review") return "The result has not been verified yet.";
+  if (state === "failed") return "This run did not finish.";
+  if (state === "cancelled") return "This run was cancelled.";
+  return undefined;
+}
+
+function aggregate(states: readonly BareState[]): BareState {
+  return STATE_PRIORITY.find((state) => states.includes(state)) ?? (states.includes("cancelled") ? "cancelled" : "done");
+}
+
+function isRecentTerminal(objective: Objective, now: number): boolean {
+  const updatedAt = Date.parse(objective.updatedAt);
+  return Number.isFinite(updatedAt) && now - updatedAt <= TERMINAL_KEEP_MS;
+}
+
+export function bareOrganisation(
+  objectives: readonly Objective[],
+  domainRuns: readonly DomainRun[] = [],
+  now = Date.now(),
+): BareOrganisation {
+  const runsById = new Map(domainRuns.map((run) => [run.id, run]));
+  const branches: Array<{ objective: BareNode; teams: Array<{ team: BareNode; runs: BareNode[] }> }> = [];
+  const recent = [...objectives]
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id))
+    .slice(0, MAX_OBJECTIVES);
   let count = 0;
   for (const objective of recent) {
-    if (count >= MAX_RUNS) break;
-    if (!objective.plan) continue;
-    for (const run of objective.plan) {
-      if (count >= MAX_RUNS) break;
-      if (!TEAMS.includes(run.team)) continue;
-      // No user prompt or raw brief appears in the diagram.
-      const id = "run_" + token(objective.id + ":" + run.key);
-      const state = objective.status === "needs_george" ? "blocked" : runState(run);
-      nodes.push({ id, label: safeLabel(run.outcome || "Work") || "Work", state, parent: "team_" + run.team });
-      count++;
+    const terminal = objective.status === "done" || objective.status === "cancelled";
+    if (terminal && !isRecentTerminal(objective, now)) continue;
+    if (count >= MAX_RUNS && objective.status === "working" && objective.plan?.length) continue;
+    const objectiveToken = token(objective.id);
+    const project = safeLabel(objective.project?.name ?? "");
+    const teams = new Map<DomainId, BareNode[]>();
+    for (const run of objective.plan ?? []) {
+      if (count >= MAX_RUNS || !TEAMS.includes(run.team)) continue;
+      const domain = run.ref ? runsById.get(run.ref) : undefined;
+      const state = stateOf(run, objective, domain, now);
+      if (state === "done" || state === "cancelled") {
+        if (!isRecentTerminal(objective, now)) continue;
+      }
+      const updatedAt = domain?.updatedAt ?? objective.progressAt ?? objective.updatedAt;
+      const artifact = resultUrl(domain);
+      const runProject = safeLabel(run.project?.name ?? project);
+      const item: BareNode = {
+        id: "run_" + token(objective.id + ":" + run.key),
+        label: safeLabel(run.outcome || "Work") || "Work",
+        state,
+        parent: `team_${objectiveToken}_${run.team}`,
+        objectiveId: objective.id,
+        ...(runProject ? { project: runProject } : {}),
+        ...(updatedAt ? { updatedAt } : {}),
+        ...(artifact ? { evidenceUrl: artifact } : {}),
+        ...(detailFor(state) ? { blocker: detailFor(state) } : {}),
+      };
+      teams.set(run.team, [...(teams.get(run.team) ?? []), item]);
+      count += 1;
     }
+    let objectiveState: BareState;
+    let objectiveLabel = project || "Goal";
+    let hasWork = teams.size > 0;
+    if (objective.status === "needs_george") {
+      objectiveState = "blocked";
+      objectiveLabel = project || "Needs you";
+      hasWork = true;
+    } else if (objective.status === "intake") {
+      objectiveState = "queued";
+      objectiveLabel = project || "Being organised";
+      hasWork = true;
+    } else if (objective.status === "working" && !teams.size) {
+      objectiveState = "unknown";
+      objectiveLabel = project || "Goal";
+      hasWork = true;
+    } else {
+      objectiveState = teams.size
+        ? aggregate([...teams.values()].flat().map((run) => run.state))
+        : objective.status === "cancelled" ? "cancelled" : "done";
+    }
+    if (!hasWork) continue;
+    branches.push({
+      objective: {
+        id: "objective_" + objectiveToken,
+        label: objectiveLabel,
+        state: objectiveState,
+        parent: "cos",
+        objectiveId: objective.id,
+        ...(project ? { project } : {}),
+        updatedAt: objective.updatedAt,
+        ...(detailFor(objectiveState) ? { blocker: detailFor(objectiveState) } : {}),
+      },
+      teams: [...teams.entries()].map(([team, runs]) => ({
+        team: {
+          id: `team_${objectiveToken}_${team}`,
+          label: NAMES[team],
+          state: aggregate(runs.map((run) => run.state)),
+          parent: "objective_" + objectiveToken,
+          objectiveId: objective.id,
+          ...(project ? { project } : {}),
+          updatedAt: runs.at(-1)?.updatedAt ?? objective.updatedAt,
+        },
+        runs,
+      })),
+    });
+  }
+  if (!branches.length) return { nodes: [], mermaid: "", workItems: [] };
+  const cosState = aggregate(branches.map((branch) => branch.objective.state));
+  const nodes: BareNode[] = [
+    { id: "flyd", label: "Flyd", state: cosState, parent: "" },
+    { id: "cos", label: "Chief of Staff", state: cosState, parent: "flyd" },
+  ];
+  for (const branch of branches) {
+    nodes.push(branch.objective);
+    for (const team of branch.teams) nodes.push(team.team, ...team.runs);
   }
   const lines = ["flowchart LR"];
   for (const node of nodes) lines.push(`  ${node.id}["${safeLabel(node.label)}"]`);
   for (const node of nodes) if (node.parent) lines.push(`  ${node.parent} --> ${node.id}`);
   for (const node of nodes) lines.push(`  class ${node.id} ${node.state}`);
-  lines.push("  classDef queued fill:#f5f5f5,stroke:#aaa,color:#555");
-  lines.push("  classDef working fill:#e7f0ff,stroke:#4477b5,color:#172b4d");
-  lines.push("  classDef review fill:#fff2d7,stroke:#b58322,color:#553900");
-  lines.push("  classDef blocked fill:#fff2d7,stroke:#b58322,color:#553900");
-  lines.push("  classDef done fill:#e5f4e9,stroke:#46875a,color:#183d24");
-  lines.push("  classDef failed fill:#ffe7e7,stroke:#b54c4c,color:#581818");
-  lines.push("  classDef unknown fill:#eee,stroke:#777,stroke-dasharray:4 3,color:#444");
-  return { nodes, mermaid: lines.join("\n") };
+  const runObjectives = new Set(nodes.filter((node) => node.id.startsWith("run_")).map((node) => node.objectiveId));
+  const workItems = nodes.filter((node) => node.id.startsWith("run_")
+    || (node.id.startsWith("objective_") && (!runObjectives.has(node.objectiveId) || node.state === "blocked")));
+  return { nodes, mermaid: lines.join("\n"), workItems };
 }
