@@ -399,6 +399,14 @@ describe("the organisation", () => {
     expect(texts("#org-detail p")).toContain("Sent: Everyone");
   });
 
+  it("opens News, System and Week from a slim row beside the conversation", async () => {
+    load();
+    await settle();
+    const links = Array.from(document.querySelectorAll(".chat > nav.where a"));
+    expect(links.map((a) => a.textContent)).toEqual(["News", "System", "Week"]);
+    expect(links.map((a) => a.getAttribute("href"))).toEqual(["/more?place=news", "/more?place=machines", "/more?place=week"]);
+  });
+
   it("leads from Flyd's own node to the week, the machines, the news and the projects", async () => {
     load();
     await settle();

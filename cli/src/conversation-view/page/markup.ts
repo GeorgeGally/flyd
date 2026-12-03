@@ -21,6 +21,7 @@ export function pageMarkup(options: PageOptions, style: string, script: string):
 <body${token}>
 <div class="screen">
   <section class="chat" aria-label="Conversation">
+    <nav class="where" aria-label="Other places"><a href="/more?place=news">News</a><a href="/more?place=machines">System</a><a href="/more?place=week">Week</a></nav>
     <div class="stream" id="stream" role="log" aria-live="polite">
       <div class="working" id="working" hidden aria-label="${label} is working"><span class="dots"><i></i><i></i><i></i></span></div>
     </div>

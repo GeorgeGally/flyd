@@ -71,6 +71,10 @@ const SCRIPT_PARTS = [
 const PLACE_SCRIPT = `
   window.addEventListener("load", function () {
     var place = new URLSearchParams(location.search).get("place");
+    // Reached from the conversation screen: its own Conversation place leads back there.
+    if (place) document.querySelectorAll('.ctab[data-centre="talk"]').forEach(function (talk) {
+      talk.addEventListener("click", function (event) { event.stopImmediatePropagation(); location.href = "/"; }, true);
+    });
     var tab = place ? document.querySelector('.ctab[data-centre="' + place.replace(/[^a-z]/g, "") + '"], .rtab[data-rtab="' + place.replace(/[^a-z]/g, "") + '"]') : null;
     if (tab) tab.click();
   });

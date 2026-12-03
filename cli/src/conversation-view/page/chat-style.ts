@@ -10,6 +10,9 @@ button { font: inherit; color: inherit; }
 .screen { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); height: 100vh; height: 100dvh; }
 .chat { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 
+.where { flex: none; display: flex; flex-wrap: wrap; gap: 4px 28px; padding: 20px var(--pad) 0; font-size: 15px; }
+.where a { display: inline-flex; align-items: center; min-height: 36px; color: var(--muted); text-decoration: none; }
+.where a:hover { color: var(--strong); }
 .stream { flex: 1; min-height: 0; overflow-y: auto; padding: 36px var(--pad) 12px; display: flex; flex-direction: column; gap: 22px; scrollbar-width: thin; }
 .stream > * { width: 100%; max-width: 44rem; margin-inline: auto; flex: none; }
 
@@ -159,6 +162,8 @@ textarea::placeholder { color: var(--muted); }
   .org-bar-dots .dot { width: 10px; height: 10px; animation: none; }
   .org-tree { display: none; position: absolute; top: 100%; left: 0; right: 0; max-height: 60vh; max-height: 60dvh; overflow-y: auto; padding: 8px var(--pad) 16px; background: var(--bg); border-bottom: 1px solid var(--faint); }
   .org.open .org-tree { display: block; }
-  .stream { padding-top: 20px; }
+  .stream { padding-top: 12px; }
+  .where { padding-top: 8px; gap: 0 12px; }
+  .where a { min-height: 44px; padding-inline: 4px; }
 }
 `;

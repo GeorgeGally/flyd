@@ -156,6 +156,17 @@ describe("the secondary pages", () => {
     window.dispatchEvent(new Event("load"));
     expect(document.querySelector('.ctab[data-centre="week"]')!.getAttribute("aria-pressed")).toBe("true");
   });
+
+  it("opens System at the machines place, and its Conversation place returns to the main screen", async () => {
+    const html = renderPage({ assistantLabel: "Flyd", sendToken: "a".repeat(48) });
+    load("?place=machines", html);
+    await settle();
+    window.dispatchEvent(new Event("load"));
+    expect(document.querySelector('.ctab[data-centre="machines"]')!.getAttribute("aria-pressed")).toBe("true");
+    expect(document.querySelector('.ctab[data-centre="machines"]')!.textContent).toBe("System");
+    // Reached from the main screen, its Conversation place hands the page back to "/".
+    expect(html).toContain('location.href = "/"');
+  });
 });
 
 describe("conversation page", () => {
@@ -4968,7 +4979,7 @@ describe("the Machines screen", () => {
     const fetcher = serve(() => ({ machines: [ONLINE] }));
     load("");
     await settle();
-    expect(Array.from(document.querySelectorAll(".ctab")).map((one) => one.textContent)).toEqual(["Conversation", "News", "Week", "Machines"]);
+    expect(Array.from(document.querySelectorAll(".ctab")).map((one) => one.textContent)).toEqual(["Conversation", "News", "Week", "System"]);
     expect(Array.from(document.querySelectorAll("#rtabs .rtab")).map((one) => one.textContent)).toEqual(["Preview", "Canvas"]);
     expect(reads(fetcher)).toBe(0);
     tab().click();
