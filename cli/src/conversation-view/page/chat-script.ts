@@ -450,7 +450,8 @@ var __name = function (f) { return f; };
     var text = input.value.trim();
     var sending = attachments.slice();
     if ((!text && !sending.length) || !current) return;
-    var pending = el("article", "msg user pending");
+    var clearing = !sending.length && /^\\/clear$/i.test(text) && current.indexOf("project:") !== 0;
+    var pending = el("article", clearing ? "msg user" : "msg user pending");
     pending.appendChild(el("div", "body", text));
     if (sending.some(function (a) { return a.url; })) pending.appendChild(shots(sending.filter(function (a) { return a.url; }).map(function (a) { return a.url; })));
     stream.insertBefore(pending, working);
@@ -458,7 +459,7 @@ var __name = function (f) { return f; };
     attachments = [];
     renderAttachments();
     toBottom();
-    if (!sending.length && /^\\/clear$/i.test(text) && current.indexOf("project:") !== 0) {
+    if (clearing) {
       // Typed /clear: the window empties exactly as the Clear chat link does, and this message stays.
       tokenFetch("/api/clear", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ session: current }) }, true)
         .then(function (response) { if (!response.ok) throw new Error("not cleared"); })

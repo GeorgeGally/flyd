@@ -30,6 +30,7 @@ class FakeEventSource {
 
 let sendResponse: { status: number; body: Record<string, unknown> };
 let sent: Array<Record<string, unknown>>;
+let cleared: Array<Record<string, unknown>>;
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -76,6 +77,7 @@ beforeEach(() => {
   sessionStorage.clear();
   FakeEventSource.instances = [];
   sent = [];
+  cleared = [];
   sendResponse = { status: 200, body: { id: "note:1", timestamp: "2026-10-05T20:01:00.000Z" } };
   vi.stubGlobal("EventSource", FakeEventSource);
   const realSetInterval = globalThis.setInterval;
@@ -85,6 +87,10 @@ beforeEach(() => {
     return id;
   });
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+    if (url === "/api/clear") {
+      cleared.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+      return json({ ok: true });
+    }
     if (url === "/api/send") {
       sent.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
       return json(sendResponse.body, sendResponse.status);
@@ -175,6 +181,26 @@ describe("the message box", () => {
     stream.emit("update", { order: ["note:1"], messages: [{ id: "note:1", role: "user", html: "<p>Ship it</p>" }], working: false });
     expect(document.querySelectorAll(".msg.pending")).toHaveLength(0);
     expect(texts(".msg .body")).toEqual(["Ship it"]);
+  });
+
+  it("treats a typed /clear in general chat as the clear: posts to /api/clear, not /api/send, and keeps the message at full strength", async () => {
+    load();
+    await settle();
+    open("window:abc", []);
+    await type(" /CLEAR ");
+    expect(cleared).toEqual([{ session: "window:abc" }]);
+    expect(sent).toEqual([]);
+    expect(texts(".msg .body")).toEqual(["/CLEAR"]);
+    expect(document.querySelectorAll(".msg.pending")).toHaveLength(0);
+  });
+
+  it("sends /clear in a project thread as an ordinary message", async () => {
+    load();
+    await settle();
+    open("project:flyd", [], { title: "Flyd" });
+    await type("/clear");
+    expect(cleared).toEqual([]);
+    expect(sent).toHaveLength(1);
   });
 
   it("sends general chat with no project scope", async () => {
