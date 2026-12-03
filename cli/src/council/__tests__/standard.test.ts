@@ -236,6 +236,27 @@ describe("the chief-of-staff checks", () => {
   });
 });
 
+describe("role identity", () => {
+  it("rejects a reply claiming Flyd is the chief of staff", () => {
+    for (const text of ["I'm your chief of staff, sir. The report is done.", "Hello George, this is the chief of staff. All sorted."]) {
+      expect(checkSaid({ surface: "chat", text }).map((item) => item.requirement), text).toContain("role_identity");
+      expect(screenBeforeDisplay({ surface: "chat", text }).hold, text).toBe(true);
+    }
+  });
+
+  it("rejects a reply inserting another agent between George and Flyd", () => {
+    for (const text of ["I'll pass you to the chief of staff for that.", "You're talking to my assistant, sir. Flyd will reply later."]) {
+      expect(checkSaid({ surface: "chat", text }).map((item) => item.requirement), text).toContain("role_identity");
+    }
+  });
+
+  it("passes a reply that accurately describes Flyd as his personal assistant", () => {
+    for (const text of ["I'm your personal assistant, sir. The report is done.", "I handle that for you; the chief of staff coordinates the workers behind me."]) {
+      expect(checkSaid({ surface: "chat", text }).map((item) => item.requirement), text).not.toContain("role_identity");
+    }
+  });
+});
+
 describe("before display", () => {
   let commandDir: string;
   const recentRequestAt = new Date().toISOString();
