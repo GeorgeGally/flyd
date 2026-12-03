@@ -30,6 +30,7 @@ import { SHOW_STYLE } from "./page/show-style.js";
 import { THREAD_STYLE } from "./page/thread-style.js";
 import { TODO_STYLE } from "./page/todo-style.js";
 import { WEEK_STYLE } from "./page/week-style.js";
+import { BARE_SCRIPT, BARE_STYLE } from "./page/bare-view.js";
 
 // The whole page: one flat column, the captain's words and the replies, a
 // slim header. Everything is inline (see the CSP in server.ts); the page
@@ -48,7 +49,7 @@ function joined(parts: string[]): string {
 
 const STYLE = BASE_STYLE + joined([CHROME_STYLE, MESSAGE_STYLE, COMPOSER_STYLE]) + LEFT_STYLE + SHOW_STYLE + FRONT_STYLE + THREAD_STYLE + MACHINE_STYLE + TODO_STYLE + TODAY_STYLE + WEEK_STYLE + PICTURE_STYLE;
 
-const SCRIPT = joined([
+const SCRIPT_PARTS = [
   CORE_SCRIPT,
   SIDEBAR_LIB,
   MESSAGES_SCRIPT,
@@ -66,9 +67,12 @@ const SCRIPT = joined([
   TIMELINE_SCRIPT,
   WEEK_SCRIPT,
   SHOW_SCRIPT,
-  BOOT_SCRIPT,
-]);
+];
 
 export function renderPage(options: PageOptions): string {
-  return pageMarkup(options, STYLE, SCRIPT);
+  return pageMarkup(
+    options,
+    STYLE + (options.bare ? BARE_STYLE : ""),
+    joined([...SCRIPT_PARTS, ...(options.bare ? [BARE_SCRIPT] : []), BOOT_SCRIPT]),
+  );
 }

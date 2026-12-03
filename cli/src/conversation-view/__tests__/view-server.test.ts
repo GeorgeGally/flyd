@@ -671,7 +671,7 @@ describe("ConversationViewServer", () => {
     viewToken = undefined;
   });
 
-  function get(port: number, path: string, host = `127.0.0.1:${port}`, authenticated = true): Promise<{ status: number; body: string; type?: string }> {
+  function get(port: number, path: string, host = `127.0.0.1:${port}`, authenticated = true, stopWhen = "event: update"): Promise<{ status: number; body: string; type?: string }> {
     return new Promise((resolve, reject) => {
       const streamPath = path.startsWith("/api/stream") && authenticated && viewToken
         ? `${path}${path.includes("?") ? "&" : "?"}token=${encodeURIComponent(viewToken)}`
@@ -682,7 +682,7 @@ describe("ConversationViewServer", () => {
         res.on("data", (chunk: string) => {
           body += chunk;
           // The stream never ends; one update event is enough.
-          if (path.startsWith("/api/stream") && body.includes("event: update")) {
+          if (path.startsWith("/api/stream") && body.includes(stopWhen)) {
             req.destroy();
             resolve({ status: res.statusCode ?? 0, body });
           }
@@ -738,6 +738,56 @@ describe("ConversationViewServer", () => {
   }
 
   const tokenOf = (page: string): string => /data-send-token="([0-9a-f]+)"/.exec(page)?.[1] ?? "";
+
+  it("serves the opt-in Bare view and Pele modules without replacing the conversation view", async () => {
+    const port = await start();
+    const bare = await get(port, "/bare");
+    const legacy = await get(port, "/");
+    const pele = await get(port, "/bare/pele/core.js");
+    expect(bare.status).toBe(200);
+    expect(bare.body).toContain('id="bare-organisation"');
+    expect(bare.body).toContain('href="/"');
+    expect(legacy.status).toBe(200);
+    expect(legacy.body).toContain('href="/bare"');
+    expect(pele.status).toBe(200);
+    expect(pele.type).toBe("text/javascript; charset=utf-8");
+  });
+
+  it("streams a redacted organisation projection from canonical COS records on the existing authenticated stream", async () => {
+    dir = mkdtempSync(join(tmpdir(), "flyd-bare-stream-"));
+    const previous = process.env.FLYD_COMMAND_DIR;
+    vi.stubEnv("FLYD_COMMAND_DIR", join(dir, "command"));
+    const objective = openObjective({ words: "private user request", flydNotes: "private staff note", origin: { surface: "chat" } });
+    mutateObjective(objective.id, (current) => current && ({
+      ...current,
+      status: "working",
+      briefRevision: 1,
+      plan: [{ key: "r1", team: "coding", outcome: "Build the feature", doneWhen: [], state: "dispatched", attempt: 1, ref: "domain-bare", validFor: 1 }],
+    }));
+    saveDomainRun({
+      id: "domain-bare",
+      request: { id: "domain-bare", domain: "coding", originalMessage: "private raw brief", intendedOutcome: "Build the feature", doneWhen: [], createdAt: new Date().toISOString(), source: "chat", objectiveId: objective.id },
+      owner: "FirstMate",
+      status: "working",
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      transport: { kind: "firstmate", requestId: "domain-bare" },
+    });
+    try {
+      const port = await start();
+      const response = await get(port, "/api/stream?bare=1", `127.0.0.1:${port}`, true, "event: organisation");
+      const data = response.body.split("event: organisation\ndata: ")[1]?.split("\n")[0];
+      expect(response.status).toBe(200);
+      expect(data).toBeTruthy();
+      expect(JSON.parse(data!)).toMatchObject({ nodes: expect.arrayContaining([expect.objectContaining({ label: "Build the feature", state: "working" })]) });
+      expect(response.body).not.toContain("private user request");
+      expect(response.body).not.toContain("private staff note");
+      expect(response.body).not.toContain("private raw brief");
+      expect((await get(port, "/api/stream?bare=1", `127.0.0.1:${port}`, false)).status).toBe(403);
+    } finally {
+      if (previous === undefined) delete process.env.FLYD_COMMAND_DIR; else process.env.FLYD_COMMAND_DIR = previous;
+    }
+  });
 
   it("delivers a domain answer to the selected run when several need a decision", async () => {
     dir = mkdtempSync(join(tmpdir(), "flyd-domain-answer-"));

@@ -55,7 +55,7 @@ export const SESSION_SCRIPT = `
       if (typingPredictions) typingPredictions.reset();
       reset();
     }
-    var streamQuery = "?token=" + encodeURIComponent(VIEW_TOKEN) + (sessionId ? "&session=" + encodeURIComponent(sessionId) : "") + (from ? "&from=" + encodeURIComponent(from) : "");
+    var streamQuery = "?token=" + encodeURIComponent(VIEW_TOKEN) + (sessionId ? "&session=" + encodeURIComponent(sessionId) : "") + (from ? "&from=" + encodeURIComponent(from) : "") + (document.documentElement.hasAttribute("data-bare") ? "&bare=1" : "");
     source = new EventSource("/api/stream" + streamQuery);
     source.addEventListener("session", function (event) {
       var session = JSON.parse(event.data);
@@ -76,6 +76,9 @@ export const SESSION_SCRIPT = `
       loadSessions();
     });
     source.addEventListener("update", function (event) { problem.textContent = ""; apply(JSON.parse(event.data)); });
+    source.addEventListener("organisation", function (event) {
+      if (typeof window.__flydBareReceive === "function") window.__flydBareReceive(JSON.parse(event.data));
+    });
     source.addEventListener("problem", function (event) { problem.textContent = JSON.parse(event.data).error; });
     source.addEventListener("staff", function (event) { showStaff(JSON.parse(event.data)); });
     source.onerror = function () {
