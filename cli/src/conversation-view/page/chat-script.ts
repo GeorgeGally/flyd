@@ -615,7 +615,7 @@ var __name = function (f) { return f; };
     // Flyd's own node leads to the other pages: the week, the machines, the news and the projects.
     if (node.id === "flyd") {
       var places = el("p", "places");
-      [["Week", "week"], ["Machines", "machines"], ["News", "news"], ["Projects", "threads"]].forEach(function (place, index) {
+      [["Week", "week"], ["System", "machines"], ["News", "news"], ["Projects", "threads"]].forEach(function (place, index) {
         if (index) places.appendChild(document.createTextNode(" · "));
         var a = el("a", "", place[0]);
         a.href = "/more?place=" + place[1];

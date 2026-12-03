@@ -11,7 +11,7 @@ import { LEFT_BUTTON } from "../left-column.js";
 function icon(paths: string): string {
   return `<svg class="irail-icon" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
 }
-const ICONS = {
+export const PLACE_ICONS = {
   talk: icon('<path d="M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v7a2.5 2.5 0 0 1-2.5 2.5H10l-4.5 4v-4A2.5 2.5 0 0 1 4 13.5z"/>'),
   news: icon('<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 9h8M8 12.5h8M8 16h5"/>'),
   week: icon('<rect x="4" y="5.5" width="16" height="14.5" rx="2"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/>'),
@@ -30,8 +30,8 @@ const name = (text: string): string => `<span class="irail-name">${text}</span>`
  */
 export function railMarkup(workCanvas: boolean): string {
   return `<nav class="irail" id="irail" aria-label="Places">
-  <div class="irail-places" id="centre-tabs" aria-label="The conversation, news, the week or machines"><button type="button" class="ctab" data-centre="talk" aria-pressed="true">${ICONS.talk}${name("Conversation")}</button><button type="button" class="ctab" data-centre="news" aria-pressed="false">${ICONS.news}${name("News")}<span class="fdot news-dot" id="news-dot" hidden aria-label="new stories"></span></button><button type="button" class="ctab" data-centre="week" aria-pressed="false">${ICONS.week}${name("Week")}</button><button type="button" class="ctab" data-centre="machines" aria-pressed="false">${ICONS.machines}${name("Machines")}</button><button type="button" class="rtab" data-rtab="threads" aria-pressed="false">${ICONS.projects}${name("Projects")}<span class="thread-dot" id="rtab-threads-dot" hidden aria-label="something unread"></span></button></div>
-  <div class="irail-tools controls">${LEFT_BUTTON}${workCanvas ? `<a class="irail-link" href="/work">${ICONS.work}${name("Work")}</a>` : ""}<a class="irail-link" href="/whatsapp">${ICONS.people}${name("People")}</a><button id="tv-flip" type="button" role="switch" aria-checked="false">${ICONS.artefacts}${name("Artefacts")}</button><button id="prefs-open" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="prefs">${ICONS.prefs}${name("Preferences")}</button></div>
+  <div class="irail-places" id="centre-tabs" aria-label="The conversation, news, the week or machines"><button type="button" class="ctab" data-centre="talk" aria-pressed="true">${PLACE_ICONS.talk}${name("Chat")}</button><button type="button" class="ctab" data-centre="news" aria-pressed="false">${PLACE_ICONS.news}${name("News")}<span class="fdot news-dot" id="news-dot" hidden aria-label="new stories"></span></button><button type="button" class="ctab" data-centre="machines" aria-pressed="false">${PLACE_ICONS.machines}${name("System")}</button><button type="button" class="ctab" data-centre="week" aria-pressed="false">${PLACE_ICONS.week}${name("Week")}</button><button type="button" class="rtab" data-rtab="threads" aria-pressed="false">${PLACE_ICONS.projects}${name("Projects")}<span class="thread-dot" id="rtab-threads-dot" hidden aria-label="something unread"></span></button></div>
+  <div class="irail-tools controls">${LEFT_BUTTON}${workCanvas ? `<a class="irail-link" href="/work">${PLACE_ICONS.work}${name("Work")}</a>` : ""}<a class="irail-link" href="/whatsapp">${PLACE_ICONS.people}${name("People")}</a><button id="tv-flip" type="button" role="switch" aria-checked="false">${PLACE_ICONS.artefacts}${name("Artefacts")}</button><button id="prefs-open" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="prefs">${PLACE_ICONS.prefs}${name("Preferences")}</button></div>
 </nav>`;
 }
 

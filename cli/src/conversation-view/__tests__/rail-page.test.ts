@@ -145,8 +145,7 @@ describe("the secondary pages", () => {
     expect(html).toContain('[data-centre="machines"]:not([data-job]) { --pad-x: max(48px');
     expect(html).toContain('{ --pad-x: 24px; }');
     expect(html).not.toMatch(/\bBare\b/);
-    expect(html).toContain("--news-side-w");
-  });
+      });
 
   it("opens at the place the main screen links to, and leads back to the conversation", async () => {
     const html = renderPage({ assistantLabel: "Flyd", sendToken: "a".repeat(48) });
@@ -155,6 +154,35 @@ describe("the secondary pages", () => {
     await settle();
     window.dispatchEvent(new Event("load"));
     expect(document.querySelector('.ctab[data-centre="week"]')!.getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("opens System at the machines place, and its Chat place returns to the main screen", async () => {
+    const html = renderPage({ assistantLabel: "Flyd", sendToken: "a".repeat(48) });
+    load("?place=machines", html);
+    await settle();
+    const assign = vi.spyOn(window.location, "assign").mockImplementation(() => {});
+    window.dispatchEvent(new Event("load"));
+    const system = document.querySelector('.ctab[data-centre="machines"]')!;
+    expect(system.getAttribute("aria-pressed")).toBe("true");
+    expect(system.textContent).toBe("System");
+    document.querySelector<HTMLElement>('.ctab[data-centre="talk"]')!.click();
+    expect(assign).toHaveBeenCalledWith("/");
+    // The place it was left from is not drawn over: System stays the open place on this page.
+    expect(system.getAttribute("aria-pressed")).toBe("true");
+    assign.mockRestore();
+  });
+
+  it("keeps its own Chat place when the page was not reached from the main screen", async () => {
+    const html = renderPage({ assistantLabel: "Flyd", sendToken: "a".repeat(48) });
+    load("", html);
+    await settle();
+    const assign = vi.spyOn(window.location, "assign").mockImplementation(() => {});
+    window.dispatchEvent(new Event("load"));
+    document.querySelector<HTMLElement>('.ctab[data-centre="machines"]')!.click();
+    document.querySelector<HTMLElement>('.ctab[data-centre="talk"]')!.click();
+    expect(assign).not.toHaveBeenCalled();
+    expect(document.querySelector('.ctab[data-centre="talk"]')!.getAttribute("aria-pressed")).toBe("true");
+    assign.mockRestore();
   });
 });
 
@@ -4968,7 +4996,7 @@ describe("the Machines screen", () => {
     const fetcher = serve(() => ({ machines: [ONLINE] }));
     load("");
     await settle();
-    expect(Array.from(document.querySelectorAll(".ctab")).map((one) => one.textContent)).toEqual(["Conversation", "News", "Week", "Machines"]);
+    expect(Array.from(document.querySelectorAll(".ctab")).map((one) => one.textContent)).toEqual(["Chat", "News", "System", "Week"]);
     expect(Array.from(document.querySelectorAll("#rtabs .rtab")).map((one) => one.textContent)).toEqual(["Preview", "Canvas"]);
     expect(reads(fetcher)).toBe(0);
     tab().click();

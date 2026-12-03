@@ -1,4 +1,5 @@
 import { escapeHtml } from "../markdown.js";
+import { PLACE_ICONS } from "./front-markup.js";
 
 export interface PageOptions { assistantLabel: string; sendToken?: string; newSession?: string }
 
@@ -20,6 +21,12 @@ export function pageMarkup(options: PageOptions, style: string, script: string):
 </head>
 <body${token}>
 <div class="screen">
+  <nav class="dock" aria-label="Places">
+    <a href="/" aria-current="page">${PLACE_ICONS.talk}<span>Chat</span></a>
+    <a href="/more?place=news">${PLACE_ICONS.news}<span>News</span></a>
+    <a href="/more?place=machines">${PLACE_ICONS.machines}<span>System</span></a>
+    <a href="/more?place=week">${PLACE_ICONS.week}<span>Week</span></a>
+  </nav>
   <section class="chat" aria-label="Conversation">
     <div class="stream" id="stream" role="log" aria-live="polite">
       <div class="working" id="working" hidden aria-label="${label} is working"><span class="dots"><i></i><i></i><i></i></span></div>

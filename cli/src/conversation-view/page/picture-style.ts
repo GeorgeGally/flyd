@@ -16,13 +16,24 @@ export const PICTURE_STYLE = `
     --arts-left: calc(var(--irail-w) + var(--gut)); --c-left: calc(var(--arts-left) + var(--arts-w)); --c-right: var(--gut);
   }
   :root[data-layout="front"] :is(.jobs, .rail) { container-type: inline-size; }
-  :root[data-layout="front"] :is(.rtabs, .jobs, .rail, .threads, .mach-tools),
-  :root[data-layout="front"][data-centre="news"]:not([data-job]) .news-side { right: auto; left: var(--arts-left); }
-  /* News uses the whole width: the stories fill the middle in columns, the weather is one narrow column on the right, and everything keeps generous outer padding. */
-  :root[data-layout="front"][data-centre="news"]:not([data-job]) { --news-side-w: clamp(280px, 24vw, 360px); --pad-x: clamp(32px, 4vw, 64px); }
-  :root[data-layout="front"][data-centre="news"]:not([data-job]) .news-page { left: var(--arts-left); right: calc(var(--gut) + var(--news-side-w) + 24px); padding: 24px var(--pad-x) 40px 28px; }
-  :root[data-layout="front"][data-centre="news"]:not([data-job]) .news-side { left: auto; right: var(--gut); width: var(--news-side-w); padding: 24px 0 40px; }
-  :root[data-layout="front"][data-centre="news"]:not([data-job]) .news-cols { columns: auto 300px; column-gap: 40px; }
+  :root[data-layout="front"] :is(.rtabs, .jobs, .rail, .threads) { right: auto; left: var(--arts-left); }
+  /* News and System use the whole width beside the rail: no narrow column pushed to one side. */
+  :root[data-layout="front"][data-centre="news"]:not([data-job]) { --pad-x: max(clamp(32px, 4vw, 64px), calc((100vw - var(--irail-w) - 1280px) / 2)); }
+  :root[data-layout="front"][data-centre="news"]:not([data-job]) .news-page { left: var(--arts-left); right: var(--gut); padding: 24px var(--pad-x) 56px; }
+  :root[data-layout="front"][data-centre="news"]:not([data-job]) .news-side { display: none !important; }
+  /* The weather is one calm strip above the stories. */
+  :root[data-layout="front"][data-centre="news"]:not([data-job]) .news-side-phone { display: block; margin: 0 0 48px; }
+  :root[data-layout="front"][data-centre="news"]:not([data-job]) .news-side-phone:empty { display: none; }
+  .news-side-phone .wxcard { display: flex; align-items: center; flex-wrap: wrap; gap: 20px 48px; margin: 0; padding: 20px 28px; }
+  .news-side-phone .wxcard .wx-top { flex-direction: column; align-items: flex-start; gap: 4px; margin: 0; }
+  .news-side-phone .wxcard .wx-now { margin: 0; gap: 8px; }
+  .news-side-phone .wxcard .wx-deg { font-size: 52px; }
+  .news-side-phone .wxcard .wx-ic.big { width: 44px; height: 44px; margin-left: 0; }
+  .news-side-phone .wxcard .wx-days { flex: 1 1 420px; margin: 0; }
+  .news-side-phone .wxcard .wx-hours { display: none; }
+  /* System: the machines take the wide column, the tools, models and usage the narrower one beside them. */
+  :root[data-layout="front"][data-centre="machines"]:not([data-job]) .mach-fleet { left: var(--arts-left); right: auto; width: calc((100vw - var(--irail-w) - 2 * var(--gut)) * .6); }
+  :root[data-layout="front"][data-centre="machines"]:not([data-job]) .mach-tools { left: auto; right: var(--gut); width: calc((100vw - var(--irail-w) - 2 * var(--gut)) * .34); padding-left: 0; }
 }
 
 /* The rail: places at the top, his own controls at the foot. */
