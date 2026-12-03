@@ -744,7 +744,18 @@ var __name = function (f) { return f; };
     var marks = svg("g", { class: "marks" });
     var spans = [];
     var y = 6;
-    // Flyd: the centre.
+    // George: where it starts. He talks to Flyd, his assistant; Flyd hands work to the Chief of Staff.
+    var gx = wide ? tx : tx + 18;
+    var ganchor = wide ? "middle" : "start";
+    var george = svg("g", { class: "row" });
+    var gName = orgLines(george, ["George"], gx, wide ? y + 36 : y + 13, 20, "t-name", ganchor);
+    marks.appendChild(george);
+    var gMark = orgMark(marks, tx, y + 8, 5, "idle", null, "George");
+    gMark.classList.add("ink");
+    spoken.push("George, at the top");
+    spans.push([y, gName + 8]);
+    y = gName + (wide ? 30 : 24);
+    // Flyd: his assistant.
     var summary = orgSummary(needs.length, allRuns);
     var flyd = svg("g", { class: "row", "data-id": "flyd" });
     var flydX = wide ? tx : tx + 18;
@@ -783,6 +794,19 @@ var __name = function (f) { return f; };
       spans.push([top, bottom]);
       y = bottom;
     });
+    // The Chief of Staff: between Flyd and the teams, handing the work out.
+    var cosTop = y + (wide ? 26 : 22);
+    var cosX = wide ? tx : tx + 18;
+    var cosAnchor = wide ? "middle" : "start";
+    var cosState = allRuns.length ? orgAggregate(allRuns.map(function (r) { return r.state; })) : "idle";
+    var cosRow = svg("g", { class: "row" });
+    var cosName = orgLines(cosRow, ["Chief of Staff"], cosX, cosTop + (wide ? 30 : 13), 20, "t-name", cosAnchor);
+    var cosSaid = orgLines(cosRow, ["Hands the work to the teams"], cosX, cosName + 20, 17, "t-sub", cosAnchor);
+    marks.appendChild(cosRow);
+    orgMark(marks, tx, cosTop + 7, 6, cosState, null, "Chief of Staff: " + (STATE_WORDS[cosState] || cosState));
+    spoken.push("Chief of Staff: hands the work to the teams");
+    spans.push([cosTop, cosSaid + 8]);
+    y = cosSaid + 8;
     var teamsTop = y + (wide ? 30 : 26);
     var cursor = { "-1": teamsTop, "1": teamsTop, one: teamsTop };
     var trunkEnd = y;
