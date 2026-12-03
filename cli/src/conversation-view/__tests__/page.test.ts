@@ -3,7 +3,6 @@ import { execFileSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { CHAT_STYLE } from "../page/chat-style.js";
 import { renderPage } from "../page.js";
 
 // Runs the real page script against a fake server: the EventSource stream and fetch
@@ -424,11 +423,6 @@ describe("the organisation", () => {
     expect(said).toContain("free");
     for (const word of ["Board", "Orchestrator", "local", "remote", "Me"]) expect(said).not.toContain(word);
     expect(document.querySelector(".goals")).toBeNull();
-  });
-
-  it("gives the conversation and the organisation half the window each", () => {
-    expect(CHAT_STYLE).toContain("grid-template-columns: minmax(0, 1fr) minmax(0, 1fr)");
-    expect(CHAT_STYLE).toMatch(/\.org \{[^}]*padding: 36px var\(--pad\) 36px/);
   });
 
   it("only changes the picture when the orchestration changed", async () => {

@@ -26,12 +26,17 @@ describe("organisation graph projection", () => {
     const result = organisationGraph([], [], NOW);
     expect(result.nodes).toEqual([]);
   });
-  it("renders stable hierarchy and canonical run state without leaking user words", () => {
+  it("renders stable hierarchy and canonical run state without raw words when the goal has its own outcome", () => {
     const result = organisationGraph([objective()], [domainRun()], NOW);
     expect(result.nodes.map((node) => node.label)).toEqual(expect.arrayContaining(["Flyd", "FirstMate"]));
     expect(result.nodes.find(n => n.label === "Build the feature")?.state).toBe("working");
     expect(JSON.stringify(result)).not.toContain("private user request");
     expect(organisationGraph([objective()], [domainRun()], NOW)).toEqual(result);
+  });
+  it("labels a needs-George goal with no outcome from the user's own words", () => {
+    const o = objective({ status: "needs_george", plan: [] });
+    const result = organisationGraph([o], [], NOW);
+    expect(result.nodes.find((node) => node.id.startsWith("objective_"))?.label).toBe("Private user request");
   });
   it("shows only the active objective and its actual team branch", () => {
     const result = organisationGraph([objective()], [domainRun()], NOW);
