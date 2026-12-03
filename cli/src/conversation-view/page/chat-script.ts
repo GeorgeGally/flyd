@@ -686,7 +686,7 @@ var __name = function (f) { return f; };
     if (node) group.setAttribute("data-id", node.id);
     group.appendChild(svg("title", {}, title));
     group.appendChild(svg("circle", { class: "halo", cx: x, cy: y, r: radius }));
-    group.appendChild(svg("circle", { class: "core", cx: x, cy: y, r: radius }));
+    group.appendChild(svg("rect", { class: "core", x: x - radius, y: y - radius, width: radius * 2, height: radius * 2, rx: radius }));
     if (node) group.appendChild(svg("circle", { class: "hit", cx: x, cy: y, r: radius + 9 }));
     layer.appendChild(group);
     return group;

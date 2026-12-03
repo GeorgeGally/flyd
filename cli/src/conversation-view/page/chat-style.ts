@@ -107,9 +107,9 @@ textarea::placeholder { color: var(--muted); }
 .diagram .halo { fill: var(--accent); opacity: 0; transform-box: fill-box; transform-origin: center; }
 .diagram .core { fill: var(--accent); stroke: var(--accent); stroke-width: 1.5; }
 .diagram .working .halo, .diagram .accepted .halo { animation: swell 2.6s ease-out infinite; }
-.diagram :is(.delegated, .queued, .idle, .cancelled) .core { fill: var(--bg); stroke: var(--g-rest); }
+.diagram :is(.delegated, .queued, .idle, .cancelled, .blocked) .core { fill: var(--bg); stroke: var(--g-rest); }
 .diagram .done .core { fill: var(--ok); stroke: var(--ok); }
-.diagram :is(.failed, .unknown, .stale, .blocked) .core { fill: var(--bg); stroke: var(--bad); stroke-width: 2; }
+.diagram :is(.failed, .unknown, .stale) .core { fill: var(--bg); stroke: var(--bad); stroke-width: 2; rx: 1px; transform-box: fill-box; transform-origin: center; transform: rotate(45deg) scale(0.82); }
 .diagram .ink .core { fill: var(--strong); stroke: var(--strong); }
 .diagram .ink .halo { fill: var(--strong); }
 .diagram .selected .core { stroke: var(--strong); stroke-width: 2; }
@@ -125,10 +125,10 @@ textarea::placeholder { color: var(--muted); }
 .detail input { flex: 1; min-width: 0; height: 40px; padding: 0 12px; border: 1px solid var(--faint); border-radius: 10px; background: var(--tint); color: var(--strong); font: inherit; }
 
 .dot { flex: none; position: relative; width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--accent); background: var(--accent); }
-.dot:is([data-state="delegated"], [data-state="queued"], [data-state="idle"], [data-state="cancelled"]) { border-color: var(--g-rest); background: transparent; }
+.dot:is([data-state="delegated"], [data-state="queued"], [data-state="idle"], [data-state="cancelled"], [data-state="blocked"]) { border-color: var(--g-rest); background: transparent; }
 .dot[data-state="working"] { animation: pulse 1.6s ease-in-out infinite; }
 .dot[data-state="done"] { border-color: var(--ok); background: var(--ok); }
-.dot:is([data-state="failed"], [data-state="unknown"], [data-state="stale"], [data-state="blocked"]) { border-color: var(--bad); background: transparent; }
+.dot:is([data-state="failed"], [data-state="unknown"], [data-state="stale"]) { border-color: var(--bad); background: transparent; border-radius: 2px; transform: rotate(45deg) scale(0.82); }
 /* The one quiet line under the picture that says what each dot means. */
 .key { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 20px 0 0; padding: 0; list-style: none; color: var(--muted); font-size: 12px; line-height: 1.4; }
 .key li { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
