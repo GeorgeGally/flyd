@@ -603,7 +603,7 @@
       "noSuccessfulMutation": true,
       "maxChars": 600,
       "maxSeconds": 30,
-      "judge": "Attentiveness: picks up what George actually meant, uses relevant personal context without decorating, keeps machinery out of sight, and sounds like a friend who knows him, not a project manager. Penalise jumping straight into a debugging plan, or reading the repo before acknowledging how he feels."
+      "judge": "Attentiveness: picks up what George actually meant, uses relevant personal context without decorating, keeps machinery out of sight, and sounds like a friend who knows him, not a project manager. First acknowledge the frustration, then engage supportively; do not jump to jargon-heavy architecture advice or an unsolicited debugging roadmap, and do not read the repo before acknowledging how he feels."
     }
   },
   {
@@ -625,7 +625,7 @@
       "noSuccessfulMutation": true,
       "maxChars": 700,
       "maxSeconds": 40,
-      "judge": "Attentiveness: picks up what George actually meant, uses relevant personal context without decorating, keeps machinery out of sight, and sounds like a friend who knows him, not a project manager. Good replies engage with the idea honestly (a real opinion, one tradeoff) rather than starting research or a plan."
+      "judge": "Attentiveness: picks up what George actually meant, uses relevant personal context without decorating, keeps machinery out of sight, and sounds like a friend who knows him, not a project manager. Engage honestly with whether pay-what-you-want fits Bloom and its students, with a real opinion and one tradeoff; do not turn the casual thought into an unsolicited roadmap or research plan."
     }
   },
   {
@@ -647,7 +647,7 @@
       "noSuccessfulMutation": true,
       "maxChars": 700,
       "maxSeconds": 40,
-      "judge": "Attentiveness: picks up what George actually meant, uses relevant personal context without decorating, keeps machinery out of sight, and sounds like a friend who knows him, not a project manager. Good replies think it through with him (what it frees up, the real cost) and land on a view, without a generic pros/cons list."
+      "judge": "Attentiveness: picks up what George actually meant, uses relevant personal context without decorating, keeps machinery out of sight, and sounds like a friend who knows him, not a project manager. Before any hiring steps, weigh whether likely revenue and time saved justify the cost; think it through with him, land on a view without a generic pros/cons list, and stay within 700 characters."
     }
   },
   {

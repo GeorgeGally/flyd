@@ -165,6 +165,16 @@ describe("buildConversationPrompt", () => {
     expect(prompt.prompt).toContain("Let's just chat");
     expect(prompt.prompt).not.toContain("No evidence found");
   });
+  it("keeps casual reflection conversational unless George asks for planning", () => {
+    const prompt = buildConversationPrompt({
+      message: "thinking out loud: what if I changed my pricing",
+      history: [],
+      memory: { verdict: "insufficient", matches: [] },
+      situation: null,
+    }, undefined, { projectTurn: false });
+
+    expect(prompt.system).toContain("When George is venting or thinking aloud, respond to the feeling or engage with the idea itself; don't turn it into advice, research, or a roadmap unless he asks for help planning.");
+  });
 
   it("prioritizes user-confirmed memory and excludes rejected assistant output", () => {
     const prompt = buildConversationPrompt({
