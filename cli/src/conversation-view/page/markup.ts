@@ -40,6 +40,7 @@ export function pageMarkup(options: PageOptions, style: string, script: string):
     <button class="org-bar" id="org-bar" type="button" aria-expanded="false" aria-controls="org-tree"><span class="org-bar-name">${label}</span><span class="org-bar-dots" id="org-dots"></span></button>
     <div class="org-tree" id="org-tree">
       <div class="diagram" id="org-diagram" role="group" aria-label="Organisation" aria-describedby="org-list"></div>
+      <ul class="key" id="org-key" aria-label="What the dots mean"><li><span class="dot" data-state="working" aria-hidden="true"></span>Working</li><li><span class="dot" data-state="queued" aria-hidden="true"></span>Waiting to start</li><li><span class="dot" data-state="done" aria-hidden="true"></span>Finished</li><li><span class="dot" data-state="failed" aria-hidden="true"></span>Stuck</li></ul>
       <ul class="sr" id="org-list"></ul>
       <div class="detail" id="org-detail" aria-live="polite"></div>
     </div>
