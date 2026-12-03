@@ -36,7 +36,7 @@ Reference for the calm conversation view. Product authority: [personal-intellige
 
 ## Bare (opt-in, `/bare`)
 
-`/bare` serves the same page chat-first, with a Pele-rendered picture of the working organisation (Flyd, Chief of Staff, FirstMate, Design Mate, Librarian) beside the conversation. The default view is unchanged. The picture is a read-only projection of canonical COS objectives and domain runs (`bare-organisation.ts`), sent as an `organisation` SSE event on the existing stream when it is opened with `bare=1` (recomputed at most once a second, changed picture only); the page side is `page/bare-view.ts`, with Pele served from `/bare/pele/`. Plan: `docs/plans/2026-12-03-flyd-bare-chat-first-living-organisation.md`.
+`/bare` serves the same page chat-first, with a Pele-rendered picture of the working organisation (Flyd, Chief of Staff, FirstMate, Design Mate, Librarian) beside the conversation. The default view is unchanged. The picture is a read-only projection of canonical COS objectives and domain runs (`bare-organisation.ts`), sent as an `organisation` SSE event on the existing stream when it is opened with `bare=1` (recomputed at most once a second, changed picture only). Runs that wait on another run are joined by dependency edges, the chain the objective is actually waiting on is drawn heavier (`criticalPath`, `command/cos/plan.ts`), and the inspector says how far a result is backed (claimed, evidenced, reviewed, verified; `proofOf`, same file; a team's claim is never shown as verified). The page side is `page/bare-view.ts`, with Pele served from `/bare/pele/`. Plan: `docs/plans/2026-12-03-flyd-bare-chat-first-living-organisation.md`.
 
 ## Project threads
 
