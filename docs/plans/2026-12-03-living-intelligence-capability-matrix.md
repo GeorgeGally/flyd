@@ -9,9 +9,9 @@ Legend: **shipped** · **partial** · **missing** · **unverified**.
 | # | Capability | Status | Source | Proved by |
 |---|---|---|---|---|
 | 1 | Objective graph, dependencies, accepted deliverables, synthesis | partial | `command/cos/types.ts` (`Objective.plan`, `after`), `command/cos/plan.ts` (`planProblem`, `releasable`, `sinks`), `command/cos/tick.ts` (`verifiedDependencies`, `joinPrompt`). Dependencies are untyped key lists. | `command/__tests__/cos-chain.test.ts` (join, upstream acceptance, cycle refusal) |
-| 1b | Critical path shown, not every subprocess | **shipped in this slice** | `command/cos/plan.ts` `criticalPath()`; `conversation-view/bare-organisation.ts` (dependency edges, `critical`) | `conversation-view/__tests__/bare-organisation.test.ts` "Bare organisation dependencies and proof" |
+| 1b | Critical path shown, not every subprocess | **shipped in this slice** | `command/cos/plan.ts` `criticalPath()`; `conversation-view/organisation.ts` (dependency edges, `critical`) | `conversation-view/__tests__/organisation.test.ts` "organisation dependencies and proof" |
 | 2 | Dynamic coordination (team choice, parallelism, re-brief, retry, review, synthesis) | partial | `command/cos/intake.ts`, `plan.ts` `maxActive`, `recovery.ts`, `tick.ts` `accept` (cross-family checker). No planned "review" run type. | `cos-chain.test.ts`, `cos-recovery.test.ts` |
-| 3 | Proof of progress: claimed / evidenced / reviewed / verified | **shipped in this slice** for the displayed ladder | `command/cos/plan.ts` `proofOf()`, `BareNode.proof`, Bare inspector wording. Evidence access control: only https result links are exposed (`resultUrl`). | `bare-organisation.test.ts` (reviewed, claimed, evidenced; verified still requires COS acceptance) |
+| 3 | Proof of progress: claimed / evidenced / reviewed / verified | **shipped in this slice** for the displayed ladder | `command/cos/plan.ts` `proofOf()`, `OrgNode.proof`, node tap wording. Evidence access control: only https result links are exposed (`resultUrl`). | `organisation.test.ts` (reviewed, claimed, evidenced; verified still requires COS acceptance) |
 | 4 | Adaptive recovery (lost worker, unknown dispatch, stale, rejected, conflict) | shipped, gaps | `command/cos/tick.ts` (`reconcile`, `confirm`), `recovery.ts`, `command/fleet-monitor.ts`. Gap: contradictory results between parallel runs are not detected. | `cos-waiting.test.ts`, `cos-chain.test.ts` (mid-dispatch restart, failed upstream acceptance), `fleet-monitor.test.ts` |
 | 5 | Resource discipline | partial | Parallelism `FLYD_COS_MAX_ACTIVE`, bounded attempts, bounded verifier rechecks. No token/cost or per-objective time budget. | `cos-chain.test.ts`, `cos-recovery.test.ts` |
 | 6 | Cross-domain chaining with provenance | partial | `cos-chain.test.ts` research → design → build; `contextRefs` `domain-run:<id>`. No review/delivery run; no end-to-end five-stage test. | `cos-chain.test.ts` first case |
@@ -23,16 +23,16 @@ Legend: **shipped** · **partial** · **missing** · **unverified**.
 | Capability | Status | Source | Proved by |
 |---|---|---|---|
 | Intent chosen from meaning, not kind | shipped (inline only) | `conversation-view/communication.ts` `communicationIntent`, `manifestationPlan` | `__tests__/communication.test.ts` |
-| Organisation / handoff Pele graph | shipped, fixed rather than selected | `bare-organisation.ts`, `page/bare-view.ts`, SSE `organisation` in `server.ts` | `bare-organisation.test.ts`, `view-server.test.ts` |
-| Investigation evidence | partial | `communication.ts` evidence validation; routed to the Bare secondary area via SSE `answer` (`semantic.ts` `investigation` still not wired) | `communication.test.ts`, `communication-runtime.test.ts` |
-| Decision options | partial | `communication.ts` comparison, routed to the Bare secondary area via SSE `answer`; `semantic.ts` `needsGeorge` | `communication.test.ts`, `semantic.test.ts` |
+| Organisation / handoff Pele graph | shipped, fixed rather than selected | `organisation.ts`, `page/chat-script.ts`, SSE `organisation` in `server.ts` | `organisation.test.ts`, `view-server.test.ts` |
+| Investigation evidence | partial | `communication.ts` evidence validation; inline chat rendering only (the Bare secondary area and SSE `answer` event were removed with the opt-in view; `semantic.ts` `investigation` still not wired) | `communication.test.ts`, `communication-runtime.test.ts` |
+| Decision options | partial | `communication.ts` comparison, inline chat rendering only; `semantic.ts` `needsGeorge` | `communication.test.ts`, `semantic.test.ts` |
 | Creation variants | partial | `visual-manifestation` gallery | `visual-manifestation.test.ts` |
 | Trajectory | missing | — | — |
-| Outcome with minimum proof | partial → improved by R2 proof ladder | `bare-organisation.ts` `proof` | `bare-organisation.test.ts` |
-| Silence / attention budget / dismiss | **shipped in R3 slice** for the organisation surface: `conversation-view/manifestation.ts` `selectManifestation()` (idle → `none`; routine → ambient; blocked → `requires_decision`), Hide / Show teams in Bare, re-opens on a new version or a decision. Tested by `manifestation.test.ts`. Surface budget beyond this (cooldowns) still open. | analogues: `runtime/attention.ts`, `runtime/initiative/cycle.ts` one-card cap | `attention.test.ts`, `initiative-cycle.test.ts` |
-| `LivingManifestation` contract | **shipped (reconciled)**: `manifestation.ts` `LivingManifestation`, derived from `BareOrganisation` and `CommunicationPlan` (`communicationManifestation()` maps cause → evidence, options → comparison, else none). Validated evidence and comparison answers are also sent over the Bare SSE `answer` event (`server.ts` `emitAnswerSurface`, HTML only from `communicationHtml(plan)`) and shown in the secondary area with the same Hide / version-keyed dismissal; the inline chat rendering remains. | nearest: `SemanticObject`, `CommunicationPlan.revision`, `BareNode` | — |
-| Stable identity / no jitter | partial | `semantic.ts` identity; Bare draws only on signature change | `semantic.test.ts`, `view-server.test.ts`; no DOM test for focus persistence (unverified) |
-| Zero model calls per event | shipped for Bare | `bareOrganisation` is pure | `bare-organisation.test.ts` determinism |
+| Outcome with minimum proof | partial → improved by R2 proof ladder | `organisation.ts` `proof` | `organisation.test.ts` |
+| Silence / attention budget / dismiss | **removed**: `manifestation.ts` `selectManifestation()` and Hide / Show teams went with the opt-in Bare view; the one screen at `/` shows the organisation (nothing but Flyd while idle). Surface budget (cooldowns) still open. | analogues: `runtime/attention.ts`, `runtime/initiative/cycle.ts` one-card cap | `attention.test.ts`, `initiative-cycle.test.ts` |
+| `LivingManifestation` contract | **removed** with `manifestation.ts` and the SSE `answer` surface; evidence and comparison answers render inline from `communicationHtml(plan)`. | nearest: `SemanticObject`, `CommunicationPlan.revision`, `OrgNode` | — |
+| Stable identity / no jitter | partial | `semantic.ts` identity; the organisation draws only on signature change | `semantic.test.ts`, `view-server.test.ts`; no DOM test for focus persistence (unverified) |
+| Zero model calls per event | shipped for the organisation | `organisationGraph` is pure | `organisation.test.ts` determinism |
 
 ## R4 — Anticipatory Flyd
 
@@ -49,11 +49,11 @@ Legend: **shipped** · **partial** · **missing** · **unverified**.
 
 ## Slices and order
 
-- **R2 (this PR):** critical path + dependency edges + proof ladder in Bare. Pure, zero model calls.
+- **R2 (this PR):** critical path + dependency edges + proof ladder in the organisation. Pure, zero model calls.
 - **R3 (this PR, slice A):** one pure `selectManifestation` decision (open only when it helps, quiet for ambient events, dismissible) over `bareOrganisation` + existing `semantic.ts`/`communication.ts`; evidence/comparison into the secondary area only through validated `communicationHtml`.
 - **R4 (this PR):** close the existing initiative outcome loop (per-origin threshold from explicit reviews, durable and reversible), plus the missing false-positive no-interruption test.
 
-Unverified throughout: installed-Mac behaviour, Bare DOM focus persistence, and any claim marked above as read-only.
+Unverified throughout: installed-Mac behaviour, DOM focus persistence, and any claim marked above as read-only.
 
 **R4 fix found on the way:** persisted findings omitted each source's `evidenceRef`, so the next Core tick judged them stale and retracted them (`initiativeSourcesCurrent`). `safeInitiativePayload` now keeps `evidenceRef` (already present on the decision payload); regression test `keeps a still-current finding on the next tick`. Findings written before this change are still retracted once and re-form.
 
