@@ -2,7 +2,7 @@ import { isPlaceholderStatus, relayStatus, type InFlightTool } from "./status-te
 
 // The one quiet line under each of Flyd's replies: what it is doing while the turn runs, then a finished line that
 // stays. It is built only from real progress (the tool calls and turn states the desk is told about), phrased in
-// plain words. A turn with no real progress says nothing; a step is never invented. Pure and dependency-light:
+// plain words. While working it says nothing until a real step is seen; a step is never invented. Pure and dependency-light:
 // the desk stores the result and the page draws it.
 
 /** A reply's status line: updating while Flyd works, then finished and kept. */
@@ -42,10 +42,9 @@ function pastOf(step: string): string {
   return past ? [past, ...rest].join(" ") : step;
 }
 
-/** The line a finished reply keeps: its last real step in the past, then "finished". `undefined` when nothing real was done. */
-export function finishedStatus(lastStep: string | undefined): ReplyStatus | undefined {
-  if (!lastStep) return undefined;
-  const past = pastOf(lastStep).replace(/[.…]+$/, "");
+/** The line a finished reply keeps: its last real step in the past, then "finished"; a plain "Replied" when no real step was seen. */
+export function finishedStatus(lastStep: string | undefined): ReplyStatus {
+  const past = lastStep ? pastOf(lastStep).replace(/[.…]+$/, "") : "Replied";
   return { text: `${past}${FINISHED}`, state: "done" };
 }
 

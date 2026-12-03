@@ -623,7 +623,7 @@ export class FlydDesk {
         const text = (typeof answer === "string" ? withoutObviousAsk(answer) : plainAnswer(body!)).trim();
         if (!text) throw new Error("no answer came back");
         const finished = finishedStatus(this.reached.get(id));
-        this.write({ ...record, answer: text, ...(body ? { form: body } : {}), ...(finished ? { status: finished.text } : {}), answeredAt: new Date().toISOString() });
+        this.write({ ...record, answer: text, ...(body ? { form: body } : {}), status: finished.text, answeredAt: new Date().toISOString() });
         settle();
         try {
           void Promise.resolve(this.afterTurn?.({ sessionId, user: record.text, assistant: text })).catch(() => undefined);

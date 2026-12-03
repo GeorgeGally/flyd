@@ -530,7 +530,7 @@ describe("the status line under each of Flyd's replies", () => {
     expect(line.dataset.state).toBe("done");
   });
 
-  it("shows no line under a reply that had no real progress", async () => {
+  it("shows no line under an older reply stored without a status", async () => {
     load();
     await settle();
     open("latest", [{ id: "a1", role: "assistant", html: "<p>Hello.</p>" }]);

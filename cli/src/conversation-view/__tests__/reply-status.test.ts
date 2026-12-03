@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FlydDesk } from "../flyd-desk.js";
 import { messagesForFlyd, replyStatusFor } from "../flyd-source.js";
-import { finishedStatus, statusStep, workingStatus } from "../reply-status.js";
+import { finishedStatus, statusStep, storedStatus, workingStatus } from "../reply-status.js";
 import { SnapshotDiffer } from "../server.js";
 import type { ConversationSnapshot } from "../types.js";
 
@@ -27,7 +27,7 @@ describe("reply status steps", () => {
     expect(finishedStatus("Searching the web: F1 results")).toEqual({ text: "Searched the web: F1 results · finished", state: "done" });
     expect(finishedStatus("Checking your calendar")).toEqual({ text: "Checked your calendar · finished", state: "done" });
     expect(finishedStatus("Reading www.formula1.com")?.text).toBe("Read www.formula1.com · finished");
-    expect(finishedStatus(undefined)).toBeUndefined();
+    expect(finishedStatus(undefined)).toEqual({ text: "Replied · finished", state: "done" });
     expect(workingStatus(undefined)).toBeUndefined();
     expect(workingStatus("Checking your calendar")).toEqual({ text: "Checking your calendar", state: "working" });
   });
@@ -79,12 +79,18 @@ describe("a reply's status line on the desk", () => {
     expect(exchange(reloaded, sent.id).question.status).toBeUndefined();
   });
 
-  it("gives a turn with no real progress no status line at all", async () => {
+  it("ends a turn with no real progress as a plain finished line", async () => {
     const { desk, sent, step, finish } = underWay();
     step("Working out what you need");
     finish("Hello.");
     await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(exchange(desk, sent.id).answer?.status).toBeUndefined();
+    expect(exchange(desk, sent.id).answer?.status).toEqual({ text: "Replied · finished", state: "done" });
+    expect(exchange(desk, sent.id).question.status).toBeUndefined();
+  });
+
+  it("gives an older stored reply, written without a status, no line", () => {
+    expect(storedStatus(undefined)).toBeUndefined();
+    expect(storedStatus("")).toBeUndefined();
   });
 });
 
