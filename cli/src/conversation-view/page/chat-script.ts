@@ -458,6 +458,13 @@ var __name = function (f) { return f; };
     attachments = [];
     renderAttachments();
     toBottom();
+    if (!sending.length && /^\\/clear$/i.test(text) && current.indexOf("project:") !== 0) {
+      // Typed /clear: the window empties exactly as the Clear chat link does, and this message stays.
+      tokenFetch("/api/clear", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ session: current }) }, true)
+        .then(function (response) { if (!response.ok) throw new Error("not cleared"); })
+        .catch(function (error) { pending.remove(); if (!input.value) input.value = text; problem.textContent = "Not cleared: " + (error.message || "try again"); });
+      return;
+    }
     post({
       session: current,
       text: text,

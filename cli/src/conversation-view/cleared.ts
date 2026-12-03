@@ -12,6 +12,11 @@ export function clearableSession(id: unknown): id is string {
   return typeof id === "string" && /^[\w.:-]{1,128}$/.test(id) && !id.startsWith("project:");
 }
 
+/** A message that is exactly /clear: the same clear as the link under the box, never a question for Flyd. */
+export function isClearCommand(text: unknown): boolean {
+  return typeof text === "string" && text.trim().toLowerCase() === "/clear";
+}
+
 export class ClearedChats {
   constructor(private readonly file = join(FLYD_DIR, "conversation-view", "cleared.json")) {}
 

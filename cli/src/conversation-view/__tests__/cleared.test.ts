@@ -2,7 +2,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { ClearedChats, clearableSession } from "../cleared.js";
+import { ClearedChats, clearableSession, isClearCommand } from "../cleared.js";
+import { CHAT_SCRIPT } from "../page/chat-script.js";
 import type { ConversationMessage } from "../types.js";
 
 const dirs: string[] = [];
@@ -35,5 +36,17 @@ describe("clearing the general chat window", () => {
     expect(clearableSession("project:flyd")).toBe(false);
     expect(clearableSession("")).toBe(false);
     expect(clearableSession(5)).toBe(false);
+  });
+
+  it("treats a typed /clear as the clear, not a question", () => {
+    expect(isClearCommand(" /CLEAR ")).toBe(true);
+    expect(isClearCommand("/clear now")).toBe(false);
+    expect(isClearCommand("clear")).toBe(false);
+    // the page sends it to /api/clear (general chat only) and keeps the typed message in the window
+    expect(CHAT_SCRIPT).toContain("/^\\/clear$/i.test(text)");
+    expect(CHAT_SCRIPT).toContain('current.indexOf("project:") !== 0');
+    const chats = store();
+    chats.clear("general", new Date("2026-12-04T10:00:00Z"));
+    expect(chats.visible("general", [msg("old", "2026-12-04T09:59:00Z"), msg("typed", "2026-12-04T10:00:01Z")]).map((m) => m.id)).toEqual(["typed"]);
   });
 });
