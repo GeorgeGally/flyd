@@ -108,7 +108,7 @@ export const TEAMS = {
   coding: "a change to code in one of his repos, or a question only reading the code answers",
   knowledge: "substantial research, retrieval, fact-checking or synthesis",
   creative: "a design lab, N versions or a redesign of a page, screen or component",
-  life: "other one-off work outside his repos: generate, draft, build or evaluate something",
+  life: "other one-off work outside his repos: generate, draft, build or evaluate something; also guru / life-coach support (focus, priorities, follow-through, working through a decision), coached from his own goals, projects and patterns",
 } as const;
 
 // A short reply is his answer to what was just said or asked: a yes or no, a
