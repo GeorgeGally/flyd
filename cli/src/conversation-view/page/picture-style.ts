@@ -18,6 +18,11 @@ export const PICTURE_STYLE = `
   :root[data-layout="front"] :is(.jobs, .rail) { container-type: inline-size; }
   :root[data-layout="front"] :is(.rtabs, .jobs, .rail, .threads, .mach-tools),
   :root[data-layout="front"][data-centre="news"]:not([data-job]) .news-side { right: auto; left: var(--arts-left); }
+  /* News uses the whole width: the stories fill the middle in columns, the weather is one narrow column on the right, and everything keeps generous outer padding. */
+  :root[data-layout="front"][data-centre="news"]:not([data-job]) { --news-side-w: clamp(280px, 24vw, 360px); --pad-x: clamp(32px, 4vw, 64px); }
+  :root[data-layout="front"][data-centre="news"]:not([data-job]) .news-page { left: var(--arts-left); right: calc(var(--gut) + var(--news-side-w) + 24px); padding: 24px var(--pad-x) 40px 28px; }
+  :root[data-layout="front"][data-centre="news"]:not([data-job]) .news-side { left: auto; right: var(--gut); width: var(--news-side-w); padding: 24px 0 40px; }
+  :root[data-layout="front"][data-centre="news"]:not([data-job]) .news-cols { columns: auto 300px; column-gap: 40px; }
 }
 
 /* The rail: places at the top, his own controls at the foot. */

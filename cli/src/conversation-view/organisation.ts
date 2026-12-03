@@ -1,28 +1,29 @@
 import { createHash } from "node:crypto";
 import type { DomainRun, DomainId } from "../command/types.js";
 import type { Objective, PlannedRun } from "../command/cos/types.js";
-import { selectManifestation, type LivingManifestation } from "./manifestation.js";
-import { criticalPath, proofOf, type Proof } from "../command/cos/plan.js";
 
-export type BareState = "queued" | "working" | "review" | "blocked" | "stale" | "done" | "failed" | "unknown" | "cancelled";
-export interface BareNode {
+/**
+ * Where a piece of delegated work stands, in the words of the orchestration itself:
+ * waiting (not yet sent), delegated (sent to a team, not yet picked up), accepted, working,
+ * review (done, not yet verified), blocked (needs George), done (verified), failed.
+ * `stale`, `unknown` and `cancelled` say the record cannot be trusted or the work was dropped.
+ */
+export type OrgState = "queued" | "delegated" | "accepted" | "working" | "review" | "blocked" | "stale" | "done" | "failed" | "unknown" | "cancelled";
+export interface OrgNode {
   id: string;
   label: string;
-  state: BareState;
+  state: OrgState;
   parent: string;
   objectiveId?: string;
   project?: string;
   updatedAt?: string;
   evidenceUrl?: string;
   blocker?: string;
-  /** How far the result is backed: claimed < evidenced < reviewed < verified. Absent until something is claimed. */
-  proof?: Proof;
-  /** On the chain the objective is actually waiting on (only set when that chain has more than one run). */
-  critical?: boolean;
-  /** Other runs of the same objective this one waits for (node ids). */
-  after?: string[];
+  /** On a blocked goal: the question it waits on George for, and where his answer goes. */
+  decision?: { question: string; options: string[]; reportId: string };
 }
-export interface BareOrganisation { nodes: BareNode[]; mermaid: string; workItems: BareNode[]; manifestation: LivingManifestation; }
+/** The nodes, and the same picture as flowchart source for the diagram renderer (Pele). */
+export interface Organisation { nodes: OrgNode[]; mermaid: string }
 
 const TEAMS = ["coding", "creative", "knowledge", "life"] as const satisfies readonly DomainId[];
 const NAMES: Record<DomainId, string> = { coding: "FirstMate", creative: "Design Mate", knowledge: "Librarian", life: "Life" };
@@ -30,14 +31,15 @@ const MAX_RUNS = 16;
 const MAX_OBJECTIVES = 16;
 const TERMINAL_KEEP_MS = 24 * 60 * 60_000;
 const STALE_AFTER_MS = 24 * 60 * 60_000;
-const STATE_PRIORITY: BareState[] = ["blocked", "failed", "unknown", "stale", "review", "working", "queued", "done"];
+const STATE_PRIORITY: OrgState[] = ["blocked", "failed", "unknown", "stale", "review", "working", "accepted", "delegated", "queued", "done"];
 
-function stateOf(run: PlannedRun, objective: Objective, domain: DomainRun | undefined, now: number): BareState {
+function stateOf(run: PlannedRun, objective: Objective, domain: DomainRun | undefined, now: number): OrgState {
   if (objective.status === "cancelled" || run.state === "dropped" || run.state === "cancelled" || domain?.status === "cancelled") return "cancelled";
   if (run.state === "failed" || domain?.status === "failed") return "failed";
   if (run.state === "unknown") return "unknown";
   if (domain?.status === "needs_decision") return "blocked";
-  if (run.state === "queued" || domain?.status === "queued") return "queued";
+  if (run.state === "queued") return "queued";
+  if (domain?.status === "queued") return "delegated";
   if (run.state === "completed") {
     return objective.status === "done" && run.validFor === (objective.briefRevision ?? 0) ? "done" : "review";
   }
@@ -46,7 +48,8 @@ function stateOf(run: PlannedRun, objective: Objective, domain: DomainRun | unde
   if (domain.status === "accepted" || domain.status === "working") {
     const updatedAt = Date.parse(domain.updatedAt);
     if (!Number.isFinite(updatedAt)) return "unknown";
-    return now - updatedAt > STALE_AFTER_MS ? "stale" : "working";
+    if (now - updatedAt > STALE_AFTER_MS) return "stale";
+    return domain.status === "accepted" ? "accepted" : "working";
   }
   return "unknown";
 }
@@ -73,7 +76,7 @@ function resultUrl(run: DomainRun | undefined): string | undefined {
   return undefined;
 }
 
-function detailFor(state: BareState): string | undefined {
+function detailFor(state: OrgState): string | undefined {
   if (state === "blocked") return "Waiting for your decision.";
   if (state === "stale") return "There has been no recent update.";
   if (state === "unknown") return "The current state is unconfirmed.";
@@ -83,7 +86,7 @@ function detailFor(state: BareState): string | undefined {
   return undefined;
 }
 
-function aggregate(states: readonly BareState[]): BareState {
+function aggregate(states: readonly OrgState[]): OrgState {
   return STATE_PRIORITY.find((state) => states.includes(state)) ?? (states.includes("cancelled") ? "cancelled" : "done");
 }
 
@@ -92,13 +95,18 @@ function isRecentTerminal(objective: Objective, now: number): boolean {
   return Number.isFinite(updatedAt) && now - updatedAt <= TERMINAL_KEEP_MS;
 }
 
-export function bareOrganisation(
+/**
+ * The live organisation: Flyd, each current goal, the teams on it and their runs,
+ * with every node in the state the orchestration records say it is in. Pure; no model call.
+ * Nothing active (and nothing finished in the last day) is an empty graph.
+ */
+export function organisationGraph(
   objectives: readonly Objective[],
   domainRuns: readonly DomainRun[] = [],
   now = Date.now(),
-): BareOrganisation {
+): Organisation {
   const runsById = new Map(domainRuns.map((run) => [run.id, run]));
-  const branches: Array<{ objective: BareNode; teams: Array<{ team: BareNode; runs: BareNode[] }> }> = [];
+  const branches: Array<{ objective: OrgNode; teams: Array<{ team: OrgNode; runs: OrgNode[] }> }> = [];
   const recent = [...objectives]
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id))
     .slice(0, MAX_OBJECTIVES);
@@ -109,7 +117,7 @@ export function bareOrganisation(
     if (count >= MAX_RUNS && objective.status === "working" && objective.plan?.length) continue;
     const objectiveToken = token(objective.id);
     const project = safeLabel(objective.project?.name ?? "");
-    const teams = new Map<DomainId, BareNode[]>();
+    const teams = new Map<DomainId, OrgNode[]>();
     for (const run of objective.plan ?? []) {
       if (count >= MAX_RUNS || !TEAMS.includes(run.team)) continue;
       const domain = run.ref ? runsById.get(run.ref) : undefined;
@@ -120,10 +128,7 @@ export function bareOrganisation(
       const updatedAt = domain?.updatedAt ?? objective.progressAt ?? objective.updatedAt;
       const artifact = resultUrl(domain);
       const runProject = safeLabel(run.project?.name ?? project);
-      const proof = proofOf(run, objective, Boolean(domain?.result?.artifacts?.length || domain?.result?.evidence?.length),
-        domain?.status === "completed" || domain?.status === "incomplete");
-      const waitsFor = (objective.after?.[run.key] ?? []).map((dep) => runId(objective.id, dep));
-      const item: BareNode = {
+      const item: OrgNode = {
         id: runId(objective.id, run.key),
         label: safeLabel(run.outcome || "Work") || "Work",
         state,
@@ -132,19 +137,12 @@ export function bareOrganisation(
         ...(runProject ? { project: runProject } : {}),
         ...(updatedAt ? { updatedAt } : {}),
         ...(artifact ? { evidenceUrl: artifact } : {}),
-        ...(proof ? { proof } : {}),
-        ...(waitsFor.length ? { after: waitsFor } : {}),
         ...(detailFor(state) ? { blocker: detailFor(state) } : {}),
       };
       teams.set(run.team, [...(teams.get(run.team) ?? []), item]);
       count += 1;
     }
-    const path = criticalPath(objective);
-    if (path.length > 1) {
-      const onPath = new Set(path.map((key) => runId(objective.id, key)));
-      for (const runs of teams.values()) for (const item of runs) if (onPath.has(item.id)) item.critical = true;
-    }
-    let objectiveState: BareState;
+    let objectiveState: OrgState;
     let objectiveLabel = project || "Goal";
     let hasWork = teams.size > 0;
     if (objective.status === "needs_george") {
@@ -165,16 +163,19 @@ export function bareOrganisation(
         : objective.status === "cancelled" ? "cancelled" : "done";
     }
     if (!hasWork) continue;
+    const waiting = objective.status === "needs_george" ? objective.waitingOn : undefined;
+    const question = waiting ? safeQuestion(waiting.question) : "";
     branches.push({
       objective: {
         id: "objective_" + objectiveToken,
         label: objectiveLabel,
         state: objectiveState,
-        parent: "cos",
+        parent: "flyd",
         objectiveId: objective.id,
         ...(project ? { project } : {}),
         updatedAt: objective.updatedAt,
         ...(detailFor(objectiveState) ? { blocker: detailFor(objectiveState) } : {}),
+        ...(waiting && question ? { decision: { question, options: (waiting.options ?? []).map(safeQuestion).filter(Boolean).slice(0, 6), reportId: waiting.reportId } } : {}),
       },
       teams: [...teams.entries()].map(([team, runs]) => ({
         team: {
@@ -190,11 +191,10 @@ export function bareOrganisation(
       })),
     });
   }
-  if (!branches.length) return { nodes: [], mermaid: "", workItems: [], manifestation: selectManifestation({ nodes: [], workItems: [] }) };
-  const cosState = aggregate(branches.map((branch) => branch.objective.state));
-  const nodes: BareNode[] = [
-    { id: "flyd", label: "Flyd", state: cosState, parent: "" },
-    { id: "cos", label: "Chief of Staff", state: cosState, parent: "flyd" },
+  if (!branches.length) return { nodes: [], mermaid: "" };
+  const rootState = aggregate(branches.map((branch) => branch.objective.state));
+  const nodes: OrgNode[] = [
+    { id: "flyd", label: "Flyd", state: rootState, parent: "" },
   ];
   for (const branch of branches) {
     nodes.push(branch.objective);
@@ -203,15 +203,11 @@ export function bareOrganisation(
   const lines = ["flowchart LR"];
   for (const node of nodes) lines.push(`  ${node.id}["${safeLabel(node.label)}"]`);
   for (const node of nodes) if (node.parent) lines.push(`  ${node.parent} --> ${node.id}`);
-  const present = new Set(nodes.map((node) => node.id));
-  for (const node of nodes) {
-    for (const dep of node.after ?? []) {
-      if (present.has(dep)) lines.push(`  ${dep} ${node.critical && nodes.find((n) => n.id === dep)?.critical ? "==>" : "-.->"} ${node.id}`);
-    }
-  }
   for (const node of nodes) lines.push(`  class ${node.id} ${node.state}`);
-  const runObjectives = new Set(nodes.filter((node) => node.id.startsWith("run_")).map((node) => node.objectiveId));
-  const workItems = nodes.filter((node) => node.id.startsWith("run_")
-    || (node.id.startsWith("objective_") && (!runObjectives.has(node.objectiveId) || node.state === "blocked")));
-  return { nodes, mermaid: lines.join("\n"), workItems, manifestation: selectManifestation({ nodes, workItems }) };
+  return { nodes, mermaid: lines.join("\n") };
+}
+
+/** A question or option as one plain line: no control characters, bounded. */
+function safeQuestion(value: string): string {
+  return String(value ?? "").replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, 400);
 }
