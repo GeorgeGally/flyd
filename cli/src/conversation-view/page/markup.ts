@@ -28,7 +28,7 @@ export function pageMarkup(options: PageOptions, style: string, script: string):
   <a class="site" id="site" hidden target="_blank" rel="noopener noreferrer"><span class="site-kind" id="site-kind"></span><span class="site-host" id="site-host"></span><span class="site-path" id="site-path"></span></a>
   <span class="when" id="when"></span>
   ${options.bare ? '<button class="bare-theme" id="bare-theme" type="button" aria-label="Toggle light and dark theme">Theme</button>' : ""}
-  <a class="bare-link" href="${options.bare ? "/" : "/bare"}">${options.bare ? "Original view" : "Bare"}</a>
+  <a class="bare-link" href="${options.bare ? "/" : "/bare"}">${options.bare ? "Original view" : "Bare"}</a>${options.bare ? `\n  <button type="button" class="bare-hide bare-reopen" id="bare-reopen" hidden>Show teams</button>` : ""}
 </header>
 ${options.bare ? BARE_HTML : ""}
 ${railMarkup(options.workCanvas === true)}

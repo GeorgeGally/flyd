@@ -90,6 +90,8 @@ import { NoticeBoard, noticeLine, noticeOf, type NoticeInput } from "./notices.j
 import { decisionNoteId, CardNotes } from "./card-notes.js";
 import { findInspirations, inspirationTerms, type Inspiration } from "./inspirations.js";
 import { bareOrganisation } from "./bare-organisation.js";
+import { communicationManifestation } from "./manifestation.js";
+import { communicationHtml, validateCommunicationPlan } from "./communication.js";
 
 // Loopback-only view. Explicit composer typing may request a bounded model
 // completion; predictions cannot invoke the source's send or dispatch work.
@@ -2960,8 +2962,20 @@ export class ConversationViewServer {
       bareSignature = signature;
       sseEvent(res, "organisation", organisation);
     };
+    let answerVersion = "";
+    const emitAnswerSurface = (snapshot: ConversationSnapshot) => {
+      if (!includeBare) return;
+      const last = [...snapshot.messages].reverse().find((message) => message.role === "assistant");
+      const plan = last?.form?.form === "communication" ? validateCommunicationPlan(last.form) : null;
+      const manifestation = plan ? communicationManifestation(plan) : null;
+      const version = manifestation && manifestation.renderer !== "none" ? `${manifestation.semanticId}:${manifestation.version}` : "";
+      if (version === answerVersion) return;
+      answerVersion = version;
+      sseEvent(res, "answer", plan && manifestation && version ? { manifestation, html: communicationHtml(plan) } : { manifestation: null, html: "" });
+    };
     const emitUpdate = (snapshot: ConversationSnapshot) => {
       const update = differ.next(snapshot);
+      emitAnswerSurface(snapshot);
       sseEvent(res, "update", {
         ...update,
         messages: update.messages.map((message) => message.choice

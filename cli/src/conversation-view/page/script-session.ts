@@ -79,6 +79,9 @@ export const SESSION_SCRIPT = `
     source.addEventListener("organisation", function (event) {
       if (typeof window.__flydBareReceive === "function") window.__flydBareReceive(JSON.parse(event.data));
     });
+    source.addEventListener("answer", function (event) {
+      if (typeof window.__flydBareAnswer === "function") window.__flydBareAnswer(JSON.parse(event.data));
+    });
     source.addEventListener("problem", function (event) { problem.textContent = JSON.parse(event.data).error; });
     source.addEventListener("staff", function (event) { showStaff(JSON.parse(event.data)); });
     source.onerror = function () {
