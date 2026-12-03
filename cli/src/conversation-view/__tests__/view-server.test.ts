@@ -749,6 +749,11 @@ describe("ConversationViewServer", () => {
     expect(page.body).not.toMatch(/bare/i);
     expect(page.body).not.toContain("Original view");
     expect((await get(port, "/bare")).status).toBe(404);
+    const more = await get(port, "/more");
+    expect(more.status).toBe(200);
+    expect(more.body).toContain('id="week-page"');
+    expect(more.body).toContain('id="machines"');
+    expect(more.body).not.toMatch(/\bBare\b/);
     expect((await get(port, "/bare/pele/core.js")).status).toBe(404);
     expect(pele.status).toBe(200);
     expect(pele.type).toBe("text/javascript; charset=utf-8");

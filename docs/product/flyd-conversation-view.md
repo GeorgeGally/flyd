@@ -11,7 +11,7 @@ Reference for the calm conversation view. Product authority: [personal-intellige
 
 ## What it shows
 
-> The page now draws only the conversation and the organisation (see **The screen**). The bullets below describe what Core still computes and serves for the view (placement, cards, rail, week, machines, news, status and island feeds); the page script that once drew the side column, tabs and cards was removed, so file names under `page/` mentioned below no longer exist.
+> `/` draws only the conversation and the organisation (see **The screen**). The bullets below describe the other pages, served at `/more` (News, Week, Machines, Projects, Artefacts, Preferences and the rest of the old rail; `rail-page.ts`, `page/rail-markup.ts`, `page/script-*.ts`), and what Core computes for them.
 
 - Only George's words and final replies, followed live.
 - v1 source is firstmate's Claude Code transcripts (`ClaudeCodeTranscriptSource`); Flyd chat plugs in as another `ConversationSource`.
@@ -43,7 +43,8 @@ Reference for the calm conversation view. Product authority: [personal-intellige
 - The organisation is a Pele-rendered flowchart (`page/chat-script.ts`; Pele is served from this view at `/vendor/pele/`, never a CDN) of Flyd, each current goal, the team on it and its runs, from `organisation.ts`: a read-only projection of canonical COS objectives and domain runs, sent as an `organisation` SSE event on the existing stream (recomputed at most once a second, changed picture only). Each run is in the orchestration's own state: waiting, delegated, accepted, working, reviewing (done, not yet verified), completed (verified), blocked (waiting on George), failed, and gone quiet / unconfirmed / cancelled where the record cannot say more. Nothing active, and nothing finished in the last day, leaves Flyd alone.
 - A node opens on tap and nothing needs it: the tap shows its state, what it is waiting for, and its result link. A goal blocked on George shows the question it waits on with its options and a box for his own words; an answer goes through the same `/api/send` decision path as before (`domainRun`, `expectedReportId`, `questionText`).
 - The conversation draws each reply as written; Flyd's own reading replaces a relayed reply only where Core made one. A question the reply put to him shows its options under it. Images and documents attach by `+`, paste or drop. Push-to-talk, the scrawl hand-off and deep links reach the page through `window.flydVoice`, `window.flydScrawl` and `window.flydOpen`.
-- The page keeps no draft, no project picker, no `/` skill menu and no typing suggestions; Core still serves `/api/draft`, `/api/commands` and `/api/predict`.
+- The other pages are secondary: tapping Flyd's own node in the organisation lists Week, Machines, News and Projects, each a link to `/more?place=<place>`, which opens that place of the old rail; Flyd at the top left of that page leads back to `/`. News fills the full width with the weather in one narrow column at the right; Machines keeps 48px (24px on a phone) of outer padding.
+- The main page keeps no draft, no project picker, no `/` skill menu and no typing suggestions; Core still serves `/api/draft`, `/api/commands` and `/api/predict`.
 
 ## Project threads
 

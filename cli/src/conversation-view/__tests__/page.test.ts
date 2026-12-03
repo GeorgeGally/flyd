@@ -388,6 +388,14 @@ describe("the organisation", () => {
     expect(texts("#org-detail p")).toContain("Sent: Everyone");
   });
 
+  it("leads from Flyd's own node to the week, the machines, the news and the projects", async () => {
+    load();
+    await settle();
+    open("latest", []);
+    (window as unknown as { flydOpen: (id: string) => boolean }).flydOpen("flyd");
+    expect(Array.from(document.querySelectorAll("#org-detail .places a")).map((a) => a.getAttribute("href"))).toEqual(["/more?place=week", "/more?place=machines", "/more?place=news", "/more?place=threads"]);
+  });
+
   it("only changes the picture when the orchestration changed", async () => {
     load();
     await settle();

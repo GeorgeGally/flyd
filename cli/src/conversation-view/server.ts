@@ -25,6 +25,7 @@ import { firstmateHome } from "../lib/firstmate-home.js";
 import { answerHtml } from "./answer-form.js";
 import { renderCaptainMarkdown, renderMarkdown } from "./markdown.js";
 import { renderPage } from "./page.js";
+import { renderRailPage } from "./rail-page.js";
 import { currentPage, type CurrentPage } from "./site-changes.js";
 import { readTaste, restoreRule, rewordRule, vetoRule } from "../council/taste.js";
 import { syncTasteSkills } from "../council/taste-skills.js";
@@ -1244,6 +1245,23 @@ export class ConversationViewServer {
       const lasting = this.source.newSession ? await this.lastingSession() : undefined;
       res.end(renderPage({
         assistantLabel: this.source.assistantLabel,
+        ...(this.source.canSend ? { sendToken: this.token } : {}),
+        ...(this.source.newSession ? { newSession: lasting ?? `window:${randomBytes(16).toString("hex")}` } : {}),
+      }));
+      return;
+    }
+    if (url.pathname === "/more") {
+      // The secondary pages (News, Week, Machines, Projects ...): the main screen links here; it is not the default.
+      res.writeHead(200, {
+        "content-type": "text/html; charset=utf-8",
+        "cache-control": "no-store",
+        // Inline page only; the right column may frame a loopback site it previews.
+        "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; media-src 'self'; frame-src 'self' http://127.0.0.1:* http://localhost:*",
+      });
+      const lasting = this.source.newSession ? await this.lastingSession() : undefined;
+      res.end(renderRailPage({
+        assistantLabel: this.source.assistantLabel,
+        workCanvas: workCanvasEnabled(),
         ...(this.source.canSend ? { sendToken: this.token } : {}),
         ...(this.source.newSession ? { newSession: lasting ?? `window:${randomBytes(16).toString("hex")}` } : {}),
       }));

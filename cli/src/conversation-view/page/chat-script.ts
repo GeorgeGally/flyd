@@ -562,8 +562,10 @@ var __name = function (f) { return f; };
   }
   // What one tapped node says, under the diagram. Redrawn only when it changes, so a typed answer survives.
   var detailDrawn = "";
+  // With nothing running, Flyd stands alone: its one node is still there to tap.
+  function orgNodes() { return orgData.nodes.length ? orgData.nodes : [{ id: "flyd", label: assistant, state: "idle", parent: "" }]; }
   function orgDetailDraw() {
-    var node = orgData.nodes.filter(function (n) { return n.id === orgSelected; })[0];
+    var node = orgNodes().filter(function (n) { return n.id === orgSelected; })[0];
     var drawn = JSON.stringify([node || null, node && node.decision ? orgSent.has(node.decision.reportId) : false]);
     if (drawn === detailDrawn) return;
     detailDrawn = drawn;
@@ -578,6 +580,17 @@ var __name = function (f) { return f; };
     if (node.project && node.project !== node.label) orgDetail.appendChild(el("p", "", node.project));
     if (node.evidenceUrl) { var p = el("p"); p.appendChild(link(node.evidenceUrl, "Open result")); orgDetail.appendChild(p); }
     if (node.decision && SEND_TOKEN) orgDetail.appendChild(orgDecision(node));
+    // Flyd's own node leads to the other pages: the week, the machines, the news and the projects.
+    if (node.id === "flyd") {
+      var places = el("p", "places");
+      [["Week", "week"], ["Machines", "machines"], ["News", "news"], ["Projects", "threads"]].forEach(function (place, index) {
+        if (index) places.appendChild(document.createTextNode(" · "));
+        var a = el("a", "", place[0]);
+        a.href = "/more?place=" + place[1];
+        places.appendChild(a);
+      });
+      orgDetail.appendChild(places);
+    }
   }
   function orgSelect(id) {
     orgSelected = orgSelected === id ? "" : id;
@@ -646,7 +659,7 @@ var __name = function (f) { return f; };
   // A deep link from Flyd.app: open the goal or run it names.
   window.flydOpen = function (id) {
     var wanted = String(id || "");
-    var node = orgData.nodes.filter(function (n) { return n.id === wanted || n.objectiveId === wanted; })[0];
+    var node = orgNodes().filter(function (n) { return n.id === wanted || n.objectiveId === wanted; })[0];
     orgEl.classList.add("open");
     orgBar.setAttribute("aria-expanded", "true");
     if (node) { orgSelected = node.id; detailDrawn = ""; orgDetailDraw(); }
