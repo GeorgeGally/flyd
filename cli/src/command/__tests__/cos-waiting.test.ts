@@ -237,7 +237,6 @@ describe("a result that fell short", () => {
     let checks = 0;
     const deps = { ...h.deps, complete: async (prompt: string) => {
       if (prompt.includes("Flyd handed you this piece")) return JSON.stringify({ team: "knowledge", outcome: "Compare Stripe and Paddle", done_when: ["fees sourced"] });
-      if (prompt.includes("Say this result to George")) return JSON.stringify({});
       checks += 1;
       return JSON.stringify({ met: false, missing: "Paddle's payout fees" });
     } };

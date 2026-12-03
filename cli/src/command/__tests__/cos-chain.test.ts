@@ -6,6 +6,7 @@ import { IntelligenceEventStore } from "../../intelligence/event-store.js";
 import type { ExecutiveDecisionRecord } from "../../intelligence/executive/decision-step.js";
 import type { Dispatch, SentBrief } from "../cos/dispatch.js";
 import { parseIntake } from "../cos/intake.js";
+import { readDeferredAnswers } from "../../conversation-view/deferred-answer.js";
 import { mutateObjective, openObjective, readObjective } from "../cos/objectives.js";
 import { planOf } from "../cos/plan.js";
 import { tellWork, workStatus } from "../cos/steer.js";
@@ -395,9 +396,8 @@ describe("adapting before escalating", () => {
     expect(h.said).toHaveLength(1);
     expect(h.said[0]).toMatchObject({ kind: "blocked", detail: "Stripe 2.9%, Paddle 5%." });
     expect(h.said[0]!.outcome).toContain("was reported finished, but I couldn't verify it");
-    // The result reached him and the objective left `working`: he takes it as it is, or has it tried another way.
-    expect(readObjective(id)?.status).toBe("needs_george");
-    expect(readObjective(id)?.waitingOn?.kind).toBe("accept");
+    expect(readObjective(id)?.status).toBe("done");
+    expect(readObjective(id)?.waitingOn).toBeUndefined();
     h.store.close();
   });
 
@@ -471,6 +471,45 @@ describe("a re-requested result that fell short (the cap5 security sweep)", () =
     expect(objective.status).toBe("done");
     expect(objective.reportIds).toHaveLength(1);
     expect(objective.parked?.reason).toContain("Acceptance shortfall");
+    h.store.close();
+  });
+});
+
+describe("a chat question whose result is held back reaches the asking turn whole", () => {
+  const ask = () => openObjective({ words: "why was the second run created?", flydNotes: "", origin: { surface: "chat", sessionId: "view:window:abc", turnId: "ask:2" }, answerTurn: true });
+
+  it("delivers the whole result when it fell short", async () => {
+    const short = JSON.stringify({ met: false, missing: "the cause was not shown" });
+    const h = harness(JSON.stringify({ team: "knowledge", outcome: "Find why the second run was created", done_when: ["the cause"] }), { acceptance: [short, short, short] });
+    const answerDir = join(home, "answers");
+    const { id } = ask();
+    await cosTick({ ...h.deps, answerDir });
+    h.finishRun(`${id}-r1`, "completed", "The first run ended without a dependency inventory, so a second was queued.");
+    for (let i = 0; i < 4; i += 1) await cosTick({ ...h.deps, answerDir });
+    const answers = readDeferredAnswers(answerDir);
+    expect(answers).toHaveLength(1);
+    expect(answers[0]).toMatchObject({ sessionId: "window:abc", turnId: "ask:2" });
+    expect(answers[0]!.text).toContain("without a dependency inventory, so a second was queued");
+    expect(readObjective(id)?.status).toBe("done");
+    h.store.close();
+  });
+
+  it("delivers the whole result when verification was unavailable", async () => {
+    const h = harness(JSON.stringify({ team: "knowledge", outcome: "Find why the second run was created", done_when: ["the cause"] }), { acceptance: ["bad", "bad", "bad", "bad"] });
+    let now = Date.now();
+    const answerDir = join(home, "answers");
+    const deps = { ...h.deps, answerDir, now: () => new Date(now) };
+    const { id } = ask();
+    await cosTick(deps);
+    h.finishRun(`${id}-r1`, "completed", "A retry was queued because the first reply was cut off.");
+    await cosTick(deps);
+    await cosTick(deps);
+    now += 5 * 60_000 + 1;
+    await cosTick(deps);
+    const answers = readDeferredAnswers(answerDir);
+    expect(answers).toHaveLength(1);
+    expect(answers[0]!.text).toContain("A retry was queued because the first reply was cut off.");
+    expect(readObjective(id)?.status).toBe("done");
     h.store.close();
   });
 });

@@ -158,23 +158,17 @@ async function report(objective: Objective, made: CosReport, deps: CosTickDeps, 
 }
 
 /** The result as George's answer: status lines dropped, then said briefly in Flyd's voice; the trimmed text when the rewrite fails. */
-async function answerFrom(objective: Objective, raw: string, deps: CosTickDeps, whole = false): Promise<string> {
+async function answerFrom(objective: Objective, raw: string, deps: CosTickDeps): Promise<string> {
   const trimmed = raw.split("\n").filter((line) => !/^\s*(?:status|run(?: id)?|team|owner)\s*[:\-]/i.test(line)).join("\n").trim().slice(0, 6000);
-  const how = whole
-    ? "as one plain message in Flyd's own first-person voice: the verdict first, then every finding with its severity, evidence and fix, then what is still open or waiting on him. Where results repeat, give the latest complete one once."
-    : "in a few plain sentences in Flyd's own first-person voice.";
   try {
-    const said = JSON.parse((await (deps.complete ?? defaultComplete)(`Say this result to George as the answer to his question, ${how} Keep every fact, name and number; drop status lines, team names and process. Reply as JSON: {"answer": "..."}.\n\nHis question: ${objective.words}\n\nResult:\n${trimmed}`)).replace(/^```(?:json)?\s*|\s*```$/g, "")) as Record<string, unknown>;
+    const said = JSON.parse((await (deps.complete ?? defaultComplete)(`Say this result to George as the answer to his question, in a few plain sentences in Flyd's own first-person voice. Keep every fact, name and number; drop status lines, team names and process. Reply as JSON: {"answer": "..."}.\n\nHis question: ${objective.words}\n\nResult:\n${trimmed}`)).replace(/^```(?:json)?\s*|\s*```$/g, "")) as Record<string, unknown>;
     const answer = typeof said.answer === "string" ? said.answer.trim() : "";
     return answer || trimmed;
   } catch { return trimmed; }
 }
 
-/**
- * A result George is held up on, said to him whole. A run asked again is one thread: its latest result leads, the
- * earlier ones follow, and he hears the latest complete answer once, never only that a short report exists.
- */
-async function heldResult(objective: Objective, finals: PlannedRun[], deps: CosTickDeps): Promise<string> {
+/** The result as it came back, whole and plain: the latest leads, earlier results of the same request follow in the one message. */
+async function heldResult(finals: PlannedRun[]): Promise<string> {
   const { listJobs } = await import("../../runtime/background-jobs.js");
   const jobs = finals.some((run) => run.ref?.startsWith("job:")) ? listJobs() : [];
   const crew = await crewTasks(finals);
@@ -182,7 +176,7 @@ async function heldResult(objective: Objective, finals: PlannedRun[], deps: CosT
   const texts = thread.map((ref) => resultText(ref, jobs, crew)).filter(Boolean);
   if (!texts.length) return "";
   const [latest, ...earlier] = texts;
-  return answerFrom(objective, [`Latest result:\n${latest}`, ...(earlier.length ? [`Earlier results of the same request (the latest may only add to them):\n${earlier.join("\n\n---\n\n")}`] : [])].join("\n\n"), deps, true);
+  return [latest, ...(earlier.length ? [`Earlier results of the same request:\n${earlier.join("\n\n---\n\n")}`] : [])].join("\n\n").slice(0, 6000);
 }
 
 /** The wait for work that couldn't start: his words brief it again — unless he asked about Flyd, which is never work and never asks him for more. */
@@ -819,14 +813,13 @@ async function finish(id: string, deps: CosTickDeps, store: IntelligenceEventSto
     const crew = await crewTasks(finals);
     const seen = finals.length === 1 && finals[0]!.ref && !finals[0]!.ref.includes(":") ? readDomainRun(finals[0]!.ref) : null;
     const told = (seen && shownLine(seen)) || finals.every((run) => run.ref?.startsWith("crew:") && crew.some((task) => task.id === run.ref?.slice(5) && !task.objectiveId));
-    // His result reaches him whole, and the objective leaves `working`: he takes it as it is or has it tried another way.
-    const said = told ? "" : await heldResult(objective, finals, deps);
+    const said = told ? "" : await heldResult(finals);
     const note = `${workOf(objective)} was reported finished, but I couldn't verify it against what you asked for.`;
     const made: CosReport = {
       ...plainReport(objective, "blocked", said ? `${said}\n\n${note}` : note, "unchecked:" + reportId), id: reportId,
       detail: finals.map((run) => resultText(run.ref!, jobs, crew)).filter(Boolean).join("\n\n"), evidenceRefs: finals.map((run) => linkOf(run.ref!)),
     };
-    await report(objective, made, deps, store, async () => told ? undefined : (deps.say ?? defaultSay)(made), "needs_george", { kind: "accept", question: note });
+    await report(objective, made, deps, store, async () => told ? undefined : (deps.say ?? defaultSay)(made), "done");
     return;
   }
   if (retry) {
@@ -853,7 +846,7 @@ async function finish(id: string, deps: CosTickDeps, store: IntelligenceEventSto
     }
     // What came back is his to read, whole, even though it fell short: never only a short "still incomplete" while the
     // objective sits `working`.
-    const said = await heldResult(objective, finals, deps);
+    const said = await heldResult(finals);
     const note = `${workOf(objective)} came back short of what you asked for: ${missing}.`;
     const made: CosReport = {
       ...plainReport(objective, "blocked", said ? `${said}\n\n${note}` : `${note}`, shortKey),
