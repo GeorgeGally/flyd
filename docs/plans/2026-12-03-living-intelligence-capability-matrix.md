@@ -40,10 +40,10 @@ Legend: **shipped** · **partial** · **missing** · **unverified**.
 |---|---|---|---|
 | Situational awareness | partial | `council/work-now.ts`, `runtime/agenda-tick.ts`, `runtime/attention.ts`; no durable change-detection store | `work-now.test.ts`, `agenda-tick.test.ts` |
 | Bounded self-directed investigation | shipped (narrow, opt-in) | `runtime/initiative/{candidates,policy,cycle,research}.ts` | `initiative-cycle.test.ts`, `initiative-research.test.ts` |
-| False-positive does not interrupt (roadmap acceptance) | unverified | — | no end-to-end test found |
+| False-positive does not interrupt (roadmap acceptance) | **shipped in R4 slice** (curated initiative path) | `runtime/initiative/cycle.ts` (weak council signal → silent decision, no card) | `initiative-cycle.test.ts` "a weak false-positive signal makes no card, no notification and no verified outcome". Not covered: public-research and mandate paths. |
 | Selective interruption | partial | `runtime/attention.ts`, `semantic.ts` `needsGeorge` | `attention.test.ts`, `semantic.test.ts` |
-| Outcome learning | partial | `runtime/initiative/outcomes.ts` (explicit helpful/not-helpful only) | `initiative-outcomes.test.ts` |
-| Reversible auditable policy | partial, not wired | `intelligence/policies/policy-registry.ts` (in-memory, no production caller) | `policy-promotion.test.ts` |
+| Outcome learning | **partial → shipped for one loop in R4 slice**: `originScoreBar()` raises the value-of-information bar for a finding kind (scout / council / cos_failure / project) by 0.1 per explicit not-helpful review since the last helpful one (cap +0.3, 30-day window); `runInitiativeCycle` applies it and records `min_score` / `bar_raised_by_reviews` on each decision. Only explicit reviews count (not ignores, not engagement). Time-to-verification and COS routing signals are still not learned. | `runtime/initiative/outcomes.ts` (explicit helpful/not-helpful only) | `initiative-outcomes.test.ts` |
+| Reversible auditable policy | **shipped for this loop** as a derived value (no new store): reversed by a helpful review, forgotten after 30 days, erased with the source; each decision records the bar. `PolicyRegistry` remains unwired. | `intelligence/policies/policy-registry.ts` (in-memory, no production caller) | `policy-promotion.test.ts` |
 | Mentorship | partial / separate | `runtime/coach-*.ts` | coach tests |
 | Long-horizon objectives, budgets, stop conditions | partial | `command/cos/objectives.ts`, `initiative/mandate.ts`; no objective-level budget | `cos-recovery.test.ts`, `initiative-follow-through.test.ts` |
 
@@ -51,6 +51,10 @@ Legend: **shipped** · **partial** · **missing** · **unverified**.
 
 - **R2 (this PR):** critical path + dependency edges + proof ladder in Bare. Pure, zero model calls.
 - **R3 (this PR, slice A):** one pure `selectManifestation` decision (open only when it helps, quiet for ambient events, dismissible) over `bareOrganisation` + existing `semantic.ts`/`communication.ts`; evidence/comparison into the secondary area only through validated `communicationHtml`.
-- **R4:** close the existing initiative outcome loop (per-origin threshold from explicit reviews, durable and reversible), plus the missing false-positive no-interruption test.
+- **R4 (this PR):** close the existing initiative outcome loop (per-origin threshold from explicit reviews, durable and reversible), plus the missing false-positive no-interruption test.
 
 Unverified throughout: installed-Mac behaviour, Bare DOM focus persistence, and any claim marked above as read-only.
+
+**R4 fix found on the way:** persisted findings omitted each source's `evidenceRef`, so the next Core tick judged them stale and retracted them (`initiativeSourcesCurrent`). `safeInitiativePayload` now keeps `evidenceRef` (already present on the decision payload); regression test `keeps a still-current finding on the next tick`. Findings written before this change are still retracted once and re-form.
+
+**Not built in R4:** mentorship wiring, objective-level budgets and stop conditions, durable `PolicyRegistry`, mandate/public-research false-positive tests.

@@ -4,7 +4,7 @@ import type { IntelligenceEventStore, StoredEvent } from "../../intelligence/eve
 import { validateEnvelope, type ContextEnvelope } from "../../intelligence/context-envelope.js";
 import { INITIATIVE_CURATED_CONTRACT, SourceContractRegistry } from "../../intelligence/sensors/source-contracts.js";
 import { currentInitiativeEvidence, initiativeSourcesCurrent } from "./source-validity.js";
-import type { InitiativeSource } from "./candidates.js";
+import type { InitiativeOrigin, InitiativeSource } from "./candidates.js";
 
 export type InitiativeReviewVerdict = "helpful" | "not_helpful";
 export interface InitiativeReview {
@@ -118,6 +118,36 @@ export function projectInitiativeQuietUntil(
   if (negatives.length < 3) return null;
   const until = new Date(negatives[2]!.at + 7 * 86_400_000);
   return until.getTime() > now.getTime() ? until.toISOString() : null;
+}
+
+const BASE_BAR = 0.3;
+const BAR_STEP = 0.1;
+const BAR_CAP = 0.3;
+
+/**
+ * How much higher the value-of-information bar is for one kind of finding (scout, council, cos_failure,
+ * project), learned only from George's explicit reviews of findings of that kind in the last 30 days. Each
+ * not-helpful review since the last helpful one raises the bar a step, capped; a helpful review resets it.
+ * Derived from the event log on every tick, so it is auditable (the cycle records it on each decision),
+ * reversible (a helpful review, or erasing/revoking the source, returns the bar), and never touches
+ * authority, consent or what a candidate may do. Ignoring a card is not a review and changes nothing.
+ */
+export function originScoreBar(events: StoredEvent[], origin: InitiativeOrigin, now = new Date()): { bar: number; raisedBy: number } {
+  const origins = new Map<string, string>();
+  for (const event of events) {
+    const p = event.payload;
+    if (event.erased || event.kind !== "proposed_action" || typeof p?.candidate_id !== "string" || typeof p.origin !== "string") continue;
+    origins.set(p.candidate_id, p.origin);
+  }
+  const recent = [...initiativeReviews(events).values()]
+    .filter((review) => origins.get(review.candidateId) === origin)
+    .map((review) => ({ verdict: review.verdict, at: Date.parse(review.at) }))
+    .filter((review) => Number.isFinite(review.at) && review.at <= now.getTime() && review.at >= now.getTime() - 30 * 86_400_000)
+    .sort((a, b) => a.at - b.at);
+  const lastHelpful = recent.filter((review) => review.verdict === "helpful").at(-1)?.at ?? -Infinity;
+  const negatives = recent.filter((review) => review.verdict === "not_helpful" && review.at > lastHelpful).length;
+  const raisedBy = Math.min(BAR_CAP, Number((negatives * BAR_STEP).toFixed(2)));
+  return { bar: Number((BASE_BAR + raisedBy).toFixed(2)), raisedBy };
 }
 
 /**

@@ -4,9 +4,10 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { IntelligenceEventStore } from "../../intelligence/event-store.js";
 import { INITIATIVE_CURATED_CONTRACT, SourceContractRegistry } from "../../intelligence/sensors/source-contracts.js";
+import type { StoredEvent } from "../../intelligence/event-store.js";
 import {
   initiativeReviews, initiativeOutcomeProjection, recordInitiativeReview,
-  summarizeInitiativeOutcomes, projectInitiativeQuietUntil,
+  summarizeInitiativeOutcomes, projectInitiativeQuietUntil, originScoreBar,
 } from "../initiative/outcomes.js";
 
 const baseNow = new Date("2026-11-23T12:00:00Z");
@@ -111,5 +112,32 @@ describe("initiative learning truth", () => {
       // trigger a second review or resurrect feedback.
       expect(recordInitiativeReview(data)).toBe("not_eligible");
     } finally { store.close(); }
+  });
+});
+
+describe("origin score bar learned from explicit reviews", () => {
+  const now = new Date("2026-12-03T12:00:00Z");
+  const id = (n: number) => String(n).repeat(24);
+  let sequence = 0;
+  const proposed = (n: number, origin: string): StoredEvent => ({ sequence: ++sequence, id: "p" + n, schemaVersion: 1, kind: "proposed_action", sourceId: "initiative.curated",
+    capturedAt: "2026-12-02T00:00:00Z", consentJson: "{}", retentionClass: "local_default", provenance: "t", idempotencyKey: "p" + n, causationIds: [], evidenceRefs: [],
+    payloadDomain: "operational", payload: { candidate_id: id(n), origin }, redacted: false, erased: false });
+  const review = (n: number, verdict: string, at: string): StoredEvent => ({ ...proposed(n, "x"), kind: "observation", id: "r" + sequence, idempotencyKey: "r" + sequence,
+    capturedAt: at, payload: { type: "initiative_review", candidate_id: id(n), verdict, effect: "unknown" } });
+
+  it("is the base bar with no reviews, and ignoring a card changes nothing", () => {
+    expect(originScoreBar([proposed(1, "council")], "council", now)).toEqual({ bar: 0.3, raisedBy: 0 });
+  });
+  it("raises the bar one step per not-helpful review of that kind, capped, and leaves other kinds alone", () => {
+    const events = [1, 2, 3, 4].flatMap((n) => [proposed(n, "council"), review(n, "not_helpful", "2026-12-02T01:00:0" + n + "Z")]);
+    expect(originScoreBar(events.slice(0, 4), "council", now)).toEqual({ bar: 0.5, raisedBy: 0.2 });
+    expect(originScoreBar(events, "council", now)).toEqual({ bar: 0.6, raisedBy: 0.3 });
+    expect(originScoreBar(events, "scout", now)).toEqual({ bar: 0.3, raisedBy: 0 });
+  });
+  it("is reversed by a later helpful review and forgets reviews older than thirty days", () => {
+    const events = [1, 2].flatMap((n) => [proposed(n, "scout"), review(n, "not_helpful", "2026-12-02T01:00:0" + n + "Z")]);
+    expect(originScoreBar(events, "scout", now).raisedBy).toBe(0.2);
+    expect(originScoreBar([...events, proposed(3, "scout"), review(3, "helpful", "2026-12-02T02:00:00Z")], "scout", now).raisedBy).toBe(0);
+    expect(originScoreBar(events, "scout", new Date("2027-02-01T00:00:00Z")).raisedBy).toBe(0);
   });
 });

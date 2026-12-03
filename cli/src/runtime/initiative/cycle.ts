@@ -9,6 +9,7 @@ import { openAdvisories, type Advisory } from "../../council/advisors.js";
 import { activityRecordPath, recordActivity, type ActivityRecord } from "../../conversation-view/activity.js";
 import { deriveInitiatives, initiativeRevision, type InitiativeCandidate, type InitiativeSource } from "./candidates.js";
 import { decideInitiative, inspectInitiative, safeInitiativePayload } from "./policy.js";
+import { originScoreBar } from "./outcomes.js";
 
 /**
  * One synchronous, local, side-effect-bounded run inside the EXISTING agenda
@@ -153,7 +154,11 @@ export async function runInitiativeCycle(deps: InitiativeRunDeps = {}): Promise<
     const candidates = deriveInitiatives({ now, projects, edition, advisories, reports, sourceAllowed: valid });
     result.generated = candidates.length;
     // Shared deterministic value-of-information budget, no model calls.
-    const ranked = candidates.map((candidate) => ({ candidate, decision: decideInitiative(candidate, { allowed: valid, mode }) }))
+    // What George marked unhelpful before raises the bar for that kind of finding only (explicit reviews; reversible).
+    const prior = store.readSourcePage(INITIATIVE_CURATED_CONTRACT.sourceId, { limit: 1000 });
+    const bars = new Map<string, { bar: number; raisedBy: number }>();
+    const barFor = (origin: InitiativeCandidate["origin"]) => bars.get(origin) ?? bars.set(origin, originScoreBar(prior, origin, now)).get(origin)!;
+    const ranked = candidates.map((candidate) => ({ candidate, decision: decideInitiative(candidate, { allowed: valid, mode, minScore: barFor(candidate.origin).bar }) }))
       .sort((a, b) => b.decision.score - a.decision.score);
     const budget = Math.max(0, Math.min(4, deps.maxInvestigations ?? 2));
     const evaluated = ranked.slice(0, budget);
@@ -182,6 +187,8 @@ export async function runInitiativeCycle(deps: InitiativeRunDeps = {}): Promise<
           source_keys: candidate.sources.map(s => s.id),
           sources: candidate.sources.map(s => ({ ...s })),
           expires_at: candidate.expiresAt,
+          min_score: barFor(candidate.origin).bar,
+          ...(barFor(candidate.origin).raisedBy ? { bar_raised_by_reviews: barFor(candidate.origin).raisedBy } : {}),
         };
         const chosen = envelope(now, "executive_decision", "decision:" + key, candidate, decisionPayload);
         if (!validateEnvelope(chosen).ok) return false;
