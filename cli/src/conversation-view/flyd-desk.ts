@@ -218,7 +218,7 @@ interface AskRecord {
   understanding?: TurnUnderstanding;
   /** Status lines that only said something was happening, and the concrete status George was shown instead. */
   statusSubstitutions?: Array<{ raw: string; shown: string }>;
-  /** The finished line kept under the reply ("Searched the web: F1 results · finished"); absent when the turn made no real progress to say. */
+  /** The finished line kept under the reply ("Searched the web: F1 results · finished"); "Replied · finished" when the turn made no real step; absent on replies stored before this line existed. */
   status?: string;
 }
 

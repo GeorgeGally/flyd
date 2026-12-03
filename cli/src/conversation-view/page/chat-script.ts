@@ -252,7 +252,7 @@ var __name = function (f) { return f; };
   }
   // The one quiet line under each of Flyd's replies: it changes in place while Flyd works and ends as a finished
   // line that stays. It is kept from one update to the next so a screen reader hears each change (aria-live).
-  // His own messages never carry one, nor does a reply with no real progress to say.
+  // His own messages never carry one, nor does a reply stored before the line existed.
   function replyStatus(article, message) {
     var line = article.querySelector(":scope > .reply-status");
     var status = message.role === "assistant" ? message.status : null;
