@@ -39,7 +39,7 @@ import { renderTastePage } from "./taste-page.js";
 import type { PlanUsageReader } from "./plan-usage.js";
 import { IslandRung, islandStatusOf, statusOf } from "./status.js";
 import { authorSummary, digestReply, isActionable, isRoutine, isRoutineAnswer, askedForArtefact, replyArtefact, ReplySummarizer, SUMMARY_MIN_CHARS, type ReplyArtefact, type SummarySource } from "./summaries.js";
-import { QuestionGone, type ConversationMessage, type ConversationSnapshot, type ConversationSource, type Exchange, type FileUpload, type ImageUpload } from "./types.js";
+import { QuestionGone, type ReplyStatus, type ConversationMessage, type ConversationSnapshot, type ConversationSource, type Exchange, type FileUpload, type ImageUpload } from "./types.js";
 import { HELD_READING, type AnswerInterpreter } from "./interpret.js";
 import type { ArtefactJudge } from "./artefact-judge.js";
 import type { SemanticJudge } from "./semantic-judge.js";
@@ -171,6 +171,8 @@ export interface RenderedMessage {
    */
   card?: { kind: "landed" | "blocker" | "note"; line: string; sub?: string; url?: string };
   timestamp?: string;
+  /** The quiet line under one of Flyd's replies: live while it works, then finished and kept. */
+  status?: ReplyStatus;
   waiting?: string;
   waitingFailed?: boolean;
   settled?: boolean;
@@ -673,7 +675,7 @@ export class SnapshotDiffer {
       // What he has to act on stays open under the card, never folded behind "as written".
       // The staff's own words are never opened by default: Flyd's line leads, the original one tap away.
       const expanded = !staffWords && (parts.expanded === true || (card !== undefined && !artifact && isActionable(message.text)));
-      const key = JSON.stringify([message.text, message.images ?? [], message.files ?? [], shots, message.page, parts.summary, parts.compare, artifact, routine, expanded, card, message.waiting, message.waitingFailed, message.settled, message.doing, message.answers, message.aside, message.replyTo, message.receipt, choice, message.answeredFor, message.form, undone.has(message.id)]);
+      const key = JSON.stringify([message.text, message.images ?? [], message.files ?? [], shots, message.page, parts.summary, parts.compare, artifact, routine, expanded, card, message.waiting, message.waitingFailed, message.settled, message.doing, message.status, message.answers, message.aside, message.replyTo, message.receipt, choice, message.answeredFor, message.form, undone.has(message.id)]);
       if (this.sent.get(message.id) === key) continue;
       this.sent.set(message.id, key);
       changed.push({
@@ -692,6 +694,7 @@ export class SnapshotDiffer {
         ...(artifact ? { artifact } : {}),
         ...(card ? { card } : {}),
         ...(message.timestamp ? { timestamp: message.timestamp } : {}),
+        ...(message.role === "assistant" && message.status ? { status: message.status } : {}),
         ...(message.waiting ? { waiting: message.waiting } : {}),
         ...(message.waiting && message.waitingFailed ? { waitingFailed: true } : {}),
         ...(message.waiting && message.settled ? { settled: true, ...(message.doing ? { doing: message.doing } : {}) } : {}),
@@ -702,6 +705,20 @@ export class SnapshotDiffer {
         ...(choice ? { choice } : {}),
         ...(message.answeredFor !== undefined ? { answeredFor: message.answeredFor, ...(undone.has(message.id) ? { undone: true } : {}) } : {}),
       });
+    }
+    // A reply Flyd is still working on holds its place under its question (the id its answer will take), carrying only
+    // its live status line; the answer replaces it in place.
+    for (const [questionId, status] of Object.entries(snapshot.replyStatus ?? {})) {
+      const at = order.indexOf(questionId);
+      if (at < 0) continue;
+      const id = questionId.replace(/^ask:/, "answer:");
+      if (id === questionId || order.includes(id)) continue;
+      order.splice(at + 1, 0, id);
+      seen.add(id);
+      const key = JSON.stringify(["working", status]);
+      if (this.sent.get(id) === key) continue;
+      this.sent.set(id, key);
+      changed.push({ id, role: "assistant", html: "", answers: questionId, status });
     }
     for (const id of [...this.sent.keys()]) if (!seen.has(id)) this.sent.delete(id);
     const artefact = this.show?.artefact?.();

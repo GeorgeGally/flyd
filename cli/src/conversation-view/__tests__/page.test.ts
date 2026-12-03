@@ -501,3 +501,49 @@ describe("the stream", () => {
     }
   });
 });
+
+describe("the status line under each of Flyd's replies", () => {
+  it("updates in place while Flyd works, ends finished, and never sits under George's own message", async () => {
+    load();
+    await settle();
+    const stream = open("latest", [
+      { id: "ask:1", role: "user", html: "<p>Is it open late on Friday?</p>", timestamp: "2026-12-03T10:00:00.000Z" },
+      { id: "answer:1", role: "assistant", html: "", answers: "ask:1", status: { text: "Searching the web: gallery hours", state: "working" } },
+    ]);
+    stream.emit("update", { order: ["ask:1", "answer:1"], working: true, messages: [
+      { id: "answer:1", role: "assistant", html: "", answers: "ask:1", status: { text: "Searching the web: gallery hours", state: "working" } },
+    ] });
+    const line = document.querySelector<HTMLElement>(".msg.assistant > .reply-status")!;
+    expect(line.textContent).toBe("Searching the web: gallery hours");
+    expect(line.dataset.state).toBe("working");
+    expect(line.getAttribute("aria-live")).toBe("polite");
+    expect(document.querySelector(".msg.assistant")!.classList.contains("status-only")).toBe(true);
+    expect(document.querySelector(".msg.user .reply-status")).toBeNull();
+    // The working dots would only repeat it.
+    expect(document.getElementById("working")!.hidden).toBe(true);
+
+    stream.emit("update", { order: ["ask:1", "answer:1"], working: true, messages: [
+      { id: "answer:1", role: "assistant", html: "", answers: "ask:1", status: { text: "Reading www.gallery.example", state: "working" } },
+    ] });
+    expect(document.querySelectorAll(".reply-status")).toHaveLength(1);
+    expect(document.querySelector(".reply-status")).toBe(line);
+    expect(line.textContent).toBe("Reading www.gallery.example");
+
+    stream.emit("update", { order: ["ask:1", "answer:1"], working: false, messages: [
+      { id: "answer:1", role: "assistant", html: "<p>Open until 8 pm on Friday.</p>", answers: "ask:1", status: { text: "Read www.gallery.example · finished", state: "done" } },
+    ] });
+    const reply = document.querySelector<HTMLElement>(".msg.assistant")!;
+    expect(reply.classList.contains("status-only")).toBe(false);
+    expect(reply.querySelector(".body")!.textContent).toContain("8 pm");
+    expect(reply.lastElementChild).toBe(line);
+    expect(line.textContent).toBe("Read www.gallery.example · finished");
+    expect(line.dataset.state).toBe("done");
+  });
+
+  it("shows no line under an older reply stored without a status", async () => {
+    load();
+    await settle();
+    open("latest", [{ id: "a1", role: "assistant", html: "<p>Hello.</p>" }]);
+    expect(document.querySelector(".reply-status")).toBeNull();
+  });
+});

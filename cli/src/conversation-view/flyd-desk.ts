@@ -16,6 +16,7 @@ import { answeringLine } from "./living.js";
 import { checkDocuments, MAX_IMAGE_BYTES, MAX_IMAGES, sniffImage } from "./firstmate-inbox.js";
 import { documentText } from "./document-text.js";
 import { isPlaceholderStatus, relayStatus, type InFlightTool } from "./status-text.js";
+import { finishedStatus, statusStep, storedStatus, workingStatus } from "./reply-status.js";
 import type { ChatScope, ConversationMessage, Exchange, FileUpload, ImageData, ImageUpload, SentMessage, SessionSummary } from "./types.js";
 import { collectRoutingCase, routingHash, safeRoutingValue, type RoutingTrace } from "../runtime/routing-learning.js";
 import type { RouteReading } from "../runtime/turn-plan.js";
@@ -217,6 +218,8 @@ interface AskRecord {
   understanding?: TurnUnderstanding;
   /** Status lines that only said something was happening, and the concrete status George was shown instead. */
   statusSubstitutions?: Array<{ raw: string; shown: string }>;
+  /** The finished line kept under the reply ("Searched the web: F1 results · finished"); "Replied · finished" when the turn made no real step; absent on replies stored before this line existed. */
+  status?: string;
 }
 
 /** Flyd's own answer to a question, given the window's earlier questions and answers; `onStep` says what it is doing as it goes. */
@@ -329,6 +332,8 @@ export class FlydDesk {
   private readonly confirms = new Map<string, { sessionId: string; turnId: string; prompt: string; resolve: (answer: boolean | "always") => void; timer: ReturnType<typeof setTimeout> }>();
   /** What Flyd is doing on each question it is answering, said the moment it changes. */
   private readonly steps = new Map<string, string>();
+  /** The latest real step of each question being answered: the reply's live status line. Empty until there is real progress. */
+  private readonly reached = new Map<string, string>();
   /** Parsed records by file name, with the size and mtime they were read at; a file is read again only when those change. */
   private readonly parsed = new Map<string, { stamp: string; record: AskRecord | null }>();
   /** The firstmate-routed projects, with the size and mtime they were read at. */
@@ -541,6 +546,8 @@ export class FlydDesk {
     const onStep = (step: string, tool?: InFlightTool): void => {
       const line = step.replace(/\s+/g, " ").trim();
       if (!line || !live()) return;
+      const real = statusStep(line, tool);
+      if (real) this.reached.set(record.id, real);
       // The one boundary a relayed status crosses before it becomes the line under his message: a placeholder
       // never passes; it is replaced by a status built from the tool call under way, and both are kept for review.
       const shown = relayStatus(line, tool) || this.steps.get(record.id);
@@ -603,6 +610,7 @@ export class FlydDesk {
       }
       this.inFlight.delete(id);
       this.steps.delete(id);
+      this.reached.delete(id);
     };
     void answering
       .then((answer) => {
@@ -614,7 +622,8 @@ export class FlydDesk {
         const body = typeof answer === "string" ? null : answerBody(answer);
         const text = (typeof answer === "string" ? withoutObviousAsk(answer) : plainAnswer(body!)).trim();
         if (!text) throw new Error("no answer came back");
-        this.write({ ...record, answer: text, ...(body ? { form: body } : {}), answeredAt: new Date().toISOString() });
+        const finished = finishedStatus(this.reached.get(id));
+        this.write({ ...record, answer: text, ...(body ? { form: body } : {}), status: finished.text, answeredAt: new Date().toISOString() });
         settle();
         try {
           void Promise.resolve(this.afterTurn?.({ sessionId, user: record.text, assistant: text })).catch(() => undefined);
@@ -733,7 +742,7 @@ export class FlydDesk {
         const said = record.form ? workingReply(record.form) ?? record.answer : record.answer;
         return {
           question,
-          answer: { id: `answer:${record.id}`, role: "assistant", text: inFlydsVoice(said) + prepared + failure, timestamp: record.answeredAt ?? record.at, answers: question.id, ...(record.artefact ? { artefact: record.artefact } : {}), ...(record.form && !prepared && !failure ? { form: record.form } : {}) },
+          answer: { id: `answer:${record.id}`, role: "assistant", ...(storedStatus(record.status) ? { status: storedStatus(record.status)! } : {}), text: inFlydsVoice(said) + prepared + failure, timestamp: record.answeredAt ?? record.at, answers: question.id, ...(record.artefact ? { artefact: record.artefact } : {}), ...(record.form && !prepared && !failure ? { form: record.form } : {}) },
           waiting: "",
         };
       }
@@ -746,7 +755,10 @@ export class FlydDesk {
         if (objective?.status === "intake" || objective?.status === "working") return { question, waiting: "" };
         if (objective?.status === "needs_george") return { question, waiting: `waiting on you: ${objective.waitingOn?.question ?? objective.brief?.outcome ?? objective.words}` };
       }
-      if (this.inFlight.has(record.id) && !record.error) return { question, waiting: this.steps.get(record.id) ?? answeringLine(record.text, Boolean(record.images?.length)) };
+      if (this.inFlight.has(record.id) && !record.error) {
+        const status = workingStatus(this.reached.get(record.id));
+        return { question, waiting: this.steps.get(record.id) ?? answeringLine(record.text, Boolean(record.images?.length)), ...(status ? { status } : {}) };
+      }
       // Flyd has already asked it again itself: what went wrong is Flyd's to read in its own record; he gets one plain line.
       return { question, waiting: COULD_NOT_ANSWER, waitingFailed: true };
     });
