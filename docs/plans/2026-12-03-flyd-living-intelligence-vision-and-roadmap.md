@@ -1,0 +1,189 @@
+# Flyd Living Intelligence — product vision and implementation roadmap
+
+Date: 2026-12-03
+Status: Strategic north star and staged delivery plan; **not a claim of implemented functionality**
+Relationship: Supersedes the *ambition and end-state* of [Flyd Bare](2026-12-03-flyd-bare-chat-first-living-organisation.md), but **does not replace its R1 technical implementation contract**.
+Product authority: [personal-intelligence PRD](../product/flyd-personal-intelligence-prd.md) and `AGENTS.md` take precedence on safety, privacy, architecture and permissions.
+
+## Executive decision
+
+**Flyd has a primary presence, not a primary interface.** Build the experience of a trusted, intelligent organisation working for George, with Flyd as its one human-facing voice. The default surface is a quiet conversation and, when useful, a glimpse into the organisation's actual coordination. The right-hand surface is **not** an agent dashboard or a permanent diagram; it is an adaptive window into what Flyd understands, is doing, and has achieved.
+
+North-star experience: George opens Flyd for ten seconds, understands what matters, trusts that important work is advancing, and leaves without managing workers or navigating software. When nothing matters, Flyd is quiet.
+
+**Do not confuse spectacle with intelligence.** An animated diagram can be delightful but is not evidence of delegation quality, autonomy, progress, or trustworthy completion. The UI must reveal intelligence that exists, not invent the appearance of it.
+
+## What success feels like
+
+1. **Delegation without administration.** “Build this”, “figure this out”, or “handle it” is enough. COS breaks the outcome into bounded work, routes it to the right teams, manages dependencies and review, and brings back the result. George never chooses agents or manages their tasks.
+2. **Presence without noise.** The organisation is visible peripherally when its activity is meaningful. It never demands attention just because an agent is busy. Idle is a valid, beautiful state.
+3. **Understanding, not status theatre.** The surface shows the *goal*, current critical path, meaningful handoffs, uncertainty and verified outcomes. Running ≠ progressing; output ≠ accepted result.
+4. **The right form for the moment.** A collaboration may need an organisation map; an investigation may need an evidence trail; a design effort may need visual alternatives; a decision may need two options and a recommendation; a completed job may need only an artefact. Sometimes no secondary surface is best.
+5. **Proactive but respectful.** Flyd notices relevant changes and opportunities, investigates quietly, resolves routine choices, and interrupts only for material, irreducible user decisions.
+6. **Compounding capability.** The organisation learns which methods work, what repeatedly fails, how George evaluates results, and when to stop or change approach—without turning subjective guesses into facts.
+
+## Product principles / non-negotiable constraints
+
+- One voice: George talks to Flyd; COS, FirstMate, Design Mate, Librarian and others remain backstage. No team chats, manual routing, permanent approval queue, per-agent controls or default transcript/log firehose.
+- Primary chat/presence, not project-first navigation. Mac invoked/voice/LIVE pathways remain intact. Mobile respects its distinct authentication and capability ceiling.
+- Autonomy follows existing policy and explicit permission boundaries. Never interpret “don't bother me” as permission to send, publish, delete, spend, share or execute other protected actions.
+- **Evidence before representation.** Canonical objective/run/verification state and durable event receipts are authoritative; a projection is disposable. Unknown, stale, blocked, failed, pending review and verified completion must not collapse into “working”.
+- **No bespoke graph engine.** Pele is the default for diagrammatic manifestations; use its supported SVG/layout/zoom/theming/update features. Use established existing renderers for other media. No custom edge routing, node physics, SVG diffing or runtime LLM-written Mermaid.
+- Semantic identity does **not** dictate layout. Preserve `SemanticObject → CommunicationIntent → ManifestationPlan → Renderer` from the existing generative-UI work; extend it rather than reimplement it.
+- No token-burning visual machinery. Deterministic projection, Mermaid serialization, theming, animation timing and ordinary updates require **zero model calls**. Use bounded reasoning only for communication/decision-making when the existing harness permits it.
+- No theatrical motion. Motion corresponds to authoritative transitions; frequent keyboard actions are instant; standard transitions are short; reduced motion and accessible DOM text are mandatory.
+- Protect prompts, credentials, private briefs, unrelated projects and external evidence. No user-controlled arbitrary Mermaid/HTML/SVG execution.
+
+## Three approaches considered
+
+| Direction | Impact | Effort | Principal risk | Reversibility |
+|---|---|---|---|---|
+| Fixed live agent chart | Moderate situational awareness | Low | Turns into an agent dashboard | High |
+| Living organisation, objective-first | High clarity and trust | Medium–high | Too much visual detail | High if opt-in |
+| **Adaptive living intelligence** (chosen destination) | Highest potential: communication follows meaning | High | Recreates UI complexity and false confidence | High if manifestation contracts and fallbacks are modular |
+
+**Delivery choice:** implement a thin objective-first R1 now; build toward adaptive intelligence through R2–R4. Do not defer the useful R1 until the ambitious end-state is complete.
+
+## Architectural shape
+
+```text
+Existing user presence: chat / invoked / voice / LIVE / mobile
+                       |
+         Flyd cognition + policy + memory
+                       |
+      COS: objective ownership and verification
+           /       |         |          \
+      FirstMate  Design Mate  Librarian  Other domains
+                       |
+       Canonical receipts / state / evidence
+                       |
+       Read-only situational projection
+                       |
+ SemanticObject → CommunicationIntent → ManifestationPlan
+                       |
+    Renderer registry (Pele | existing artefact | timeline |
+      evidence/decision | plain text | no surface)
+                       |
+       Quiet contextual manifestation
+```
+
+**Important separation:** the renderer never dispatches, decides completion, interprets external instructions, or changes authority. The model may select a bounded communication goal and supported manifestation where justified; Core validates all bindings and capabilities. No freeform code/CSS/HTML generation in the live UI.
+
+## Release R1 — Bare / living organisation foundation
+
+Source of truth: [existing implementation plan](2026-12-03-flyd-bare-chat-first-living-organisation.md). Preserve its detailed phase gates, audit, security, test matrix, rollback and Claude handoff.
+
+Deliver:
+- Isolated, opt-in chat-first interface using existing conversation transport and native modalities.
+- Canonical COS objective/run projection, truthful state and verification; no duplicate orchestration data.
+- Pele-rendered stable organisation topology with meaningful live transitions, responsive layout, accessible inspector, no custom SVG engine.
+- One genuine coding and creative delegation end-to-end; concurrency, crash/reconnect, unknown dispatch and rejected verification tests.
+- Legacy view retained; don't make Bare default until observed reliability and user acceptance.
+
+**Acceptance:** George can see a real delegation move through COS and a domain team to a *verified* outcome, without manually coordinating anything. A graph that animates over fake or incomplete state fails.
+
+## Release R2 — Organisational intelligence, not an org chart
+
+First **audit existing implementations** (COS plans, dependency acceptance, FirstMate durability, Design Mate reviews, Librarian, fleet monitoring, proactive initiative work). This is a *gap-closing and integration* release, not authorization to rebuild those systems.
+
+Capabilities:
+1. **Objective graph:** one user goal can generate multiple team workstreams, with typed dependencies, accepted deliverables, blockers and final synthesis. Show the critical path, not every subprocess.
+2. **Dynamic coordination:** COS chooses the team, parallelises independent work, re-briefs failed attempts, retries safely, asks for specialist review, and synthesises outcomes. No hard-coded “coding always followed by design” choreography.
+3. **Proof of progress:** show the difference between claimed progress, new evidence, reviewed output and verified outcome. Evidence can include tests, screenshots, commits, source citations and review notes, subject to access control.
+4. **Adaptive recovery:** worker lost, uncertain dispatch, stale task, rejected deliverable or dependency conflict results in bounded automatic reconciliation and escalation only when policy requires it.
+5. **Resource discipline:** bound parallelism, budgets, retries and context usage; optimize for outcome quality and speed, not visible agent count.
+6. **Cross-domain chaining:** e.g. research → design → implementation → review → delivery, with durable provenance and a single Flyd conclusion.
+
+**Acceptance:** an independently evaluated multi-domain task reaches a reviewed, useful result with no user task-routing; a failed/unknown attempt is recovered or reported honestly; the user is not bothered with internal decisions. Test at least one deliberately broken dependency and one restart.
+
+## Release R3 — Adaptive intelligence surface
+
+Build on existing `communication.ts` and semantic manifestation work. The right-hand area is a **situational viewport**, not a fixed panel that must always contain a graph.
+
+Possible manifestations, selected by *communication intent* rather than semantic kind:
+- **Organisation / handoff** — Pele graph for active collaboration and dependencies.
+- **Investigation** — evidence, competing explanations, confidence and source links.
+- **Decision** — bounded alternatives, trade-offs, recommended action and required authority.
+- **Creation** — design variants, visual evidence, artefacts, review and iteration.
+- **Trajectory** — meaningful changes over time, risks and next milestones.
+- **Outcome** — verified result with the minimum useful proof.
+- **Silence** — no secondary surface when it would distract.
+
+Contract for a manifestation:
+```ts
+type LivingManifestation = {
+  semanticId: string;                 // stable identity
+  communicationGoals: string[];      // composable, validated goals
+  renderer: "pele" | "evidence" | "comparison" | "artefact" | "timeline" | "none";
+  bindings: string[];                // canonical authorised evidence/action IDs
+  freshness: "live" | "stale" | "unknown";
+  attention: "ambient" | "inspectable" | "requires_decision";
+  version: number;
+};
+```
+This is an **illustrative contract**; reconcile with existing types rather than introducing a duplicate hierarchy.
+
+Selection should obey an attention budget:
+- Default to chat alone; show secondary content only when it makes the current situation easier to understand.
+- Stable view identity and focus across updates; avoid constant swapping and layout jitter.
+- No model call per event; use deterministic state updates within an already chosen manifestation.
+- User can inspect or dismiss without destroying the underlying work.
+- “Requires decision” must be backed by actual authority and a concrete, concise choice.
+
+**Acceptance:** the same semantic kind produces different appropriate manifestations for a causal investigation versus an options comparison; an unimportant event does not open or redraw the surface; the user can recover the evidence behind every material claim.
+
+## Release R4 — Anticipatory Flyd / compounding organisation
+
+Reuse existing agenda, Council, Scout, work-now, initiative and intelligence systems. Audit their current maturity first. This release joins them into a governed proactive loop, not a new unbounded background agent.
+
+Capabilities:
+1. **Persistent situational awareness:** detect changes in projects, commitments, external signals and active work using already-authorised sources.
+2. **Self-directed investigation:** pursue a bounded hypothesis, gather evidence, compare with the user's current priorities and either act within existing policy or park it.
+3. **Selective interruption:** distinguish important user decisions from routine operational choices. Prefer completing or quietly filing results. Never interrupt solely because work started or a model has an idea.
+4. **Organisational learning:** record outcome-based performance signals (accepted/rejected work, failed assumptions, repeat corrections, time-to-verification), not ungrounded personality scores. Change future routing/briefing through reversible, auditable policy.
+5. **Mentorship:** when relevant, help George see a strategic opportunity or a recurring mistake with evidence, without becoming an unsolicited coach.
+6. **Long-horizon work:** durable objectives, follow-up checks, mid-flight steering and resumption after restart; explicit budgets and stop conditions.
+
+**Acceptance:** Flyd independently identifies and validates at least one useful cross-domain opportunity, resolves its routine subdecisions, presents only the relevant conclusion, and provides an audit trail. Inject a false-positive signal and prove it does **not** create a noisy interruption or unsafe action.
+
+## Cross-release proof programme
+
+Measure behaviour, not screenshots:
+- **Attention:** number of unnecessary user interruptions and manual routing decisions per completed objective; target direction is down, with zero protected actions taken without authority.
+- **Truthfulness:** fraction of UI transitions backed by canonical event/verification receipts; target 100% for displayed claims. Track unknowns explicitly.
+- **Autonomy:** share of routine operational decisions COS settles within policy, with audited exceptions. Never optimize this by silently broadening permissions.
+- **Outcome quality:** independently checked acceptance, retries, verification failures, rework and user corrections.
+- **Recovery:** successful restart/replay without duplicate dispatch, lost decisions or false completion.
+- **Experience:** ten-second comprehension test, mobile interruption burden, keyboard/screen-reader access, visual stability, reduced-motion compliance.
+- **Cost:** rendering and ordinary state updates have zero LLM calls; track additional reasoning calls separately by benefit.
+- **Learning:** measurable reduction in repeat failures on held-out tasks; reversible policy changes and rollback.
+
+For each release, run adversarial scenarios: duplicate events, stale status, concurrent work, contradictory evidence, hallucinated progress, rejected review, inaccessible evidence, auth boundary, cancelled run, mobile privacy, worker crash, network loss and long idle. Capture traces/screenshots only where they prove behaviour. Do not fabricate demos as evidence.
+
+## Major failure modes and countermeasures
+
+1. **Recreating the dashboard:** keep one conversation, one optional situational viewport, no management controls; delete visual elements that do not improve comprehension.
+2. **Decorative intelligence:** every motion and claim must have a canonical receipt; absence of evidence yields unknown/quiet, never an invented story.
+3. **Rebuilding what already works:** require a source-level inventory and gap analysis before any new orchestration, semantic, memory or proactive service.
+4. **Expensive, unstable generative UI:** select from validated manifestation capabilities; use Pele and existing renderers; no generated runtime UI code and no model-driven redraws.
+5. **Autonomy exceeding authority:** preserve existing tool-policy and approval gates, especially sending/publishing/deleting/spending; “quiet” never means unapproved.
+6. **Unbounded background work:** explicit task budgets, rate limits, stop conditions, source provenance, and human-visible audit.
+7. **Misleading learning:** reversible rules supported by observed outcomes; no self-reinforcing guesses.
+
+## Claude / COS execution mandate
+
+1. **Do not stop at a beautiful graph.** Complete the existing Bare R1 implementation first, following its handoff and `AGENTS.md`; then assess R2–R4 against real code before implementing anything that might already exist.
+2. Make a source-backed capability matrix: shipped / partial / missing / unverified for every R2–R4 capability, with concrete file/function/test references. A plan's assertion is not implementation proof.
+3. Propose the smallest integration slices that create *end-to-end user value*, not the most new services. Reuse COS/FirstMate/Design Mate/Council/Scout/communication.ts.
+4. Delegate execution and independent review where supported, but preserve COS authority and existing guardrails. Do not turn Claude into a second permanent orchestration layer.
+5. Maintain evidence receipts for each vertical slice: source change, canonical trace, UI capture where relevant, automated tests, manual Mac/mobile acceptance, remaining unknowns.
+6. Run `npm run lint`, focused tests, `npm run build`, COS regression suites, and broader tests for cross-cutting work. Follow `AGENTS.md` after every merge/pull. Report SHA, results and installed-runtime status accurately.
+7. Land completed, verified work on `main`; do not claim R2/R3/R4 complete on the basis of diagrams, fixtures, documents or untested code.
+
+## Rollout and rollback
+
+R1 remains opt-in; R2 is initially an internal COS capability with shadow evaluation; R3 manifestations are individually gated and fall back to chat/plain text; R4 proactive changes start as observe/recommend before any new autonomous action. Every release can be disabled independently. Existing chat, native presence and legacy view remain available until measured parity and trust are established.
+
+## The one thing to do next
+
+**Finish the real R1 vertical slice** (chat → COS → domain team → verified result → Pele-rendered situational view) and record an end-to-end test receipt. Then audit what already exists for R2–R4 and close the highest-impact gaps. The destination is not a more elaborate UI; it is an organisation that needs less management as its capability grows.
