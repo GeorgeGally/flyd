@@ -1,7 +1,8 @@
 # Flyd Bare — chat-first living organisation
 
 Date: 2026-12-03
-Status: Approved direction; implementation not started
+Status: Revised after codebase + pstack/Pele review; implementation not started
+Revision: 2026-12-03 — Pele-first, reuse existing work/event spine
 Decision: New isolated frontend on existing Flyd TypeScript Core, not a backend fork.
 
 ## Product decision and rationale
@@ -64,7 +65,7 @@ COS objectives / run lifecycle
   └─ life/background jobs
 ```
 
-Create an `OrganisationProjection` in Core that reconciles canonical objectives, runs and domain transports. Reuse existing identifiers, persistence, authorization and event facilities wherever possible; do not create a parallel task database.
+First inspect and reuse the existing canonical event spine, COS objective/domain-run records, conversation-view placement and fleet/status adapters. Introduce an `OrganisationProjection` only as the smallest read-only adapter over those authorities, if no existing projection already supplies the required fields. Never introduce a parallel task database or a second completion notifier.
 
 Proposed public event envelope (adjust after Phase 0):
 ```ts
@@ -85,7 +86,7 @@ type OrganisationEvent = {
 };
 ```
 
-Candidate routes (adapt existing APIs instead of duplicating them):
+Candidate routes **only if existing authenticated status/stream endpoints cannot be extended safely** (prefer reusing existing APIs and mobile capability enforcement):
 - `GET /api/bare/snapshot`: authoritative team/work projection, watermark and state freshness.
 - `GET /api/bare/events`: authenticated ordered SSE with cursor/replay/reconnect.
 - `GET /api/bare/work/:id`: authorised details and evidence links.
@@ -117,13 +118,14 @@ Rules: monotonic event ordering, stable identity, idempotent replay, durable rec
 5. Ensure completed means verified under existing COS/team rules, not merely a worker exit.
 **Gate:** API-only tests prove correct identity, no duplicate dispatch, state accuracy and recovery.
 
-### Phase 3 — Living organisation (estimate 2–4 days)
-1. Start with SVG and lightweight components; evaluate external graphical libraries only against verified API, licensing, maintenance, bundle weight and accessibility. No dependency chosen solely for visual novelty.
-2. Stable Flyd/COS/team hierarchy with actual active task connections; show parallel work without a spaghetti graph.
-3. Visually differentiate idle, working, handoff, review, blocked, failed, completed and stale/unknown; provide text equivalents.
-4. Tap a team/run for grounded summary, last event and evidence; no default inspector.
-5. Mobile collapsed organisation, keyboard navigation and reduced-motion behavior.
-**Gate:** every visible transition can be traced to an authoritative event and remains legible on phone and desktop.
+### Phase 3 — Pele-powered living organisation (estimate 2–4 days; validate after spike)
+1. **Use Pele as the default renderer.** Pin the tested npm version (pstack currently pins `pele@1.9.0`); import only the necessary diagram type where practical. Use Mermaid flowchart/agentflow only after verifying the exact syntax against the pinned release. Flyd maps canonical work data into deterministic, escaped Mermaid source; Pele owns SVG, layout, edges, sizing, zoom and theme.
+2. Use `mount(container, source, { onRender, onError, ... })` and `update(source)` for meaningful structural/state changes. Test whether update redraws change node positions or interrupt interaction; do not promise animated interpolation that Pele does not document.
+3. Use `--pele-*` CSS variables, scoped state classes, native Pele zoom, responsive `maxWidth`/autoDirection, and stable node identifiers. Keep an accessible text status/inspector outside the SVG. Bind selection/navigation through documented `onRender` and link handling rather than brittle SVG traversal.
+4. Show a stable Flyd → COS → domain-team structure. Active runs expand only the relevant branch; group parallel workers under a team; retain distinct review/blocked/failed/stale/unknown states. No simulated agent traffic or completion.
+5. Test phone-width reflow, Mac WKWebView, font loading, dark/light theme, zoom and reduced motion. Re-render only when a meaningful projected state changes, not on every token or heartbeat.
+6. **No custom SVG layout engine, D3 positioning, bespoke edge router, React Flow or diagram framework** without a measured Pele failure and an explicit documented exception. If motion cannot be done cleanly, prefer restrained state transitions over a custom graphics system.
+**Gate:** a real COS/FirstMate trace renders with Pele, every state is grounded, no distracting layout jumps, no security/accessibility regression, and no homegrown graph engine.
 
 ### Phase 4 — Real-work acceptance (estimate 2–3 days)
 1. Run coding, design and knowledge delegations; concurrent multi-team work; interruption, approval and cancellation.
@@ -134,6 +136,77 @@ Rules: monotonic event ordering, stable identity, idempotent replay, durable rec
 **Gate:** real round trips, truthful status, no duplicate work, mobile usability and no excess interruption.
 
 Estimated total: 10–17 engineering days, provisional until Phase 0 audit; estimates are not commitments.
+
+## 2026-12-03 source re-audit and rendering decision
+
+### Evidence examined
+
+- Flyd `AGENTS.md`: Core is TypeScript, Swift is a thin Mac adapter, Rails retired; mobile runs a separate authenticated server with a stricter capability ceiling. COS owns domain delegation and reporting. Product guardrail: Flyd has a primary presence, not a primary interface.
+- Flyd `docs/product/flyd-conversation-view.md`: existing loopback view on :4818 in WKWebView; `placement.ts` provides Needs you / Moving / Done; `jobs.ts`, `activity.ts` and fleet inputs already derive status; `command/scheduler.ts`, `runtime/delivered.ts` and related code own once-only completion. This is **documented architecture**, not yet a line-by-line runtime verification of every producer.
+- Flyd `cli/src/command/cos/dispatch.ts`: coding dispatch uses FirstMate or compatibility crew; creative uses Design Mate; knowledge uses Librarian; life uses background jobs. `runRequestId()` gives stable objective-run request IDs; replay is explicit; some dispatches return `unknown`. The UI must preserve these distinctions.
+- pstack `skills/statechart/SKILL.md`: statechart runs TLC over TLA+ models or Lean 4 proof extraction and emits Mermaid charts. Its purpose is **offline verification/explanation**, not a live agent event bus.
+- pstack `skills/statechart/references/render.md`: explicitly uses `pele@1.9.0`, Mermaid `.mmd` to SVG, `--pele-*` theming, and larger limits for bounded static model diagrams.
+- Official Pele API `https://pele.run/api`: synchronous `render`/`mount`, `mount().update()`, resize-aware layout, `onRender`, `onError`, `sanitize`, built-in zoom, diagram-type imports, responsive options, SVG and navigation links. MIT licensed. The API **does not guarantee persistent element identity or smooth animation across redraws**.
+
+### Architecture correction: reuse before adding
+
+The earlier Phase 2 assumed three new `/api/bare/*` endpoints and a new `OrganisationProjection`. That may duplicate existing Flyd infrastructure. First inspect `cli/src/conversation-view/server.ts`, `placement.ts`, `jobs.ts`, `activity.ts`, `cli/src/command/cos/`, domain-run storage, existing event spine and mobile server routes. Create only missing, authenticated read-only projection/stream endpoints. Reuse existing canonical IDs, privacy filters and completion semantics; do not duplicate notification or dispatch.
+
+Do not expose desktop loopback endpoints to mobile. Reuse mobile's separate authentication and capability ceiling, or omit the organisation visual on mobile until a safe projection exists.
+
+### Pele-specific implementation contract
+
+```
+Existing canonical COS objectives / domain runs / event spine
+                  ↓
+Minimal read-only view model (team, run, state, evidence)
+                  ↓
+Deterministic Mermaid source serializer (escaped, bounded)
+                  ↓
+Pele mount/update (layout + SVG + responsiveness + zoom)
+                  ↓
+CSS theme + accessible work inspector
+```
+
+- Start with `flowchart LR` (or a supported `agentflow` diagram only if its documented affordances demonstrably improve the result). Use stable, opaque node IDs derived from canonical identifiers, not task text.
+- Generate Mermaid source **from trusted code**, never accept a model-produced diagram or arbitrary labels as executable Mermaid. Escape labels, constrain node/edge counts, disable external links and images unless explicitly needed, and sanitize SVG before insertion. Never expose internal prompts, credentials or raw task briefs in the visual.
+- Keep the stable topology for idle/active teams; represent changes via classes/labels/edges only when state materially changes. Avoid redrawing for every progress log.
+- Use Pele's CSS variables and class styling rather than manually drawing shapes/paths. Provide textual state equivalents and a standard DOM inspector, so accessibility does not depend on interacting with generated SVG internals.
+- The only approved custom code is the **domain-to-diagram adapter**, state styling, host integration, and user-facing inspector; it is not a graphics engine.
+- Test `mount().update()` for flicker, layout stability, resize and zoom retention. If redraws are visually distracting, batch/coarsen state changes and keep a stable topology. Do not implement SVG diffing or bespoke animation as an automatic response.
+- Use a pinned Pele dependency and record licensing, bundle impact and any CSP/sanitizer changes. Prefer per-diagram imports; do not load all diagrams without need.
+
+### pstack statechart as a verification tool, not runtime dependency
+
+Build a small bounded TLA+ model for COS delegation/verification/reporting and check invariants: no completed state before verified outcome; replay does not create a second run; a blocked/unknown task is never rendered as working/completed; final reports are claimed once; failed verification cannot silently become success. Run pstack's statechart in a **scratch directory** and review its Mermaid output and counterexamples. Translate counterexamples into tests against real COS code. Do not ship TLC/Lean/pstack in the Flyd frontend.
+
+### Updated Phase 0/1/2 execution order
+
+0.1 Audit existing work-state/event projections and trace real chat → COS → FirstMate → COS → Flyd and creative equivalent; inventory precisely what already exists.
+0.2 Make a **small Pele technical spike using a fixture derived from actual canonical records**, not fabricated demo status. Verify theme, width, update, selection, sanitizer and rendering cost.
+1. Build the isolated Bare chat using existing conversation source/transport and native voice paths. Avoid rebuilding current semantic/manifestation logic.
+2. Fill only proven observability gaps; choose existing stream first, extending it only when required. Treat duplicate/replayed/unknown runs as first-class.
+3. Integrate Pele, then verify live flow and mobile separately.
+
+### Concrete additional acceptance checks
+
+| Check | Pass condition |
+|---|---|
+| Pele dependency | Exact pinned version, license and measured bundle impact |
+| No SVG reinvention | No custom node positioning, path routing or graph layout code |
+| Real input | At least one actual COS/FirstMate and Design Mate trace, stable IDs |
+| Updates | Meaningful events change diagram; repeated heartbeat/token does not |
+| Layout | Desktop/mobile/WKWebView resizing works without unusable jumps |
+| Interaction | Inspector remains functional after repeated `update()` calls |
+| Safety | Escaped labels, sanitized SVG, no arbitrary links/images, no leaked briefs |
+| Reconnect | Snapshot/replay preserves truthful state and no duplicate runs |
+| Accessibility | Keyboard, screen reader text, reduced motion, contrast |
+| pstack | Bounded model checks key invariants; counterexamples become real tests |
+| Cost | No LLM calls for Mermaid serialization, layout, styling or ordinary updates |
+
+### Explicit non-goals and rollback
+
+No AI-generated Mermaid at runtime, no new custom SVG library, no graph editor, no duplicate event bus, no custom animation engine, no forced replacement of the legacy view. If Pele cannot meet a hard requirement, document the reproducible failing case and test an existing alternative **before** writing any rendering infrastructure. Keep Bare opt-in until the end-to-end verification gates pass.
 
 ## Acceptance matrix
 
