@@ -160,6 +160,17 @@ export const BARE_SCRIPT = `
       blocker.textContent = node.blocker;
       bareInspector.appendChild(blocker);
     }
+    var proofWords = { claimed: "The team says it is done.", evidenced: "It left evidence; not yet reviewed.", reviewed: "Reviewed; not yet verified.", verified: "Verified." };
+    if (node.proof && proofWords[node.proof]) {
+      var proof = document.createElement("p");
+      proof.textContent = proofWords[node.proof];
+      bareInspector.appendChild(proof);
+    }
+    if (node.critical && node.state !== "done") {
+      var critical = document.createElement("p");
+      critical.textContent = "The goal is waiting on this.";
+      bareInspector.appendChild(critical);
+    }
     var updated = bareTime(node.updatedAt);
     if (updated) {
       var time = document.createElement("p");

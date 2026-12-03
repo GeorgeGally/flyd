@@ -131,3 +131,48 @@ export function awaitsDecision(objective: Objective): boolean {
 export function backTo(objective: Objective): Objective["status"] {
   return awaitsDecision(objective) ? "needs_george" : "working";
 }
+
+/** The longest chain of unfinished runs, in dependency order: what the objective is actually waiting on. Pure. */
+export function criticalPath(objective: Objective): string[] {
+  const plan = planOf(objective).filter((run) => !isGone(run) && !isValid(run, objective));
+  const open = new Set(plan.map((run) => run.key));
+  const after = objective.after ?? {};
+  const memo = new Map<string, string[]>();
+  const visiting = new Set<string>();
+  const chain = (key: string): string[] => {
+    const known = memo.get(key);
+    if (known) return known;
+    if (visiting.has(key)) return [key];
+    visiting.add(key);
+    let best: string[] = [];
+    for (const dep of after[key] ?? []) {
+      if (!open.has(dep)) continue;
+      const up = chain(dep);
+      if (up.length > best.length) best = up;
+    }
+    visiting.delete(key);
+    const result = [...best, key];
+    memo.set(key, result);
+    return result;
+  };
+  let longest: string[] = [];
+  for (const run of plan) {
+    const found = chain(run.key);
+    if (found.length > longest.length) longest = found;
+  }
+  return longest;
+}
+
+/** How far a run's claim is backed: claimed (the team says done) < evidenced (it left proof) < reviewed < verified. */
+export type Proof = "claimed" | "evidenced" | "reviewed" | "verified";
+
+/** The strongest proof behind a run's result, or undefined while nothing has been claimed. Pure. */
+export function proofOf(run: PlannedRun, objective: Pick<Objective, "status" | "briefRevision">, hasEvidence: boolean, teamSaysDone: boolean): Proof | undefined {
+  if (isGone(run) || run.state === "failed" || run.state === "unknown") return undefined;
+  const settled = run.state === "completed";
+  if (settled && objective.status === "done" && run.validFor === (objective.briefRevision ?? 0)) return "verified";
+  if (run.dependencyAcceptance?.status === "accepted") return "verified";
+  if (run.reviewed) return "reviewed";
+  if (!settled && !teamSaysDone) return undefined;
+  return hasEvidence ? "evidenced" : "claimed";
+}
