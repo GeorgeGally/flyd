@@ -378,7 +378,7 @@ This builds on the split plan (`docs/plans/2026-10-30-flyd-chief-of-staff-split-
   - coding goes to FirstMate, with the compatibility crew as fallback;
   - knowledge goes to the Librarian;
   - creative goes to Design Mate's lab;
-  - life goes to a background job.
+  - life goes to a background job; guru / life-coach support is the same Life job in coaching mode (`command/life-coach.ts`): a short charter plus his real goals, patterns, work and USER.md, with missing context stated as missing, never invented.
 
   `refuseLeakedLaunch` runs first. The brief is kept on the objective before dispatch, so a restart dispatches the same brief by the same id, and the team replays it rather than starting the work twice.
 - **Refusals.** An intake or dispatch that fails or is refused becomes one `blocked` report ("I couldn't get … started"). It never fails silently.
