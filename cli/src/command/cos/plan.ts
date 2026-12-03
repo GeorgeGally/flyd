@@ -171,8 +171,8 @@ export function proofOf(run: PlannedRun, objective: Pick<Objective, "status" | "
   if (isGone(run) || run.state === "failed" || run.state === "unknown") return undefined;
   const settled = run.state === "completed";
   if (settled && objective.status === "done" && run.validFor === (objective.briefRevision ?? 0)) return "verified";
-  if (run.dependencyAcceptance?.status === "accepted") return "verified";
-  if (run.reviewed) return "reviewed";
+  // Dependency acceptance only unblocks the next step; it is never the chief of staff verifying the result.
+  if (run.reviewed || run.dependencyAcceptance?.status === "accepted") return "reviewed";
   if (!settled && !teamSaysDone) return undefined;
   return hasEvidence ? "evidenced" : "claimed";
 }
