@@ -72,15 +72,14 @@ describe("a question about Flyd is never work", () => {
     expect(listObjectives(join(home, "command"))).toHaveLength(1);
   });
 
-  it("never asks him to say more when a question's start fails", async () => {
+  it("never asks him to say more when a question's start fails: it is retried once, then closed with a record", async () => {
     const h = harness();
+    // Opened directly, as one made before the hand_off guard existed.
     const { id } = openObjective({ words: "why am i still getting nosense cards?", flydNotes: "", origin: { surface: "chat" } });
     await cosTick(h.deps);
     await cosTick(h.deps);
-    const outcomes = h.said.map((report) => report.outcome);
-    expect(outcomes).toEqual(["I couldn't answer “why am i still getting nosense cards?”; no work was started for it."]);
-    expect(outcomes.join(" ")).not.toMatch(/tell me a bit more/);
-    expect(readObjective(id)?.status).toBe("needs_george");
+    expect(h.said).toEqual([]);
+    expect([readObjective(id)?.status, readObjective(id)?.waitingOn, readObjective(id)?.intakeFailed?.attempts]).toEqual(["cancelled", undefined, 2]);
     h.store.close();
   });
 });

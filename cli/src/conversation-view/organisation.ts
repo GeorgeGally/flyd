@@ -175,7 +175,7 @@ function resultUrl(run: DomainRun | undefined): string | undefined {
 }
 
 function detailFor(state: OrgState): string | undefined {
-  if (state === "blocked") return "Waiting for your decision.";
+  if (state === "blocked") return "Waiting for an answer.";
   if (state === "stale") return "There has been no recent update.";
   if (state === "unknown") return "The current state is unconfirmed.";
   if (state === "review") return "The result has not been verified yet.";
@@ -247,6 +247,10 @@ export function organisationGraph(
     let objectiveLabel = title || project || "Goal";
     let hasWork = teams.size > 0;
     const quietFor = now - Date.parse(objective.progressAt ?? objective.updatedAt);
+    // Work that never started and asked for more words more than a day ago is no longer waiting on him.
+    const staleIntake = objective.status === "needs_george" && !teams.size && !objective.plan?.length && objective.waitingOn?.kind === "intake"
+      && now - Date.parse(objective.waitingOn.at ?? objective.updatedAt) > STALE_AFTER_MS;
+    if (staleIntake) continue;
     if (objective.status === "needs_george") {
       objectiveState = "blocked";
       objectiveLabel = title || project || "Needs you";
