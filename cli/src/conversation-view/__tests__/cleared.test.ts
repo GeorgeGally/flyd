@@ -36,5 +36,4 @@ describe("clearing the general chat window", () => {
     expect(clearableSession("")).toBe(false);
     expect(clearableSession(5)).toBe(false);
   });
-
 });
