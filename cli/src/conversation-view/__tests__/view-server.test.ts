@@ -739,22 +739,24 @@ describe("ConversationViewServer", () => {
 
   const tokenOf = (page: string): string => /data-send-token="([0-9a-f]+)"/.exec(page)?.[1] ?? "";
 
-  it("serves the opt-in Bare view and Pele modules without replacing the conversation view", async () => {
+  it("serves one screen at the plain address, with no second view to opt into, and Pele from this server", async () => {
     const port = await start();
-    const bare = await get(port, "/bare");
-    const legacy = await get(port, "/");
-    const pele = await get(port, "/bare/pele/core.js");
-    expect(bare.status).toBe(200);
-    expect(bare.body).toContain('id="bare-organisation"');
-    expect(bare.body).toContain('href="/"');
-    expect(legacy.status).toBe(200);
-    expect(legacy.body).toContain('href="/bare"');
+    const page = await get(port, "/");
+    const pele = await get(port, "/vendor/pele/core.js");
+    expect(page.status).toBe(200);
+    expect(page.body).toContain('id="org-diagram"');
+    expect(page.body).toContain('id="composer"');
+    expect(page.body).not.toMatch(/bare/i);
+    expect(page.body).not.toContain("Original view");
+    expect((await get(port, "/bare")).status).toBe(404);
+    expect((await get(port, "/bare/pele/core.js")).status).toBe(404);
     expect(pele.status).toBe(200);
     expect(pele.type).toBe("text/javascript; charset=utf-8");
+    expect((await get(port, "/vendor/pele/../../package.json")).status).toBe(404);
   });
 
   it("streams a redacted organisation projection from canonical COS records on the existing authenticated stream", async () => {
-    dir = mkdtempSync(join(tmpdir(), "flyd-bare-stream-"));
+    dir = mkdtempSync(join(tmpdir(), "flyd-organisation-stream-"));
     const previous = process.env.FLYD_COMMAND_DIR;
     vi.stubEnv("FLYD_COMMAND_DIR", join(dir, "command"));
     const objective = openObjective({ words: "private user request", flydNotes: "private staff note", origin: { surface: "chat" } });
@@ -762,38 +764,38 @@ describe("ConversationViewServer", () => {
       ...current,
       status: "working",
       briefRevision: 1,
-      plan: [{ key: "r1", team: "coding", outcome: "Build the feature", doneWhen: [], state: "dispatched", attempt: 1, ref: "domain-bare", validFor: 1 }],
+      plan: [{ key: "r1", team: "coding", outcome: "Build the feature", doneWhen: [], state: "dispatched", attempt: 1, ref: "domain-org", validFor: 1 }],
     }));
     saveDomainRun({
-      id: "domain-bare",
-      request: { id: "domain-bare", domain: "coding", originalMessage: "private raw brief", intendedOutcome: "Build the feature", doneWhen: [], createdAt: new Date().toISOString(), source: "chat", objectiveId: objective.id },
+      id: "domain-org",
+      request: { id: "domain-org", domain: "coding", originalMessage: "private raw brief", intendedOutcome: "Build the feature", doneWhen: [], createdAt: new Date().toISOString(), source: "chat", objectiveId: objective.id },
       owner: "FirstMate",
       status: "working",
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
-      transport: { kind: "firstmate", requestId: "domain-bare" },
+      transport: { kind: "firstmate", requestId: "domain-org" },
     });
     try {
       const port = await start();
-      const response = await get(port, "/api/stream?bare=1", `127.0.0.1:${port}`, true, "event: organisation");
+      const response = await get(port, "/api/stream", `127.0.0.1:${port}`, true, "event: organisation");
       const data = response.body.split("event: organisation\ndata: ")[1]?.split("\n")[0];
       expect(response.status).toBe(200);
       expect(data).toBeTruthy();
       expect(JSON.parse(data!)).toMatchObject({
         nodes: expect.arrayContaining([expect.objectContaining({ label: "Build the feature", state: "working" })]),
-        workItems: expect.arrayContaining([expect.objectContaining({ label: "Build the feature", state: "working" })]),
+        mermaid: expect.stringContaining("flowchart LR"),
       });
       expect(response.body).not.toContain("private user request");
       expect(response.body).not.toContain("private staff note");
       expect(response.body).not.toContain("private raw brief");
-      expect((await get(port, "/api/stream?bare=1", `127.0.0.1:${port}`, false)).status).toBe(403);
+      expect((await get(port, "/api/stream", `127.0.0.1:${port}`, false)).status).toBe(403);
     } finally {
       if (previous === undefined) delete process.env.FLYD_COMMAND_DIR; else process.env.FLYD_COMMAND_DIR = previous;
     }
   });
 
   it("delivers an organisation change that lands inside the throttle window without waiting for the heartbeat", async () => {
-    dir = mkdtempSync(join(tmpdir(), "flyd-bare-trailing-"));
+    dir = mkdtempSync(join(tmpdir(), "flyd-organisation-trailing-"));
     vi.stubEnv("FLYD_COMMAND_DIR", join(dir, "command"));
     const objective = openObjective({ words: "x", flydNotes: "y", origin: { surface: "chat" } });
     const setPlan = (state: "dispatched" | "failed", outcome: string) => mutateObjective(objective.id, (current) => current && ({
@@ -807,7 +809,7 @@ describe("ConversationViewServer", () => {
     const events: string[] = [];
     await new Promise<void>((resolveDone, reject) => {
       const timer = setTimeout(() => { req.destroy(); reject(new Error("no second organisation event within 4s")); }, 4000);
-      const req = request({ host: "127.0.0.1", port, path: `/api/stream?bare=1&token=${encodeURIComponent(viewToken!)}` }, (res) => {
+      const req = request({ host: "127.0.0.1", port, path: `/api/stream?token=${encodeURIComponent(viewToken!)}` }, (res) => {
         res.setEncoding("utf8");
         let buffer = "";
         let changed = false;
@@ -1531,7 +1533,7 @@ describe("ConversationViewServer", () => {
     expect(inbox.sent[1]!.text.split("\n\n").at(-1)).toBe("[Captain ran /design-review from Flyd: run it exactly as if he had typed it in Claude Code.]");
   });
 
-  it("lets the page frame a loopback preview for the right column, and no other origin", async () => {
+  it("lets the page frame nothing and load nothing from another origin", async () => {
     dir = mkdtempSync(join(tmpdir(), "flyd-csp-"));
     const source = {
       assistantLabel: "Flyd",
@@ -1555,8 +1557,9 @@ describe("ConversationViewServer", () => {
       req.on("error", reject);
       req.end();
     });
-    expect(csp).toContain("frame-src 'self' http://127.0.0.1:*");
-    expect(csp).not.toContain("frame-src *");
+    // The screen is the conversation and the organisation: it frames nothing, and loads only its own inline code and this server's modules.
+    expect(csp).toContain("script-src 'self' 'unsafe-inline'");
+    expect(csp).not.toContain("frame-src");
   });
 
   it("serves a local screenshot a reply named, only from firstmate's tree or Flyd's", async () => {

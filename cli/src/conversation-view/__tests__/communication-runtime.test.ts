@@ -48,22 +48,6 @@ function streamUpdate(port: number, token: string, session: string): Promise<{ m
   });
 }
 
-function streamAnswer(port: number, token: string, session: string): Promise<{ manifestation: { renderer: string; semanticId: string; version: string } | null; html: string }> {
-  return new Promise((resolve, reject) => {
-    const req = request({ host: "127.0.0.1", port, path: `/api/stream?bare=1&session=${session}&token=${token}` }, (res) => {
-      let body = "";
-      res.setEncoding("utf8");
-      res.on("data", (chunk: string) => {
-        body += chunk;
-        const match = /event: answer\ndata: ([^\n]+)\n\n/.exec(body);
-        if (!match) return;
-        req.destroy(); resolve(JSON.parse(match[1]!));
-      });
-    });
-    req.on("error", reject); req.end();
-  });
-}
-
 describe("grounded answer production through the real conversation surface", () => {
   it("carries the original failure question through facts, intent, persistence, HTTP/SSE and the rendered interface", async () => {
     const dir = mkdtempSync(join(tmpdir(), "flyd-communication-path-"));
@@ -84,10 +68,7 @@ describe("grounded answer production through the real conversation surface", () 
         expect(desk.exchanges(session)[0]).toMatchObject({ answer: { form: { form: "communication" } } });
         const wire = await streamUpdate(port, token, session);
         const rendered = wire.messages.find((message) => message.role === "assistant")!;
-        const surface = await streamAnswer(port, token, session);
-        expect(surface.manifestation).toMatchObject({ renderer: index ? "comparison" : "evidence" });
-        expect(surface.html).toBe(rendered.html);
-        expect(surface.html).not.toContain("<script");
+        expect(rendered.html).not.toContain("<script");
         window.document.body.innerHTML = rendered.html;
         const root = window.document.querySelector(".communication")!;
         expect(root.getAttribute("data-semantic-kind")).toBe("investigation");

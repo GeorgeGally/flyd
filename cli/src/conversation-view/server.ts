@@ -89,16 +89,16 @@ import { expandScrawl, fileScrawl } from "./scrawl-capture.js";
 import { NoticeBoard, noticeLine, noticeOf, type NoticeInput } from "./notices.js";
 import { decisionNoteId, CardNotes } from "./card-notes.js";
 import { findInspirations, inspirationTerms, type Inspiration } from "./inspirations.js";
-import { bareOrganisation } from "./bare-organisation.js";
-import { communicationManifestation } from "./manifestation.js";
-import { communicationHtml, validateCommunicationPlan } from "./communication.js";
+import { organisationGraph } from "./organisation.js";
 
 // Loopback-only view. Explicit composer typing may request a bounded model
 // completion; predictions cannot invoke the source's send or dispatch work.
 
+/** Where the organisation diagram renderer (Pele) is served from: this server, never a CDN. */
+const PELE_ESM_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../node_modules/pele/dist/esm");
+
 export const VIEW_HOST = "127.0.0.1";
 export const DEFAULT_VIEW_PORT = 4818;
-const PELE_ESM_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../node_modules/pele/dist/esm");
 
 const SHOT_TYPES: Record<string, string> = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif" };
 /** What a fleet deliverable or review board page may load from firstmate's data tree. */
@@ -1039,9 +1039,9 @@ export class ConversationViewServer {
       return;
     }
     const url = new URL(req.url ?? "/", `http://${VIEW_HOST}:${this.port}`);
-    if (url.pathname.startsWith("/bare/pele/")) {
+    if (url.pathname.startsWith("/vendor/pele/")) {
       if (req.method !== "GET") { sendJson(res, 405, { error: "method not allowed" }); return; }
-      const asset = url.pathname.slice("/bare/pele/".length);
+      const asset = url.pathname.slice("/vendor/pele/".length);
       if (!/^(?:[a-zA-Z0-9._-]+\/)*[a-zA-Z0-9._-]+\.js$/.test(asset) || asset.split("/").includes("..")) { sendJson(res, 404, { error: "not found" }); return; }
       const path = resolve(PELE_ESM_ROOT, asset);
       if (!path.startsWith(`${PELE_ESM_ROOT}${sep}`)) { sendJson(res, 404, { error: "not found" }); return; }
@@ -1209,23 +1209,6 @@ export class ConversationViewServer {
       sendJson(res, 405, { error: "method not allowed" });
       return;
     }
-    if (url.pathname === "/bare") {
-      res.writeHead(200, {
-        "content-type": "text/html; charset=utf-8",
-        "cache-control": "no-store",
-        "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; media-src 'self'; frame-src 'self' http://127.0.0.1:* http://localhost:*; object-src 'none'; base-uri 'none'",
-        "referrer-policy": "no-referrer",
-      });
-      const lasting = this.source.newSession ? await this.lastingSession() : undefined;
-      res.end(renderPage({
-        assistantLabel: this.source.assistantLabel,
-        workCanvas: workCanvasEnabled(),
-        bare: true,
-        ...(this.source.canSend ? { sendToken: this.token } : {}),
-        ...(this.source.newSession ? { newSession: lasting ?? `window:${randomBytes(16).toString("hex")}` } : {}),
-      }));
-      return;
-    }
     if (url.pathname.startsWith("/open-board/")) {
       // The "Open board" button's page: a calm loader while Flyd makes sure Liesel serves the board.
       let key = "";
@@ -1254,13 +1237,13 @@ export class ConversationViewServer {
         "content-type": "text/html; charset=utf-8",
         "cache-control": "no-store",
         // Inline page only; the right column may frame a loopback site it previews.
-        "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; media-src 'self'; frame-src 'self' http://127.0.0.1:* http://localhost:*",
+        "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; media-src 'self'; object-src 'none'; base-uri 'none'",
+        "referrer-policy": "no-referrer",
       });
       // One lasting conversation: every window opens the one he last talked in, never a fresh one of its own.
       const lasting = this.source.newSession ? await this.lastingSession() : undefined;
       res.end(renderPage({
         assistantLabel: this.source.assistantLabel,
-        workCanvas: workCanvasEnabled(),
         ...(this.source.canSend ? { sendToken: this.token } : {}),
         ...(this.source.newSession ? { newSession: lasting ?? `window:${randomBytes(16).toString("hex")}` } : {}),
       }));
@@ -1430,7 +1413,7 @@ export class ConversationViewServer {
         sendJson(res, 403, { error: "missing or wrong token" });
         return;
       }
-      await this.stream(req, res, url.searchParams.get("session"), url.searchParams.get("from"), url.searchParams.get("bare") === "1");
+      await this.stream(req, res, url.searchParams.get("session"), url.searchParams.get("from"));
       return;
     }
     sendJson(res, 404, { error: "not found" });
@@ -2879,7 +2862,7 @@ export class ConversationViewServer {
     try { return existsSync(path); } catch { return false; }
   }
 
-  private async stream(req: IncomingMessage, res: ServerResponse, requested: string | null, from: string | null = null, includeBare = false): Promise<void> {
+  private async stream(req: IncomingMessage, res: ServerResponse, requested: string | null, from: string | null = null): Promise<void> {
     // A session he chose by hand stays; no choice (or "latest") follows whichever holds the lock now.
     const chosen = requested && requested !== "latest" ? requested : null;
     const sessions = await this.source.listSessions();
@@ -2938,11 +2921,11 @@ export class ConversationViewServer {
         todos: (jobs) => this.todoList(jobs),
       });
     if (from) differ.startAt(from);
-    let bareSignature = "";
+    let organisationSignature = "";
     let organisationAt = 0;
     let organisationTimer: ReturnType<typeof setTimeout> | null = null;
     const emitOrganisation = () => {
-      if (!includeBare || closed) return;
+      if (closed) return;
       const now = Date.now();
       const wait = 1000 - (now - organisationAt);
       if (wait > 0) {
@@ -2956,26 +2939,14 @@ export class ConversationViewServer {
         return;
       }
       organisationAt = now;
-      const organisation = bareOrganisation(listObjectives(), listDomainRuns());
+      const organisation = organisationGraph(listObjectives(), listDomainRuns());
       const signature = JSON.stringify(organisation);
-      if (signature === bareSignature) return;
-      bareSignature = signature;
+      if (signature === organisationSignature) return;
+      organisationSignature = signature;
       sseEvent(res, "organisation", organisation);
-    };
-    let answerVersion = "";
-    const emitAnswerSurface = (snapshot: ConversationSnapshot) => {
-      if (!includeBare) return;
-      const last = [...snapshot.messages].reverse().find((message) => message.role === "assistant");
-      const plan = last?.form?.form === "communication" ? validateCommunicationPlan(last.form) : null;
-      const manifestation = plan ? communicationManifestation(plan) : null;
-      const version = manifestation && manifestation.renderer !== "none" ? `${manifestation.semanticId}:${manifestation.version}` : "";
-      if (version === answerVersion) return;
-      answerVersion = version;
-      sseEvent(res, "answer", plan && manifestation && version ? { manifestation, html: communicationHtml(plan) } : { manifestation: null, html: "" });
     };
     const emitUpdate = (snapshot: ConversationSnapshot) => {
       const update = differ.next(snapshot);
-      emitAnswerSurface(snapshot);
       sseEvent(res, "update", {
         ...update,
         messages: update.messages.map((message) => message.choice

@@ -20,7 +20,6 @@
     "evals:chat": "tsx src/evals/chat/run.ts",
     "routing": "tsx scripts/routing-learning.ts",
     "test:routing-learning": "node --experimental-transform-types --test scripts/routing-learning.selftest.mjs",
-    "test:composer-predictions": "node --experimental-transform-types --test scripts/composer-predictions.selftest.mjs",
     "evals:composer": "tsx scripts/eval-composer-predictions.ts",
     "mobile": "tsx src/mobile/entry.ts",
     "evals:episodes": "tsx src/evals/episodes/run.ts",

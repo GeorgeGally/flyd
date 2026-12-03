@@ -1,7 +1,7 @@
 # Flyd Bare — chat-first living organisation
 
 Date: 2026-12-03
-Status: Revised after codebase + pstack/Pele review; R1 slice implemented as opt-in `/bare` (see `docs/product/flyd-conversation-view.md`); later phases open
+Status: Revised after codebase + pstack/Pele review; superseded 2026-12-03: the chat-first screen with the live organisation is now the only conversation view, served at `/` (no opt-in route; see "The screen" in `docs/product/flyd-conversation-view.md`); later phases open
 Revision: 2026-12-03 — Pele-first, reuse existing work/event spine
 Decision: New isolated frontend on existing Flyd TypeScript Core, not a backend fork.
 
