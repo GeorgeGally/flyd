@@ -78,26 +78,40 @@ textarea::placeholder { color: var(--muted); }
 .send:disabled { background: transparent; color: var(--muted); opacity: 0.5; cursor: default; }
 .composer.dropping .field { border-style: dashed; border-color: var(--accent); }
 
-.org { min-width: 0; min-height: 0; overflow-y: auto; padding: 36px 24px 36px 20px; border-left: 1px solid var(--faint); font-size: 14px; scrollbar-width: thin; }
+.org { --bg: #fff; --fg: #2b2b2e; --strong: #111; --muted: #8b8b90; --faint: #e6e6e8; --tint: #f4f4f5; --accent: #2f6fed; --bad: #c2410c; min-width: 0; min-height: 0; overflow-y: auto; padding: 36px 24px 36px 20px; border-left: 1px solid var(--faint); background: var(--bg); color: var(--fg); font-size: 14px; scrollbar-width: thin; }
 .org-bar { display: none; }
 .sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; list-style: none; }
-.diagram {
-  min-width: 0; min-height: 60px; overflow: visible;
-  --pele-bg: var(--bg); --pele-fg: var(--fg); --pele-muted: var(--muted); --pele-line: var(--faint);
-  --pele-surface: var(--tint); --pele-surface-alt: var(--bg); --pele-border: var(--faint);
-  --pele-accent: var(--accent); --pele-critical: var(--bad); --pele-radius: 12px; --pele-font: var(--sans);
-}
-.diagram svg { max-width: 100%; height: auto; }
+.diagram { min-width: 0; overflow: visible; }
+.diagram svg { display: block; width: 100%; max-width: 560px; height: auto; margin-inline: auto; overflow: visible; }
+.diagram .divider, .diagram .ring, .diagram .hair { fill: none; stroke: var(--faint); stroke-width: 1; }
+.diagram .hair { stroke: #ececee; }
+.diagram .zone { fill: #b4b4b9; font: 400 12px var(--sans); }
+.diagram .name { fill: var(--strong); font: 400 15px var(--sans); paint-order: stroke; stroke: var(--bg); stroke-width: 4px; stroke-linejoin: round; }
+.diagram .name .more { fill: var(--muted); font-size: 12px; }
 .diagram [data-id] { cursor: pointer; }
-.diagram .delegated rect { fill: var(--tint); stroke: var(--accent); stroke-dasharray: 4 3; }
-.diagram .accepted rect { fill: color-mix(in srgb, var(--accent) 10%, var(--tint)); stroke: var(--accent); }
-.diagram .working rect { fill: color-mix(in srgb, var(--accent) 22%, var(--tint)); stroke: var(--accent); }
-.diagram .queued rect, .diagram .idle rect { fill: var(--tint); }
-.diagram .review rect, .diagram .stale rect { fill: color-mix(in srgb, var(--muted) 14%, var(--bg)); }
-.diagram .blocked rect, .diagram .failed rect { fill: color-mix(in srgb, var(--bad) 18%, var(--bg)); stroke: var(--bad); }
-.diagram .done rect { fill: color-mix(in srgb, var(--ok) 18%, var(--bg)); stroke: var(--ok); }
-.diagram .unknown rect, .diagram .cancelled rect { fill: var(--bg); stroke-dasharray: 4 3; }
-.diagram .selected rect { stroke: var(--strong); stroke-width: 2px; }
+.diagram .hit { fill: transparent; }
+.diagram .halo { fill: var(--accent); opacity: 0; transform-box: fill-box; transform-origin: center; }
+.diagram .core { fill: var(--accent); stroke: var(--accent); stroke-width: 1.5; }
+.diagram .ink .halo { fill: var(--strong); }
+.diagram .working .halo, .diagram .accepted .halo { animation: swell 2.4s ease-out infinite; }
+.diagram .delegated .core, .diagram .queued .core { fill: var(--bg); }
+.diagram .delegated .halo { animation: swell 3.6s ease-out infinite; }
+.diagram .ink.delegated .core, .diagram .ink.queued .core { fill: var(--strong); }
+.diagram .review .core { fill-opacity: 0.45; }
+.diagram .done .core { fill: #c9c9ce; stroke: #c9c9ce; }
+.diagram .blocked .core { fill: var(--bg); stroke: var(--bad); stroke-width: 2; }
+.diagram .failed .core { fill: var(--bad); stroke: var(--bad); }
+.diagram .stale .core, .diagram .unknown .core { fill: var(--bg); stroke: var(--muted); stroke-dasharray: 2 2; stroke-width: 1.25; }
+.diagram .cancelled .core { fill: var(--bg); stroke: #d4d4d8; }
+.diagram .ink .core { fill: var(--strong); stroke: var(--strong); stroke-width: 1.5; stroke-dasharray: none; }
+.diagram .selected .core { stroke: var(--strong); stroke-width: 2; }
+@keyframes swell { 0% { opacity: 0.4; transform: scale(1); } 70%, 100% { opacity: 0; transform: scale(3); } }
+.goals { margin: 12px 0 0; padding: 0; list-style: none; }
+.goals:empty { display: none; }
+.goal { display: flex; align-items: baseline; gap: 10px; width: 100%; min-height: 32px; padding: 4px 0; border: 0; background: transparent; color: var(--strong); font: 400 15px var(--sans); text-align: left; cursor: pointer; }
+.goal b { flex: 1; min-width: 0; overflow: hidden; font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
+.goal span { flex: none; color: var(--muted); font-size: 13px; }
+.goal[data-state="blocked"] span, .goal[data-state="failed"] span { color: var(--bad); }
 .detail { margin-top: 18px; color: var(--muted); font-size: 14px; line-height: 1.45; overflow-wrap: anywhere; }
 .detail:empty { display: none; }
 .detail h2 { margin: 0 0 4px; color: var(--strong); font: 500 16px/1.3 var(--sans); }
@@ -121,7 +135,7 @@ textarea::placeholder { color: var(--muted); }
 .dot[data-state="stale"], .dot[data-state="unknown"] { border-style: dotted; border-color: var(--muted); }
 .dot[data-state="cancelled"] { border-color: var(--faint); }
 @keyframes pulse { 50% { box-shadow: 0 0 0 5px color-mix(in srgb, var(--accent) 22%, transparent); } }
-@media (prefers-reduced-motion: reduce) { .dot, .working i, .composer.listening .field { animation: none !important; } }
+@media (prefers-reduced-motion: reduce) { .dot, .working i, .halo, .composer.listening .field { animation: none !important; } }
 
 .lightbox { position: fixed; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center; padding: 24px; background: color-mix(in srgb, var(--bg) 92%, transparent); cursor: zoom-out; }
 .lightbox[hidden] { display: none; }

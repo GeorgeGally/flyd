@@ -14,6 +14,8 @@ export interface OrgNode {
   label: string;
   state: OrgState;
   parent: string;
+  /** On a team and its runs: which team, so the picture can seat the run beside it. */
+  team?: DomainId;
   objectiveId?: string;
   project?: string;
   updatedAt?: string;
@@ -22,8 +24,7 @@ export interface OrgNode {
   /** On a blocked goal: the question it waits on George for, and where his answer goes. */
   decision?: { question: string; options: string[]; reportId: string };
 }
-/** The nodes, and the same picture as flowchart source for the diagram renderer (Pele). */
-export interface Organisation { nodes: OrgNode[]; mermaid: string }
+export interface Organisation { nodes: OrgNode[] }
 
 const TEAMS = ["coding", "creative", "knowledge", "life"] as const satisfies readonly DomainId[];
 const NAMES: Record<DomainId, string> = { coding: "FirstMate", creative: "Design Mate", knowledge: "Librarian", life: "Life" };
@@ -31,6 +32,8 @@ const MAX_RUNS = 16;
 const MAX_OBJECTIVES = 16;
 const TERMINAL_KEEP_MS = 24 * 60 * 60_000;
 const STALE_AFTER_MS = 24 * 60 * 60_000;
+/** Work handed straight to a team (no goal above it) still shows while it is live, or finished within a day. */
+const DIRECT_ACTIVE_KEEP_MS = 3 * 24 * 60 * 60_000;
 const STATE_PRIORITY: OrgState[] = ["blocked", "failed", "unknown", "stale", "review", "working", "accepted", "delegated", "queued", "done"];
 
 function stateOf(run: PlannedRun, objective: Objective, domain: DomainRun | undefined, now: number): OrgState {
@@ -56,6 +59,11 @@ function stateOf(run: PlannedRun, objective: Objective, domain: DomainRun | unde
 
 function safeLabel(value: string): string {
   return value.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/[<>"'\\\[\]{}|#&;]/g, "").replace(/\s+/g, " ").trim().slice(0, 68);
+}
+
+/** A goal with no project is named by the first thing it set out to do. */
+function firstOutcome(objective: Objective): string {
+  return safeLabel(objective.plan?.find((run) => run.outcome)?.outcome ?? "");
 }
 
 function runId(objectiveId: string, key: string): string {
@@ -133,6 +141,7 @@ export function organisationGraph(
         label: safeLabel(run.outcome || "Work") || "Work",
         state,
         parent: `team_${objectiveToken}_${run.team}`,
+        team: run.team,
         objectiveId: objective.id,
         ...(runProject ? { project: runProject } : {}),
         ...(updatedAt ? { updatedAt } : {}),
@@ -143,7 +152,7 @@ export function organisationGraph(
       count += 1;
     }
     let objectiveState: OrgState;
-    let objectiveLabel = project || "Goal";
+    let objectiveLabel = project || firstOutcome(objective) || "Goal";
     let hasWork = teams.size > 0;
     if (objective.status === "needs_george") {
       objectiveState = "blocked";
@@ -155,7 +164,7 @@ export function organisationGraph(
       hasWork = true;
     } else if (objective.status === "working" && !teams.size) {
       objectiveState = "unknown";
-      objectiveLabel = project || "Goal";
+      objectiveLabel = project || firstOutcome(objective) || "Goal";
       hasWork = true;
     } else {
       objectiveState = teams.size
@@ -183,6 +192,7 @@ export function organisationGraph(
           label: NAMES[team],
           state: aggregate(runs.map((run) => run.state)),
           parent: "objective_" + objectiveToken,
+          team,
           objectiveId: objective.id,
           ...(project ? { project } : {}),
           updatedAt: runs.at(-1)?.updatedAt ?? objective.updatedAt,
@@ -191,7 +201,9 @@ export function organisationGraph(
       })),
     });
   }
-  if (!branches.length) return { nodes: [], mermaid: "" };
+  const direct = directBranch(objectives, domainRuns, MAX_RUNS - count, now);
+  if (direct) branches.push(direct);
+  if (!branches.length) return { nodes: [] };
   const rootState = aggregate(branches.map((branch) => branch.objective.state));
   const nodes: OrgNode[] = [
     { id: "flyd", label: "Flyd", state: rootState, parent: "" },
@@ -200,11 +212,82 @@ export function organisationGraph(
     nodes.push(branch.objective);
     for (const team of branch.teams) nodes.push(team.team, ...team.runs);
   }
-  const lines = ["flowchart LR"];
-  for (const node of nodes) lines.push(`  ${node.id}["${safeLabel(node.label)}"]`);
-  for (const node of nodes) if (node.parent) lines.push(`  ${node.parent} --> ${node.id}`);
-  for (const node of nodes) lines.push(`  class ${node.id} ${node.state}`);
-  return { nodes, mermaid: lines.join("\n") };
+  return { nodes };
+}
+
+/** What a run Flyd handed straight to a team (the legacy path, no goal) is doing, in the same words as a planned run. */
+function directState(run: DomainRun, now: number): OrgState | null {
+  const updatedAt = Date.parse(run.updatedAt);
+  if (!Number.isFinite(updatedAt)) return null;
+  const age = now - updatedAt;
+  switch (run.status) {
+    case "cancelled": return null;
+    case "failed": return age <= TERMINAL_KEEP_MS ? "failed" : null;
+    case "completed": return age <= TERMINAL_KEEP_MS ? "done" : null;
+    case "incomplete": return age <= TERMINAL_KEEP_MS ? "review" : null;
+    case "needs_decision": return age <= DIRECT_ACTIVE_KEEP_MS ? "blocked" : null;
+    case "queued": return age <= DIRECT_ACTIVE_KEEP_MS ? "delegated" : null;
+    case "accepted":
+    case "working":
+      if (age > DIRECT_ACTIVE_KEEP_MS) return null;
+      return age > STALE_AFTER_MS ? "stale" : run.status;
+    default: return null;
+  }
+}
+
+/** Every domain run no goal's plan points at, gathered under one "Direct work" goal so nothing delegated is invisible. */
+function directBranch(
+  objectives: readonly Objective[],
+  domainRuns: readonly DomainRun[],
+  room: number,
+  now: number,
+): { objective: OrgNode; teams: Array<{ team: OrgNode; runs: OrgNode[] }> } | null {
+  const claimed = new Set<string>();
+  for (const objective of objectives) for (const run of objective.plan ?? []) if (run.ref) claimed.add(run.ref);
+  const found = domainRuns
+    .filter((run) => !claimed.has(run.id) && TEAMS.includes(run.request.domain))
+    .map((run) => ({ run, state: directState(run, now) }))
+    .filter((entry): entry is { run: DomainRun; state: OrgState } => entry.state !== null)
+    .sort((a, b) => b.run.updatedAt.localeCompare(a.run.updatedAt) || a.run.id.localeCompare(b.run.id))
+    .slice(0, Math.max(0, room));
+  if (!found.length) return null;
+  const goal = "objective_" + token("direct-work");
+  const teams = new Map<DomainId, OrgNode[]>();
+  for (const { run, state } of found) {
+    const domain = run.request.domain;
+    const artifact = resultUrl(run);
+    teams.set(domain, [...(teams.get(domain) ?? []), {
+      id: runId("direct-work", run.id),
+      label: safeLabel(run.request.intendedOutcome || "Work") || "Work",
+      state,
+      parent: `team_${token("direct-work")}_${domain}`,
+      team: domain,
+      updatedAt: run.updatedAt,
+      ...(artifact ? { evidenceUrl: artifact } : {}),
+      ...(detailFor(state) ? { blocker: detailFor(state) } : {}),
+    }]);
+  }
+  const updatedAt = found[0]!.run.updatedAt;
+  return {
+    objective: {
+      id: goal,
+      label: "Direct work",
+      state: aggregate([...teams.values()].flat().map((run) => run.state)),
+      parent: "flyd",
+      updatedAt,
+    },
+    teams: [...teams.entries()].map(([team, runs]) => ({
+      team: {
+        id: `team_${token("direct-work")}_${team}`,
+        label: NAMES[team],
+        state: aggregate(runs.map((run) => run.state)),
+        parent: goal,
+        team,
+        updatedAt: runs[0]!.updatedAt,
+      },
+      runs,
+    })),
+  };
 }
 
 /** A question or option as one plain line: no control characters, bounded. */

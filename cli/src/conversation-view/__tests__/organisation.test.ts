@@ -1,12 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { register, render } from "pele/core";
-import flowchart from "pele/diagrams/flowchart";
 import { organisationGraph } from "../organisation.js";
 import type { Objective } from "../../command/cos/types.js";
 import type { DomainRun } from "../../command/types.js";
-
-register(flowchart);
-
 
 const objective = (overrides: Partial<Objective> = {}): Objective => ({
   id: "objective-1", revision: 1, createdAt: "2026-12-03T00:00:00Z", updatedAt: "2026-12-03T00:00:00Z",
@@ -29,14 +24,11 @@ describe("organisation graph projection", () => {
   it("stays quiet rather than showing an idle team roster", () => {
     const result = organisationGraph([], [], Date.parse("2026-12-03T12:00:00Z"));
     expect(result.nodes).toEqual([]);
-    expect(result.mermaid).toBe("");
   });
   it("renders stable hierarchy and canonical run state without leaking user words", () => {
     const result = organisationGraph([objective()], [domainRun()], Date.parse("2026-12-03T12:00:00Z"));
     expect(result.nodes.map((node) => node.label)).toEqual(expect.arrayContaining(["Flyd", "FirstMate"]));
     expect(result.nodes.find(n => n.label === "Build the feature")?.state).toBe("working");
-    expect(result.mermaid).toContain("flowchart LR");
-    expect(result.mermaid).not.toContain("Chief of Staff");
     expect(JSON.stringify(result)).not.toContain("private user request");
     expect(organisationGraph([objective()], [domainRun()], Date.parse("2026-12-03T12:00:00Z"))).toEqual(result);
   });
@@ -44,11 +36,15 @@ describe("organisation graph projection", () => {
     const result = organisationGraph([objective()], [domainRun()], Date.parse("2026-12-03T12:00:00Z"));
     const goal = result.nodes.find((node) => node.id.startsWith("objective_"));
     const team = result.nodes.find((node) => node.label === "FirstMate");
-    const run = result.nodes.find((node) => node.label === "Build the feature");
+    const run = result.nodes.find((node) => node.id.startsWith("run_"));
     expect(goal?.parent).toBe("flyd");
     expect(team?.parent).toBe(goal?.id);
     expect(run?.parent).toBe(team?.id);
     expect(result.nodes.some((node) => node.label === "Design Mate")).toBe(false);
+  });
+  it("names a goal with no project by the first thing it set out to do", () => {
+    const result = organisationGraph([objective()], [domainRun()], Date.parse("2026-12-03T12:00:00Z"));
+    expect(result.nodes.find((node) => node.id.startsWith("objective_"))?.label).toBe("Build the feature");
   });
   it("removes a verified result from the ambient organisation after a day", () => {
     const o = objective({ status: "done", updatedAt: "2026-12-01T00:00:00Z", briefRevision: 1 });
@@ -116,7 +112,6 @@ describe("organisation graph projection", () => {
     const result = organisationGraph([o]);
     expect(result.nodes.filter((node) => node.id.startsWith("run_"))).toHaveLength(16);
     expect(JSON.stringify(result)).not.toContain("<script>");
-    expect(result.mermaid).not.toContain('"] --> evil');
     expect(result.nodes.every((node) => !/[<>"\[\]]/.test(node.label))).toBe(true);
   });
   it("says where each run stands in the orchestration's own words", () => {
@@ -141,24 +136,29 @@ describe("organisation graph projection", () => {
     expect(goal?.decision).toEqual({ question: "Ship it now?", options: ["Yes", "Not yet"], reportId: "rep-1" });
     expect(goal?.objectiveId).toBe("objective-1");
   });
-  it("stays within the diagram renderer's edge and source limits at its largest and draws as a link-free flowchart", () => {
-    const objectives = Array.from({ length: 16 }, (_, index) => {
-      const current = objective({
-        id: `objective-${index}`,
-        updatedAt: new Date(Date.parse("2026-12-03T00:00:00Z") + index).toISOString(),
-        project: { name: "P".repeat(68) },
-      });
-      current.plan = [{
-        key: "r1", team: ["coding", "creative", "knowledge", "life"][index % 4] as "coding" | "creative" | "knowledge" | "life",
-        outcome: "W".repeat(68), doneWhen: [], state: "dispatched", attempt: 1, ref: "domain-1", validFor: 1,
-      }];
-      return current;
-    });
-    const result = organisationGraph(objectives, [domainRun()], Date.parse("2026-12-03T12:00:00Z"));
-    expect(result.mermaid.length).toBeLessThanOrEqual(12000);
-    expect(result.mermaid.split("\n").filter((line) => line.includes(" --> ")).length).toBeLessThanOrEqual(64);
-    const diagram = render(result.mermaid, { links: false, images: false, maxEdges: 64, limit: 12000 });
-    expect(diagram.type).toBe("flowchart");
-    expect(diagram.links).toEqual([]);
+  it("shows work handed straight to a team, with no goal above it, under its team in its real state", () => {
+    const now = Date.parse("2026-12-03T12:00:00Z");
+    const direct = (id: string, status: DomainRun["status"], updatedAt: string, domain: "coding" | "creative" = "coding") =>
+      domainRun({ id, status, updatedAt, request: { ...domainRun().request, id, domain, intendedOutcome: `Outcome ${id}` } });
+    const result = organisationGraph([], [
+      direct("d-live", "working", "2026-12-03T11:00:00Z"),
+      direct("d-wait", "needs_decision", "2026-12-03T10:00:00Z", "creative"),
+      direct("d-old", "working", "2026-11-20T00:00:00Z"),
+      direct("d-cancelled", "cancelled", "2026-12-03T11:00:00Z"),
+      direct("d-finished-long-ago", "completed", "2026-12-01T00:00:00Z"),
+    ], now);
+    const runs = result.nodes.filter((node) => node.id.startsWith("run_"));
+    expect(runs.map((node) => [node.label, node.state, node.team])).toEqual(expect.arrayContaining([
+      ["Outcome d-live", "working", "coding"],
+      ["Outcome d-wait", "blocked", "creative"],
+    ]));
+    expect(runs).toHaveLength(2);
+    expect(result.nodes.find((node) => node.label === "Direct work")?.parent).toBe("flyd");
+    expect(result.nodes.find((node) => node.id === "flyd")?.state).toBe("blocked");
+  });
+  it("does not show a run twice when a goal already plans it", () => {
+    const result = organisationGraph([objective()], [domainRun()], Date.parse("2026-12-03T12:00:00Z"));
+    expect(result.nodes.filter((node) => node.id.startsWith("run_"))).toHaveLength(1);
+    expect(result.nodes.some((node) => node.label === "Direct work")).toBe(false);
   });
 });
