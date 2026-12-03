@@ -82,14 +82,15 @@ textarea::placeholder { color: var(--muted); }
 .send:disabled { background: transparent; color: var(--muted); opacity: 0.5; cursor: default; }
 .composer.dropping .field { border-style: dashed; border-color: var(--accent); }
 
-.org { --bg: #fff; --fg: #2b2b2e; --strong: #111; --muted: #8b8b90; --faint: #e6e6e8; --tint: #f4f4f5; --accent: #2f6fed; --bad: #c2410c; min-width: 0; min-height: 0; overflow-y: auto; padding: 36px var(--pad) 36px; border-left: 1px solid var(--faint); background: var(--bg); color: var(--fg); font-size: 14px; scrollbar-width: thin; }
+.org { --g-line: #34373d; --g-hair: #2a2d32; --g-rest: #5b5f67; min-width: 0; min-height: 0; overflow-y: auto; padding: 36px var(--pad) 36px; border-left: 1px solid var(--faint); background: var(--bg); color: var(--fg); font-size: 14px; scrollbar-width: thin; }
+:root[data-theme="light"] .org { --bg: #fff; --fg: #2b2b2e; --strong: #111; --muted: #8b8b90; --faint: #e6e6e8; --tint: #f4f4f5; --accent: #2f6fed; --g-line: #d9d9de; --g-hair: #e6e6ea; --g-rest: #b4b4ba; }
 .org-bar { display: none; }
 .sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; list-style: none; }
 .diagram { min-width: 0; overflow: visible; }
 .diagram svg { display: block; width: 100%; height: auto; overflow: visible; }
 .diagram text { font-family: var(--sans); }
-.diagram .trunk { stroke: #d9d9de; stroke-width: 1; }
-.diagram .hair { stroke: #e6e6ea; stroke-width: 1; }
+.diagram .trunk { stroke: var(--g-line); stroke-width: 1; }
+.diagram .hair { stroke: var(--g-hair); stroke-width: 1; }
 .diagram .t-flyd { fill: var(--strong); font-size: 20px; font-weight: 600; }
 .diagram .t-name { fill: var(--strong); font-size: 15px; font-weight: 600; }
 .diagram .t-name.quiet { fill: var(--muted); font-weight: 500; }
@@ -106,15 +107,9 @@ textarea::placeholder { color: var(--muted); }
 .diagram .halo { fill: var(--accent); opacity: 0; transform-box: fill-box; transform-origin: center; }
 .diagram .core { fill: var(--accent); stroke: var(--accent); stroke-width: 1.5; }
 .diagram .working .halo, .diagram .accepted .halo { animation: swell 2.6s ease-out infinite; }
-.diagram .delegated .core, .diagram .queued .core { fill: var(--bg); }
-.diagram .delegated .core { stroke: var(--accent); }
-.diagram .queued .core { stroke: var(--muted); }
-.diagram .review .core { fill-opacity: 0.4; }
-.diagram .done .core { fill: #cfcfd4; stroke: #cfcfd4; }
-.diagram .blocked .core { fill: var(--bg); stroke: var(--muted); }
-.diagram .failed .core { fill: var(--bg); stroke: var(--bad); stroke-width: 2; }
-.diagram .unknown .core, .diagram .stale .core { fill: var(--bg); stroke: var(--muted); stroke-dasharray: 2 2; stroke-width: 1.25; }
-.diagram .idle .core, .diagram .cancelled .core { fill: var(--bg); stroke: #d4d4d8; }
+.diagram :is(.delegated, .queued, .idle, .cancelled, .blocked) .core { fill: var(--bg); stroke: var(--g-rest); }
+.diagram .done .core { fill: var(--ok); stroke: var(--ok); }
+.diagram :is(.failed, .unknown, .stale) .core { fill: var(--bg); stroke: var(--bad); stroke-width: 2; rx: 1px; transform-box: fill-box; transform-origin: center; transform: rotate(45deg) scale(0.82); }
 .diagram .ink .core { fill: var(--strong); stroke: var(--strong); }
 .diagram .ink .halo { fill: var(--strong); }
 .diagram .selected .core { stroke: var(--strong); stroke-width: 2; }
@@ -129,19 +124,15 @@ textarea::placeholder { color: var(--muted); }
 .detail form { display: flex; gap: 6px; margin-top: 8px; }
 .detail input { flex: 1; min-width: 0; height: 40px; padding: 0 12px; border: 1px solid var(--faint); border-radius: 10px; background: var(--tint); color: var(--strong); font: inherit; }
 
-.dot { flex: none; position: relative; width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--muted); background: transparent; }
-.dot[data-state="idle"] { border-color: var(--faint); }
-.dot[data-state="queued"] { border-style: solid; border-color: var(--muted); }
-.dot[data-state="delegated"] { border-style: dashed; border-color: var(--accent); }
-.dot[data-state="accepted"] { border-color: var(--accent); }
-.dot[data-state="accepted"]::after { content: ""; position: absolute; inset: 2px; border-radius: 50%; background: var(--accent); }
-.dot[data-state="working"] { border-color: var(--accent); background: var(--accent); animation: pulse 1.6s ease-in-out infinite; }
-.dot[data-state="review"] { border-color: var(--accent); background: linear-gradient(90deg, var(--accent) 50%, transparent 50%); }
+.dot { flex: none; position: relative; width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--accent); background: var(--accent); }
+.dot:is([data-state="delegated"], [data-state="queued"], [data-state="idle"], [data-state="cancelled"], [data-state="blocked"]) { border-color: var(--g-rest); background: transparent; }
+.dot[data-state="working"] { animation: pulse 1.6s ease-in-out infinite; }
 .dot[data-state="done"] { border-color: var(--ok); background: var(--ok); }
-.dot[data-state="blocked"] { border-color: var(--muted); background: var(--bg); }
-.dot[data-state="failed"] { border-color: var(--bad); background: var(--bad); border-radius: 2px; transform: rotate(45deg) scale(0.86); }
-.dot[data-state="stale"], .dot[data-state="unknown"] { border-style: dotted; border-color: var(--muted); }
-.dot[data-state="cancelled"] { border-color: var(--faint); }
+.dot:is([data-state="failed"], [data-state="unknown"], [data-state="stale"]) { border-color: var(--bad); background: transparent; border-radius: 2px; transform: rotate(45deg) scale(0.82); }
+/* The one quiet line under the picture that says what each dot means. */
+.key { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 20px 0 0; padding: 0; list-style: none; color: var(--muted); font-size: 12px; line-height: 1.4; }
+.key li { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.key .dot { width: 9px; height: 9px; border-width: 1.5px; animation: none; }
 @keyframes pulse { 50% { box-shadow: 0 0 0 5px color-mix(in srgb, var(--accent) 22%, transparent); } }
 @media (prefers-reduced-motion: reduce) { .dot, .working i, .diagram .halo, .composer.listening .field { animation: none !important; } .diagram .travel { display: none; } }
 
