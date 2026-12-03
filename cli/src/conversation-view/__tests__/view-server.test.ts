@@ -792,6 +792,48 @@ describe("ConversationViewServer", () => {
     }
   });
 
+  it("delivers an organisation change that lands inside the throttle window without waiting for the heartbeat", async () => {
+    dir = mkdtempSync(join(tmpdir(), "flyd-bare-trailing-"));
+    vi.stubEnv("FLYD_COMMAND_DIR", join(dir, "command"));
+    const objective = openObjective({ words: "x", flydNotes: "y", origin: { surface: "chat" } });
+    const setPlan = (state: "dispatched" | "failed", outcome: string) => mutateObjective(objective.id, (current) => current && ({
+      ...current,
+      status: "working",
+      briefRevision: 1,
+      plan: [{ key: "r1", team: "coding", outcome, doneWhen: [], state, attempt: 1, ref: "domain-t", validFor: 1 }],
+    }));
+    setPlan("dispatched", "First outcome");
+    const port = await start();
+    const events: string[] = [];
+    await new Promise<void>((resolveDone, reject) => {
+      const timer = setTimeout(() => { req.destroy(); reject(new Error("no second organisation event within 4s")); }, 4000);
+      const req = request({ host: "127.0.0.1", port, path: `/api/stream?bare=1&token=${encodeURIComponent(viewToken!)}` }, (res) => {
+        res.setEncoding("utf8");
+        let buffer = "";
+        let changed = false;
+        res.on("data", (chunk: string) => {
+          buffer += chunk;
+          for (const frame of buffer.split("\n\n").slice(0, -1)) {
+            if (!frame.startsWith("event: organisation")) continue;
+            events.push(frame);
+            if (events.length === 1 && !changed) {
+              changed = true;
+              // Inside the 1s window: change canonical state, then a conversation update that the throttle swallows.
+              setPlan("failed", "Second outcome");
+              appendFileSync(join(dir!, "s1.jsonl"), assistantText("more") + "\n");
+            }
+            if (events.length === 2) { clearTimeout(timer); req.destroy(); resolveDone(); }
+          }
+          buffer = buffer.slice(buffer.lastIndexOf("\n\n") + 2);
+        });
+      });
+      req.on("error", () => undefined);
+      req.end();
+    });
+    expect(events[0]).toContain("First outcome");
+    expect(events[1]).toContain("Second outcome");
+  });
+
   it("delivers a domain answer to the selected run when several need a decision", async () => {
     dir = mkdtempSync(join(tmpdir(), "flyd-domain-answer-"));
     const previous = process.env.FLYD_COMMAND_DIR;
