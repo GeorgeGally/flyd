@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { DomainRun, DomainId } from "../command/types.js";
 import type { Objective, PlannedRun } from "../command/cos/types.js";
+import { criticalPath, proofOf, type Proof } from "../command/cos/plan.js";
 
 export type BareState = "queued" | "working" | "review" | "blocked" | "stale" | "done" | "failed" | "unknown" | "cancelled";
 export interface BareNode {
@@ -13,6 +14,12 @@ export interface BareNode {
   updatedAt?: string;
   evidenceUrl?: string;
   blocker?: string;
+  /** How far the result is backed: claimed < evidenced < reviewed < verified. Absent until something is claimed. */
+  proof?: Proof;
+  /** On the chain the objective is actually waiting on (only set when that chain has more than one run). */
+  critical?: boolean;
+  /** Other runs of the same objective this one waits for (node ids). */
+  after?: string[];
 }
 export interface BareOrganisation { nodes: BareNode[]; mermaid: string; workItems: BareNode[]; }
 
@@ -45,6 +52,10 @@ function stateOf(run: PlannedRun, objective: Objective, domain: DomainRun | unde
 
 function safeLabel(value: string): string {
   return value.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/[<>"'\\\[\]{}|#&;]/g, "").replace(/\s+/g, " ").trim().slice(0, 68);
+}
+
+function runId(objectiveId: string, key: string): string {
+  return "run_" + token(objectiveId + ":" + key);
 }
 
 function token(value: string): string {
@@ -108,8 +119,11 @@ export function bareOrganisation(
       const updatedAt = domain?.updatedAt ?? objective.progressAt ?? objective.updatedAt;
       const artifact = resultUrl(domain);
       const runProject = safeLabel(run.project?.name ?? project);
+      const proof = proofOf(run, objective, Boolean(domain?.result?.artifacts?.length || domain?.result?.evidence?.length),
+        domain?.status === "completed" || domain?.status === "incomplete");
+      const waitsFor = (objective.after?.[run.key] ?? []).map((dep) => runId(objective.id, dep));
       const item: BareNode = {
-        id: "run_" + token(objective.id + ":" + run.key),
+        id: runId(objective.id, run.key),
         label: safeLabel(run.outcome || "Work") || "Work",
         state,
         parent: `team_${objectiveToken}_${run.team}`,
@@ -117,10 +131,17 @@ export function bareOrganisation(
         ...(runProject ? { project: runProject } : {}),
         ...(updatedAt ? { updatedAt } : {}),
         ...(artifact ? { evidenceUrl: artifact } : {}),
+        ...(proof ? { proof } : {}),
+        ...(waitsFor.length ? { after: waitsFor } : {}),
         ...(detailFor(state) ? { blocker: detailFor(state) } : {}),
       };
       teams.set(run.team, [...(teams.get(run.team) ?? []), item]);
       count += 1;
+    }
+    const path = criticalPath(objective);
+    if (path.length > 1) {
+      const onPath = new Set(path.map((key) => runId(objective.id, key)));
+      for (const runs of teams.values()) for (const item of runs) if (onPath.has(item.id)) item.critical = true;
     }
     let objectiveState: BareState;
     let objectiveLabel = project || "Goal";
@@ -181,6 +202,12 @@ export function bareOrganisation(
   const lines = ["flowchart LR"];
   for (const node of nodes) lines.push(`  ${node.id}["${safeLabel(node.label)}"]`);
   for (const node of nodes) if (node.parent) lines.push(`  ${node.parent} --> ${node.id}`);
+  const present = new Set(nodes.map((node) => node.id));
+  for (const node of nodes) {
+    for (const dep of node.after ?? []) {
+      if (present.has(dep)) lines.push(`  ${dep} ${node.critical && nodes.find((n) => n.id === dep)?.critical ? "==>" : "-.->"} ${node.id}`);
+    }
+  }
   for (const node of nodes) lines.push(`  class ${node.id} ${node.state}`);
   const runObjectives = new Set(nodes.filter((node) => node.id.startsWith("run_")).map((node) => node.objectiveId));
   const workItems = nodes.filter((node) => node.id.startsWith("run_")

@@ -144,3 +144,41 @@ describe("Bare organisation Mermaid projection", () => {
     expect(diagram.links).toEqual([]);
   });
 });
+
+describe("Bare organisation dependencies and proof", () => {
+  const now = Date.parse("2026-12-03T12:00:00Z");
+  const chained = (): Objective => objective({
+    briefRevision: 1, after: { r2: ["r1"], r3: ["r2"] },
+    plan: [
+      { key: "r1", team: "knowledge", outcome: "Research it", doneWhen: [], state: "completed", attempt: 1, ref: "domain-1", validFor: 1, reviewed: "domain-1:completed:x" },
+      { key: "r2", team: "creative", outcome: "Design it", doneWhen: [], state: "queued", attempt: 0, validFor: 1 },
+      { key: "r3", team: "coding", outcome: "Build it", doneWhen: [], state: "queued", attempt: 0, validFor: 1 },
+      { key: "r4", team: "coding", outcome: "Side task", doneWhen: [], state: "queued", attempt: 0, validFor: 1 },
+    ],
+  });
+  it("draws dependency edges and marks only the unfinished critical chain", () => {
+    const result = bareOrganisation([chained()], [domainRun({ status: "completed" })], now);
+    const by = (label: string) => result.nodes.find((node) => node.label === label)!;
+    expect(by("Design it").after).toEqual([by("Research it").id]);
+    expect(by("Design it").critical).toBe(true);
+    expect(by("Build it").critical).toBe(true);
+    expect(by("Side task").critical).toBeUndefined();
+    expect(result.mermaid).toContain(`${by("Research it").id} -.-> ${by("Design it").id}`);
+    expect(result.mermaid).toContain(`${by("Design it").id} ==> ${by("Build it").id}`);
+  });
+  it("climbs the proof ladder without treating a claim as verification", () => {
+    const o = chained();
+    const result = bareOrganisation([o], [domainRun({ status: "completed" })], now);
+    expect(result.nodes.find((n) => n.label === "Research it")?.proof).toBe("reviewed");
+    expect(result.nodes.find((n) => n.label === "Design it")?.proof).toBeUndefined();
+    const claimed = objective();
+    const c = bareOrganisation([claimed], [domainRun({ status: "completed" })], now);
+    expect(c.nodes.find((n) => n.label === "Build the feature")?.proof).toBe("claimed");
+    const withEvidence = bareOrganisation([claimed], [domainRun({ status: "completed", result: { evidence: ["https://example.com/proof"], artifacts: [] } as never })], now);
+    expect(withEvidence.nodes.find((n) => n.label === "Build the feature")?.proof).toBe("evidenced");
+  });
+  it("renders dependency edges in Pele", () => {
+    const result = bareOrganisation([chained()], [domainRun({ status: "completed" })], now);
+    expect(() => render(result.mermaid)).not.toThrow();
+  });
+});
