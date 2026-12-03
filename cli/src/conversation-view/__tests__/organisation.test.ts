@@ -213,4 +213,44 @@ describe("organisation graph projection", () => {
     const goal = organisationGraph([o], [], NOW).nodes.find((node) => node.id.startsWith("objective_"));
     expect(goal).toMatchObject({ label: "Why am i still getting these cards?", state: "blocked" });
   });
+
+  describe("delivered work that never got its final check", () => {
+    const lifeRun = (state: "completed" | "failed", ref: string): Objective => objective({
+      parked: { at: "2026-12-03T11:00:00Z", reason: "Acceptance shortfall" },
+      plan: [{ key: "r1", team: "life", outcome: "Build a self-contained, browser-viewable prototype of the small live-update line beneath a Flyd reply. Keep it quiet.", doneWhen: [], state, attempt: 1, ref, validFor: 0, ...(state === "completed" ? { reviewed: ref + ":ok" } : {}) }],
+    });
+    const there = (path: string) => path === "/Users/george/Documents/proto/index.html";
+    const find = (result: ReturnType<typeof organisationGraph>) => result.nodes.find((node) => node.id.startsWith("run_"))!;
+
+    it("shows a completed run on a parked goal as finished and waiting for a final check", () => {
+      const run = find(organisationGraph([lifeRun("completed", "job:a")], [], NOW, [{ id: "a", status: "ok", result: "Done. [Open it](file:///Users/george/Documents/proto/index.html)" }], there));
+      expect(run).toMatchObject({ state: "review", delivered: true, resultPath: "/Users/george/Documents/proto/index.html" });
+      expect(run.blocker).toMatch(/Finished/);
+    });
+
+    it("shows a short job whose result file exists as finished, not stuck", () => {
+      const job = { id: "b", status: "short", result: "Some points unmet.", checks: [{ note: "/Users/george/Documents/proto/index.html is standalone." }] };
+      const run = find(organisationGraph([lifeRun("failed", "job:b")], [], NOW, [job], there));
+      expect(run).toMatchObject({ state: "review", delivered: true, resultPath: "/Users/george/Documents/proto/index.html" });
+    });
+
+    it("leaves a job with no result on disk stuck", () => {
+      const job = { id: "c", status: "short", result: "Nothing came of it.", checks: [{ note: "/Users/george/Documents/gone/index.html missing" }] };
+      const run = find(organisationGraph([lifeRun("failed", "job:c")], [], NOW, [job], there));
+      expect(run.state).toBe("failed");
+      expect(run.delivered).toBeUndefined();
+      expect(run.resultPath).toBeUndefined();
+    });
+
+    it("never offers a hidden folder or an unsupported file as a result", () => {
+      const job = { id: "d", status: "ok", result: "See /Users/george/.ssh/id_rsa.html and /Users/george/Documents/notes.sh" };
+      const run = find(organisationGraph([lifeRun("completed", "job:d")], [], NOW, [job], () => true));
+      expect(run.resultPath).toBeUndefined();
+    });
+
+    it("gives each run a one-line plain description of what it is", () => {
+      const run = find(organisationGraph([lifeRun("completed", "job:a")], [], NOW));
+      expect(run.gist).toBe("Build a self-contained, browser-viewable prototype of the small live-update line beneath a Flyd reply");
+    });
+  });
 });

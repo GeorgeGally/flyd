@@ -578,8 +578,28 @@ var __name = function (f) { return f; };
     var days = Math.round(hours / 24);
     return days + (days === 1 ? " day ago" : " days ago");
   }
+  // A run whose result is already in hand only awaits its final check: it reads as finished, never as live or stuck.
+  function orgWord(node) {
+    return node.delivered ? "finished, waiting for a final check" : (STATE_WORDS[node.state] || node.state);
+  }
+  // Where a run's result opens from this window: a public page directly, a file on this Mac through the view server.
+  function orgResult(node) {
+    if (node.evidenceUrl) return node.evidenceUrl;
+    if (node.resultPath && VIEW_TOKEN) return "/rail-file/" + VIEW_TOKEN + node.resultPath.split("/").map(encodeURIComponent).join("/");
+    return "";
+  }
+  function orgOpen(node) {
+    var url = orgResult(node);
+    if (!url) return false;
+    link(url, "").click();
+    return true;
+  }
+  // The tip on hover or long-press: what the job is, in one plain line, then where it stands.
+  function orgTip(node) {
+    return [node.label, node.gist && node.gist.replace(/…$/, "") !== node.label.replace(/…$/, "") ? node.gist : "", orgStatus(node)].filter(Boolean).join(". ");
+  }
   function orgStatus(node) {
-    var word = STATE_WORDS[node.state] || node.state;
+    var word = orgWord(node);
     var ago = orgAgo(node.updatedAt);
     return ago ? word + " · " + ago : word;
   }
@@ -587,8 +607,10 @@ var __name = function (f) { return f; };
   function orgFade(node) {
     if (["done", "failed", "review", "unknown"].indexOf(node.state) === -1) return 1;
     var hours = (Date.now() - Date.parse(node.updatedAt || "")) / 3600000;
-    if (!isFinite(hours) || hours <= 2) return 1;
-    return Math.max(0.35, 1 - (hours - 2) / 4 * 0.65);
+    // A delivered result that still waits on its check fades from half an hour; other ended work from two.
+    var from = node.delivered ? 0.5 : 2;
+    if (!isFinite(hours) || hours <= from) return 1;
+    return Math.max(0.35, 1 - (hours - from) / (6 - from) * 0.65);
   }
   // What one tapped node says, under the picture. Redrawn only when it changes, so a typed answer survives.
   var detailDrawn = "";
@@ -606,10 +628,10 @@ var __name = function (f) { return f; };
     orgDetail.appendChild(el("h2", "", node.label));
     if (node.id !== "flyd") {
       orgDetail.appendChild(el("p", "", orgStatus(node)));
-      if (node.about && node.about.indexOf(node.label.replace(/…$/, "")) !== 0) orgDetail.appendChild(el("p", "", node.about));
+      if (node.gist) orgDetail.appendChild(el("p", "", node.gist));
       if (node.blocker && !node.decision) orgDetail.appendChild(el("p", "", node.blocker));
       if (node.project && node.project !== node.label) orgDetail.appendChild(el("p", "", node.project));
-      if (node.evidenceUrl) { var p = el("p"); p.appendChild(link(node.evidenceUrl, "Open result")); orgDetail.appendChild(p); }
+      if (orgResult(node)) { var p = el("p"); p.appendChild(link(orgResult(node), "Open result")); orgDetail.appendChild(p); }
       if (node.decision && SEND_TOKEN) orgDetail.appendChild(orgDecision(node));
     }
     // Flyd's own node leads to the other pages: the week, the machines, the news and the projects.
@@ -631,7 +653,11 @@ var __name = function (f) { return f; };
   }
   orgDiagram.addEventListener("click", function (event) {
     var hit = event.target.closest ? event.target.closest("[data-id]") : null;
-    if (hit && hit.dataset.id) orgSelect(hit.dataset.id);
+    if (!hit || !hit.dataset.id) return;
+    // A job's title is a link when it has a result: tapping it opens the result; anywhere else on the row opens the detail.
+    var onTitle = event.target.classList && (event.target.classList.contains("t-title") || event.target.classList.contains("t-do"));
+    var opened = onTitle && hit.classList.contains("linked") && orgOpen(orgNodes().filter(function (n) { return n.id === hit.dataset.id; })[0] || {});
+    if (!opened) orgSelect(hit.dataset.id);
   });
 
   // The picture. One thin trunk runs down from Flyd. Whatever needs George hangs straight under Flyd, large;
@@ -699,12 +725,16 @@ var __name = function (f) { return f; };
     dot.appendChild(svg("animate", { attributeName: "opacity", values: "0;0.9;0.9;0", keyTimes: "0;0.12;0.85;1", dur: "3.4s", begin: delay + "s", repeatCount: "indefinite" }));
     layer.appendChild(dot);
   }
+  // A row whose job has a result reads as a link; one without does not.
+  function orgLink(group, node) {
+    if (orgResult(node)) group.classList.add("linked");
+  }
   function orgHit(group, x, y, w, h) {
     group.insertBefore(svg("rect", { class: "hit", x: x, y: y, width: w, height: h }), group.firstChild);
   }
   function orgSummary(needs, runs) {
-    var live = runs.filter(function (n) { return ORG_LIVE.indexOf(n.state) !== -1; }).length;
-    var done = runs.filter(function (n) { return n.state === "done"; }).length;
+    var live = runs.filter(function (n) { return ORG_LIVE.indexOf(n.state) !== -1 && !n.delivered; }).length;
+    var done = runs.filter(function (n) { return n.state === "done" || n.delivered; }).length;
     var stuck = runs.filter(function (n) { return n.state === "failed" || n.state === "unknown"; }).length;
     var parts = [];
     if (needs) parts.push(needs + " waiting for an answer");
@@ -787,8 +817,8 @@ var __name = function (f) { return f; };
       var bottom = last + 8;
       orgHit(group, wide ? textX - maxW / 2 : textX - 4, top, maxW + 8, bottom - top);
       marks.appendChild(group);
-      var dot = orgMark(marks, tx, top + 7, 4.5, node.state, node, node.label + ": " + (STATE_WORDS[node.state] || node.state));
-      spoken.push(node.label + ": " + (STATE_WORDS[node.state] || node.state) + (said ? ". " + said : ""));
+      var dot = orgMark(marks, tx, top + 7, 4.5, node.state, node, orgTip(node));
+      spoken.push(node.label + ": " + orgWord(node) + (said ? ". " + said : ""));
       spans.push([top, bottom]);
       y = bottom;
     });
@@ -832,9 +862,11 @@ var __name = function (f) { return f; };
         var said = orgLines(head, orgWrap(only.doing || only.label, 14, textW, 3), nameX, ty + 26, 19, "t-do", anchor);
         last = orgLines(head, [orgStatus(only)], nameX, said + 20, 17, "t-st " + only.state, anchor);
         head.setAttribute("opacity", orgFade(only));
+        orgLink(head, only);
+        head.insertBefore(svg("title", {}, orgTip(only)), head.firstChild);
         spoken.push(team.name + ": " + only.doing + ", " + orgStatus(only));
       } else {
-        var live = runs.filter(function (r) { return ORG_LIVE.indexOf(r.state) !== -1; }).length;
+        var live = runs.filter(function (r) { return ORG_LIVE.indexOf(r.state) !== -1 && !r.delivered; }).length;
         var line = live ? live + (live === 1 ? " thing on the go" : " things on the go") : "finished " + runs.length;
         last = orgLines(head, [line], nameX, ty + 24, 17, "t-sub", anchor);
         spoken.push(team.name + ": " + line);
@@ -853,12 +885,14 @@ var __name = function (f) { return f; };
         runs.slice(0, ORG_SHOWN).forEach(function (run, index) {
           var g = svg("g", { class: "row", "data-id": run.id });
           g.setAttribute("opacity", orgFade(run));
+          orgLink(g, run);
+          g.appendChild(svg("title", {}, orgTip(run)));
           var end = orgLines(g, orgWrap(run.label, 14, tw, 2), tX, ry + 4, 18, "t-title", anchor);
           end = orgLines(g, [orgStatus(run)], tX, end + 18, 17, "t-st " + run.state, anchor);
           orgHit(g, side > 0 ? tX - 4 : tX - tw - 4, ry - 12, tw + 8, end + 8 - (ry - 12));
           marks.appendChild(g);
           lines.appendChild(svg("line", { class: "hair", x1: stem, y1: ry, x2: runX - side * 4, y2: ry }));
-          orgMark(marks, runX, ry, 4.5, run.state, run, run.label + ": " + (STATE_WORDS[run.state] || run.state));
+          orgMark(marks, runX, ry, 4.5, run.state, run, orgTip(run));
           if (run.state === "delegated") orgTravel(marks, wide ? [[tx, teamsTop - 10], [tx, ty], [stem, ty], [stem, ry], [runX, ry]] : [[tx, teamsTop - 10], [tx, ry], [runX, ry]], 0.6 + index * 0.5);
           spoken.push(team.name + ", " + run.label + ": " + orgStatus(run));
           lastRunY = ry;

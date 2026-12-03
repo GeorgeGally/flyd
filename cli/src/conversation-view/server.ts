@@ -92,6 +92,7 @@ import { NoticeBoard, noticeLine, noticeOf, type NoticeInput } from "./notices.j
 import { decisionNoteId, CardNotes } from "./card-notes.js";
 import { findInspirations, inspirationTerms, type Inspiration } from "./inspirations.js";
 import { organisationGraph } from "./organisation.js";
+import { listJobs } from "../runtime/background-jobs.js";
 
 // Loopback-only view. Explicit composer typing may request a bounded model
 // completion; predictions cannot invoke the source's send or dispatch work.
@@ -113,6 +114,8 @@ const RAIL_FILE_TYPES: Record<string, string> = {
   ".json": "application/json",
   ".svg": "image/svg+xml",
   ".pdf": "application/pdf",
+  ".md": "text/plain; charset=utf-8",
+  ".txt": "text/plain; charset=utf-8",
   ".woff": "font/woff",
   ".woff2": "font/woff2",
   ".ttf": "font/ttf",
@@ -1710,6 +1713,9 @@ export class ConversationViewServer {
     };
   }
 
+  /** The result files the organisation picture names right now: the only places outside firstmate's tree the window will open. */
+  private resultFiles = new Set<string>();
+
   /** The same-origin src of a file in firstmate's data tree; its relative assets resolve under the same prefix. */
   private railFileSrc(path: string): string {
     return `/rail-file/${this.token}${path.split("/").map((part) => encodeURIComponent(part)).join("/")}`;
@@ -1733,6 +1739,11 @@ export class ConversationViewServer {
       // Firstmate's data tree, or a lab Design Mate built.
       const roots = await Promise.all([join(firstmateHome(), "data"), labsDir()].map((dir) => realpath(dir).catch(() => "")));
       root = roots.find((dir) => dir && real.startsWith(dir + sep)) ?? roots[0]!;
+      // A job's delivered result, exactly that file (no folder around it), as the organisation picture links it.
+      if (!root || !real.startsWith(root + sep)) {
+        const named = await Promise.all([...this.resultFiles].map((path) => realpath(path).catch(() => "")));
+        if (named.includes(real)) root = dirname(real);
+      }
     } catch {
       sendJson(res, 404, { error: "not found" });
       return;
@@ -2982,7 +2993,8 @@ export class ConversationViewServer {
         return;
       }
       organisationAt = now;
-      const organisation = organisationGraph(listObjectives(), listDomainRuns());
+      const organisation = organisationGraph(listObjectives(), listDomainRuns(), Date.now(), listJobs());
+      this.resultFiles = new Set(organisation.nodes.flatMap((node) => node.resultPath ? [node.resultPath] : []));
       const signature = JSON.stringify(organisation);
       if (signature === organisationSignature) return;
       organisationSignature = signature;

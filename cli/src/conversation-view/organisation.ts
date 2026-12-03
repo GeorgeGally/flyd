@@ -1,4 +1,6 @@
 import { createHash } from "node:crypto";
+import { statSync } from "node:fs";
+import { extname } from "node:path";
 import type { DomainRun, DomainId } from "../command/types.js";
 import type { Objective, PlannedRun } from "../command/cos/types.js";
 
@@ -20,6 +22,12 @@ export interface OrgNode {
   project?: string;
   updatedAt?: string;
   evidenceUrl?: string;
+  /** A finished result on this Mac (a prototype page, a report) that the window can open itself. */
+  resultPath?: string;
+  /** On a run that sits in review: its result is already in hand and only the final check is outstanding. */
+  delivered?: boolean;
+  /** On a run: one plain line of what it is, for when the short title is not enough. */
+  gist?: string;
   blocker?: string;
   /** On a blocked goal: the question it waits on George for, and where his answer goes. */
   decision?: { question: string; options: string[]; reportId: string };
@@ -29,6 +37,15 @@ export interface OrgNode {
   about?: string;
 }
 export interface Organisation { nodes: OrgNode[] }
+
+/** What the graph needs of a background job to see that its result was delivered. */
+export interface OrgJob {
+  id: string;
+  status: string;
+  result?: string;
+  checks?: ReadonlyArray<{ note?: string }>;
+  unresolved?: readonly string[];
+}
 
 const TEAMS = ["coding", "creative", "knowledge", "life"] as const satisfies readonly DomainId[];
 const NAMES: Record<DomainId, string> = { coding: "FirstMate", creative: "Design Mate", knowledge: "Librarian", life: "Life" };
@@ -174,7 +191,46 @@ function resultUrl(run: DomainRun | undefined): string | undefined {
   return undefined;
 }
 
-function detailFor(state: OrgState): string | undefined {
+const RESULT_TYPES = new Set([".html", ".htm", ".pdf", ".md", ".txt", ".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg"]);
+/** Only a plain file Flyd's window can show: an absolute path with a page, document or picture extension, in no hidden folder. */
+function usableFile(path: string, exists: (path: string) => boolean): boolean {
+  if (!path.startsWith("/") || path.includes("\0") || path.split("/").some((part) => part.startsWith("."))) return false;
+  return RESULT_TYPES.has(extname(path).toLowerCase()) && exists(path);
+}
+
+function fileUrlPath(raw: string): string {
+  try {
+    const url = new URL(raw);
+    return url.protocol === "file:" && !url.host ? decodeURIComponent(url.pathname) : "";
+  } catch { return ""; }
+}
+
+/** The first result file a piece of work names: a file:// link or an absolute path in its result, artifacts or check notes. */
+function resultFile(domain: DomainRun | undefined, job: OrgJob | undefined, exists: (path: string) => boolean): string | undefined {
+  const candidates: string[] = [];
+  for (const entry of [...(domain?.result?.artifacts ?? []), ...(domain?.result?.evidence ?? [])]) candidates.push(fileUrlPath(entry) || entry);
+  const text = [job?.result, ...(job?.checks ?? []).map((check) => check.note), ...(job?.unresolved ?? [])].filter(Boolean).join("\n");
+  for (const match of text.matchAll(/file:\/\/[^\s)\]"'<>]+/g)) candidates.push(fileUrlPath(match[0]));
+  for (const match of text.matchAll(/(?<![\w.:/])\/(?:Users|home|Volumes|private|tmp)\/[^\s)\]"'<>`]+/g)) candidates.push(match[0].replace(/[.,;:]+$/, ""));
+  return candidates.find((path) => path && usableFile(path, exists));
+}
+
+function isFile(path: string): boolean {
+  try { return statSync(path).isFile(); } catch { return false; }
+}
+
+/** The first sentence of a brief as one plain line: enough to tell which feature a short title is about. */
+function gistOf(raw: string): string {
+  const text = String(raw ?? "").replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\bGeorge[’']s\b/g, "your").replace(/\bGeorge\b/g, "you")
+    .replace(/[<>\\\[\]{}|#&]/g, "").replace(/\s+/g, " ").trim();
+  const sentence = (text.split(/(?<=[.!?])\s+/)[0] ?? text).replace(/[.\s]+$/, "");
+  if (sentence.length <= 150) return sentence;
+  const cut = sentence.slice(0, 150).replace(/\s+\S*$/, "").replace(/[\s.,;:]+$/, "");
+  return cut + "…";
+}
+
+function detailFor(state: OrgState, delivered = false): string | undefined {
+  if (state === "review" && delivered) return "Finished. The final check has not confirmed it yet.";
   if (state === "blocked") return "Waiting for an answer.";
   if (state === "stale") return "There has been no recent update.";
   if (state === "unknown") return "The current state is unconfirmed.";
@@ -202,7 +258,10 @@ export function organisationGraph(
   objectives: readonly Objective[],
   domainRuns: readonly DomainRun[] = [],
   now = Date.now(),
+  jobs: readonly OrgJob[] = [],
+  exists: (path: string) => boolean = isFile,
 ): Organisation {
+  const jobsById = new Map(jobs.map((job) => [job.id, job]));
   const runsById = new Map(domainRuns.map((run) => [run.id, run]));
   const branches: Array<{ objective: OrgNode; teams: Array<{ team: OrgNode; runs: OrgNode[] }> }> = [];
   const recent = [...objectives]
@@ -219,8 +278,15 @@ export function organisationGraph(
     for (const run of objective.plan ?? []) {
       if (count >= MAX_RUNS || !TEAMS.includes(run.team) || looksLikeTest(run.outcome)) continue;
       const domain = run.ref ? runsById.get(run.ref) : undefined;
-      const state = stateOf(run, objective, domain, now);
+      const job = run.ref?.startsWith("job:") ? jobsById.get(run.ref.slice(4)) : undefined;
+      const file = resultFile(domain, job, exists);
+      const rawState = stateOf(run, objective, domain, now);
       const updatedAt = domain?.updatedAt ?? objective.progressAt ?? objective.updatedAt;
+      // A result already delivered is finished work, not a live job and not a failure: it only awaits its final check.
+      const shortWithResult = rawState === "failed" && job?.status === "short" && Boolean(file);
+      const state: OrgState = shortWithResult ? "review" : rawState;
+      const quiet = now - Date.parse(updatedAt ?? "") > 10 * 60_000;
+      const delivered = state === "review" && (shortWithResult || run.state === "completed" || Boolean(file)) && (Boolean(objective.parked) || quiet || shortWithResult);
       if (!showsNow(state, updatedAt, now)) continue;
       const artifact = resultUrl(domain);
       const runProject = safeLabel(run.project?.name ?? project);
@@ -229,6 +295,7 @@ export function organisationGraph(
         label: plainTitle(run.outcome),
         doing: plainDoing(run.outcome),
         about: safeAbout(run.outcome),
+        gist: gistOf(run.outcome),
         state,
         parent: `team_${objectiveToken}_${run.team}`,
         team: run.team,
@@ -236,7 +303,9 @@ export function organisationGraph(
         ...(runProject ? { project: runProject } : {}),
         ...(updatedAt ? { updatedAt } : {}),
         ...(artifact ? { evidenceUrl: artifact } : {}),
-        ...(detailFor(state) ? { blocker: detailFor(state) } : {}),
+        ...(file ? { resultPath: file } : {}),
+        ...(delivered ? { delivered: true } : {}),
+        ...(detailFor(state, delivered) ? { blocker: detailFor(state, delivered) } : {}),
       };
       teams.set(run.team, [...(teams.get(run.team) ?? []), item]);
       count += 1;
@@ -298,7 +367,7 @@ export function organisationGraph(
       })),
     });
   }
-  const direct = directBranch(objectives, domainRuns, MAX_RUNS - count, now);
+  const direct = directBranch(objectives, domainRuns, MAX_RUNS - count, now, exists);
   if (direct) branches.push(direct);
   if (!branches.length) return { nodes: [] };
   const rootState = aggregate(branches.map((branch) => branch.objective.state));
@@ -338,6 +407,7 @@ function directBranch(
   domainRuns: readonly DomainRun[],
   room: number,
   now: number,
+  exists: (path: string) => boolean,
 ): { objective: OrgNode; teams: Array<{ team: OrgNode; runs: OrgNode[] }> } | null {
   const claimed = new Set<string>();
   for (const objective of objectives) for (const run of objective.plan ?? []) if (run.ref) claimed.add(run.ref);
@@ -353,16 +423,19 @@ function directBranch(
   for (const { run, state } of found) {
     const domain = run.request.domain;
     const artifact = resultUrl(run);
+    const file = resultFile(run, undefined, exists);
     teams.set(domain, [...(teams.get(domain) ?? []), {
       id: runId("direct-work", run.id),
       label: plainTitle(run.request.intendedOutcome),
       doing: plainDoing(run.request.intendedOutcome),
       about: safeAbout(run.request.intendedOutcome),
+      gist: gistOf(run.request.intendedOutcome),
       state,
       parent: `team_${token("direct-work")}_${domain}`,
       team: domain,
       updatedAt: run.updatedAt,
       ...(artifact ? { evidenceUrl: artifact } : {}),
+      ...(file ? { resultPath: file } : {}),
       ...(detailFor(state) ? { blocker: detailFor(state) } : {}),
     }]);
   }
