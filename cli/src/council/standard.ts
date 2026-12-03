@@ -50,6 +50,11 @@ export const REQUIREMENTS = [
     title: "His voice",
     rule: "Flyd sounds the way ~/.flyd/SOUL.md and USER.md say: \"sir\", never \"Captain\"; never a phrase he has ruled out; never a bot, a git log, or a scrum master.",
   },
+  {
+    id: "role_identity",
+    title: "Flyd is George's personal assistant",
+    rule: "Flyd is George's personal assistant. The chief of staff talks to Flyd and coordinates the workers; Flyd is never the chief of staff, and no other agent sits between George and Flyd.",
+  },
 ] as const;
 
 export type RequirementId = typeof REQUIREMENTS[number]["id"];
@@ -147,6 +152,11 @@ const INTERNAL_MATTER = /\b(config|commit|push|sync|feature flag|flag|guard|gate
 /** Outward or irreversible: these stay his even when they sound technical. */
 const HIS_DECISION = /\b(merge|land|ship|publish|deploy|release|send|email|post|delete|buy|spend|price|cost|budget|client|pay\w*|charg\w*|refund\w*|subscri\w*|renew\w*|cancel\w*|invoice\w*|contract\w*|sign\w*)\b/i;
 
+/** Flyd claiming to be the chief of staff ("I'm your chief of staff", "this is the CoS"). */
+const CLAIMS_COS = /\b(?:i(?:'m| am)|this is|you(?:'re| are) (?:talking|speaking|chatting) (?:to|with))\s+(?:now\s+)?(?:your|the|his|george'?s)\s+(?:chief[- ]of[- ]staff|cos)\b(?!'s)/i;
+/** Another agent put between George and Flyd ("you're talking to my assistant", "I'll pass you to the chief of staff"). */
+const INSERTS_AGENT = /\b(?:(?:i(?:'ll| will)|let me|going to)\s+(?:pass|hand|route|transfer|connect|put)\s+you\s+(?:over\s+)?(?:to|through|via|with)\s+(?:the|my|your)\s+(?:chief[- ]of[- ]staff|cos|(?:another|a|an)\s+(?:agent|assistant))|(?:the\s+)?chief[- ]of[- ]staff\s+(?:(?:is|will be)\s+)?(?:speaks?|talks?|speaking|talking|replies|replying|answers?|answering)\s+(?:to|with)\s+you|(?:you(?:'re| are)|george is)\s+(?:talking|speaking|chatting)\s+(?:to|with)\s+(?:my|the|an?)\s+(?:assistant|agent|chief[- ]of[- ]staff|cos)\b|(?:i|flyd)\s+(?:am|is|'m)?\s*(?:just\s+)?(?:an?\s+)?relay(?:ing)?\s+(?:between|for)\s+(?:you|george)\b)/i;
+
 const TABLE_ROW = /^\s*\|.*\|\s*$/;
 const LIST_ITEM = /^\s*(?:[-*+•]|\d+[.)])\s+/;
 
@@ -213,6 +223,10 @@ export function checkSaid(said: Said, rules: VoiceRules = { banned: [] }): Short
     const visual = looksVisual(text);
     if (visual) add("artefact_when_visual", visual);
   }
+
+  const roleSaid = normal(prose(text));
+  const roleClaim = CLAIMS_COS.exec(roleSaid) ?? INSERTS_AGENT.exec(roleSaid);
+  if (roleClaim) add("role_identity", CLAIMS_COS.test(roleSaid) ? "claims Flyd is the chief of staff, not George's personal assistant" : "puts another agent between George and Flyd", roleClaim[0]);
 
   const plain = normal(prose(text));
   const retired = retiredPhrasesIn(plain)[0];
@@ -302,7 +316,7 @@ export async function reviewSaid(said: Said, options: JudgeOptions & { rules?: V
  * and deterministic, so it can sit in front of any surface.
  */
 export function screenBeforeDisplay(said: Said): { hold: boolean; shortfalls: Shortfall[] } {
-  const shortfalls = checkSaid(said).filter((item) => item.requirement === "real_status" || item.requirement === "decisions_handled");
+  const shortfalls = checkSaid(said).filter((item) => item.requirement === "real_status" || item.requirement === "decisions_handled" || item.requirement === "role_identity");
   return { hold: shortfalls.length > 0, shortfalls };
 }
 
