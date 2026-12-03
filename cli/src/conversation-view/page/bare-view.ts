@@ -2,7 +2,7 @@ export const BARE_HTML = `<details class="bare-org" id="bare-organisation">
   <summary>Teams</summary>
   <div class="bare-org-body">
     <h2>Organisation</h2>
-    <div class="bare-diagram" id="bare-diagram" role="img" aria-label="Flyd, Chief of Staff and the working teams"></div>
+    <div class="bare-diagram" id="bare-diagram" role="group" aria-label="Organisation diagram" aria-describedby="bare-work-list"></div>
     <section class="bare-work" aria-label="Work">
       <h3>Work</h3>
       <div class="bare-work-list" id="bare-work-list"></div>
@@ -52,11 +52,12 @@ export const BARE_STYLE = `
   position: fixed; top: var(--head-h); right: 0; bottom: 0; z-index: 6; width: var(--bare-org-w);
   padding: 30px 28px 24px; border-left: 1px solid var(--faint); background: var(--bg); overflow: hidden;
 }
+.bare-org[hidden] { display: none !important; }
 .bare-org > summary { display: none; }
-.bare-org-body { display: flex; flex-direction: column; min-width: 0; min-height: 0; height: 100%; gap: 20px; }
+.bare-org-body { display: flex; flex-direction: column; min-width: 0; min-height: 0; height: 100%; gap: 20px; overflow-y: auto; scrollbar-width: thin; }
 .bare-org h2 { flex: none; margin: 0; color: var(--strong); font: 500 21px/1.2 var(--sans); }
 .bare-diagram {
-  flex: 0 0 min(34vh, 300px); min-width: 0; min-height: 150px; overflow: hidden;
+  flex: 0 0 auto; min-width: 0; min-height: 180px; overflow: visible;
   --pele-bg: var(--bg); --pele-fg: var(--fg); --pele-muted: var(--muted); --pele-line: var(--faint);
   --pele-surface: var(--tint); --pele-surface-alt: var(--bg); --pele-border: var(--faint);
   --pele-accent: var(--accent); --pele-critical: #bd4d47; --pele-radius: 12px; --pele-font: var(--sans);
@@ -70,9 +71,9 @@ export const BARE_STYLE = `
 .bare-diagram [data-id^="run_"] { cursor: default; }
 .bare-diagram [aria-label] { color: var(--fg); }
 .bare-diagram :is(button, [role="button"]):focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
-.bare-work { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; gap: 12px; }
+.bare-work { display: flex; flex: 0 0 auto; flex-direction: column; min-height: 180px; gap: 12px; }
 .bare-work h3 { flex: none; margin: 0; color: var(--muted); font: 500 14px/1.3 var(--sans); }
-.bare-work-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+.bare-work-list { flex: 0 0 auto; max-height: 18vh; min-height: 0; overflow-y: auto; }
 .bare-work-item {
   display: flex; align-items: baseline; justify-content: space-between; gap: 14px; width: 100%; min-height: 46px;
   padding: 12px 2px; border: 0; border-bottom: 1px solid var(--faint); background: transparent;
@@ -108,7 +109,8 @@ export const BARE_STYLE = `
     border: 1px solid var(--faint); border-radius: 14px; background: var(--bg); overflow-y: auto;
   }
   .bare-org:not([open]) .bare-org-body { display: none; }
-  .bare-diagram { flex-basis: 210px; }
+  .bare-diagram { min-height: 210px; }
+  .bare-work-list { max-height: 22vh; }
 }
 @media (prefers-reduced-motion: reduce) {
   :root[data-bare] main { transition: none; }
@@ -127,6 +129,7 @@ export const BARE_SCRIPT = `
   var bareMermaid = "";
   var bareNodeSignature = "";
   var bareSelected = "";
+  bareDetails.hidden = true;
   bareDetails.open = !bareMedia.matches;
   bareMedia.addEventListener("change", function () { bareDetails.open = !bareMedia.matches; });
   document.getElementById("bare-theme").addEventListener("click", function () { document.getElementById("theme").click(); });
@@ -181,9 +184,23 @@ export const BARE_SCRIPT = `
     });
   }
   function bareDraw(data) {
-    if (!data || !Array.isArray(data.nodes) || typeof data.mermaid !== "string") return;
+    if (!data || !Array.isArray(data.nodes) || !Array.isArray(data.workItems) || typeof data.mermaid !== "string") return;
     bareLatest = data;
-    var items = data.nodes.filter(function (node) { return node.id.indexOf("run_") === 0 || node.id.indexOf("objective_") === 0; });
+    if (!data.nodes.length || !data.mermaid) {
+      bareDetails.hidden = true;
+      bareWorkList.replaceChildren();
+      bareInspector.replaceChildren();
+      bareNodeSignature = "";
+      bareSelected = "";
+      if (bareMounted) {
+        bareMounted.destroy();
+        bareMounted = null;
+        bareDiagram.replaceChildren();
+      }
+      return;
+    }
+    bareDetails.hidden = false;
+    var items = data.workItems;
     var signature = JSON.stringify(items);
     if (signature !== bareNodeSignature) {
       bareNodeSignature = signature;

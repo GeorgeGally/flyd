@@ -779,7 +779,10 @@ describe("ConversationViewServer", () => {
       const data = response.body.split("event: organisation\ndata: ")[1]?.split("\n")[0];
       expect(response.status).toBe(200);
       expect(data).toBeTruthy();
-      expect(JSON.parse(data!)).toMatchObject({ nodes: expect.arrayContaining([expect.objectContaining({ label: "Build the feature", state: "working" })]) });
+      expect(JSON.parse(data!)).toMatchObject({
+        nodes: expect.arrayContaining([expect.objectContaining({ label: "Build the feature", state: "working" })]),
+        workItems: expect.arrayContaining([expect.objectContaining({ label: "Build the feature", state: "working" })]),
+      });
       expect(response.body).not.toContain("private user request");
       expect(response.body).not.toContain("private staff note");
       expect(response.body).not.toContain("private raw brief");
