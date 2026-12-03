@@ -11,6 +11,14 @@ var __name = function (f) { return f; };
   var stream = document.getElementById("stream");
   var working = document.getElementById("working");
   var problem = document.getElementById("problem");
+  var clearBtn = document.getElementById("clear");
+  // Empties the general chat's window; the conversation stays archived and recoverable.
+  clearBtn.addEventListener("click", function () {
+    if (!current) return;
+    tokenFetch("/api/clear", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ session: current }) }, true)
+      .then(function (response) { if (!response.ok) throw new Error("not cleared"); })
+      .catch(function (error) { problem.textContent = "Not cleared: " + (error.message || "try again"); });
+  });
   var composer = document.getElementById("composer");
   var input = document.getElementById("input");
   var sendBtn = document.getElementById("send");
@@ -312,6 +320,7 @@ var __name = function (f) { return f; };
       var id = session.id || "";
       scope = id.indexOf("project:") === 0 && id !== "project:all" && id !== "project:other" ? String(session.title || "") : "";
       composer.hidden = !SEND_TOKEN;
+      clearBtn.hidden = id.indexOf("project:") === 0 || !id;
     });
     source.addEventListener("update", function (event) { problem.textContent = ""; apply(JSON.parse(event.data)); });
     source.addEventListener("organisation", function (event) { orgRender(JSON.parse(event.data)); });
