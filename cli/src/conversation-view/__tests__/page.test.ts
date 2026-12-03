@@ -359,8 +359,10 @@ describe("the organisation", () => {
     const stream = open("latest", []);
     stream.emit("organisation", { nodes, mermaid: "flowchart LR\n  flyd[\"Flyd\"]" });
     expect(texts("#org-list li")).toEqual([
+      "George, at the top",
       "Flyd: 1 thing needs you · 2 in hand",
       "Onboarding email: needs you. Send it to everyone?",
+      "Chief of Staff: hands the work to the teams",
       "FirstMate: 2 things on the go",
       "FirstMate, Write the copy: working",
       "FirstMate, Wire up the email: waiting to start",
@@ -416,6 +418,9 @@ describe("the organisation", () => {
     expect(said).toContain("Send it to everyone?");
     expect(said.filter((t) => t === "Onboarding email")).toHaveLength(1);
     expect(said).toContain("Needs you");
+    expect(said).toContain("George");
+    expect(said).toContain("Chief of Staff");
+    expect(said.join(" ")).not.toMatch(/orchestrator|\bboard\b/i);
     expect(said).toContain("FirstMate");
     expect(said).toContain("2 things on the go");
     expect(said).toContain("working · 12 min ago");
