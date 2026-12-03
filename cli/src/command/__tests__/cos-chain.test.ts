@@ -483,9 +483,9 @@ describe("a chat question whose result is held back reaches the asking turn whol
     const h = harness(JSON.stringify({ team: "knowledge", outcome: "Find why the second run was created", done_when: ["the cause"] }), { acceptance: [short, short, short] });
     const answerDir = join(home, "answers");
     const { id } = ask();
-    await cosTick({ ...h.deps, answerDir });
+    await cosTick({ ...h.deps, answerDir, recoveryJudge: async () => ({ action: "hold" as const, reason: "Shortfall stands" }) });
     h.finishRun(`${id}-r1`, "completed", "The first run ended without a dependency inventory, so a second was queued.");
-    for (let i = 0; i < 4; i += 1) await cosTick({ ...h.deps, answerDir });
+    for (let i = 0; i < 4; i += 1) await cosTick({ ...h.deps, answerDir, recoveryJudge: async () => ({ action: "hold" as const, reason: "Shortfall stands" }) });
     const answers = readDeferredAnswers(answerDir);
     expect(answers).toHaveLength(1);
     expect(answers[0]).toMatchObject({ sessionId: "window:abc", turnId: "ask:2" });
