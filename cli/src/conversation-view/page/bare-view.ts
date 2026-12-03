@@ -1,7 +1,7 @@
 export const BARE_HTML = `<details class="bare-org" id="bare-organisation">
   <summary>Teams</summary>
   <div class="bare-org-body">
-    <h2>Organisation</h2>
+    <div class="bare-org-head"><h2>Organisation</h2><button type="button" class="bare-hide" id="bare-hide">Hide</button></div>
     <div class="bare-diagram" id="bare-diagram" role="group" aria-label="Organisation diagram" aria-describedby="bare-work-list"></div>
     <section class="bare-work" aria-label="Work">
       <h3>Work</h3>
@@ -55,6 +55,11 @@ export const BARE_STYLE = `
 .bare-org[hidden] { display: none !important; }
 .bare-org > summary { display: none; }
 .bare-org-body { display: flex; flex-direction: column; min-width: 0; min-height: 0; height: 100%; gap: 20px; overflow-y: auto; scrollbar-width: thin; }
+.bare-org-head { display: flex; flex: none; align-items: baseline; justify-content: space-between; gap: 16px; }
+.bare-hide { min-height: 44px; padding: 0 2px; border: 0; background: transparent; color: var(--muted); font: 400 13px/1 var(--sans); cursor: pointer; }
+.bare-hide:hover { color: var(--fg); }
+.bare-hide:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.bare-reopen[hidden] { display: none; }
 .bare-org h2 { flex: none; margin: 0; color: var(--strong); font: 500 21px/1.2 var(--sans); }
 .bare-diagram {
   flex: 0 0 auto; min-width: 0; min-height: 180px; overflow: visible;
@@ -129,9 +134,25 @@ export const BARE_SCRIPT = `
   var bareMermaid = "";
   var bareNodeSignature = "";
   var bareSelected = "";
+  var bareReopen = document.getElementById("bare-reopen");
+  var bareDismissKey = "flyd-bare-dismissed";
+  function bareDismissed() { try { return JSON.parse(localStorage.getItem(bareDismissKey) || "null"); } catch (_) { return null; } }
+  function bareDismissedFor(m) {
+    var saved = bareDismissed();
+    return Boolean(saved && m && saved.semanticId === m.semanticId && saved.version === m.version && m.attention !== "requires_decision");
+  }
   bareDetails.hidden = true;
   bareDetails.open = !bareMedia.matches;
   bareMedia.addEventListener("change", function () { bareDetails.open = !bareMedia.matches; });
+  document.getElementById("bare-hide").addEventListener("click", function () {
+    var m = bareLatest && bareLatest.manifestation;
+    if (m) { try { localStorage.setItem(bareDismissKey, JSON.stringify({ semanticId: m.semanticId, version: m.version })); } catch (_) {} }
+    bareDraw(bareLatest);
+  });
+  if (bareReopen) bareReopen.addEventListener("click", function () {
+    try { localStorage.removeItem(bareDismissKey); } catch (_) {}
+    bareDraw(bareLatest);
+  });
   document.getElementById("bare-theme").addEventListener("click", function () { document.getElementById("theme").click(); });
 
   function bareState(state) {
@@ -199,6 +220,7 @@ export const BARE_SCRIPT = `
     bareLatest = data;
     if (!data.nodes.length || !data.mermaid) {
       bareDetails.hidden = true;
+      if (bareReopen) bareReopen.hidden = true;
       bareWorkList.replaceChildren();
       bareInspector.replaceChildren();
       bareNodeSignature = "";
@@ -210,7 +232,11 @@ export const BARE_SCRIPT = `
       }
       return;
     }
-    bareDetails.hidden = false;
+    var manifestation = data.manifestation;
+    var hidden = Boolean(manifestation && (manifestation.renderer === "none" || bareDismissedFor(manifestation)));
+    if (bareReopen) bareReopen.hidden = !(manifestation && manifestation.renderer !== "none" && hidden);
+    bareDetails.hidden = hidden;
+    if (hidden) return;
     var items = data.workItems;
     var signature = JSON.stringify(items);
     if (signature !== bareNodeSignature) {

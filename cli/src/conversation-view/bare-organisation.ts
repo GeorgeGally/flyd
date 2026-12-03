@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { DomainRun, DomainId } from "../command/types.js";
 import type { Objective, PlannedRun } from "../command/cos/types.js";
+import { selectManifestation, type LivingManifestation } from "./manifestation.js";
 import { criticalPath, proofOf, type Proof } from "../command/cos/plan.js";
 
 export type BareState = "queued" | "working" | "review" | "blocked" | "stale" | "done" | "failed" | "unknown" | "cancelled";
@@ -21,7 +22,7 @@ export interface BareNode {
   /** Other runs of the same objective this one waits for (node ids). */
   after?: string[];
 }
-export interface BareOrganisation { nodes: BareNode[]; mermaid: string; workItems: BareNode[]; }
+export interface BareOrganisation { nodes: BareNode[]; mermaid: string; workItems: BareNode[]; manifestation: LivingManifestation; }
 
 const TEAMS = ["coding", "creative", "knowledge", "life"] as const satisfies readonly DomainId[];
 const NAMES: Record<DomainId, string> = { coding: "FirstMate", creative: "Design Mate", knowledge: "Librarian", life: "Life" };
@@ -189,7 +190,7 @@ export function bareOrganisation(
       })),
     });
   }
-  if (!branches.length) return { nodes: [], mermaid: "", workItems: [] };
+  if (!branches.length) return { nodes: [], mermaid: "", workItems: [], manifestation: selectManifestation({ nodes: [], workItems: [] }) };
   const cosState = aggregate(branches.map((branch) => branch.objective.state));
   const nodes: BareNode[] = [
     { id: "flyd", label: "Flyd", state: cosState, parent: "" },
@@ -212,5 +213,5 @@ export function bareOrganisation(
   const runObjectives = new Set(nodes.filter((node) => node.id.startsWith("run_")).map((node) => node.objectiveId));
   const workItems = nodes.filter((node) => node.id.startsWith("run_")
     || (node.id.startsWith("objective_") && (!runObjectives.has(node.objectiveId) || node.state === "blocked")));
-  return { nodes, mermaid: lines.join("\n"), workItems };
+  return { nodes, mermaid: lines.join("\n"), workItems, manifestation: selectManifestation({ nodes, workItems }) };
 }

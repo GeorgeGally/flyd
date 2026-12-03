@@ -29,8 +29,8 @@ Legend: **shipped** · **partial** · **missing** · **unverified**.
 | Creation variants | partial | `visual-manifestation` gallery | `visual-manifestation.test.ts` |
 | Trajectory | missing | — | — |
 | Outcome with minimum proof | partial → improved by R2 proof ladder | `bare-organisation.ts` `proof` | `bare-organisation.test.ts` |
-| Silence / attention budget / dismiss | missing for the surface | analogues: `runtime/attention.ts`, `runtime/initiative/cycle.ts` one-card cap | `attention.test.ts`, `initiative-cycle.test.ts` |
-| `LivingManifestation` contract | missing (reconcile, don't duplicate) | nearest: `SemanticObject`, `CommunicationPlan.revision`, `BareNode` | — |
+| Silence / attention budget / dismiss | **shipped in R3 slice** for the organisation surface: `conversation-view/manifestation.ts` `selectManifestation()` (idle → `none`; routine → ambient; blocked → `requires_decision`), Hide / Show teams in Bare, re-opens on a new version or a decision. Tested by `manifestation.test.ts`. Surface budget beyond this (cooldowns) still open. | analogues: `runtime/attention.ts`, `runtime/initiative/cycle.ts` one-card cap | `attention.test.ts`, `initiative-cycle.test.ts` |
+| `LivingManifestation` contract | **shipped (reconciled)**: `manifestation.ts` `LivingManifestation`, derived from `BareOrganisation` and `CommunicationPlan` (`communicationManifestation()` maps cause → evidence, options → comparison, else none). Answers are still rendered inline in chat; routing them into the secondary area is not built. | nearest: `SemanticObject`, `CommunicationPlan.revision`, `BareNode` | — |
 | Stable identity / no jitter | partial | `semantic.ts` identity; Bare draws only on signature change | `semantic.test.ts`, `view-server.test.ts`; no DOM test for focus persistence (unverified) |
 | Zero model calls per event | shipped for Bare | `bareOrganisation` is pure | `bare-organisation.test.ts` determinism |
 
@@ -50,7 +50,7 @@ Legend: **shipped** · **partial** · **missing** · **unverified**.
 ## Slices and order
 
 - **R2 (this PR):** critical path + dependency edges + proof ladder in Bare. Pure, zero model calls.
-- **R3:** one pure `selectManifestation` decision (open only when it helps, quiet for ambient events, dismissible) over `bareOrganisation` + existing `semantic.ts`/`communication.ts`; evidence/comparison into the secondary area only through validated `communicationHtml`.
+- **R3 (this PR, slice A):** one pure `selectManifestation` decision (open only when it helps, quiet for ambient events, dismissible) over `bareOrganisation` + existing `semantic.ts`/`communication.ts`; evidence/comparison into the secondary area only through validated `communicationHtml`.
 - **R4:** close the existing initiative outcome loop (per-origin threshold from explicit reviews, durable and reversible), plus the missing false-positive no-interruption test.
 
 Unverified throughout: installed-Mac behaviour, Bare DOM focus persistence, and any claim marked above as read-only.
