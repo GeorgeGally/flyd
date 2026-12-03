@@ -15,7 +15,7 @@ import { existsSync } from "node:fs";
 import { readFile, realpath } from "node:fs/promises";
 import type { AddressInfo } from "node:net";
 import { homedir } from "node:os";
-import { dirname, extname, join, sep } from "node:path";
+import { dirname, extname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { projectFirstmateWork, readWorkMedia, workCanvasEnabled, type WorkCanvasProjection } from "./work-canvas.js";
 import { FLYD_DIR } from "../lib/config.js";
@@ -89,12 +89,14 @@ import { expandScrawl, fileScrawl } from "./scrawl-capture.js";
 import { NoticeBoard, noticeLine, noticeOf, type NoticeInput } from "./notices.js";
 import { decisionNoteId, CardNotes } from "./card-notes.js";
 import { findInspirations, inspirationTerms, type Inspiration } from "./inspirations.js";
+import { bareOrganisation } from "./bare-organisation.js";
 
 // Loopback-only view. Explicit composer typing may request a bounded model
 // completion; predictions cannot invoke the source's send or dispatch work.
 
 export const VIEW_HOST = "127.0.0.1";
 export const DEFAULT_VIEW_PORT = 4818;
+const PELE_ESM_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../node_modules/pele/dist/esm");
 
 const SHOT_TYPES: Record<string, string> = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif" };
 /** What a fleet deliverable or review board page may load from firstmate's data tree. */
@@ -1035,6 +1037,23 @@ export class ConversationViewServer {
       return;
     }
     const url = new URL(req.url ?? "/", `http://${VIEW_HOST}:${this.port}`);
+    if (url.pathname.startsWith("/bare/pele/")) {
+      if (req.method !== "GET") { sendJson(res, 405, { error: "method not allowed" }); return; }
+      const asset = url.pathname.slice("/bare/pele/".length);
+      if (!/^(?:[a-zA-Z0-9._-]+\/)*[a-zA-Z0-9._-]+\.js$/.test(asset) || asset.split("/").includes("..")) { sendJson(res, 404, { error: "not found" }); return; }
+      const path = resolve(PELE_ESM_ROOT, asset);
+      if (!path.startsWith(`${PELE_ESM_ROOT}${sep}`)) { sendJson(res, 404, { error: "not found" }); return; }
+      const source = await readFile(path).catch(() => null);
+      if (!source) { sendJson(res, 404, { error: "not found" }); return; }
+      res.writeHead(200, {
+        "content-type": "text/javascript; charset=utf-8",
+        "cache-control": "public, max-age=31536000, immutable",
+        "x-content-type-options": "nosniff",
+        "referrer-policy": "no-referrer",
+      });
+      res.end(source);
+      return;
+    }
     if (url.pathname === "/work" || url.pathname === "/work/" || url.pathname.startsWith("/work/assets/") || url.pathname.startsWith("/api/work/")) {
       await this.workAction(req, res, url); return;
     }
@@ -1186,6 +1205,23 @@ export class ConversationViewServer {
     }
     if (req.method !== "GET") {
       sendJson(res, 405, { error: "method not allowed" });
+      return;
+    }
+    if (url.pathname === "/bare") {
+      res.writeHead(200, {
+        "content-type": "text/html; charset=utf-8",
+        "cache-control": "no-store",
+        "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; media-src 'self'; frame-src 'self' http://127.0.0.1:* http://localhost:*; object-src 'none'; base-uri 'none'",
+        "referrer-policy": "no-referrer",
+      });
+      const lasting = this.source.newSession ? await this.lastingSession() : undefined;
+      res.end(renderPage({
+        assistantLabel: this.source.assistantLabel,
+        workCanvas: workCanvasEnabled(),
+        bare: true,
+        ...(this.source.canSend ? { sendToken: this.token } : {}),
+        ...(this.source.newSession ? { newSession: lasting ?? `window:${randomBytes(16).toString("hex")}` } : {}),
+      }));
       return;
     }
     if (url.pathname.startsWith("/open-board/")) {
@@ -1392,7 +1428,7 @@ export class ConversationViewServer {
         sendJson(res, 403, { error: "missing or wrong token" });
         return;
       }
-      await this.stream(req, res, url.searchParams.get("session"), url.searchParams.get("from"));
+      await this.stream(req, res, url.searchParams.get("session"), url.searchParams.get("from"), url.searchParams.get("bare") === "1");
       return;
     }
     sendJson(res, 404, { error: "not found" });
@@ -2841,7 +2877,7 @@ export class ConversationViewServer {
     try { return existsSync(path); } catch { return false; }
   }
 
-  private async stream(req: IncomingMessage, res: ServerResponse, requested: string | null, from: string | null = null): Promise<void> {
+  private async stream(req: IncomingMessage, res: ServerResponse, requested: string | null, from: string | null = null, includeBare = false): Promise<void> {
     // A session he chose by hand stays; no choice (or "latest") follows whichever holds the lock now.
     const chosen = requested && requested !== "latest" ? requested : null;
     const sessions = await this.source.listSessions();
@@ -2900,6 +2936,30 @@ export class ConversationViewServer {
         todos: (jobs) => this.todoList(jobs),
       });
     if (from) differ.startAt(from);
+    let bareSignature = "";
+    let organisationAt = 0;
+    let organisationTimer: ReturnType<typeof setTimeout> | null = null;
+    const emitOrganisation = () => {
+      if (!includeBare || closed) return;
+      const now = Date.now();
+      const wait = 1000 - (now - organisationAt);
+      if (wait > 0) {
+        if (!organisationTimer) {
+          organisationTimer = setTimeout(() => {
+            organisationTimer = null;
+            emitOrganisation();
+          }, wait);
+          organisationTimer.unref?.();
+        }
+        return;
+      }
+      organisationAt = now;
+      const organisation = bareOrganisation(listObjectives(), listDomainRuns());
+      const signature = JSON.stringify(organisation);
+      if (signature === bareSignature) return;
+      bareSignature = signature;
+      sseEvent(res, "organisation", organisation);
+    };
     const emitUpdate = (snapshot: ConversationSnapshot) => {
       const update = differ.next(snapshot);
       sseEvent(res, "update", {
@@ -2908,6 +2968,7 @@ export class ConversationViewServer {
           ? { ...message, choice: { ...message.choice, session: session.id } }
           : message),
       });
+      emitOrganisation();
     };
     this.earlierOf.set(streamId, () => {
       differ.showEarlier();
@@ -2960,6 +3021,7 @@ export class ConversationViewServer {
         jevNotice = currentJevNotice;
         if (!closed && latest) emitUpdate(latest);
       }
+      emitOrganisation();
     }, HEARTBEAT_MS);
     heartbeat.unref?.();
     // On the live session (not one he chose): another session taking the lock ends this stream, and the page
@@ -2980,6 +3042,7 @@ export class ConversationViewServer {
     req.on("close", () => {
       closed = true;
       clearInterval(heartbeat);
+      if (organisationTimer) clearTimeout(organisationTimer);
       markWindowClosed(presence);
       if (moved) clearInterval(moved);
       stopFeed();

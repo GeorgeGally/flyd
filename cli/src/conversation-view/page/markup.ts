@@ -1,8 +1,9 @@
 import { escapeHtml } from "../markdown.js";
 import { LEFT_HTML, LEFT_PREFERENCE } from "../left-column.js";
 import { FRONT_HTML, railMarkup } from "./front-markup.js";
+import { BARE_HTML } from "./bare-view.js";
 
-export interface PageOptions { assistantLabel: string; sendToken?: string; newSession?: string; workCanvas?: boolean }
+export interface PageOptions { assistantLabel: string; sendToken?: string; newSession?: string; workCanvas?: boolean; bare?: boolean }
 
 /** The page's markup: header, preferences, columns, stream and message box. */
 export function pageMarkup(options: PageOptions, style: string, script: string): string {
@@ -10,7 +11,7 @@ export function pageMarkup(options: PageOptions, style: string, script: string):
   const token = (options.sendToken ? ` data-send-token="${escapeHtml(options.sendToken)}"` : "")
     + (options.newSession ? ` data-new-session="${escapeHtml(options.newSession)}"` : "");
   return `<!doctype html>
-<html lang="en" data-theme="light" data-layout="front">
+<html lang="en" data-theme="light" data-layout="front"${options.bare ? ' data-bare="true"' : ""}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -26,7 +27,10 @@ export function pageMarkup(options: PageOptions, style: string, script: string):
   <a class="article-back" id="article-back" hidden target="_blank" rel="noopener noreferrer"></a>
   <a class="site" id="site" hidden target="_blank" rel="noopener noreferrer"><span class="site-kind" id="site-kind"></span><span class="site-host" id="site-host"></span><span class="site-path" id="site-path"></span></a>
   <span class="when" id="when"></span>
+  ${options.bare ? '<button class="bare-theme" id="bare-theme" type="button" aria-label="Toggle light and dark theme">Theme</button>' : ""}
+  <a class="bare-link" href="${options.bare ? "/" : "/bare"}">${options.bare ? "Original view" : "Bare"}</a>
 </header>
+${options.bare ? BARE_HTML : ""}
 ${railMarkup(options.workCanvas === true)}
 <section class="tv" id="tv" hidden aria-label="Artefacts"><div class="tv-stage" id="tv-stage" aria-live="polite"></div></section>
 <div class="prefs" id="prefs" hidden role="dialog" aria-modal="true" aria-label="Preferences">

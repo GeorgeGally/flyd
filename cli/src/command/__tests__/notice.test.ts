@@ -255,6 +255,7 @@ describe("notifyRun", () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     if (oldDir === undefined) delete process.env.FLYD_COMMAND_DIR;
     else process.env.FLYD_COMMAND_DIR = oldDir;
     rmSync(dir, { recursive: true, force: true });
@@ -328,10 +329,10 @@ describe("notifyRun", () => {
     expect(sent).toEqual(["The work on “Fix the island” is finished."]);
   });
 
-  it("tells a recent request's finish, checked or not, and never rings for one made days before it finished", async ({ onTestFinished }) => {
+  it("tells a recent request's finish, checked or not, and never rings for one made days before it finished", async () => {
+    // The story is told as of 1 Dec: staleness is measured against the clock, so pin it.
     vi.useFakeTimers({ toFake: ["Date"] });
-    onTestFinished(() => { vi.useRealTimers(); });
-    vi.setSystemTime(new Date("2026-12-01T09:00:00.000Z"));
+    vi.setSystemTime(new Date("2026-12-01T10:00:00Z"));
     const sent: string[] = [];
     const notify = async (_title: string, message: string) => { sent.push(message); };
     const decide = (item: DomainRun, deliver: Parameters<typeof decideRun>[1]) => decideRun(item, deliver, async () => "{}");
