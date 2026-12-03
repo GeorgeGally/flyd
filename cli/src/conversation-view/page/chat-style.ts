@@ -112,8 +112,9 @@ textarea::placeholder { color: var(--muted); }
 .diagram .t-st.failed { fill: var(--bad); }
 .diagram .row, .diagram [data-id] { cursor: pointer; }
 .diagram .hit { fill: transparent; }
-.diagram .row:hover .t-title, .diagram .row:hover .t-do, .diagram .row:hover .t-name, .diagram .row:hover .t-flyd { text-decoration: underline; text-decoration-color: var(--faint); text-underline-offset: 3px; }
-.diagram .selected .t-title, .diagram .selected .t-do, .diagram .selected .t-name, .diagram .selected .t-flyd { text-decoration: underline; text-decoration-color: var(--accent); text-underline-offset: 3px; }
+.diagram .row.linked .t-title, .diagram .row.linked .t-do { text-decoration: underline; text-decoration-color: var(--faint); text-underline-offset: 3px; }
+.diagram .row.linked:hover .t-title, .diagram .row.linked:hover .t-do { text-decoration-color: var(--accent); }
+.diagram .selected .t-title, .diagram .selected .t-do, .diagram .selected .t-name, .diagram .selected .t-flyd { fill: var(--accent); }
 .diagram .halo { fill: var(--accent); opacity: 0; transform-box: fill-box; transform-origin: center; }
 .diagram .core { fill: var(--accent); stroke: var(--accent); stroke-width: 1.5; }
 .diagram .working .halo, .diagram .accepted .halo { animation: swell 2.6s ease-out infinite; }

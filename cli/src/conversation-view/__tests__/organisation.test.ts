@@ -1,5 +1,8 @@
+import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { organisationGraph, plainDoing, plainTitle } from "../organisation.js";
+import { isOwnedFile, organisationGraph, plainDoing, plainTitle } from "../organisation.js";
 import type { Objective } from "../../command/cos/types.js";
 import type { DomainRun } from "../../command/types.js";
 
@@ -212,5 +215,64 @@ describe("organisation graph projection", () => {
     const o = objective({ status: "needs_george", updatedAt: "2026-11-20T00:00:00Z", plan: [], words: "why am i still getting these cards?", waitingOn: { reportId: "rep-9", kind: "decision", question: "Tell me more?", at: "2026-11-20T00:00:00Z" } as never });
     const goal = organisationGraph([o], [], NOW).nodes.find((node) => node.id.startsWith("objective_"));
     expect(goal).toMatchObject({ label: "Why am i still getting these cards?", state: "blocked" });
+  });
+
+  describe("delivered work that never got its final check", () => {
+    const lifeRun = (state: "completed" | "failed", ref: string): Objective => objective({
+      parked: { at: "2026-12-03T11:00:00Z", reason: "Acceptance shortfall" },
+      plan: [{ key: "r1", team: "life", outcome: "Build a self-contained, browser-viewable prototype of the small live-update line beneath a Flyd reply. Keep it quiet.", doneWhen: [], state, attempt: 1, ref, validFor: 0, ...(state === "completed" ? { reviewed: ref + ":ok" } : {}) }],
+    });
+    const there = (path: string) => path === "/Users/george/Documents/proto/index.html";
+    const find = (result: ReturnType<typeof organisationGraph>) => result.nodes.find((node) => node.id.startsWith("run_"))!;
+
+    it("shows a completed run on a parked goal as finished and waiting for a final check", () => {
+      const run = find(organisationGraph([lifeRun("completed", "job:a")], [], NOW, [{ id: "a", status: "ok", result: "Done. [Open it](file:///Users/george/Documents/proto/index.html)" }], there));
+      expect(run).toMatchObject({ state: "review", delivered: true, resultPath: "/Users/george/Documents/proto/index.html" });
+      expect(run.blocker).toMatch(/Finished/);
+    });
+
+    it("shows a short job whose result file exists as finished, not stuck", () => {
+      const job = { id: "b", status: "short", result: "Some points unmet.", checks: [{ note: "/Users/george/Documents/proto/index.html is standalone." }] };
+      const run = find(organisationGraph([lifeRun("failed", "job:b")], [], NOW, [job], there));
+      expect(run).toMatchObject({ state: "review", delivered: true, resultPath: "/Users/george/Documents/proto/index.html" });
+    });
+
+    it("leaves a job with no result on disk stuck", () => {
+      const job = { id: "c", status: "short", result: "Nothing came of it.", checks: [{ note: "/Users/george/Documents/gone/index.html missing" }] };
+      const run = find(organisationGraph([lifeRun("failed", "job:c")], [], NOW, [job], there));
+      expect(run.state).toBe("failed");
+      expect(run.delivered).toBeUndefined();
+      expect(run.resultPath).toBeUndefined();
+    });
+
+    it("never offers a hidden folder or an unsupported file as a result", () => {
+      const job = { id: "d", status: "ok", result: "See /Users/george/.ssh/id_rsa.html and /Users/george/Documents/notes.sh" };
+      const run = find(organisationGraph([lifeRun("completed", "job:d")], [], NOW, [job], () => true));
+      expect(run.resultPath).toBeUndefined();
+    });
+
+    it("gives each run a one-line plain description of what it is", () => {
+      const run = find(organisationGraph([lifeRun("completed", "job:a")], [], NOW));
+      expect(run.gist).toBe("Build a self-contained, browser-viewable prototype of the small live-update line beneath a Flyd reply");
+    });
+  });
+
+  describe("which files may be offered as a result", () => {
+    const home = mkdtempSync(join(tmpdir(), "flyd-org-home-"));
+    mkdirSync(join(home, "Documents", "proto"), { recursive: true });
+    mkdirSync(join(home, "Private"), { recursive: true });
+    writeFileSync(join(home, "Documents", "proto", "index.html"), "<p>ok</p>");
+    writeFileSync(join(home, "Private", "taxes.pdf"), "secret");
+    symlinkSync(join(home, "Private", "taxes.pdf"), join(home, "Documents", "notes.txt"));
+
+    it("accepts a regular file under Documents", () => {
+      expect(isOwnedFile(join(home, "Documents", "proto", "index.html"), home)).toBe(true);
+    });
+    it("rejects a file outside the allowed roots", () => {
+      expect(isOwnedFile(join(home, "Private", "taxes.pdf"), home)).toBe(false);
+    });
+    it("rejects a symlink inside Documents that points outside it", () => {
+      expect(isOwnedFile(join(home, "Documents", "notes.txt"), home)).toBe(false);
+    });
   });
 });
