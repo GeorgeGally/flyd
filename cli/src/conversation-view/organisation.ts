@@ -216,14 +216,12 @@ function resultFile(domain: DomainRun | undefined, job: OrgJob | undefined, exis
   return candidates.find((path) => path && usableFile(path, exists));
 }
 
-/** A regular file that, once symlinks are resolved, sits under ~/Documents or ~/.flyd. */
+/** A regular file that, once symlinks are resolved, sits under ~/Documents. */
 export function isOwnedFile(path: string, home: string = homedir(), resolve: (path: string) => string = realpathSync): boolean {
   try {
     const real = resolve(path);
-    const inside = [join(home, "Documents"), join(home, ".flyd")].some((root) => {
-      const base = resolve(root);
-      return real === base || real.startsWith(base + sep);
-    });
+    const base = resolve(join(home, "Documents"));
+    const inside = real === base || real.startsWith(base + sep);
     return inside && statSync(real).isFile();
   } catch { return false; }
 }
