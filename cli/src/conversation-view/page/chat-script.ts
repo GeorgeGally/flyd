@@ -1,4 +1,5 @@
 import { DOCUMENT_EXTENSIONS, MAX_FILE_BYTES, MAX_IMAGE_BYTES } from "../attachment-limits.js";
+import { COS_TALK_SCRIPT } from "./script-cos-talk.js";
 
 /**
  * The screen's one script: the live stream, the conversation, the message box (typed, pasted, dropped
@@ -988,6 +989,7 @@ var __name = function (f) { return f; };
   window.flydOpen = function (id) {
     var wanted = String(id || "");
     var node = orgNodes().filter(function (n) { return n.id === wanted || n.objectiveId === wanted; })[0];
+    talkGraphFirst();
     orgEl.classList.add("open");
     orgBar.setAttribute("aria-expanded", "true");
     orgDraw();
@@ -995,6 +997,7 @@ var __name = function (f) { return f; };
     return true;
   };
 
+  ${COS_TALK_SCRIPT}
   orgRender({ nodes: [] });
 
   // ---- Start: the view's token, then the stream.

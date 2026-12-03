@@ -72,6 +72,7 @@ import { liveWords } from "./living.js";
 import { answerNote, artefactAsk, PASSAGE_CHARS, passageNote, replyNote, undoNote } from "./replies.js";
 import { matchCommand } from "./commands.js";
 import { FirstmateInbox, withCommandMarker } from "./firstmate-inbox.js";
+import { CosTalkReader } from "./cos-talk.js";
 import { answered, answeredForHim, choiceOf, choiceTarget, labelOf, openChoice, withoutClosingAsk, type ReplyChoice } from "./choices.js";
 import { PreviewProbe } from "./preview-probe.js";
 import type { MachinesBoard } from "./machines.js";
@@ -886,6 +887,8 @@ export class ConversationViewServer {
    */
   private readonly token = randomBytes(24).toString("hex");
   /** Review boards and finished deliverables the fleet left in firstmate's data tree. */
+  /** What Flyd and the Chief of Staff have said to each other, read back from their records for the chat screen's tab. */
+  private cosTalk?: { home: string; reader: CosTalkReader };
   private readonly workshop = new Workshop(() => join(firstmateHome(), "data"));
   private canvasCache?: WorkCanvasProjection;
   private stopCanvasRefresh?: () => void;
@@ -1102,6 +1105,15 @@ export class ConversationViewServer {
         sendJson(res, 403, { error: "missing or wrong token" }); return;
       }
       await this.machineAction(req, res);
+      return;
+    }
+    if (req.method === "GET" && url.pathname === "/api/cos-talk") {
+      if (!sameToken(url.searchParams.get("token") ?? undefined, this.token)) {
+        sendJson(res, 403, { error: "missing or wrong token" }); return;
+      }
+      const home = firstmateHome();
+      if (this.cosTalk?.home !== home) this.cosTalk = { home, reader: new CosTalkReader({ home }) };
+      sendJson(res, 200, { entries: this.cosTalk.reader.entries() });
       return;
     }
     if (req.method === "GET" && url.pathname === "/api/weather") {

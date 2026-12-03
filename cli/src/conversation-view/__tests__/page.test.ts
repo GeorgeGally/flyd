@@ -31,6 +31,7 @@ class FakeEventSource {
 let sendResponse: { status: number; body: Record<string, unknown> };
 let sent: Array<Record<string, unknown>>;
 let cleared: Array<Record<string, unknown>>;
+let talkEntries: unknown[] = [];
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -95,6 +96,7 @@ beforeEach(() => {
       sent.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
       return json(sendResponse.body, sendResponse.status);
     }
+    if (String(url).startsWith("/api/cos-talk")) return json({ entries: talkEntries });
     return json({ token: "a".repeat(48) });
   }));
   window.scrollTo = () => {};
@@ -103,6 +105,36 @@ beforeEach(() => {
 afterEach(() => {
   intervals.splice(0).forEach((id) => clearInterval(id));
   vi.unstubAllGlobals();
+});
+
+describe("the Chief of Staff tab", () => {
+  it("shows the talk beside the picture, newest first, with a long reply collapsed until asked for", async () => {
+    const whole = "The deal list leaks contact emails. ".repeat(20).trim();
+    talkEntries = [{
+      at: new Date().toISOString(), lastAt: new Date().toISOString(), project: "CapFive",
+      turns: [{ who: "flyd", at: new Date().toISOString(), words: { text: "Check the site is safe." } },
+        { who: "cos", at: new Date().toISOString(), words: { text: "The deal list leaks…", more: whole } }],
+      outcome: { state: "done", label: "Done" },
+    }];
+    load();
+    await settle();
+    expect(mounted("panel-talk").hidden).toBe(true);
+    (mounted("tab-talk") as HTMLElement).click();
+    await settle();
+    expect(mounted("panel-talk").hidden).toBe(false);
+    expect(mounted("panel-graph").hidden).toBe(true);
+    expect(mounted("tab-talk").getAttribute("aria-selected")).toBe("true");
+    expect(texts(".thread-project")).toEqual(["CapFive"]);
+    expect(texts(".turn .talk-text")).toEqual(["Check the site is safe.", "The deal list leaks…"]);
+    expect(texts(".outcome-state")).toEqual(["Done"]);
+    const more = document.querySelector(".talk-more") as HTMLButtonElement;
+    more.click();
+    expect(more.getAttribute("aria-expanded")).toBe("true");
+    expect(texts(".turn.cos .talk-text")).toEqual([whole]);
+    (mounted("tab-graph") as HTMLElement).click();
+    expect(mounted("panel-graph").hidden).toBe(false);
+    talkEntries = [];
+  });
 });
 
 describe("the one screen", () => {
