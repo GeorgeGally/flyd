@@ -153,9 +153,9 @@ const INTERNAL_MATTER = /\b(config|commit|push|sync|feature flag|flag|guard|gate
 const HIS_DECISION = /\b(merge|land|ship|publish|deploy|release|send|email|post|delete|buy|spend|price|cost|budget|client|pay\w*|charg\w*|refund\w*|subscri\w*|renew\w*|cancel\w*|invoice\w*|contract\w*|sign\w*)\b/i;
 
 /** Flyd claiming to be the chief of staff ("I'm your chief of staff", "this is the CoS"). */
-const CLAIMS_COS = /\b(?:i(?:'m| am)|this is|you(?:'re| are) (?:talking|speaking|chatting) (?:to|with))\s+(?:now\s+)?(?:your|the|his|george'?s)\s+(?:chief[- ]of[- ]staff|cos)\b/i;
+const CLAIMS_COS = /\b(?:i(?:'m| am)|this is|you(?:'re| are) (?:talking|speaking|chatting) (?:to|with))\s+(?:now\s+)?(?:your|the|his|george'?s)\s+(?:chief[- ]of[- ]staff|cos)\b(?!'s)/i;
 /** Another agent put between George and Flyd ("you're talking to my assistant", "I'll pass you to the chief of staff"). */
-const INSERTS_AGENT = /\b(?:(?:i(?:'ll| will)|let me|going to)\s+(?:pass|hand|route|transfer|connect|put)\s+(?:you|this|that|it)\s+(?:over\s+)?(?:to|through|via|with)\s+(?:the|my|your)\s+(?:chief[- ]of[- ]staff|cos|(?:another|a|an)\s+(?:agent|assistant))|(?:the\s+)?chief[- ]of[- ]staff\s+(?:(?:is|will be)\s+)?(?:speaks?|talks?|speaking|talking|replies|replying|answers?|answering)\s+(?:to|with)\s+you|(?:you(?:'re| are)|george is)\s+(?:talking|speaking|chatting)\s+(?:to|with)\s+(?:my|the|an?)\s+(?:assistant|agent|chief[- ]of[- ]staff|cos)\b|(?:i|flyd)\s+(?:am|is|'m)?\s*(?:just\s+)?(?:an?\s+)?relay(?:ing)?\s+(?:between|for)\s+(?:you|george)\b)/i;
+const INSERTS_AGENT = /\b(?:(?:i(?:'ll| will)|let me|going to)\s+(?:pass|hand|route|transfer|connect|put)\s+you\s+(?:over\s+)?(?:to|through|via|with)\s+(?:the|my|your)\s+(?:chief[- ]of[- ]staff|cos|(?:another|a|an)\s+(?:agent|assistant))|(?:the\s+)?chief[- ]of[- ]staff\s+(?:(?:is|will be)\s+)?(?:speaks?|talks?|speaking|talking|replies|replying|answers?|answering)\s+(?:to|with)\s+you|(?:you(?:'re| are)|george is)\s+(?:talking|speaking|chatting)\s+(?:to|with)\s+(?:my|the|an?)\s+(?:assistant|agent|chief[- ]of[- ]staff|cos)\b|(?:i|flyd)\s+(?:am|is|'m)?\s*(?:just\s+)?(?:an?\s+)?relay(?:ing)?\s+(?:between|for)\s+(?:you|george)\b)/i;
 
 const TABLE_ROW = /^\s*\|.*\|\s*$/;
 const LIST_ITEM = /^\s*(?:[-*+•]|\d+[.)])\s+/;

@@ -251,7 +251,7 @@ describe("role identity", () => {
   });
 
   it("passes a reply that accurately describes Flyd as his personal assistant", () => {
-    for (const text of ["I'm your personal assistant, sir. The report is done.", "I handle that for you; the chief of staff coordinates the workers behind me."]) {
+    for (const text of ["I'm your personal assistant, sir. The report is done.", "I handle that for you; the chief of staff coordinates the workers behind me.", "I'll hand this to the chief of staff.", "Let me pass it to the chief of staff.", "This is the chief of staff's report."]) {
       expect(checkSaid({ surface: "chat", text }).map((item) => item.requirement), text).not.toContain("role_identity");
     }
   });
