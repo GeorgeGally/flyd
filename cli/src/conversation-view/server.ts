@@ -2898,8 +2898,12 @@ export class ConversationViewServer {
       });
     if (from) differ.startAt(from);
     let bareSignature = "";
+    let organisationAt = 0;
     const emitOrganisation = () => {
       if (!includeBare || closed) return;
+      const now = Date.now();
+      if (now - organisationAt < 1000) return;
+      organisationAt = now;
       const organisation = bareOrganisation(listObjectives(), listDomainRuns());
       const signature = JSON.stringify(organisation);
       if (signature === bareSignature) return;
