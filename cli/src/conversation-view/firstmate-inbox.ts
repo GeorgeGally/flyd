@@ -229,7 +229,7 @@ export function sniffImage(bytes: Buffer): { mediaType: string; ext: string } | 
 }
 
 /** A note or reply record: `key=value` header lines, a `--` line, then the body. */
-function parseRecord(file: string): { header: Map<string, string>; body: string } | null {
+export function parseRecord(file: string): { header: Map<string, string>; body: string } | null {
   const raw = readFileSync(file, "utf8");
   const split = raw.indexOf("\n--\n");
   if (split === -1) return null;
