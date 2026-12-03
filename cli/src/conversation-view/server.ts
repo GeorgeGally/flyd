@@ -3009,8 +3009,9 @@ export class ConversationViewServer {
       session.id,
       (snapshot) => {
         latest = snapshot;
-        this.cachePredictionContext(session.id, snapshot.messages);
-        this.chaseArtefact(session.id, snapshot);
+        const visible = { ...snapshot, messages: this.cleared.visible(session.id, snapshot.messages) };
+        this.cachePredictionContext(session.id, visible.messages);
+        this.chaseArtefact(session.id, visible);
         emitUpdate(snapshot);
       },
       (error) => sseEvent(res, "problem", { error: error.message }),
@@ -3028,7 +3029,7 @@ export class ConversationViewServer {
     });
     // A notice came: the column shows it.
     const stopNotices = this.notices.onChange(() => {
-      if (!closed && latest) sseEvent(res, "update", differ.next(latest));
+      if (!closed && latest) emitUpdate(latest);
     });
     // Flyd did or started something: the left column's cards change.
     const stopActivity = this.activity?.onChange(() => {
