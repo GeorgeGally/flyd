@@ -73,7 +73,7 @@ const PLACE_SCRIPT = `
     var place = new URLSearchParams(location.search).get("place");
     // Reached from the conversation screen: its own Conversation place leads back there.
     if (place) document.querySelectorAll('.ctab[data-centre="talk"]').forEach(function (talk) {
-      talk.addEventListener("click", function (event) { event.stopImmediatePropagation(); location.href = "/"; }, true);
+      talk.addEventListener("click", function (event) { event.stopImmediatePropagation(); location.assign("/"); }, true);
     });
     var tab = place ? document.querySelector('.ctab[data-centre="' + place.replace(/[^a-z]/g, "") + '"], .rtab[data-rtab="' + place.replace(/[^a-z]/g, "") + '"]') : null;
     if (tab) tab.click();

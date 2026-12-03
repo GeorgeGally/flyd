@@ -168,8 +168,19 @@ export const TODAY_SCRIPT = `
     if (!newsWhen.hidden) newsWhen.textContent = "Last updated " + when.toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" });
     newsCols.textContent = "";
     if (!news.stories.length) { newsPick(null); newsCols.appendChild(el("p", "feed-empty", "No news yet today.")); return; }
+    // The lead is the first story with a picture and comes first; the next three sit beside it, the rest follow in a grid.
     var leadAt = news.stories.findIndex(function (story) { return !!newsPicture(story); });
-    news.stories.forEach(function (story, index) { newsCols.appendChild(newsStory(story, index, index === leadAt)); });
+    var order = news.stories.map(function (_, index) { return index; });
+    if (leadAt > 0) { order.splice(leadAt, 1); order.unshift(leadAt); }
+    var beside = null;
+    order.forEach(function (index, place) {
+      var node = newsStory(news.stories[index], index, index === leadAt);
+      if (leadAt !== -1 && place >= 1 && place <= 3) {
+        node.classList.add("aside");
+        if (!beside) { beside = el("div", "news-beside"); newsCols.appendChild(beside); }
+        beside.appendChild(node);
+      } else newsCols.appendChild(node);
+    });
     var still = newsPicked && newsStories.find(function (story) { return story.url === newsPicked.url; });
     newsPick(still || null);
   }
