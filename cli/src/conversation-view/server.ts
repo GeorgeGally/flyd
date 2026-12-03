@@ -1317,7 +1317,7 @@ export class ConversationViewServer {
           if (this.cardNotes.routing(id)) { sendJson(res, 200, { receipt: "sent" }); return; }
           id = url.searchParams.get("decisionNote") ?? "";
         } else if ("failed" in outcome) {
-          sendJson(res, 200, outcome.staleDecision ? { receipt: "sent", ...outcome } : { receipt: "sent", notDelivered: outcome.failed });
+          sendJson(res, 200, outcome.staleDecision ? { receipt: "sent", ...outcome } : { receipt: "sent", notDelivered: outcome.failed, ...(outcome.refused ? { refused: true } : {}) });
           return;
         } else {
           ({ id, ...said } = outcome);

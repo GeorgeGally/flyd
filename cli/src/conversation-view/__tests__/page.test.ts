@@ -4326,6 +4326,25 @@ describe("the front page", () => {
     ]);
   });
 
+  it("lets a current CoS card take another choice after a definite refusal", async () => {
+    const stream = await opened();
+    const job = {
+      id: "run:obj-refused", group: "needs", state: "Needs you", title: "Gallery palette", project: "",
+      at: "2026-10-26T12:00:00.000Z", next: "", owner: "you", ask: "Which colour?", because: "",
+      shots: [], links: [], files: [], threads: [], choices: ["Blue", "Green"],
+      domainRun: "obj-refused", questionIdentity: "Which colour?", expectedReportId: "report-a",
+    };
+    stream.emit("update", { order: ["u1"], messages: [], working: false, jobs: [job] });
+    vi.mocked(fetch).mockImplementation(async (url) => url === "/api/send" ? json({ error: "The owner cannot take that answer." }, 409) : json({}));
+    const pick = (colour: string) => document.querySelector<HTMLButtonElement>(`.jobask .jpick[data-pick="${colour}"]`)!;
+    pick("Blue").click();
+    await settle();
+    expect(pick("Green").disabled).toBe(false);
+    pick("Green").click();
+    await settle();
+    expect(vi.mocked(fetch).mock.calls.filter(([url]) => url === "/api/send").map(([, init]) => JSON.parse(String(init?.body)).text)).toEqual(["Blue", "Green"]);
+  });
+
   it("keeps a queued stale choice in the current job thread and lets a comment go separately", async () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
     try {

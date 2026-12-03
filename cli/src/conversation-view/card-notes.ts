@@ -23,7 +23,7 @@ export function decisionNoteId(objectiveId: string, submissionId: string): strin
   return `decision-note:${objectiveId}:${encodeURIComponent(submissionId)}`;
 }
 
-export type NoteOutcome = { id: string; followUp?: unknown; pictureFailed?: true; warning?: unknown } | { failed: string; staleDecision?: true };
+export type NoteOutcome = { id: string; followUp?: unknown; pictureFailed?: true; warning?: unknown } | { failed: string; staleDecision?: true; refused?: true };
 
 /** A stand-in response that keeps what routing would have said, so it can be told now or later. */
 export class HeldResponse {
@@ -124,7 +124,7 @@ export class CardNotes {
         ? { id: result.body.id, ...(followUp ? { followUp } : {}), ...(pictureFailed === true ? { pictureFailed: true as const } : {}), ...(warning ? { warning } : {}) }
         : result.body.staleDecision === true && typeof result.body.error === "string"
           ? { staleDecision: true, failed: result.body.error }
-          : { failed: NOT_DELIVERED };
+          : { failed: NOT_DELIVERED, ...(result.status >= 400 && result.status < 500 ? { refused: true as const } : {}) };
       this.pending.delete(id);
       this.settled.set(id, outcome);
       while (this.settled.size > REMEMBERED) this.settled.delete(this.settled.keys().next().value!);

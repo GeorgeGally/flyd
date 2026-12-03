@@ -298,6 +298,11 @@ export const ARTEFACT_CHAT_SCRIPT = `
             // Accepted while its route was being worked out: now the card follows the real note.
             if (data.id && data.id !== entry.id) { entry.id = data.id; settle(entry, data); notify(entry, true); changed = true; }
             // Accepted, then it could not be delivered after all: he sees that, with a way to send it again.
+            if (entry.decisionNote && data.refused && data.notDelivered) {
+              decisionReceipt(entry, { id: entry.key, decisionStatus: "refused" });
+              changed = true;
+              return;
+            }
             if (data.notDelivered && !entry.answer) {
               delete entry.id;
               entry.failed = true;
@@ -508,7 +513,7 @@ export const ARTEFACT_CHAT_SCRIPT = `
       var init = { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) };
       if (controller) init.signal = controller.signal;
       authed("/api/send", init, true)
-        .then(function (response) { return response.json().then(function (data) { return { ok: response.ok, data: data }; }); })
+        .then(function (response) { return response.json().then(function (data) { return { ok: response.ok, status: response.status, data: data }; }); })
         .then(function (result) {
           clearTimeout(timer);
           inFlight = null;
@@ -516,6 +521,13 @@ export const ARTEFACT_CHAT_SCRIPT = `
             staleDecision(entry, result.data.error);
             save();
             paint();
+            return;
+          }
+          if (entry.decisionNote && !result.data.decisionStatus && result.status >= 400 && result.status < 500) {
+            decisionReceipt(entry, { id: entry.key, decisionStatus: "refused" });
+            save();
+            paint();
+            pump();
             return;
           }
           if (result.data.decisionStatus) {
