@@ -360,8 +360,8 @@ describe("the organisation", () => {
     stream.emit("organisation", { nodes, mermaid: "flowchart LR\n  flyd[\"Flyd\"]" });
     expect(texts("#org-list li")).toEqual([
       "George, at the top",
-      "Flyd: 1 thing needs you · 2 in hand",
-      "Onboarding email: needs you. Send it to everyone?",
+      "Flyd: 1 waiting for an answer · 2 in hand",
+      "Onboarding email: waiting for an answer. Send it to everyone?",
       "Chief of Staff: hands the work to the teams",
       "FirstMate: 2 things on the go",
       "FirstMate, Write the copy: working",
@@ -407,7 +407,7 @@ describe("the organisation", () => {
     expect(Array.from(document.querySelectorAll("#org-detail .places a")).map((a) => a.getAttribute("href"))).toEqual(["/more?place=week", "/more?place=machines", "/more?place=news", "/more?place=threads"]);
   });
 
-  it("is the list itself: what needs George, each team's job and each piece of work are said once, in plain words", async () => {
+  it("is the list itself: what waits for an answer, each team's job and each piece of work are said once, in plain words", async () => {
     load();
     await settle();
     const stream = open("latest", []);
@@ -417,7 +417,9 @@ describe("the organisation", () => {
     expect(said).toContain("Onboarding email");
     expect(said).toContain("Send it to everyone?");
     expect(said.filter((t) => t === "Onboarding email")).toHaveLength(1);
-    expect(said).toContain("Needs you");
+    expect(said.join(" ")).not.toMatch(/needs you/i);
+    expect(said.some((t) => t?.startsWith("waiting for an answer"))).toBe(true);
+    expect(document.querySelector(".diagram .need, .diagram .t-need")).toBeNull();
     expect(said).toContain("George");
     expect(said).toContain("Chief of Staff");
     expect(said.join(" ")).not.toMatch(/orchestrator|\bboard\b/i);

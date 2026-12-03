@@ -210,6 +210,23 @@ function adaptation(run: string, action: Adaptation["action"], reason: string): 
   return { run, at: new Date().toISOString(), action, reason };
 }
 
+/** How long a wait for more words on work that never started stays open: after this it is closed, not asked again. */
+export const INTAKE_WAIT_MS = 24 * 60 * 60_000;
+
+/**
+ * Intake failed. The first failure is released to be tried again on the next pass; the second closes the objective as
+ * cancelled with `intakeFailed` on it — a record, never a card that waits on George. Nothing is told to him.
+ */
+function intakeFailed(id: string, reason: string, now: Date): void {
+  mutateObjective(id, (current) => {
+    if (!current || current.status !== "intake") return null;
+    const { claim: _claim, ...rest } = current;
+    const attempts = (current.intakeAttempts ?? 0) + 1;
+    if (attempts < 2) return { ...rest, intakeAttempts: attempts };
+    return { ...rest, intakeAttempts: attempts, status: "cancelled", intakeFailed: { at: now.toISOString(), reason, attempts } };
+  });
+}
+
 async function intake(objective: Objective, deps: CosTickDeps, store: IntelligenceEventStore, now: Date): Promise<void> {
   // Claimed, so a second process ticking at once never briefs it as well.
   const claimed = mutateObjective(objective.id, (current) => {
@@ -221,7 +238,7 @@ async function intake(objective: Objective, deps: CosTickDeps, store: Intelligen
   let brief = claimed.brief;
   if (!brief) {
     const read = await intakeObjective(claimed, deps.complete ?? defaultComplete).catch((error: unknown) => ({ refused: error instanceof Error ? error.message : String(error) }));
-    if ("refused" in read) return blocked(claimed, read.refused, deps, store, "intake", `intake:${claimed.progressAt ?? ""}`);
+    if ("refused" in read) return intakeFailed(claimed.id, read.refused, now);
     brief = read;
   }
   // The plan is kept with the brief, every run queued under its own request id; release dispatches them.
@@ -919,6 +936,15 @@ async function attend(id: string, deps: CosTickDeps, store: IntelligenceEventSto
     return;
   }
   if (objective.status === "needs_george") {
+    // Work that never started and asked for more words a day ago is let go: it is closed with a record, not kept as a card.
+    if (!planOf(objective).length && objective.waitingOn?.kind === "intake" && now.getTime() - Date.parse(objective.waitingOn.at) > INTAKE_WAIT_MS) {
+      mutateObjective(id, (current) => {
+        if (!current || current.status !== "needs_george" || current.waitingOn?.kind !== "intake" || planOf(current).length) return null;
+        const { claim: _claim, waitingOn: _waiting, snooze: _snooze, ...rest } = current;
+        return { ...rest, status: "cancelled", intakeFailed: { at: now.toISOString(), reason: "no answer when asked for more", attempts: current.intakeAttempts ?? 1 } };
+      });
+      return;
+    }
     if (objective.waitingOn) return;
     // Nothing planned: it never started, so the only answer it can take is more about what he wants.
     if (!planOf(objective).length) {

@@ -510,10 +510,10 @@ var __name = function (f) { return f; };
     return true;
   };
 
-  // ---- The organisation: who is doing what for George, in plain words. Flyd at the top, what needs him
-  // loudest right under it, then each team with its job hanging off one trunk. The picture is the list:
+  // ---- The organisation: who is doing what for George, in plain words. Flyd at the top, anything waiting
+  // for an answer as an ordinary line right under it, then each team with its job hanging off one trunk. The picture is the list:
   // no second list repeats it. A node opens on tap; nothing needs it.
-  var STATE_WORDS = { queued: "waiting", delegated: "waiting to start", accepted: "starting", working: "working", review: "checking the result", blocked: "needs you", stale: "gone quiet", done: "done", failed: "stuck", unknown: "no word yet", cancelled: "dropped", idle: "free" };
+  var STATE_WORDS = { queued: "waiting", delegated: "waiting to start", accepted: "starting", working: "working", review: "checking the result", blocked: "waiting for an answer", stale: "gone quiet", done: "done", failed: "stuck", unknown: "no word yet", cancelled: "dropped", idle: "free" };
   var orgDiagram = document.getElementById("org-diagram");
   var orgList = document.getElementById("org-list");
   var orgDetail = document.getElementById("org-detail");
@@ -645,7 +645,7 @@ var __name = function (f) { return f; };
     { key: "knowledge", name: "Librarian", side: -1 },
     { key: "life", name: "Life", side: 1 }
   ];
-  var ORG_ORDER = ["working", "accepted", "delegated", "queued", "review", "unknown", "failed", "done"];
+  var ORG_ORDER = ["working", "accepted", "delegated", "blocked", "queued", "review", "unknown", "failed", "done"];
   var ORG_PRIORITY = ["blocked", "failed", "unknown", "stale", "review", "working", "accepted", "delegated", "queued", "done"];
   var ORG_LIVE = ["working", "accepted", "delegated", "queued", "review"];
   var ORG_SHOWN = 5;
@@ -707,7 +707,7 @@ var __name = function (f) { return f; };
     var done = runs.filter(function (n) { return n.state === "done"; }).length;
     var stuck = runs.filter(function (n) { return n.state === "failed" || n.state === "unknown"; }).length;
     var parts = [];
-    if (needs) parts.push(needs === 1 ? "1 thing needs you" : needs + " things need you");
+    if (needs) parts.push(needs + " waiting for an answer");
     if (live) parts.push(live + " in hand");
     if (done) parts.push(done + " finished");
     if (stuck) parts.push(stuck + " stuck");
@@ -721,7 +721,7 @@ var __name = function (f) { return f; };
     var root = nodes.filter(function (n) { return n.id === "flyd"; })[0];
     var hasKids = {};
     nodes.forEach(function (n) { if (n.parent) hasKids[n.parent] = true; });
-    // Whatever waits on George, once: a goal with a question, or a run that waits and has no such goal.
+    // Whatever waits for an answer, counted once: a goal with a question, or a run that waits and has no such goal.
     var needs = nodes.filter(function (n) { return n.id.indexOf("objective_") === 0 && n.state === "blocked" && (n.decision || !hasKids[n.id]); });
     var needsGoal = {};
     needs.forEach(function (n) { if (n.objectiveId) needsGoal[n.objectiveId] = true; });
@@ -730,7 +730,7 @@ var __name = function (f) { return f; };
     var runsOf = {};
     var allRuns = [];
     nodes.forEach(function (n) {
-      if (n.id.indexOf("run_") !== 0 || n.state === "blocked") return;
+      if (n.id.indexOf("run_") !== 0) return;
       (runsOf[n.team] = runsOf[n.team] || []).push(n);
       allRuns.push(n);
     });
@@ -769,27 +769,25 @@ var __name = function (f) { return f; };
     spoken.push(assistant + ": " + summary);
     spans.push([y, flydSaid + 8]);
     y = flydSaid + 8;
-    // What needs George, and the quieter loose ends, straight under Flyd.
-    needs.concat(loose).forEach(function (node) {
-      var loud = node.state === "blocked";
+    // Goals waiting for an answer, and the other loose ends, as ordinary lines straight under Flyd: nothing is louder than the rest.
+    needs.filter(function (n) { return n.id.indexOf("objective_") === 0; }).concat(loose).forEach(function (node) {
       y += wide ? 26 : 22;
       var top = y;
       var textX = wide ? tx : tx + 18;
       var anchor = wide ? "middle" : "start";
       var maxW = wide ? Math.min(width - 32, 460) : width - textX - 6;
-      var group = svg("g", { class: "row" + (loud ? " need" : ""), "data-id": node.id });
+      var group = svg("g", { class: "row", "data-id": node.id });
       group.setAttribute("opacity", orgFade(node));
-      var status = loud ? "Needs you" + (orgAgo(node.updatedAt) ? " · " + orgAgo(node.updatedAt) : "") : orgStatus(node);
+      var status = orgStatus(node);
       var statusY = top + (wide ? 30 : 11);
       orgLines(group, [status], textX, statusY, 17, "t-st " + node.state, anchor);
-      var last = orgLines(group, orgWrap(node.label, loud ? 19 : 15, maxW, 2), textX, statusY + (loud ? 27 : 22), loud ? 24 : 20, loud ? "t-need" : "t-title", anchor);
-      var said = node.decision ? node.decision.question : (loud ? node.blocker : "");
+      var last = orgLines(group, orgWrap(node.label, 15, maxW, 2), textX, statusY + 22, 20, "t-title", anchor);
+      var said = node.decision ? node.decision.question : "";
       if (said) last = orgLines(group, orgWrap(said, 14, maxW, 3), textX, last + 22, 19, "t-do", anchor);
       var bottom = last + 8;
       orgHit(group, wide ? textX - maxW / 2 : textX - 4, top, maxW + 8, bottom - top);
       marks.appendChild(group);
-      var dot = orgMark(marks, tx, top + 7, loud ? 7.5 : 4.5, node.state, node, node.label + ": " + (loud ? "needs you" : STATE_WORDS[node.state] || node.state));
-      if (loud) dot.classList.add("need");
+      var dot = orgMark(marks, tx, top + 7, 4.5, node.state, node, node.label + ": " + (STATE_WORDS[node.state] || node.state));
       spoken.push(node.label + ": " + (STATE_WORDS[node.state] || node.state) + (said ? ". " + said : ""));
       spans.push([top, bottom]);
       y = bottom;

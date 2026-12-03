@@ -135,6 +135,14 @@ describe("organisation graph projection", () => {
     expect(stateWith({}, { status: "needs_decision" })).toBe("blocked");
     expect(stateWith({}, { status: "failed" })).toBe("failed");
   });
+  it("drops an intake failure nobody answered for a day from Needs you, and keeps a fresh one", () => {
+    const intake = (at: string) => objective({ status: "needs_george", plan: [], updatedAt: at, waitingOn: { reportId: "r", kind: "intake", question: "I couldn't get it started.", at } });
+    expect(organisationGraph([intake("2026-12-01T10:00:00Z")], [], NOW).nodes).toEqual([]);
+    expect(organisationGraph([intake("2026-12-03T10:00:00Z")], [], NOW).nodes.find((node) => node.id.startsWith("objective_"))?.state).toBe("blocked");
+    // A real decision on running work stays however old it is.
+    const decision = objective({ status: "needs_george", waitingOn: { reportId: "r", kind: "run", question: "Ship it?", at: "2026-12-01T10:00:00Z" } });
+    expect(organisationGraph([decision], [domainRun()], NOW).nodes.some((node) => node.id.startsWith("objective_"))).toBe(true);
+  });
   it("carries the question a blocked goal waits on, for answering where it is shown", () => {
     const o = objective({ status: "needs_george", waitingOn: { reportId: "rep-1", kind: "decision", question: "Ship it now?", options: ["Yes", "Not yet"], at: "2026-12-03T00:00:00Z" } as never });
     const goal = organisationGraph([o], [], NOW).nodes.find((node) => node.id.startsWith("objective_"));

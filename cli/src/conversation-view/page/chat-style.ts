@@ -94,17 +94,15 @@ textarea::placeholder { color: var(--muted); }
 .diagram .t-name { fill: var(--strong); font-size: 15px; font-weight: 600; }
 .diagram .t-name.quiet { fill: var(--muted); font-weight: 500; }
 .diagram .t-title { fill: var(--strong); font-size: 14px; }
-.diagram .t-need { fill: var(--strong); font-size: 19px; font-weight: 600; }
 .diagram .t-do { fill: var(--fg); font-size: 14px; }
 .diagram .t-sub { fill: var(--muted); font-size: 13px; }
 .diagram .t-st { fill: var(--muted); font-size: 13px; }
-.diagram .t-st.working, .diagram .t-st.accepted, .diagram .t-st.blocked { fill: var(--accent); }
-.diagram .t-st.blocked { font-size: 14px; font-weight: 600; }
+.diagram .t-st.working, .diagram .t-st.accepted { fill: var(--accent); }
 .diagram .t-st.failed { fill: var(--bad); }
 .diagram .row, .diagram [data-id] { cursor: pointer; }
 .diagram .hit { fill: transparent; }
-.diagram .row:hover .t-title, .diagram .row:hover .t-do, .diagram .row:hover .t-name, .diagram .row:hover .t-need, .diagram .row:hover .t-flyd { text-decoration: underline; text-decoration-color: var(--faint); text-underline-offset: 3px; }
-.diagram .selected .t-title, .diagram .selected .t-do, .diagram .selected .t-name, .diagram .selected .t-need, .diagram .selected .t-flyd { text-decoration: underline; text-decoration-color: var(--accent); text-underline-offset: 3px; }
+.diagram .row:hover .t-title, .diagram .row:hover .t-do, .diagram .row:hover .t-name, .diagram .row:hover .t-flyd { text-decoration: underline; text-decoration-color: var(--faint); text-underline-offset: 3px; }
+.diagram .selected .t-title, .diagram .selected .t-do, .diagram .selected .t-name, .diagram .selected .t-flyd { text-decoration: underline; text-decoration-color: var(--accent); text-underline-offset: 3px; }
 .diagram .halo { fill: var(--accent); opacity: 0; transform-box: fill-box; transform-origin: center; }
 .diagram .core { fill: var(--accent); stroke: var(--accent); stroke-width: 1.5; }
 .diagram .working .halo, .diagram .accepted .halo { animation: swell 2.6s ease-out infinite; }
@@ -113,8 +111,7 @@ textarea::placeholder { color: var(--muted); }
 .diagram .queued .core { stroke: var(--muted); }
 .diagram .review .core { fill-opacity: 0.4; }
 .diagram .done .core { fill: #cfcfd4; stroke: #cfcfd4; }
-.diagram .blocked .core { fill: var(--accent); stroke: var(--accent); }
-.diagram .blocked .halo { animation: swell 1.8s ease-out infinite; }
+.diagram .blocked .core { fill: var(--bg); stroke: var(--muted); }
 .diagram .failed .core { fill: var(--bg); stroke: var(--bad); stroke-width: 2; }
 .diagram .unknown .core, .diagram .stale .core { fill: var(--bg); stroke: var(--muted); stroke-dasharray: 2 2; stroke-width: 1.25; }
 .diagram .idle .core, .diagram .cancelled .core { fill: var(--bg); stroke: #d4d4d8; }
@@ -141,7 +138,7 @@ textarea::placeholder { color: var(--muted); }
 .dot[data-state="working"] { border-color: var(--accent); background: var(--accent); animation: pulse 1.6s ease-in-out infinite; }
 .dot[data-state="review"] { border-color: var(--accent); background: linear-gradient(90deg, var(--accent) 50%, transparent 50%); }
 .dot[data-state="done"] { border-color: var(--ok); background: var(--ok); }
-.dot[data-state="blocked"] { border-color: var(--accent); background: var(--accent); border-radius: 3px; animation: pulse 1.1s ease-in-out infinite; }
+.dot[data-state="blocked"] { border-color: var(--muted); background: var(--bg); }
 .dot[data-state="failed"] { border-color: var(--bad); background: var(--bad); border-radius: 2px; transform: rotate(45deg) scale(0.86); }
 .dot[data-state="stale"], .dot[data-state="unknown"] { border-style: dotted; border-color: var(--muted); }
 .dot[data-state="cancelled"] { border-color: var(--faint); }
