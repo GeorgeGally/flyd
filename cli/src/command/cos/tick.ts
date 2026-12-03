@@ -17,7 +17,7 @@ import type { DomainRun } from "../types.js";
 import { dispatchBrief, type Dispatch, type Dispatched, type SentBrief } from "./dispatch.js";
 import { askedAboutFlyd, intakeObjective, readRun, type Complete } from "./intake.js";
 import { cosEnabled, listObjectives, mutateObjective, readObjective } from "./objectives.js";
-import { flushPendingCorrections } from "./steer.js";
+import { decisionSourceVersion, flushPendingCorrections, flushPendingDecision } from "./steer.js";
 import { awaitsDecision, backTo, crewReadyReportId, isActive, isGone, isValid, maxActive, planFromBrief, planOf, planRequestId, releasable, requeue, sinks } from "./plan.js";
 import { WAIT_ANSWERS, type Adaptation, type CosReport, type CosReportKind, type Objective, type PlannedRun, type RunBrief, type WaitKind } from "./types.js";
 
@@ -108,7 +108,7 @@ function workOf(objective: Objective): string {
  * One report, recorded on the objective and told; nothing when it was told already. A report that leaves the objective
  * waiting on George records what it waits on (`wait`), so his reply resumes it; any other ends the wait.
  */
-async function report(objective: Objective, made: CosReport, deps: CosTickDeps, store: IntelligenceEventStore, tell: () => Promise<unknown>, status: Objective["status"], wait?: { kind: WaitKind; question?: string }, answerNote?: string): Promise<void> {
+async function report(objective: Objective, made: CosReport, deps: CosTickDeps, store: IntelligenceEventStore, tell: () => Promise<unknown>, status: Objective["status"], wait?: { kind: WaitKind; question?: string; runId?: string; sourceVersion?: string }, answerNote?: string): Promise<void> {
   if (objective.reportIds.includes(made.id)) return;
   const options = made.options?.length ? made.options : wait ? [...WAIT_ANSWERS[wait.kind]] : [];
   // A durable claim prevents concurrent schedulers from sending the same report.
@@ -147,7 +147,7 @@ async function report(objective: Objective, made: CosReport, deps: CosTickDeps, 
     if (!current || current.pendingReport?.token !== token) return null;
     const { waitingOn: _waiting, snooze: _snooze, ...rest } = current;
     const waiting = status === "needs_george" && wait
-      ? { waitingOn: { reportId: made.id, kind: wait.kind, question: wait.question ?? made.outcome, ...(options.length ? { options } : {}), at: new Date().toISOString() } }
+      ? { waitingOn: { reportId: made.id, kind: wait.kind, ...(wait.runId ? { runId: wait.runId } : {}), ...(wait.sourceVersion ? { sourceVersion: wait.sourceVersion } : {}), question: wait.question ?? made.outcome, ...(options.length ? { options } : {}), at: new Date().toISOString() } }
       : status === "needs_george" ? { ...(current.waitingOn ? { waitingOn: current.waitingOn } : {}), ...(current.snooze ? { snooze: current.snooze } : {}) } : {};
     return {
       ...rest, ...waiting, pendingReport: undefined, status: current.status === "cancelled" ? current.status : status,
@@ -440,8 +440,8 @@ async function settle(objective: Objective, run: PlannedRun, deps: CosTickDeps, 
   // A call only he can make: told now, while the rest of the objective carries on.
   const id = `${objective.id}:${key}`;
   const made = told ? { ...plainReport(objective, "decision", told.line, ""), id, evidenceRefs: [`domain-run:${ref}`] } : runReport(objective, domain, decision!, id);
-  await report(objective, made, deps, store, async () => told ? undefined : (deps.tell ?? defaultTell)(domain, decision!, `cos:${id}`), "needs_george", { kind: "run" });
-  changeRun(objective.id, run.key, () => ({ reviewed: key }));
+  await report(objective, made, deps, store, async () => told ? undefined : (deps.tell ?? defaultTell)(domain, decision!, `cos:${id}`), "needs_george", { kind: "run", runId: domain.id, sourceVersion: decisionSourceVersion(domain) });
+  changeRun(objective.id, run.key, (current) => current.reviewed === run.reviewed ? { reviewed: key } : null);
 }
 
 function runReport(objective: Objective, run: DomainRun, decision: ExecutiveDecisionRecord, id: string): CosReport {
@@ -861,7 +861,7 @@ function alive(pid: number): boolean {
 }
 
 /** A working objective, one pass: reconcile, settle, finish, release. */
-async function advance(id: string, deps: CosTickDeps, store: IntelligenceEventStore, now: Date): Promise<void> {
+async function advance(id: string, deps: CosTickDeps, store: IntelligenceEventStore, now: Date, pendingRunId?: string): Promise<void> {
   const decisions = new Map<string, ExecutiveDecisionRecord>();
   const start = readObjective(id);
   if (!start) return;
@@ -876,7 +876,7 @@ async function advance(id: string, deps: CosTickDeps, store: IntelligenceEventSt
     if (run.state === "unknown") await confirm(readObjective(id) ?? start, run, deps, store, now);
   }
   for (const run of planOf(readObjective(id) ?? start)) {
-    if (run.state === "dispatched" && run.ref) await settle(readObjective(id) ?? start, run, deps, store, decisions);
+    if (run.state === "dispatched" && run.ref && run.ref !== pendingRunId) await settle(readObjective(id) ?? start, run, deps, store, decisions);
     // A second result after the first was kept: the first stands, and work_status can say so.
     if (run.state === "completed" && run.ref && !run.ref.includes(":") && !run.reportedTwice) {
       const domain = readDomainRun(run.ref);
@@ -913,7 +913,7 @@ async function attend(id: string, deps: CosTickDeps, store: IntelligenceEventSto
     const waiting = objective.waitingOn;
     if (waiting && objective.status === "needs_george" && waiting.reportId === objective.snooze.reportId) {
       const made: CosReport = { ...plainReport(objective, "decision", `Back as you asked: ${waiting.question}`, `back:${objective.snooze.until}`), ...(waiting.options ? { options: waiting.options } : {}) };
-      return report(objective, made, deps, store, async () => (deps.say ?? defaultSay)(made), "needs_george", { kind: waiting.kind, question: waiting.question });
+      return report(objective, made, deps, store, async () => (deps.say ?? defaultSay)(made), "needs_george", { kind: waiting.kind, question: waiting.question, runId: waiting.runId, sourceVersion: waiting.sourceVersion });
     }
     mutateObjective(id, (current) => current && { ...current, snooze: undefined });
     return;
@@ -928,7 +928,7 @@ async function attend(id: string, deps: CosTickDeps, store: IntelligenceEventSto
     const asked = planOf(objective).map((run) => (run.ref && !run.ref.includes(":") ? readDomainRun(run.ref) : null)).find((run) => run?.status === "needs_decision");
     const question = plainLine(asked?.result?.unresolvedQuestions[0] ?? "");
     const made = plainReport(objective, "decision", `“${work}” is waiting on you for ${question && !unfitForHim(question).length ? question.replace(/[.?!]+$/, "") : "a decision"}.`, `waiting:${objective.progressAt ?? objective.updatedAt}`);
-    return report(objective, made, deps, store, async () => (deps.say ?? defaultSay)(made), "needs_george", { kind: asked ? "run" : "question" });
+    return report(objective, made, deps, store, async () => (deps.say ?? defaultSay)(made), "needs_george", { kind: asked ? "run" : "question", runId: asked?.id, sourceVersion: asked ? decisionSourceVersion(asked) : undefined });
   }
   if (objective.parked || objective.ongoing || now.getTime() - lastProgress(objective) < STUCK_MS) return;
   // An unconfirmed run has its own bound (`confirm`), so it is never chased here.
@@ -1013,7 +1013,8 @@ export async function cosTick(deps: CosTickDeps = {}): Promise<void> {
         if (current && (current.status === "working" || current.status === "needs_george")) {
           // Accepted steering is durable; replay it before observing executor results.
           if (!(await flushPendingCorrections(current.id, deps.send ?? sendRunMessage))) continue;
-          await advance(current.id, deps, store, now);
+          const pendingRunId = await flushPendingDecision(current, deps.send ?? sendRunMessage, now);
+          await advance(current.id, deps, store, now, pendingRunId);
         }
       } catch {
         // One objective's failure never stops the others; it is tried again next tick.

@@ -25,10 +25,10 @@ describe("chief-of-staff jobs", () => {
   it("projects the reviewed question once, preserving its identity, options and old unanswered decisions", () => {
     const projected = cosJobRuns([run], [objective], [report], now);
     expect(projected).toHaveLength(1);
-    expect(projected[0]).toMatchObject({ id: "obj-one", question: "Which colour?", options: ["Blue", "Green"], persistentDecision: true });
+    expect(projected[0]).toMatchObject({ id: "obj-one", question: "Which colour?", options: ["Blue", "Green"], persistentDecision: true, expectedReportId: "report-one" });
     const board = jobsFrom({ runs: projected, now });
     expect(board.jobs).toHaveLength(1);
-    expect(board.jobs[0]).toMatchObject({ group: "needs", domainRun: "obj-one", ask: "Which colour?", choices: ["Blue", "Green"] });
+    expect(board.jobs[0]).toMatchObject({ group: "needs", domainRun: "obj-one", ask: "Which colour?", choices: ["Blue", "Green"], expectedReportId: "report-one" });
   });
 
   it("keeps legacy records and withholds unreviewed team reports", () => {

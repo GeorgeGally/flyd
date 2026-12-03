@@ -87,7 +87,7 @@ import { noteSaid, screenOutgoing } from "../council/reply-review.js";
 import { stripCommitIds } from "../runtime/honesty-check.js";
 import { expandScrawl, fileScrawl } from "./scrawl-capture.js";
 import { NoticeBoard, noticeLine, noticeOf, type NoticeInput } from "./notices.js";
-import { CardNotes } from "./card-notes.js";
+import { decisionNoteId, CardNotes } from "./card-notes.js";
 import { findInspirations, inspirationTerms, type Inspiration } from "./inspirations.js";
 
 // Loopback-only view. Explicit composer typing may request a bounded model
@@ -838,7 +838,7 @@ function cardOf(payload: SendPayload): string {
 }
 
 /** What a message to Flyd may carry, from the composer, a card's chat box or a reply. */
-type SendPayload = { session?: unknown; text?: unknown; images?: unknown; files?: unknown; decision?: unknown; decisionFollowUp?: unknown; decisionTask?: unknown; domainRun?: unknown; jobTitle?: unknown; replyTo?: unknown; questionText?: unknown; comment?: unknown; about?: unknown; passage?: unknown; scope?: unknown };
+type SendPayload = { session?: unknown; text?: unknown; images?: unknown; files?: unknown; decision?: unknown; decisionFollowUp?: unknown; decisionTask?: unknown; domainRun?: unknown; expectedReportId?: unknown; clientId?: unknown; jobTitle?: unknown; replyTo?: unknown; questionText?: unknown; comment?: unknown; about?: unknown; passage?: unknown; scope?: unknown };
 
 function sendJson(res: ServerResponse, status: number, body: unknown): void {
   res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
@@ -1277,9 +1277,29 @@ export class ConversationViewServer {
       // A note accepted while its route was still being worked out: once routed, the card is told its real id.
       if (id.startsWith("pending:")) {
         const outcome = this.cardNotes.outcome(id);
-        if (!outcome) { sendJson(res, 200, { receipt: this.cardNotes.routing(id) ? "sent" : null }); return; }
-        if ("failed" in outcome) { sendJson(res, 200, { receipt: "sent", notDelivered: outcome.failed }); return; }
-        ({ id, ...said } = outcome);
+        if (!outcome) {
+          if (this.cardNotes.routing(id)) { sendJson(res, 200, { receipt: "sent" }); return; }
+          id = url.searchParams.get("decisionNote") ?? "";
+        } else if ("failed" in outcome) {
+          sendJson(res, 200, outcome.staleDecision ? { receipt: "sent", ...outcome } : { receipt: "sent", notDelivered: outcome.failed });
+          return;
+        } else {
+          ({ id, ...said } = outcome);
+        }
+      }
+      if (id.startsWith("decision-note:")) {
+        const [, objectiveId, encodedSubmissionId, extra] = id.split(":");
+        let submissionId: string | undefined;
+        if (encodedSubmissionId && extra === undefined) {
+          try { submissionId = decodeURIComponent(encodedSubmissionId); } catch { /* unknown receipt */ }
+        }
+        const objective = objectiveId && submissionId ? readObjective(objectiveId) : null;
+        const decision = objective?.decisionReceipts?.find((item) => item.submissionId === submissionId);
+        if (!objective || !decision) { sendJson(res, 200, { receipt: null }); return; }
+        const { decisionDeliveryStatus } = await import("../command/cos/steer.js");
+        const decisionStatus = decisionDeliveryStatus(objective, decision);
+        sendJson(res, 200, { id, decisionStatus });
+        return;
       }
       const routedId = id === url.searchParams.get("id") ? {} : { id, ...said };
       const note = (this.source.exchanges?.() ?? []).find((exchange) => exchange.question.id === id);
@@ -1999,8 +2019,10 @@ export class ConversationViewServer {
     // for a fresh fleet read) goes on behind, in the order he sent his notes.
     const clientId = typeof payload.clientId === "string" && payload.clientId.length <= 100 ? payload.clientId : undefined;
     if (payload.domainRun !== undefined || payload.decision !== undefined || payload.decisionFollowUp !== undefined || payload.about !== undefined || (payload.replyTo !== undefined && clientId)) {
-      const { clientId: _client, ...note } = payload;
-      const result = await this.cardNotes.accept(clientId, cardOf(note), (held) => this.routeNote(note, held as unknown as ServerResponse));
+      const note = { ...payload, clientId };
+      // Versioned decisions deduplicate in the objective store, which also checks the submitted content.
+      const cacheId = note.expectedReportId === undefined ? clientId : undefined;
+      const result = await this.cardNotes.accept(cacheId, cardOf(note), (held) => this.routeNote(note, held as unknown as ServerResponse));
       sendJson(res, result.status, result.body);
       return;
     }
@@ -2024,26 +2046,43 @@ export class ConversationViewServer {
         return;
       }
       const objective = readObjective(payload.domainRun);
-      if (objective) {
+      if (objective || payload.expectedReportId !== undefined || (payload.domainRun.startsWith("obj-") && payload.questionText !== undefined)) {
+        const waiting = objective?.status === "needs_george" ? objective.waitingOn : undefined;
+        const stale = () => sendJson(res, 409, { staleDecision: true, error: waiting
+          ? "This decision changed. Review the current choices before answering."
+          : "This decision has closed. Your reply was not sent." });
+        if (!objective) { stale(); return; }
         if (!cosEnabled()) {
-          sendJson(res, 409, { error: "This work is paused with the chief of staff. Your answer was not sent." });
+          sendJson(res, 409, { error: "This work is paused with Flyd. Your answer was not sent." });
           return;
         }
-        const waiting = objective.status === "needs_george" ? objective.waitingOn : undefined;
-        if (!waiting || !sameQuestion(payload.questionText, waiting.question)) {
-          await this.sendAbout(res, { title: payload.jobTitle ?? objective.words, task: objective.id, detail: payload.questionText }, payload.text, images as ImageUpload[], session);
+        const reportId = payload.expectedReportId;
+        if (reportId === undefined && !waiting && payload.questionText === undefined) {
+          await this.sendAbout(res, { title: payload.jobTitle ?? objective.words, task: objective.id }, payload.text, images as ImageUpload[], session);
           return;
         }
+        if (typeof reportId !== "string" || !reportId) { stale(); return; }
+        const saved = objective.decisionReceipts?.find((item) => item.reportId === reportId &&
+          (payload.clientId ? item.submissionId === payload.clientId : item.state !== "refused"));
+        if (!saved && (waiting?.reportId !== reportId || !sameQuestion(payload.questionText, waiting.question))) { stale(); return; }
         try {
-          const paths = new FirstmateInbox({ home: commandDir() }).saveImages(images as ImageUpload[]);
-          const { tellWork } = await import("../command/cos/steer.js");
-          const runId = cosDecisionRun(objective, this.cosReports());
-          const outcome = await tellWork({ objectiveId: objective.id, expectedReportId: waiting.reportId, kind: "decision", message: payload.text, ...(runId ? { runId } : {}), ...(paths.length ? { contextRefs: paths } : {}) });
-          if (!outcome.delivered) {
-            sendJson(res, 409, { error: outcome.ask || "Your answer could not be delivered to the right work yet." });
+          const paths = new FirstmateInbox({ home: commandDir() }).saveImages(images as ImageUpload[], reportId);
+          const { tellWork, decisionDeliveryStatus } = await import("../command/cos/steer.js");
+          const runId = saved ? saved.submittedRunId : cosDecisionRun(objective, this.cosReports());
+          const outcome = await tellWork({ objectiveId: objective.id, expectedReportId: reportId, kind: "decision", message: payload.text,
+            ...(typeof payload.clientId === "string" ? { submissionId: payload.clientId } : {}),
+            ...(runId ? { runId } : {}), ...(paths.length ? { contextRefs: paths } : {}) });
+          const latest = readObjective(objective.id);
+          const receipt = latest?.decisionReceipts?.slice().reverse().find((item) => item.reportId === reportId &&
+            (typeof payload.clientId !== "string" || item.submissionId === payload.clientId));
+          if (latest && receipt && (outcome.delivered || outcome.reason === "decision_pending" || outcome.reason === "decision_refused")) {
+            const decisionStatus = decisionDeliveryStatus(latest, receipt);
+            const id = decisionNoteId(latest.id, receipt.submissionId);
+            sendJson(res, decisionStatus === "pending" ? 202 : decisionStatus === "refused" ? 409 : 200, { id, decisionStatus });
             return;
           }
-          sendJson(res, 200, { id: `objective:${objective.id}:${waiting.reportId}`, waiting: "Sent to Flyd" });
+          if (outcome.reason === "stale_decision") { stale(); return; }
+          sendJson(res, 409, { error: outcome.ask || "Your answer could not be delivered to the right work yet." });
         } catch {
           sendJson(res, 502, { error: "Your answer could not be delivered. Please try again." });
         }
@@ -2310,7 +2349,7 @@ export class ConversationViewServer {
         return;
       }
       const note = owned ? words : words ? withCommandMarker(`${named}\n\n${words}`, await this.commandIn(words)) : named;
-      respond(200, { ...await (task ? this.source.sendDecision(note, images, undefined, session, owner ?? task, known) : this.source.sendDecision(note, images, undefined, session)), waiting: "Sent." });
+      respond(200, { ...await (task ? this.source.sendDecision(note, images, undefined, session, owner ?? task, known, owned ? true : undefined) : this.source.sendDecision(note, images, undefined, session)), waiting: "Sent." });
     } catch (error) {
       respond(502, { error: error instanceof Error ? error.message : String(error) });
     }

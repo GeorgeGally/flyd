@@ -4264,6 +4264,117 @@ describe("the front page", () => {
     expect(JSON.parse(String(request[1]!.body))).toMatchObject({ domainRun: "run-9", questionText: "Restart Flyd now?", text: "No" });
   });
 
+  it("binds a typed reply to the report that held focus and lets the current compact card answer independently", async () => {
+    const stream = await opened();
+    const job = {
+      id: "run:obj-colour", group: "needs", state: "Needs you", title: "Choose the page colour", project: "",
+      at: "2026-10-26T12:00:00.000Z", next: "", owner: "you", ask: "Which colour?", because: "",
+      shots: [], links: [], files: [], threads: [], choices: ["Blue", "Green"], domainRun: "obj-colour",
+      questionIdentity: "Which colour?", expectedReportId: "report-a",
+    };
+    const update = (shown: typeof job) => stream.emit("update", { order: ["u1"], messages: [], working: false, jobs: [shown] });
+    update(job);
+    after(() => document.querySelector<HTMLElement>('.job[data-job="run:obj-colour"]')!.click());
+    document.querySelector<HTMLButtonElement>(".job-view .art-chat-reply")!.click();
+    const input = document.querySelector<HTMLTextAreaElement>(".job-view .art-chat-input")!;
+    input.value = "Blue with a darker border";
+    input.dispatchEvent(new Event("input"));
+    const png = new Uint8Array([137, 80, 78, 71]);
+    const paste = new Event("paste", { cancelable: true });
+    Object.defineProperty(paste, "clipboardData", { value: { items: [{ kind: "file", type: "image/png", getAsFile: () => new File([png], "shot.png", { type: "image/png" }) }] } });
+    input.dispatchEvent(paste);
+    await settle();
+    input.focus();
+    update({ ...job, expectedReportId: "report-b" });
+    vi.mocked(fetch).mockImplementation(async (url, init) => {
+      if (url !== "/api/send") return json({});
+      const body = JSON.parse(String(init?.body));
+      return body.expectedReportId === "report-a"
+        ? json({ staleDecision: true, error: "This offer changed. Review the current decision before answering." }, 409)
+        : json(sendResponse);
+    });
+    input.form!.dispatchEvent(new Event("submit", { cancelable: true }));
+    await settle();
+    expect(document.body.textContent).toContain("This offer changed. Review the current decision before answering.");
+    expect(document.body.textContent).toContain("Blue with a darker border");
+    expect(document.querySelector(".job-view .art-retry")).toBeNull();
+    const review = Array.from(document.querySelectorAll<HTMLButtonElement>(".job-view button")).find((button) => button.textContent === "Review current decision")!;
+    expect(review.hidden).toBe(false);
+    review.click();
+    expect(document.querySelector(".job-view .art-thread")?.textContent).toContain("Blue with a darker border");
+    const recovered = document.querySelector<HTMLTextAreaElement>(".job-view textarea.art-chat-input")!;
+    const useDraft = document.querySelector<HTMLButtonElement>(".job-view .art-stale-draft")!;
+    recovered.value = "My current draft";
+    recovered.dispatchEvent(new Event("input"));
+    useDraft.click();
+    expect(recovered.value).toBe("My current draft");
+    expect(document.querySelector(".job-view .art-chat-receipt")?.textContent).toContain("Clear your current draft");
+    recovered.value = "";
+    recovered.dispatchEvent(new Event("input"));
+    document.querySelector<HTMLButtonElement>(".job-view .art-stale-draft")!.click();
+    expect(recovered.value).toBe("Blue with a darker border");
+    expect(document.querySelector(".job-view .art-chat-images img")).not.toBeNull();
+    expect(vi.mocked(fetch).mock.calls.filter(([url]) => url === "/api/send")).toHaveLength(1);
+    recovered.value = "Blue with the darker border shown";
+    recovered.dispatchEvent(new Event("input"));
+    recovered.form!.dispatchEvent(new Event("submit", { cancelable: true }));
+    await settle();
+    const requests = vi.mocked(fetch).mock.calls.filter(([url]) => url === "/api/send");
+    expect(requests.map(([, init]) => JSON.parse(String(init?.body)))).toMatchObject([
+      { domainRun: "obj-colour", expectedReportId: "report-a", text: "Blue with a darker border", images: [{ mediaType: "image/png" }] },
+      { domainRun: "obj-colour", expectedReportId: "report-b", text: "Blue with the darker border shown", images: [{ mediaType: "image/png" }] },
+    ]);
+  });
+
+  it("keeps a queued stale choice in the current job thread and lets a comment go separately", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      const stream = await opened();
+      const job = {
+        id: "run:obj-colour", group: "needs", state: "Needs you", title: "Choose the page colour", project: "",
+        at: "2026-10-26T12:00:00.000Z", next: "", owner: "you", ask: "Which colour?", because: "",
+        shots: [], links: [], files: [], threads: [], choices: ["Blue", "Green"], domainRun: "obj-colour",
+        questionIdentity: "Which colour?", expectedReportId: "report-a",
+      };
+      const update = (shown: typeof job) => stream.emit("update", { order: ["u1"], messages: [], working: false, jobs: [shown] });
+      vi.mocked(fetch).mockImplementation(async (url, init) => {
+        if (url === "/api/send") {
+          const body = JSON.parse(String(init?.body));
+          return json(body.expectedReportId ? { id: "pending:offer-a" } : sendResponse);
+        }
+        if (String(url).startsWith("/api/note?")) return json({ staleDecision: true, failed: "The offer changed. Review the current decision." });
+        return json({});
+      });
+      update(job);
+      document.querySelector<HTMLButtonElement>('.jobask .jpick[data-pick="Blue"]')!.click();
+      await settle();
+      update({ ...job, expectedReportId: "report-b" });
+      document.querySelector<HTMLElement>('.job[data-job="run:obj-colour"]')!.click();
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      vi.advanceTimersByTime(4000);
+      await settle();
+      const thread = document.querySelector(".job-view .art-thread")!;
+      expect(thread.textContent).toContain("Blue");
+      expect(thread.textContent).toContain("The offer changed. Review the current decision.");
+      expect(thread.querySelector(".art-retry")).toBeNull();
+      expect(document.querySelector<HTMLButtonElement>('.jobask .jpick[data-pick="Blue"]')!.disabled).toBe(false);
+      document.querySelector<HTMLButtonElement>('.job-view button[aria-label="Comment on this job"]')!.click();
+      const comment = document.querySelector<HTMLTextAreaElement>('.job-view textarea[aria-label="Comment on this job"]')!;
+      comment.value = "Please check the contrast.";
+      comment.dispatchEvent(new Event("input"));
+      comment.form!.dispatchEvent(new Event("submit", { cancelable: true }));
+      await settle();
+      const requests = vi.mocked(fetch).mock.calls.filter(([url]) => url === "/api/send").map(([, init]) => JSON.parse(String(init?.body)));
+      expect(requests).toMatchObject([
+        { domainRun: "obj-colour", expectedReportId: "report-a", text: "Blue" },
+        { about: { task: "obj-colour" }, text: "Please check the contrast." },
+      ]);
+      expect(requests[1]).not.toHaveProperty("expectedReportId");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("hears that a card button's answer was not delivered once the job is opened", async () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
     try {
@@ -4385,6 +4496,24 @@ describe("the front page", () => {
     stream.emit("update", update);
     await settle();
     expect(document.querySelector('.work[data-job="old-ask"]')).toBeNull();
+  });
+
+  it("opens a finished design board from the result in the conversation", async () => {
+    const stream = await opened();
+    const show = { title: "", summary: "", items: [], counts: {}, live: false } satisfies ShowScreen;
+    const [job] = jobsFrom({
+      projects: [], show, cardWords: new Map(),
+      runs: [{
+        id: "obj-design", cosObjective: true, status: "completed", owner: "Flyd",
+        updatedAt: new Date().toISOString(), outcome: "The gallery designs are ready. Creative Director's pick: B.",
+        artifacts: ["http://127.0.0.1:4747/board/aaaaaaaa"],
+      }],
+    }).jobs;
+    stream.emit("update", { order: ["u1"], messages: [], working: false, jobsFleetKnown: true, show, jobs: [job] });
+    after(() => document.querySelector<HTMLElement>('.job[data-job="obj-design"]')!.click());
+    const result = document.querySelector('.work[data-job="obj-design"]')!;
+    expect(result.querySelector(".work-note")?.textContent).toBe("The gallery designs are ready.");
+    expect(result.querySelector(".work-board")?.getAttribute("href")).toBe("/open-board/aaaaaaaa");
   });
 
   it("keeps every finished job reachable under Now: the newest few at first, all nine behind Show all", async () => {

@@ -328,7 +328,10 @@ describe("notifyRun", () => {
     expect(sent).toEqual(["The work on “Fix the island” is finished."]);
   });
 
-  it("tells a recent request's finish, checked or not, and never rings for one made days before it finished", async () => {
+  it("tells a recent request's finish, checked or not, and never rings for one made days before it finished", async ({ onTestFinished }) => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    onTestFinished(() => { vi.useRealTimers(); });
+    vi.setSystemTime(new Date("2026-12-01T09:00:00.000Z"));
     const sent: string[] = [];
     const notify = async (_title: string, message: string) => { sent.push(message); };
     const decide = (item: DomainRun, deliver: Parameters<typeof decideRun>[1]) => decideRun(item, deliver, async () => "{}");

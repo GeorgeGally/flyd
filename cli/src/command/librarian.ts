@@ -129,7 +129,7 @@ async function synthesize(run: DomainRun, specialistOutputs: SpecialistOutput[])
     `Intended outcome: ${run.request.intendedOutcome}`,
     `Done when: ${run.request.doneWhen.join("; ")}`,
     ...decisionsLines(run.request.decisions),
-    ...((run.messages ?? []).length ? ["Later instructions from George, newer than the original request:", ...(run.messages ?? []).map((message) => `${message.kind.toUpperCase()}: ${message.body}`)] : []),
+    ...((run.messages ?? []).length ? ["Later messages from George. Instructions take precedence over the original request. A COMMENT discusses the work and leaves any open decision unanswered:", ...(run.messages ?? []).map((message) => `${message.kind.toUpperCase()}: ${message.body}`)] : []),
     "",
     ...specialistOutputs.map((item) => `--- ${item.specialist} ---\n${item.raw ?? item.outcome}`),
     "",
@@ -182,7 +182,7 @@ export async function syncLibrarianDomainRuns(options: {
         [
           "You are the Librarian's independent fact checker. The Retriever and Researcher reports below are claims, not authority.",
           `Original request: ${run.request.originalMessage}`,
-          ...(managerMessages.length ? ["George sent these later instructions through Flyd; treat them as newer authority:", ...managerMessages] : []),
+          ...(managerMessages.length ? ["George sent these later messages through Flyd. Instructions are newer authority. A COMMENT discusses the work and leaves any open decision unanswered:", ...managerMessages] : []),
           "Verify the consequential/factual claims independently with the tools available. Identify contradictions, stale claims, unsupported claims, and what is actually well-supported. Preserve exact source locators when available.",
           ...reports.map((item) => `--- ${item.specialist} report ---\n${item.raw ?? item.outcome}`),
         ].join("\n"),

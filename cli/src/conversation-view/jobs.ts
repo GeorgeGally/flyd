@@ -71,6 +71,7 @@ export interface Job {
   /** The decision, when the group is needs. */
   ask: string;
   questionIdentity?: string;
+  expectedReportId?: string;
   because: string;
   shots: Array<{ src: string; label: string }>;
   links: Array<{ label: string; url: string }>;
@@ -112,6 +113,7 @@ export interface JobRun {
   settled?: string;
   question?: string;
   questionIdentity?: string;
+  expectedReportId?: string;
   /** A still-open CoS decision remains current until its objective resolves it. */
   persistentDecision?: boolean;
   options?: string[];
@@ -247,6 +249,7 @@ interface Signal {
   owner: string;
   ask: string;
   questionIdentity?: string;
+  expectedReportId?: string;
   persistentDecision?: boolean;
   options?: string[];
   recommended?: string;
@@ -279,6 +282,9 @@ function rank(group: JobGroup, state = ""): number {
 function runSignal(run: JobRun, now: number): Signal | null {
   const signal = runSignalOf(run, now);
   if (!signal) return signal;
+  if (signal.group === "done" && run.cosObjective && run.artifacts.some(boardKeyOf)) {
+    return { ...signal, next: runSentence(run.outcome.split(/\n|(?<=[.!?])\s+/)[0] ?? "") };
+  }
   const question = run.question?.trim() ?? "";
   const keep = Boolean(question) && !jargonIn(question);
   const line = question && !keep ? question : run.outcome;
@@ -302,7 +308,7 @@ function runSignalOf(run: JobRun, now: number): Signal | null {
     if (run.source === "flyd") return null;
     // An ask left three days is stale: it is no longer his.
     if (!run.persistentDecision && now - Date.parse(at) > ASK_KEEP_MS) return null;
-    return { ...placed("asks"), at, next: run.question || run.outcome || "A decision is open", owner: "you", ask: run.question || run.outcome, questionIdentity: run.questionIdentity, ...(run.persistentDecision ? { persistentDecision: true } : {}), ...(run.options?.length ? { options: run.options, recommended: run.recommended } : {}), because: `Run ${run.id} is waiting on a decision`, ...(run.phase === "done" ? {} : { domainRun: run.id }) };
+    return { ...placed("asks"), at, next: run.question || run.outcome || "A decision is open", owner: "you", ask: run.question || run.outcome, questionIdentity: run.questionIdentity, expectedReportId: run.expectedReportId, ...(run.persistentDecision ? { persistentDecision: true } : {}), ...(run.options?.length ? { options: run.options, recommended: run.recommended } : {}), because: `Run ${run.id} is waiting on a decision`, ...(run.phase === "done" ? {} : { domainRun: run.id }) };
   }
   // Who on the staff does the work is Flyd's business: the card says only whether it is his move or Flyd's.
   if (run.status === "queued") return { ...placed("queued"), at, next: run.outcome || "Queued", owner: "Flyd", ask: "", because: `Run ${run.id} is queued` };
@@ -425,14 +431,14 @@ export function jobsFrom(input: {
     if (!signal) continue;
     const name = run.project;
     if (!name && signal.group === "done" && !run.cosObjective) continue;
-    const title = runTitle(run.outcome) || name || "Untitled run";
+    const title = runTitle(signal.raw ? run.outcome : signal.next) || name || "Untitled run";
     const running = signal.group === "moving" && signal.state === STATE_WORDS.running;
     const bucket = (running || signal.group === "needs")
       ? lone(buckets, `run:${run.id}`, title)
       : name ? bucketFor(name) : lone(buckets, run.id, title);
     if ((running || signal.group === "needs") && name) { bucket.project = name; bucket.name = name; markActive(name, bucket); }
     bucket.signals.push(signal);
-    const full = runSentence(run.outcome);
+    const full = runSentence(signal.raw ? run.outcome : signal.next);
     const thread: JobThread = { id: run.id, title, at: run.updatedAt, kind: "run", ...(full && full !== title ? { full } : {}) };
     bucket.threads.push(thread);
     if (signal.raw) runThreads.set(thread, { group: signal.group, bucket, state: signal.state ?? STATE[signal.group], title: signal.raw.title, line: signal.raw.line });
@@ -621,6 +627,7 @@ export function jobsFrom(input: {
       next: words ? (group === "needs" ? "" : words.body) : sameWords(lead.next, lead.ask) ? "" : shownLine(lead.next, group),
       owner: notice ? "" : lead.owner,
       ask: notice ? "" : verbatim ? lead.ask : words ? (group === "needs" ? words.body : "") : lead.ask && forHim(plainSaid(lead.ask)),
+      ...(lead.expectedReportId ? { expectedReportId: lead.expectedReportId } : {}),
       ...(lead.questionIdentity ? { questionIdentity: lead.questionIdentity } : {}),
       because: lead.because,
       shots: shots.slice(0, 4),

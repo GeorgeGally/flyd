@@ -108,6 +108,7 @@ export async function putLabOnBoard(input: BoardInput, cli: LieselCli = runLiese
 /** One message from the board, as Liesel's poll hands it over. */
 export interface BoardPrompt {
   prompt: string;
+  uid?: string;
   prompt_id?: string;
   item?: { id: string; label?: string };
   pin?: { number: number; excerpt?: string };
@@ -141,7 +142,7 @@ export function readBoardFeedback(prompts: BoardPrompt[]): BoardFeedback {
     const where = [prompt.item?.label || (Number.isFinite(version) ? `V${version}` : ""), prompt.pin?.excerpt ? `on "${prompt.pin.excerpt}"` : ""].filter(Boolean).join(" ");
     notes.push(where ? `${where}: ${text}` : text);
   }
-  return { ...(final !== undefined ? { final } : {}), notes, ids: prompts.map((prompt) => prompt.prompt_id ?? "").filter(Boolean) };
+  return { ...(final !== undefined ? { final } : {}), notes, ids: prompts.map((prompt) => prompt.prompt_id || prompt.uid || "").filter(Boolean) };
 }
 
 /** Called with what George sent from a board; resolves with the line posted back on the board. */

@@ -178,13 +178,15 @@ export const FRONT_SCRIPT = `
   function frontJobPicks(job) {
     if (!VIEW_TOKEN || job.group !== "needs" || !job.choices || !job.choices.length) return "";
     var picked = frontPicked(job);
+    var stale = frontStaleDecision(job);
+    var staleOffer = stale && (stale.reportId || "") === job.expectedReportId;
     var buttons = choicesInOrder(job.choices, job.recommended).map(function (choice) {
       var on = picked && picked.choice === choice;
       return '<button type="button" class="jpick' + (choice === job.recommended ? " primary" : "") + '" data-pick-job="' + frontEsc(job.id) + '" data-pick="' + frontEsc(choice) + '"'
-        + ' aria-pressed="' + (on ? "true" : "false") + '"' + (picked ? " disabled" : "") + '>' + frontEsc(choiceLabel(job.labels, choice)) + '</button>';
+        + ' data-report-id="' + frontEsc(job.expectedReportId) + '" aria-pressed="' + (on ? "true" : "false") + '"' + (picked || staleOffer ? " disabled" : "") + '>' + frontEsc(choiceLabel(job.labels, choice)) + '</button>';
     }).join("");
     return '<div class="jpicks" role="group" aria-label="Answers">' + buttons + '</div>'
-      + (picked ? '<p class="jsent" role="status">' + frontEsc(picked.line) + '</p>' : "");
+      + (picked ? '<p class="jsent" role="status">' + frontEsc(picked.line) + '</p>' : stale ? '<p class="jsent" role="status">' + frontEsc(stale.staleDecision) + '</p>' : "");
   }
   function frontJobCard(job) {
     var picks = frontJobPicks(job);
@@ -629,6 +631,10 @@ export const FRONT_SCRIPT = `
         var asked = frontDecision(job);
         parts.push(asked ? sceneAsk({ title: job.title, decision: asked }, answer.key, answer.chat) : answer.chat.form);
         answer.chat.watch();
+        if (isObjectiveAnswer(job)) {
+          var comment = sidebarChat("flyd-comment:" + job.id, { about: { title: job.title, task: job.domainRun } }, "Comment on this job");
+          parts.push(comment.opener, comment.form);
+        }
       }
     }
     return parts;
@@ -636,15 +642,31 @@ export const FRONT_SCRIPT = `
   // Where his answer to a job goes, the same from its card and from the open job: the run that
   // waits on it, its fleet decision, or the job itself. One chat per card, so both places share it.
   var frontChats = {};
+  function isObjectiveAnswer(job) {
+    return job.domainRun && (job.expectedReportId || job.domainRun.indexOf("obj-") === 0);
+  }
+  function frontDecisionThread(id) { return "flyd-domain:" + id; }
+  function frontStaleDecision(job) {
+    var objectiveId = isObjectiveAnswer(job) ? job.domainRun : job.id.indexOf("obj-") === 0 ? job.id : "";
+    if (!objectiveId) return null;
+    try {
+      var entries = JSON.parse(store(frontDecisionThread(objectiveId)) || "[]");
+      return entries.slice().reverse().find(function (entry) { return entry.staleDecision; }) || null;
+    } catch (_) { return null; }
+  }
   function frontAnswerTarget(job) {
     if (job.handled) return { key: "flyd-handled:" + job.handled.decisionId, target: { decisionFollowUp: job.handled.decisionId, decisionTask: job.handled.task, jobTitle: job.title }, label: "Your own answer takes this back…" };
+    if (isObjectiveAnswer(job)) {
+      var threadKey = frontDecisionThread(job.domainRun);
+      return { key: threadKey + ":" + (job.expectedReportId || "unversioned"), threadKey: threadKey, target: { domainRun: job.domainRun, expectedReportId: job.expectedReportId || undefined, jobTitle: job.title, questionText: job.questionIdentity }, label: "Your answer…" };
+    }
     if (job.domainRun && !job.handled) return { key: "flyd-domain:" + job.domainRun, target: { domainRun: job.domainRun, jobTitle: job.title, questionText: job.questionIdentity }, label: "Your answer…" };
     if (job.decision) {
       var decision = frontDecision(job);
       return { key: "flyd-decision:" + (decision.decisionId || decision.task), target: askTarget({ title: job.title, decision: decision }), label: askLabel(decision), earlier: decision.question ? "flyd-decision:" + (decision.decisionId || decision.task) + ":" + decision.question : "" };
     }
     var about = { title: job.title };
-    if (job.task) about.task = job.task;
+    if (job.task || job.id.indexOf("obj-") === 0) about.task = job.task || job.id;
     var link = (job.links || []).find(function (one) { return one && one.url && !one.closed; });
     if (link) about.url = link.url;
     return { key: "flyd-front:" + job.id, target: { about: about }, label: "Message " + assistant + " about this job" };
@@ -654,9 +676,42 @@ export const FRONT_SCRIPT = `
     var label = job.choices && job.choices.length ? "Or say something else…" : to.label;
     var id = to.key + "\\n" + JSON.stringify(to.target) + "\\n" + label;
     if (!frontChats[id]) {
-      var chat = artefactChat(to.key, to.target, label, to.earlier || "");
+      var chat = artefactChat(to.key, to.target, label, to.earlier || "", to.threadKey);
       // A note sent from the open job, or one that did not go, shows on the card too.
-      chat.afterPaint = function () { if (frontUpdate) frontDrawJobs(Array.from(frontJobs.values())); };
+      chat.afterPaint = function () {
+        if (!frontUpdate) return;
+        frontDrawJobs(Array.from(frontJobs.values()));
+        if (to.threadKey) {
+          Object.keys(frontChats).forEach(function (id) {
+            var other = frontChats[id];
+            if (other !== chat && other.target.domainRun === to.target.domainRun && other.form.isConnected) other.save();
+          });
+          if (typeof drawTimeline === "function") drawTimeline();
+        }
+      };
+      if (to.threadKey) {
+        chat.onStaleDecision = function (error, words) {
+          if (!frontJobs.has(job.id)) noteRefusal(error + ' Your answer was “' + words + '”');
+        };
+        chat.canReviewDecision = function () {
+          var currentJob = frontJobs.get(job.id);
+          return currentJob && currentJob.expectedReportId && currentJob.expectedReportId !== job.expectedReportId;
+        };
+        chat.reviewDecision = function () {
+          if (!chat.canReviewDecision()) return;
+          frontDrawn.viewId = "";
+          if (frontActive === job.id) frontStage();
+          else frontSelect(job.id);
+        };
+        chat.useDraft = function (entry) {
+          if (chat.canReviewDecision()) {
+            chat.reviewDecision();
+            frontAnswer(frontJobs.get(job.id)).chat.restoreDraft(entry);
+          } else {
+            chat.restoreDraft(entry);
+          }
+        };
+      }
       chat.answerKey = to.key;
       frontChats[id] = chat;
     }
@@ -703,7 +758,7 @@ export const FRONT_SCRIPT = `
     frontHead(job, VIEW_TOKEN && Array.isArray(frontUpdate.jobs));
     // The job opens in place, under its own message in the timeline.
     if (typeof workHold === "function") workHold(job.id);
-    var drawn = JSON.stringify([job.id, job.state, job.title, job.detail, job.shots, job.previews, job.links, job.decision, job.domainRun, job.questionIdentity, job.next, job.ask, job.digest, job.threads, job.files, job.choices, job.recommended, job.decisions]);
+    var drawn = JSON.stringify([job.id, job.state, job.title, job.detail, job.shots, job.previews, job.links, job.decision, job.domainRun, job.questionIdentity, job.expectedReportId, job.next, job.ask, job.digest, job.threads, job.files, job.choices, job.recommended, job.decisions]);
     // A job already open stays as he left it while he is typing in it.
     if (drawn === frontDrawn.view || (frontDrawn.viewId === job.id && jobView.contains(document.activeElement))) return;
     frontDrawn.view = drawn;
@@ -746,7 +801,7 @@ export const FRONT_SCRIPT = `
       id: job.id, group: job.group, state: job.state || "", title: job.verbatim === true ? frontText(job.title) : frontTitle(job.title), verbatim: job.verbatim === true, project: job.project || "",
       at: job.at || "", toldAt: job.toldAt || "", next: job.next || "", owner: job.owner || "", ask: job.ask || "", questionIdentity: job.questionIdentity || "", because: job.because || "",
       digest: job.digest || null, shots: frontShots(job.shots), links: job.links || [], files: job.files || [],
-      threads: job.threads || [], detail: job.detail || "", started: job.started || "", decision: job.decision || null, task: job.task || "", domainRun: job.domainRun || "",
+      threads: job.threads || [], detail: job.detail || "", started: job.started || "", decision: job.decision || null, task: job.task || "", domainRun: job.domainRun || "", expectedReportId: job.expectedReportId || "",
       choices: Array.isArray(job.choices) ? job.choices : [], recommended: job.recommended || "", labels: job.labels && typeof job.labels === "object" ? job.labels : {},
       decisions: Array.isArray(job.decisions) ? job.decisions : [],
       handled: job.handled && job.handled.decisionId ? { decisionId: job.handled.decisionId, task: job.handled.task || "" } : null,
@@ -793,7 +848,7 @@ export const FRONT_SCRIPT = `
     var pick = event.target.closest(".jpick");
     if (pick) {
       var job = frontJobs.get(pick.dataset.pickJob);
-      if (!job || pick.disabled) return;
+      if (!job || pick.disabled || (pick.dataset.reportId || "") !== job.expectedReportId) return;
       var answer = frontAnswer(job);
       pickChoice(answer.chat, answer.key, frontDecision(job), pick.dataset.pick, function () { frontDrawn.jobs = ""; frontDrawJobs(Array.from(frontJobs.values())); });
       return;

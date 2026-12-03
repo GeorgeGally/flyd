@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { DOCUMENT_EXTENSIONS as LIMIT_EXTENSIONS, MAX_FILE_BYTES, MAX_IMAGE_BYTES, type DocumentExtension } from "./attachment-limits.js";
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { basename, extname, join } from "node:path";
 import { firstmateHome, firstmateInboxScript } from "../lib/firstmate-home.js";
 // Type-only: the page bundle imports this module, and the command layer is loaded when a message is sent.
@@ -343,7 +343,7 @@ export class FirstmateInbox implements CaptainInbox {
   }
 
   /** Checks and saves pasted images; returns their absolute paths. */
-  saveImages(images: ImageUpload[]): string[] {
+  saveImages(images: ImageUpload[], decisionReportId?: string): string[] {
     if (images.length > MAX_IMAGES) throw new Error(`At most ${MAX_IMAGES} images per message`);
     const decoded = images.map((image) => {
       const bytes = Buffer.from(image.data, "base64");
@@ -355,6 +355,17 @@ export class FirstmateInbox implements CaptainInbox {
     if (decoded.length === 0) return [];
     mkdirSync(this.imagesDir, { recursive: true });
     return decoded.map(({ bytes, type }) => {
+      if (decisionReportId) {
+        // Stable evidence paths let a replay recover the exact decision receipt, including its attachments.
+        const digest = createHash("sha256").update(decisionReportId).update("\0").update(bytes).digest("hex");
+        const path = join(this.imagesDir, `decision-${digest}.${type.ext}`);
+        if (!existsSync(path)) {
+          const temp = join(this.imagesDir, randomUUID());
+          writeFileSync(temp, bytes, { mode: 0o600, flag: "wx" });
+          renameSync(temp, path);
+        }
+        return path;
+      }
       const path = join(this.imagesDir, `${Date.now()}-${randomBytes(4).toString("hex")}.${type.ext}`);
       writeFileSync(path, bytes, { mode: 0o600, flag: "wx" });
       return path;

@@ -945,6 +945,42 @@ describe("ConversationViewServer", () => {
       }
     });
 
+    it("polls a pending decision after restarting note routing and reports a late owner acknowledgement", async () => {
+      const root = home("");
+      vi.stubEnv("FLYD_COMMAND_DIR", join(root, "command"));
+      vi.stubEnv("FLYD_COS", "1");
+      const { port, headers } = await serve(feedOf(root));
+      const { tellWork } = await import("../../command/cos/steer.js");
+      const { sendRunMessage } = await import("../../command/messages.js");
+      const objective = openObjective({ words: "Choose the footer", flydNotes: "", origin: { surface: "view" } });
+      const id = "pending-owner";
+      const now = new Date().toISOString();
+      const run = { id, request: { id, domain: "knowledge" as const, originalMessage: "Footer", intendedOutcome: "Research",
+        doneWhen: [], createdAt: now, objectiveId: objective.id }, owner: "Librarian", status: "needs_decision" as const,
+        createdAt: now, updatedAt: now, transport: { kind: "native" as const, requestId: id } };
+      saveDomainRun(run);
+      const waitingOn = { reportId: "old-report", runId: id, kind: "run" as const, question: "Which footer?", at: now };
+      mutateObjective(objective.id, (current) => current && { ...current, status: "needs_george", runs: [id], waitingOn });
+      const decision = { objectiveId: objective.id, expectedReportId: waitingOn.reportId, runId: id, kind: "decision" as const,
+        message: "Blue", submissionId: "note-blue" };
+      await expect(tellWork(decision, async () => ({ delivered: false }))).resolves.toMatchObject({ reason: "decision_pending" });
+      const submitted = await post(port, JSON.stringify({ domainRun: objective.id, expectedReportId: waitingOn.reportId,
+        questionText: waitingOn.question, text: decision.message, clientId: decision.submissionId }), headers);
+      expect(submitted.status).toBe(202);
+      const receipt = JSON.parse(submitted.body);
+      expect(receipt).toEqual({ id: expect.stringMatching(/^decision-note:/), decisionStatus: "pending" });
+      const poll = async () => JSON.parse((await get(port, `/api/note?id=${encodeURIComponent(receipt.id)}&token=${viewToken}`)).body);
+      Object.assign(server!, { cardNotes: new CardNotes() });
+      const before = readObjective(objective.id);
+      expect(await poll()).toEqual(receipt);
+      expect(readObjective(objective.id)).toEqual(before);
+      expect(readDomainRun(id)?.messages).toBeUndefined();
+      mutateObjective(objective.id, (current) => current && { ...current, waitingOn: { ...waitingOn, reportId: "new-report" } });
+      await sendRunMessage({ run, kind: "decision", body: decision.message, idempotencyKey: waitingOn.reportId });
+      expect(await poll()).toMatchObject({ decisionStatus: "delivered_late" });
+      expect(readObjective(objective.id)?.waitingOn?.reportId).toBe("new-report");
+    });
+
     it("sends an objective-owned answer through Flyd instead of directly to the team", async () => {
       const root = home("");
       vi.stubEnv("FLYD_COMMAND_DIR", join(root, "command"));
@@ -955,15 +991,15 @@ describe("ConversationViewServer", () => {
       const sent = vi.fn(async () => ({ id: "sent", timestamp: new Date().toISOString() }));
       Object.assign(source, { sendDecision: sent });
       expect((await post(port, JSON.stringify({ domainRun: id, questionText: "Which one?", text: "The first" }), headers)).status).toBe(200);
-      expect(sent).toHaveBeenCalledWith("The first", [], undefined, undefined, id, expect.any(Map));
+      expect(sent).toHaveBeenCalledWith("The first", [], undefined, undefined, id, expect.any(Map), true);
       expect(readDomainRun(id)?.messages).toBeUndefined();
       expect((await post(port, JSON.stringify({ decision: "decision-1", decisionTask: id, text: "The second" }), headers)).status).toBe(200);
-      expect(sent).toHaveBeenLastCalledWith("The second", [], undefined, undefined, id, expect.any(Map));
+      expect(sent).toHaveBeenLastCalledWith("The second", [], undefined, undefined, id, expect.any(Map), true);
       const objective = openObjective({ words: "Choose the footer", flydNotes: "", origin: { surface: "view" } });
       expect((await post(port, JSON.stringify({ domainRun: objective.id, jobTitle: "Footer", text: "Blue" }), headers)).status).toBe(200);
-      expect(sent).toHaveBeenLastCalledWith("Blue", [], undefined, undefined, objective.id, expect.any(Map));
+      expect(sent).toHaveBeenLastCalledWith("Blue", [], undefined, undefined, objective.id, expect.any(Map), true);
       mutateObjective(objective.id, (current) => current && { ...current, status: "needs_george", waitingOn: { reportId: "question-1", kind: "intake", question: "Which colour?", at: new Date().toISOString() } });
-      expect((await post(port, JSON.stringify({ domainRun: objective.id, questionText: "Which colour?", text: "Green" }), headers)).status).toBe(200);
+      expect((await post(port, JSON.stringify({ domainRun: objective.id, expectedReportId: "question-1", questionText: "Which colour?", text: "Green" }), headers)).status).toBe(200);
       expect(readObjective(objective.id)).toMatchObject({ status: "intake", flydNotes: expect.stringContaining("Green") });
       expect(sent).toHaveBeenCalledTimes(3);
       const teamRun = (id: string) => ({ id, request: { id, domain: "knowledge" as const, originalMessage: "Footer", intendedOutcome: "Research", doneWhen: [], createdAt: "2026-10-09T00:00:00Z", objectiveId: objective.id }, owner: "Librarian", status: "working" as const, createdAt: "2026-10-09T00:00:00Z", updatedAt: "2026-10-09T00:00:00Z", transport: { kind: "native" as const, requestId: id } });
@@ -971,8 +1007,22 @@ describe("ConversationViewServer", () => {
       saveDomainRun(teamRun("choice-two"));
       mutateObjective(objective.id, (current) => current && { ...current, status: "needs_george", runs: ["choice-one", "choice-two"], reportIds: ["report-choice"], waitingOn: { reportId: "report-choice", kind: "run", question: "Which direction?", at: new Date().toISOString() } });
       Object.assign(server!, { cosReports: () => [{ id: "report-choice", objectiveId: objective.id, evidenceRefs: ["domain-run:choice-two"] }] });
-      expect((await post(port, JSON.stringify({ domainRun: objective.id, questionText: "Which direction?", text: "North" }), headers)).status).toBe(200);
-      expect(readDomainRun("choice-two")?.messages?.[0]).toMatchObject({ kind: "decision", body: "North" });
+      for (const expectedReportId of ["previous-report", undefined]) {
+        const stale = await post(port, JSON.stringify({ domainRun: objective.id, expectedReportId, questionText: "Which direction?", text: "South" }), headers);
+        expect(stale.status).toBe(409);
+        expect(JSON.parse(stale.body)).toMatchObject({ staleDecision: true });
+      }
+      expect(readDomainRun("choice-two")?.messages).toBeUndefined();
+      expect(readObjective(objective.id)?.waitingOn?.reportId).toBe("report-choice");
+      const choice = { domainRun: objective.id, expectedReportId: "report-choice", questionText: "Which direction?", text: "North", clientId: "desktop-choice", images: [{ mediaType: "image/png", data: PNG }] };
+      const submit = (payload: typeof choice) => post(port, JSON.stringify(payload), headers);
+      expect((await submit(choice)).status).toBe(200);
+      expect(readDomainRun("choice-two")?.messages?.[0]).toMatchObject({ kind: "decision", body: expect.stringContaining("North") });
+      // Reopen the conversation server after the offer closed. The durable owner can replay only the original submission.
+      Object.assign(server!, { cardNotes: new CardNotes() });
+      expect((await submit(choice)).status).toBe(200);
+      expect((await submit({ ...choice, text: "South" })).status).toBe(409);
+      expect(readDomainRun("choice-two")?.messages).toHaveLength(1);
       expect(readDomainRun("choice-one")?.messages).toBeUndefined();
       vi.stubEnv("FLYD_COS", "0");
       expect((await post(port, JSON.stringify({ domainRun: id, text: "The other" }), headers)).status).toBe(409);

@@ -19,7 +19,11 @@ export interface NoteResult {
 }
 
 /** Where an accepted note went: the id its route gave it with what else the route said, or that it could not be delivered. */
-export type NoteOutcome = { id: string; followUp?: unknown; pictureFailed?: true; warning?: unknown } | { failed: string };
+export function decisionNoteId(objectiveId: string, submissionId: string): string {
+  return `decision-note:${objectiveId}:${encodeURIComponent(submissionId)}`;
+}
+
+export type NoteOutcome = { id: string; followUp?: unknown; pictureFailed?: true; warning?: unknown } | { failed: string; staleDecision?: true };
 
 /** A stand-in response that keeps what routing would have said, so it can be told now or later. */
 export class HeldResponse {
@@ -116,9 +120,11 @@ export class CardNotes {
     return this.serial(card, async () => {
       const result = await routed(route);
       const { followUp, pictureFailed, warning } = result.body;
-      const outcome: NoteOutcome = result.status < 400 && typeof result.body.id === "string"
+      const outcome: NoteOutcome = (result.status < 400 || result.body.decisionStatus === "refused") && typeof result.body.id === "string"
         ? { id: result.body.id, ...(followUp ? { followUp } : {}), ...(pictureFailed === true ? { pictureFailed: true as const } : {}), ...(warning ? { warning } : {}) }
-        : { failed: NOT_DELIVERED };
+        : result.body.staleDecision === true && typeof result.body.error === "string"
+          ? { staleDecision: true, failed: result.body.error }
+          : { failed: NOT_DELIVERED };
       this.pending.delete(id);
       this.settled.set(id, outcome);
       while (this.settled.size > REMEMBERED) this.settled.delete(this.settled.keys().next().value!);

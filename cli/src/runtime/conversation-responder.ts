@@ -119,6 +119,7 @@ interface ConversationInput {
   attached?: string;
   attachmentRefs?: string[];
   targetTaskId?: string;
+  jobComment?: true;
 }
 
 interface ConversationResponderDependencies {
@@ -1269,7 +1270,7 @@ export async function respondToConversation(
   // deliberately narrower than ordinary routing: if ownership is ambiguous,
   // Flyd keeps the message and resolves it instead of guessing.
   let domainDeliveryNote = "";
-  const steering = !mobile && !dependencies.readOnly && fast?.domain && fast.domain !== "general"
+  const steering = !input.jobComment && !mobile && !dependencies.readOnly && fast?.domain && fast.domain !== "general"
     && fast.commandKind && ["correction", "decision", "priority_change", "cancel"].includes(fast.commandKind);
   if (steering && cosEnabled()) {
     // With the Chief of Staff on, it resolves which work his message is for (tell_work); Flyd only passes it on.
@@ -1369,7 +1370,7 @@ export async function respondToConversation(
   input.signal?.throwIfAborted();
   const planBlock = [
     understanding ? presenceBrief(understanding) : "",
-    input.targetTaskId ? "This message was written on a specific work item. If it corrects or steers that work, use tell_work; the runtime will match the item by its recorded identity and will not guess. If it is only a question, answer it from evidence without sending a correction." : "",
+    input.jobComment ? "This is an ordinary comment on a specific job. Answer questions from evidence. If the comment is intended for the team, forward its exact words with tell_work. Any open choice stays open and a separate answer is required." : input.targetTaskId ? "This message was written on a specific work item. If it corrects or steers that work, use tell_work; the runtime will match the item by its recorded identity and will not guess. If it is only a question, answer it from evidence without sending a correction." : "",
     ...turnBriefParts({ plan, skill, fastNote, surface: "chat" }),
     domainDeliveryNote,
     preparationNote,
@@ -1413,6 +1414,7 @@ export async function respondToConversation(
     userMessage: input.message,
     ...(input.attachmentRefs?.length ? { attachmentRefs: input.attachmentRefs } : {}),
     ...(input.targetTaskId ? { targetTaskId: input.targetTaskId } : {}),
+    ...(input.jobComment ? { jobComment: input.jobComment } : {}),
     ...(source?.turnId ? { turnId: source.turnId } : {}),
     answerTurn: Boolean(input.onDeferred) && plan?.route === "answer" && source?.surface === "view",
     skill: skill ? { name: skill.name, body: skill.body } : null,

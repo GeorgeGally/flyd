@@ -254,8 +254,8 @@ a.ccard:hover { background: var(--sheet); }
 .msg.work.note > .work-close { display: none; }
 .work-note { margin: 0; font: 400 14px/1.5 var(--sans); color: var(--ink2); text-wrap: pretty; overflow-wrap: anywhere; }
 .work-note-meta { display: flex; align-items: center; gap: 12px; margin: 4px 0 0; font: 400 12.5px/1.4 var(--sans); color: var(--mute); }
-.work-note-meta .work-reply { padding: 0; border: 0; background: none; font: inherit; color: var(--mute); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; transition: color 160ms ease-out; }
-.work-note-meta .work-reply:hover { color: var(--ink); }
+.work-note-meta :is(.work-reply, .work-board) { padding: 0; border: 0; background: none; font: inherit; color: var(--mute); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; transition: color 160ms ease-out; }
+.work-note-meta :is(.work-reply, .work-board):hover { color: var(--ink); }
 :root[data-layout="front"] .msg.work.needs { box-shadow: 0 0 0 1px color-mix(in srgb, var(--hot) 40%, var(--line)); }
 .work-meta { display: flex; align-items: center; gap: 8px; margin: 0; font: 400 13px/1.4 var(--sans); color: var(--mute); }
 .work-title { margin: 8px 0 0; font: 500 18px/1.35 var(--sans); color: var(--ink); text-wrap: pretty; overflow-wrap: anywhere; }
