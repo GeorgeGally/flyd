@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
-import { statSync } from "node:fs";
-import { extname } from "node:path";
+import { realpathSync, statSync } from "node:fs";
+import { homedir } from "node:os";
+import { extname, join, sep } from "node:path";
 import type { DomainRun, DomainId } from "../command/types.js";
 import type { Objective, PlannedRun } from "../command/cos/types.js";
 
@@ -215,8 +216,16 @@ function resultFile(domain: DomainRun | undefined, job: OrgJob | undefined, exis
   return candidates.find((path) => path && usableFile(path, exists));
 }
 
-function isFile(path: string): boolean {
-  try { return statSync(path).isFile(); } catch { return false; }
+/** A regular file that, once symlinks are resolved, sits under ~/Documents or ~/.flyd. */
+export function isOwnedFile(path: string, home: string = homedir(), resolve: (path: string) => string = realpathSync): boolean {
+  try {
+    const real = resolve(path);
+    const inside = [join(home, "Documents"), join(home, ".flyd")].some((root) => {
+      const base = resolve(root);
+      return real === base || real.startsWith(base + sep);
+    });
+    return inside && statSync(real).isFile();
+  } catch { return false; }
 }
 
 /** The first sentence of a brief as one plain line: enough to tell which feature a short title is about. */
@@ -259,7 +268,7 @@ export function organisationGraph(
   domainRuns: readonly DomainRun[] = [],
   now = Date.now(),
   jobs: readonly OrgJob[] = [],
-  exists: (path: string) => boolean = isFile,
+  exists: (path: string) => boolean = isOwnedFile,
 ): Organisation {
   const jobsById = new Map(jobs.map((job) => [job.id, job]));
   const runsById = new Map(domainRuns.map((run) => [run.id, run]));

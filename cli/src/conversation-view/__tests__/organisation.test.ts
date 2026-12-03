@@ -1,5 +1,8 @@
+import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { organisationGraph, plainDoing, plainTitle } from "../organisation.js";
+import { isOwnedFile, organisationGraph, plainDoing, plainTitle } from "../organisation.js";
 import type { Objective } from "../../command/cos/types.js";
 import type { DomainRun } from "../../command/types.js";
 
@@ -251,6 +254,25 @@ describe("organisation graph projection", () => {
     it("gives each run a one-line plain description of what it is", () => {
       const run = find(organisationGraph([lifeRun("completed", "job:a")], [], NOW));
       expect(run.gist).toBe("Build a self-contained, browser-viewable prototype of the small live-update line beneath a Flyd reply");
+    });
+  });
+
+  describe("which files may be offered as a result", () => {
+    const home = mkdtempSync(join(tmpdir(), "flyd-org-home-"));
+    mkdirSync(join(home, "Documents", "proto"), { recursive: true });
+    mkdirSync(join(home, "Private"), { recursive: true });
+    writeFileSync(join(home, "Documents", "proto", "index.html"), "<p>ok</p>");
+    writeFileSync(join(home, "Private", "taxes.pdf"), "secret");
+    symlinkSync(join(home, "Private", "taxes.pdf"), join(home, "Documents", "notes.txt"));
+
+    it("accepts a regular file under Documents", () => {
+      expect(isOwnedFile(join(home, "Documents", "proto", "index.html"), home)).toBe(true);
+    });
+    it("rejects a file outside the allowed roots", () => {
+      expect(isOwnedFile(join(home, "Private", "taxes.pdf"), home)).toBe(false);
+    });
+    it("rejects a symlink inside Documents that points outside it", () => {
+      expect(isOwnedFile(join(home, "Documents", "notes.txt"), home)).toBe(false);
     });
   });
 });
