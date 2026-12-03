@@ -2899,10 +2899,21 @@ export class ConversationViewServer {
     if (from) differ.startAt(from);
     let bareSignature = "";
     let organisationAt = 0;
+    let organisationTimer: ReturnType<typeof setTimeout> | null = null;
     const emitOrganisation = () => {
       if (!includeBare || closed) return;
       const now = Date.now();
-      if (now - organisationAt < 1000) return;
+      const wait = 1000 - (now - organisationAt);
+      if (wait > 0) {
+        if (!organisationTimer) {
+          organisationTimer = setTimeout(() => {
+            organisationTimer = null;
+            emitOrganisation();
+          }, wait);
+          organisationTimer.unref?.();
+        }
+        return;
+      }
       organisationAt = now;
       const organisation = bareOrganisation(listObjectives(), listDomainRuns());
       const signature = JSON.stringify(organisation);
@@ -2992,6 +3003,7 @@ export class ConversationViewServer {
     req.on("close", () => {
       closed = true;
       clearInterval(heartbeat);
+      if (organisationTimer) clearTimeout(organisationTimer);
       markWindowClosed(presence);
       if (moved) clearInterval(moved);
       stopFeed();
