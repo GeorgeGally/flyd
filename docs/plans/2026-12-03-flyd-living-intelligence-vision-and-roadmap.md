@@ -34,6 +34,114 @@ North-star experience: George opens Flyd for ten seconds, understands what matte
 - No theatrical motion. Motion corresponds to authoritative transitions; frequent keyboard actions are instant; standard transitions are short; reduced motion and accessible DOM text are mandatory.
 - Protect prompts, credentials, private briefs, unrelated projects and external evidence. No user-controlled arbitrary Mermaid/HTML/SVG execution.
 
+## Origin story, user requests and decision rationale (2026-12-03)
+
+This section is the **product brief behind the roadmap**. It preserves George's wording and the sequence of decisions so future implementers do not mistake a technical plan for the product he asked for. Quoted passages below are his requests from this discussion; the “Interpretation” and “Implication” passages are design reasoning, not quotations.
+
+### Request 1 — Remove the interface that makes Flyd feel like work
+
+> “I think the ui is getting in the way of Flyd. I want to strip out all the shit and just be able to feel the co-ordination. Right now I’m dealing with and managing too much UI nonsense I don’t get the feel of what’s happening.. so let’s just have a simple chat interface with maybe some info on the side that’s showing what the other agents (Chief of staff, design team, coding team etc.) are doing graphically.”
+
+**Interpretation:** The problem is not insufficient status information. It is that the interface asks George to administer the system and obscures the sense of autonomous coordination. He wants to *feel* that COS and teams are taking care of work. This is an experiential and organisational problem, not merely a layout simplification.
+
+**Implication:** Default to one quiet conversation, no management chrome, and a peripheral glimpse of meaningful coordination. Do not reproduce the existing status dashboard in a right rail. Judge every element by whether it reduces management effort or increases justified confidence. A visually sparse dashboard is still a dashboard.
+
+**Experiential test:** Give George a real multi-team objective, leave it running, and ask what he understands after a ten-second glance. He should identify the outcome, important movement and whether he is needed—without learning the internals or opening a task manager.
+
+### Request 2 — Make coordination graphical, not another wall of text
+
+> “...maybe some info on the side that’s showing what the other agents (Chief of staff, design team, coding team etc.) are doing graphically.”
+
+**Interpretation:** The graphic is meant to communicate *relationships and handoffs*—who is coordinating, what is happening in parallel, where something is blocked—not decorate a transcript. It must remain subordinate to chat.
+
+**Implication:** The R1 diagram should be legible at a glance, with stable topology and real state transitions. The side surface is read-only and reveals details on demand. Show actual work and dependencies, not a fixed roster of constantly animated agents. An empty/idle state is legitimate.
+
+**Experiential test:** A parallel coding + design task should reveal two branches and their actual join/review, while a single-team task should not inflate into a theatrical network.
+
+### Request 3 — Use existing graphical intelligence; stop reinventing SVG
+
+> “Yea was statechart which is using another library underneath. Unless u have a better idea”
+
+> “Pele yea that’s it. Why not pele I’ve seen some amazing things?”
+
+> “I said pele because I don’t want to be burning tokens trying to re-invent svg shit”
+
+**Interpretation:** Pele is a deliberate architectural and economic choice. George is rejecting the familiar pattern where agents spend tokens and engineering time building graph layout, edge routing, rendering and animation plumbing rather than improving Flyd. The reference to poteto/pstack's statechart skill was a route to a proven rendering library, **not** a request to install TLA+/Lean as a live visualisation runtime.
+
+**Implication:** Pele owns diagram layout, SVG, connections, zoom, responsive rendering and themes. Flyd owns only authoritative state, bounded deterministic Mermaid serialization, and host integration. Use pstack/statechart separately to verify lifecycle invariants. A bespoke renderer needs a reproducible, measured failure of Pele and explicit justification. Never call an LLM for ordinary diagram updates.
+
+**Experiential test:** The implementation can demonstrate rich, clear, responsive coordination without custom path calculations, graph physics or runtime model calls for drawing.
+
+### Request 4 — Ground the plan in Flyd as it exists
+
+> “Ok. Look again at Flyd codebase, the plan and pstack and update the plan”
+
+> “Ok implement”
+
+> “How do I do it? The github explains”
+
+> “Add this to github with a note for Claude”
+
+**Interpretation:** George wants executable decisions grounded in actual code and external library documentation, then committed instructions another coding agent can follow. He does not want speculative architecture or repeated explanations of how to build SVG. “Implement” means a working, tested integration, not merely a proposal, package installation or disconnected projection utility.
+
+**Implication:** Inspect existing COS objectives, domain runs, event spine, conversation transport, native Mac/mobile boundaries and semantic UI contracts before adding services. Keep one source of truth. Preserve the R1 Claude handoff and required test/merge receipts. The initial `bare-organisation.ts` and its tests are **partial code**, not evidence that Pele or Bare is operational.
+
+**Delivery test:** A real chat → COS → FirstMate/Design Mate → verification → Flyd result changes the actual Bare surface, survives restart/reconnect, and is verified on the integrated tree. Documentation-only or fixture-only progress cannot satisfy this request.
+
+### Request 5 — Do not mistake the first diagram for the destination
+
+> “Does this plan go far enough to where I want it? Don’t be realistic. Go above and beyond”
+
+> “Ok commit the new plan”
+
+> “Add reasoning and details of my requests into the plan”
+
+**Interpretation:** George explicitly rejected a narrow implementation-only ceiling. He wants the long-range experience to be bolder than a clean chat window plus agent graph. The roadmap must retain the reason behind decisions so Claude and later agents can distinguish **north star**, **chosen technical means**, and **current implementation status**.
+
+**Implication:** R1 is a foundation, not the destination. R2 makes coordination genuinely intelligent and outcome-oriented; R3 turns the secondary area into a manifestation selected for the communication need; R4 makes Flyd anticipatory, selective and self-improving. Do not collapse the ambition back into a permanent Pele org chart simply because that is the easiest thing to ship.
+
+**Experiential test:** Across different tasks, the right surface sometimes shows a Pele coordination graph, sometimes evidence, options, design work or a verified result, and sometimes nothing. The user never has to configure the renderer or manage the workers.
+
+### Related standing intent from earlier Flyd discussions
+
+The following are previously expressed Flyd product directives, included as **contextual requirements**, not quotations from the December 3 exchange:
+
+- Flyd is a **personal assistant and mentor**; COS should absorb routine operational decisions. George has said roughly 80% of decisions should be handled by COS or Flyd.
+- “Don't bother me unless it's really important.” The system should first ask whether George is truly needed before escalating. Routine uncertainty should be resolved within policy, not disguised as a decision request.
+- Prefer **artefacts and useful outcomes over long operational narration**; do not surface routine PR noise.
+- Flyd should be proactive across work and life, not just calendars and meetings.
+- Generative UI must follow **what Flyd is trying to communicate**, not a fixed mapping of semantic kinds to layouts.
+- Cross-domain work should connect research, design, implementation, review and delivery without requiring George to serve as the integration layer.
+
+These are constraints on R2–R4, not a reason to weaken existing approval, privacy or safety boundaries.
+
+### Why the chosen sequence matters
+
+**Why not just strip the old UI?** It risks preserving the old assumptions about navigation, status and management in a cleaner skin. An isolated Bare surface lets the team test a new interaction contract while retaining rollback.
+
+**Why not rewrite Flyd?** COS, FirstMate, Design Mate, Librarian, the cognitive/event spine, proactive systems and semantic manifestation work already exist in varying degrees. A rewrite spends effort rebuilding capabilities and risks breaking durability and trust. Audit and compose what exists.
+
+**Why Pele for R1 but not every future surface?** A graph is appropriate for delegation and dependency relationships. It is not inherently the right form for comparing options, viewing design variants or understanding evidence. The architectural commitment is to *appropriate manifestation*; the library commitment is to Pele **where a diagram is appropriate**.
+
+**Why real events before beautiful motion?** The user wants to sense genuine coordination. If movement is decorative, it destroys precisely the trust and awareness the experience is meant to create. Verified completion and honest unknown states matter more than animation sophistication.
+
+**Why autonomy before more controls?** A richer inspector can make the user the manager of agents again. The right solution is COS making and verifying routine decisions, with the surface communicating what matters rather than asking George to drive the workflow.
+
+**Why an ambitious roadmap rather than an unconstrained build?** George asked to go beyond practical UI polish, but also wants implementation that actually lands. Separate the aspirational end-state from falsifiable releases, and insist that each release improves the user experience without introducing another management layer.
+
+### Explicit instruction to Claude and subsequent agents
+
+**Do not optimize for “diagram working.” Optimize for “George no longer has to manage Flyd.”** Before adding a panel, control, status indicator, animation, model call or new service, answer:
+
+1. Which specific user request above does this satisfy?
+2. Does it make the organisation more autonomous, or merely expose more internals?
+3. Is the state grounded in canonical evidence?
+4. Could the same outcome be achieved by reusing existing code or Pele?
+5. Can the user understand it in ten seconds, and does it stay quiet when unimportant?
+6. Is the claimed capability actually implemented and tested, or only planned?
+
+If an addition fails those questions, simplify, defer or remove it. Do not use the ambitious vision as permission to generate extra UI or unnecessary complexity.
+
 ## Three approaches considered
 
 | Direction | Impact | Effort | Principal risk | Reversibility |
