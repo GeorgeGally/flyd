@@ -340,9 +340,9 @@ describe("the organisation", () => {
   const nodes = [
     { id: "flyd", label: "Flyd", state: "blocked", parent: "" },
     { id: "objective_1", label: "Onboarding email", state: "blocked", parent: "flyd", objectiveId: "obj-1", blocker: "Waiting for your decision.", decision: { question: "Send it to everyone?", options: ["Everyone", "New sign-ups"], reportId: "rep-1" } },
-    { id: "team_1_coding", label: "FirstMate", state: "blocked", parent: "objective_1", objectiveId: "obj-1" },
-    { id: "run_1", label: "Wire up the email", state: "delegated", parent: "team_1_coding", objectiveId: "obj-1", evidenceUrl: "https://example.com/pr/1" },
-    { id: "run_2", label: "Write the copy", state: "working", parent: "team_1_coding", objectiveId: "obj-1" },
+    { id: "team_1_coding", label: "FirstMate", state: "blocked", parent: "objective_1", team: "coding", objectiveId: "obj-1" },
+    { id: "run_1", label: "Wire up the email", state: "delegated", parent: "team_1_coding", team: "coding", objectiveId: "obj-1", evidenceUrl: "https://example.com/pr/1" },
+    { id: "run_2", label: "Write the copy", state: "working", parent: "team_1_coding", team: "coding", objectiveId: "obj-1" },
   ];
 
   it("stands alone as Flyd when nothing runs", async () => {
@@ -358,9 +358,18 @@ describe("the organisation", () => {
     await settle();
     const stream = open("latest", []);
     stream.emit("organisation", { nodes, mermaid: "flowchart LR\n  flyd[\"Flyd\"]" });
-    expect(texts("#org-list li")).toEqual(["Flyd: Blocked", "Onboarding email: Blocked", "FirstMate: Blocked", "Wire up the email: Delegated", "Write the copy: Working"]);
+    expect(texts("#org-list li")).toEqual([
+      "Flyd: 1 thing needs you · 2 in hand",
+      "Onboarding email: needs you. Send it to everyone?",
+      "FirstMate: 2 things on the go",
+      "FirstMate, Write the copy: working",
+      "FirstMate, Wire up the email: waiting to start",
+      "Design Mate: free",
+      "Librarian: free",
+      "Life: free",
+    ]);
     expect(Array.from(document.querySelectorAll<HTMLElement>("#org-dots .dot")).map((dot) => dot.dataset.state)).toEqual(["delegated", "working"]);
-    expect(mounted("org-bar").getAttribute("aria-label")).toBe("Organisation: 1 delegated, 1 working");
+    expect(mounted("org-bar").getAttribute("aria-label")).toBe("Organisation: 1 waiting to start, 1 working");
   });
 
   it("opens a node on a deep link and shows what it waits on, with its result link", async () => {
@@ -370,7 +379,7 @@ describe("the organisation", () => {
     stream.emit("organisation", { nodes, mermaid: "" });
     expect((window as unknown as { flydOpen: (id: string) => boolean }).flydOpen("run_1")).toBe(true);
     expect(mounted("org-detail").textContent).toContain("Wire up the email");
-    expect(mounted("org-detail").textContent).toContain("Delegated");
+    expect(mounted("org-detail").textContent).toContain("waiting to start");
     expect(mounted("org-detail").querySelector("a")!.getAttribute("href")).toBe("https://example.com/pr/1");
     expect(mounted("org").classList.contains("open")).toBe(true);
   });
@@ -394,6 +403,26 @@ describe("the organisation", () => {
     open("latest", []);
     (window as unknown as { flydOpen: (id: string) => boolean }).flydOpen("flyd");
     expect(Array.from(document.querySelectorAll("#org-detail .places a")).map((a) => a.getAttribute("href"))).toEqual(["/more?place=week", "/more?place=machines", "/more?place=news", "/more?place=threads"]);
+  });
+
+  it("is the list itself: what needs George, each team's job and each piece of work are said once, in plain words", async () => {
+    load();
+    await settle();
+    const stream = open("latest", []);
+    const at = new Date(Date.now() - 12 * 60_000).toISOString();
+    stream.emit("organisation", { nodes: nodes.map((n) => n.id.startsWith("run_") ? { ...n, updatedAt: at } : n)});
+    const said = Array.from(document.querySelectorAll("#org-diagram svg text")).map((t) => t.textContent);
+    expect(said).toContain("Onboarding email");
+    expect(said).toContain("Send it to everyone?");
+    expect(said.filter((t) => t === "Onboarding email")).toHaveLength(1);
+    expect(said).toContain("Needs you");
+    expect(said).toContain("FirstMate");
+    expect(said).toContain("2 things on the go");
+    expect(said).toContain("working · 12 min ago");
+    expect(said).toContain("waiting to start · 12 min ago");
+    expect(said).toContain("free");
+    for (const word of ["Board", "Orchestrator", "local", "remote", "Me"]) expect(said).not.toContain(word);
+    expect(document.querySelector(".goals")).toBeNull();
   });
 
   it("only changes the picture when the orchestration changed", async () => {

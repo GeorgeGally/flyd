@@ -23,6 +23,10 @@ export interface OrgNode {
   blocker?: string;
   /** On a blocked goal: the question it waits on George for, and where his answer goes. */
   decision?: { question: string; options: string[]; reportId: string };
+  /** On a run: what its team is doing about it, as one plain phrase ("Reviewing the login flow"). */
+  doing?: string;
+  /** On a run or goal: a longer plain line of what it is for, shown when it is opened. */
+  about?: string;
 }
 export interface Organisation { nodes: OrgNode[] }
 
@@ -30,10 +34,11 @@ const TEAMS = ["coding", "creative", "knowledge", "life"] as const satisfies rea
 const NAMES: Record<DomainId, string> = { coding: "FirstMate", creative: "Design Mate", knowledge: "Librarian", life: "Life" };
 const MAX_RUNS = 16;
 const MAX_OBJECTIVES = 16;
-const TERMINAL_KEEP_MS = 24 * 60 * 60_000;
+/** What finished (or failed, or awaits checking) stays on the picture for a few hours, then fades out of it. */
+const TERMINAL_KEEP_MS = 6 * 60 * 60_000;
 const STALE_AFTER_MS = 24 * 60 * 60_000;
-/** Work handed straight to a team (no goal above it) still shows while it is live, or finished within a day. */
-const DIRECT_ACTIVE_KEEP_MS = 3 * 24 * 60 * 60_000;
+/** Work handed straight to a team (no goal above it) shows while it is live; a day of silence is stale and left out. */
+const DIRECT_ACTIVE_KEEP_MS = STALE_AFTER_MS;
 const STATE_PRIORITY: OrgState[] = ["blocked", "failed", "unknown", "stale", "review", "working", "accepted", "delegated", "queued", "done"];
 
 function stateOf(run: PlannedRun, objective: Objective, domain: DomainRun | undefined, now: number): OrgState {
@@ -57,13 +62,98 @@ function stateOf(run: PlannedRun, objective: Objective, domain: DomainRun | unde
   return "unknown";
 }
 
+/** Whether a run in this state is worth showing now: what needs George always; what is live for up to a day; what ended for a few hours. */
+function showsNow(state: OrgState, updatedAt: string | undefined, now: number): boolean {
+  if (state === "blocked") return true;
+  if (state === "cancelled" || state === "stale") return false;
+  const at = Date.parse(updatedAt ?? "");
+  if (!Number.isFinite(at)) return true;
+  const age = now - at;
+  const live = state === "queued" || state === "delegated" || state === "accepted" || state === "working";
+  return age <= (live ? STALE_AFTER_MS : TERMINAL_KEEP_MS);
+}
+
+/** Records made by tests or smoke runs are not George's work and never belong on the picture. */
+function looksLikeTest(...texts: Array<string | undefined>): boolean {
+  return texts.some((text) => /^\s*(?:test|testing|e2e|smoke test|fixture|dummy|lorem ipsum)\b/i.test(text ?? ""));
+}
+
+const LOOK_VERBS = /^(?:review|inspect|investigate|examine|audit|look at|look into|check)\s+(?:(?:the|all|every)\s+)?(?:(?:actual|real|current|existing)\s+)?/i;
+const TRAILING_WORDS = new Set(["a", "an", "the", "of", "on", "in", "to", "for", "and", "or", "with", "behind", "at", "by", "from", "into", "that", "is", "are", "so", "but", "your", "my", "its", "their", "our", "when", "while", "because", "before", "after", "if", "as"]);
+const GERUNDS: Record<string, string> = {
+  "set up": "Setting up", "wire up": "Wiring up", "look into": "Looking into", "look at": "Looking at", "clean up": "Cleaning up", "follow up on": "Following up on",
+  review: "Reviewing", inspect: "Looking into", investigate: "Looking into", examine: "Looking into", check: "Checking", audit: "Auditing",
+  produce: "Producing", prepare: "Preparing", restore: "Restoring", clear: "Clearing", report: "Reporting", deploy: "Deploying", document: "Documenting",
+  install: "Installing", upgrade: "Upgrading", migrate: "Migrating", rename: "Renaming", delete: "Deleting", tighten: "Tightening", simplify: "Simplifying",
+  polish: "Polishing", connect: "Connecting", replace: "Replacing", reduce: "Reducing", enable: "Enabling", disable: "Disabling", handle: "Handling", ensure: "Ensuring",
+  confirm: "Confirming", wire: "Wiring",
+  fix: "Fixing", build: "Building", add: "Adding", make: "Making", write: "Writing", update: "Updating", remove: "Removing", close: "Closing",
+  keep: "Keeping", stop: "Stopping", show: "Showing", rework: "Reworking", redesign: "Redesigning", design: "Designing", create: "Creating",
+  implement: "Implementing", research: "Researching", find: "Finding", move: "Moving", merge: "Merging", ship: "Shipping", run: "Running",
+  test: "Testing", verify: "Verifying", improve: "Improving", refactor: "Refactoring", clean: "Cleaning", draft: "Drafting", plan: "Planning",
+  summarise: "Summarising", summarize: "Summarizing", compare: "Comparing", sort: "Sorting", reply: "Replying", send: "Sending", change: "Changing",
+};
+
+/** The first thing a brief sets out to do, in a few plain words: no preamble, no second sentence, nothing about reporting back. */
+function firstClause(raw: string): string {
+  let text = String(raw ?? "").replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim();
+  text = text.replace(/\bGeorge[’']s\b/g, "your").replace(/\bGeorge\b/g, "you");
+  text = text.replace(/^in\s+(?:the\s+)?[~\/][^\s,]*,?\s+/i, "").replace(/(?:~|\/)[^\s,)]*\/([^\s\/,)]+)/g, "$1");
+  text = text.replace(/^in\s+the\s+[\w .-]{1,30}?\s+(?:app|repo|repository|project|codebase|folder),\s+/i, "");
+  text = text.replace(/^self-improvement\b[^:]{0,40}:\s*/i, "");
+  text = text.split(/(?<=[.!?])\s+/)[0] ?? text;
+  text = text.split(/\s+[—–]\s+|;\s+/)[0] ?? text;
+  text = text.replace(/(?:,|\s)\s*(?:and\s+|then\s+)(?:then\s+)?(?:report|reply|tell|write|summari[sz]e|send|list|say|return)\b.*$/i, "");
+  text = text.replace(/^[\w ]{2,24}?\s+(?:the\s+)?(?:(?:smallest|simplest|minimal)\s+)?(?:safe\s+)?way to\s+/i, "");
+  text = text.split(/\s+(?:so that|so|because|while|which|when)\s+/i)[0] ?? text;
+  text = text.split(/,\s+(?:using|including|without|based on|keeping|verifying|with)\b/i)[0] ?? text;
+  text = text.replace(/\b(?:standalone|implementation-ready|smallest|simplest|minimal|evidence-backed|factual)[,\s]+/gi, "").replace(/\ba acceptance\b/gi, "an acceptance").replace(/,\s+(?=for\b)/i, " ");
+  text = text.replace(/\b(?:actual|actually|exactly|really|just)\s+/gi, "");
+  text = text.replace(/[<>"\\\[\]{}|#&]/g, "").replace(/\s+/g, " ").trim().replace(/[\s.,:;!-]+$/, "");
+  return text;
+}
+
+function capped(text: string, words: number): string {
+  const parts = text.split(" ").filter(Boolean);
+  if (parts.length <= words + 1) return text;
+  const kept = parts.slice(0, words);
+  while (kept.length > 2 && TRAILING_WORDS.has(kept.at(-1)!.toLowerCase())) kept.pop();
+  return kept.join(" ") + "…";
+}
+
+function upperFirst(text: string): string {
+  return text ? text[0]!.toUpperCase() + text.slice(1) : text;
+}
+
+/** A short human title for a piece of work: the brief's first clause, about seven words, no "Review the actual…" preamble. */
+export function plainTitle(raw: string): string {
+  let text = firstClause(raw);
+  const bare = text.replace(LOOK_VERBS, "");
+  if (bare.split(" ").length >= 2) text = bare;
+  return upperFirst(capped(text, 8)) || "Work";
+}
+
+/** What a team is doing about it, as one phrase: "Reviewing the login flow". */
+export function plainDoing(raw: string): string {
+  const text = firstClause(raw);
+  const lower = text.toLowerCase();
+  const key = Object.keys(GERUNDS).sort((a, b) => b.length - a.length).find((verb) => lower === verb || lower.startsWith(verb + " "));
+  if (key) return capped(GERUNDS[key]! + text.slice(key.length), 10);
+  const title = plainTitle(raw);
+  return "Working on " + (/^[A-Z][a-z]/.test(title) && !/^(?:Flyd|George)/.test(title) ? title[0]!.toLowerCase() + title.slice(1) : title);
+}
+
+function safeAbout(value: string): string {
+  return String(value ?? "").replace(/[\u0000-\u001f\u007f]/g, " ").replace(/[<>\\\[\]{}|#&]/g, "").replace(/\s+/g, " ").trim().slice(0, 280);
+}
+
 function safeLabel(value: string): string {
   return value.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/[<>"'\\\[\]{}|#&;]/g, "").replace(/\s+/g, " ").trim().slice(0, 68);
 }
 
 /** A goal with no project is named by the first thing it set out to do. */
 function firstOutcome(objective: Objective): string {
-  return safeLabel(objective.plan?.find((run) => run.outcome)?.outcome ?? "");
+  return objective.brief?.outcome || objective.plan?.find((run) => run.outcome)?.outcome || "";
 }
 
 function runId(objectiveId: string, key: string): string {
@@ -127,18 +217,18 @@ export function organisationGraph(
     const project = safeLabel(objective.project?.name ?? "");
     const teams = new Map<DomainId, OrgNode[]>();
     for (const run of objective.plan ?? []) {
-      if (count >= MAX_RUNS || !TEAMS.includes(run.team)) continue;
+      if (count >= MAX_RUNS || !TEAMS.includes(run.team) || looksLikeTest(run.outcome)) continue;
       const domain = run.ref ? runsById.get(run.ref) : undefined;
       const state = stateOf(run, objective, domain, now);
-      if (state === "done" || state === "cancelled") {
-        if (!isRecentTerminal(objective, now)) continue;
-      }
       const updatedAt = domain?.updatedAt ?? objective.progressAt ?? objective.updatedAt;
+      if (!showsNow(state, updatedAt, now)) continue;
       const artifact = resultUrl(domain);
       const runProject = safeLabel(run.project?.name ?? project);
       const item: OrgNode = {
         id: runId(objective.id, run.key),
-        label: safeLabel(run.outcome || "Work") || "Work",
+        label: plainTitle(run.outcome),
+        doing: plainDoing(run.outcome),
+        about: safeAbout(run.outcome),
         state,
         parent: `team_${objectiveToken}_${run.team}`,
         team: run.team,
@@ -151,21 +241,23 @@ export function organisationGraph(
       teams.set(run.team, [...(teams.get(run.team) ?? []), item]);
       count += 1;
     }
+    const heading = objective.status === "needs_george" || objective.status === "intake" ? firstOutcome(objective) || objective.words : firstOutcome(objective);
+    const title = heading && !looksLikeTest(heading) ? plainTitle(heading) : "";
     let objectiveState: OrgState;
-    let objectiveLabel = project || firstOutcome(objective) || "Goal";
+    let objectiveLabel = title || project || "Goal";
     let hasWork = teams.size > 0;
+    const quietFor = now - Date.parse(objective.progressAt ?? objective.updatedAt);
     if (objective.status === "needs_george") {
       objectiveState = "blocked";
-      objectiveLabel = project || "Needs you";
+      objectiveLabel = title || project || "Needs you";
       hasWork = true;
     } else if (objective.status === "intake") {
       objectiveState = "queued";
-      objectiveLabel = project || "Being organised";
-      hasWork = true;
+      objectiveLabel = title || project || "Being organised";
+      hasWork = !(quietFor > STALE_AFTER_MS);
     } else if (objective.status === "working" && !teams.size) {
       objectiveState = "unknown";
-      objectiveLabel = project || firstOutcome(objective) || "Goal";
-      hasWork = true;
+      hasWork = !(quietFor > TERMINAL_KEEP_MS);
     } else {
       objectiveState = teams.size
         ? aggregate([...teams.values()].flat().map((run) => run.state))
@@ -181,6 +273,7 @@ export function organisationGraph(
         state: objectiveState,
         parent: "flyd",
         objectiveId: objective.id,
+        ...(heading && !looksLikeTest(heading) ? { about: safeAbout(heading) } : {}),
         ...(project ? { project } : {}),
         updatedAt: objective.updatedAt,
         ...(detailFor(objectiveState) ? { blocker: detailFor(objectiveState) } : {}),
@@ -247,7 +340,7 @@ function directBranch(
   const found = domainRuns
     .filter((run) => !claimed.has(run.id) && TEAMS.includes(run.request.domain))
     .map((run) => ({ run, state: directState(run, now) }))
-    .filter((entry): entry is { run: DomainRun; state: OrgState } => entry.state !== null)
+    .filter((entry): entry is { run: DomainRun; state: OrgState } => entry.state !== null && !looksLikeTest(entry.run.request.intendedOutcome) && showsNow(entry.state, entry.run.updatedAt, now))
     .sort((a, b) => b.run.updatedAt.localeCompare(a.run.updatedAt) || a.run.id.localeCompare(b.run.id))
     .slice(0, Math.max(0, room));
   if (!found.length) return null;
@@ -258,7 +351,9 @@ function directBranch(
     const artifact = resultUrl(run);
     teams.set(domain, [...(teams.get(domain) ?? []), {
       id: runId("direct-work", run.id),
-      label: safeLabel(run.request.intendedOutcome || "Work") || "Work",
+      label: plainTitle(run.request.intendedOutcome),
+      doing: plainDoing(run.request.intendedOutcome),
+      about: safeAbout(run.request.intendedOutcome),
       state,
       parent: `team_${token("direct-work")}_${domain}`,
       team: domain,

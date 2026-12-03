@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { organisationGraph } from "../organisation.js";
+import { organisationGraph, plainDoing, plainTitle } from "../organisation.js";
 import type { Objective } from "../../command/cos/types.js";
 import type { DomainRun } from "../../command/types.js";
 
+const NOW = Date.parse("2026-12-03T12:00:00Z");
 const objective = (overrides: Partial<Objective> = {}): Objective => ({
-  id: "objective-1", revision: 1, createdAt: "2026-12-03T00:00:00Z", updatedAt: "2026-12-03T00:00:00Z",
+  id: "objective-1", revision: 1, createdAt: "2026-12-03T00:00:00Z", updatedAt: "2026-12-03T11:00:00Z",
   origin: { surface: "chat" }, words: "private user request", flydNotes: "", contextRefs: [],
   status: "working", runs: [], reportIds: [], plan: [
     { key: "r1", team: "coding", outcome: "Build the feature", doneWhen: [], state: "dispatched", attempt: 1, ref: "domain-1", validFor: 1 },
@@ -16,24 +17,29 @@ const domainRun = (overrides: Partial<DomainRun> = {}): DomainRun => ({
   owner: "FirstMate",
   status: "working",
   createdAt: "2026-12-03T00:00:00Z",
-  updatedAt: "2026-12-03T00:00:00Z",
+  updatedAt: "2026-12-03T11:00:00Z",
   transport: { kind: "firstmate", requestId: "domain-1" },
   ...overrides,
 });
 describe("organisation graph projection", () => {
   it("stays quiet rather than showing an idle team roster", () => {
-    const result = organisationGraph([], [], Date.parse("2026-12-03T12:00:00Z"));
+    const result = organisationGraph([], [], NOW);
     expect(result.nodes).toEqual([]);
   });
-  it("renders stable hierarchy and canonical run state without leaking user words", () => {
-    const result = organisationGraph([objective()], [domainRun()], Date.parse("2026-12-03T12:00:00Z"));
+  it("renders stable hierarchy and canonical run state without raw words when the goal has its own outcome", () => {
+    const result = organisationGraph([objective()], [domainRun()], NOW);
     expect(result.nodes.map((node) => node.label)).toEqual(expect.arrayContaining(["Flyd", "FirstMate"]));
     expect(result.nodes.find(n => n.label === "Build the feature")?.state).toBe("working");
     expect(JSON.stringify(result)).not.toContain("private user request");
-    expect(organisationGraph([objective()], [domainRun()], Date.parse("2026-12-03T12:00:00Z"))).toEqual(result);
+    expect(organisationGraph([objective()], [domainRun()], NOW)).toEqual(result);
+  });
+  it("labels a needs-George goal with no outcome from the user's own words", () => {
+    const o = objective({ status: "needs_george", plan: [] });
+    const result = organisationGraph([o], [], NOW);
+    expect(result.nodes.find((node) => node.id.startsWith("objective_"))?.label).toBe("Private user request");
   });
   it("shows only the active objective and its actual team branch", () => {
-    const result = organisationGraph([objective()], [domainRun()], Date.parse("2026-12-03T12:00:00Z"));
+    const result = organisationGraph([objective()], [domainRun()], NOW);
     const goal = result.nodes.find((node) => node.id.startsWith("objective_"));
     const team = result.nodes.find((node) => node.label === "FirstMate");
     const run = result.nodes.find((node) => node.id.startsWith("run_"));
@@ -43,13 +49,13 @@ describe("organisation graph projection", () => {
     expect(result.nodes.some((node) => node.label === "Design Mate")).toBe(false);
   });
   it("names a goal with no project by the first thing it set out to do", () => {
-    const result = organisationGraph([objective()], [domainRun()], Date.parse("2026-12-03T12:00:00Z"));
+    const result = organisationGraph([objective()], [domainRun()], NOW);
     expect(result.nodes.find((node) => node.id.startsWith("objective_"))?.label).toBe("Build the feature");
   });
-  it("removes a verified result from the ambient organisation after a day", () => {
-    const o = objective({ status: "done", updatedAt: "2026-12-01T00:00:00Z", briefRevision: 1 });
+  it("removes a verified result from the picture once it is older than a few hours", () => {
+    const o = objective({ status: "done", updatedAt: "2026-12-03T04:00:00Z", briefRevision: 1 });
     o.plan![0]!.state = "completed";
-    const result = organisationGraph([o], [domainRun({ status: "completed" })], Date.parse("2026-12-03T00:00:00Z"));
+    const result = organisationGraph([o], [domainRun({ status: "completed", updatedAt: "2026-12-03T04:00:00Z" })], NOW);
     expect(result.nodes).toEqual([]);
   });
   it("does not turn objectives omitted by the node bound into unknown activity", () => {
@@ -60,48 +66,48 @@ describe("organisation graph projection", () => {
     }));
     const next = objective({ id: "objective-next", updatedAt: "2026-12-02T23:59:59Z" });
     const objectives = [first, next];
-    const result = organisationGraph(objectives, [domainRun()], Date.parse("2026-12-03T12:00:00Z"));
+    const result = organisationGraph(objectives, [domainRun()], NOW);
     expect(result.nodes.filter((node) => node.id.startsWith("run_"))).toHaveLength(16);
     expect(result.nodes.filter((node) => node.id.startsWith("objective_") && node.state === "unknown")).toHaveLength(0);
   });
   it("does not turn an unknown dispatch into working or completed", () => {
     const o = objective();
     o.plan![0]!.state = "unknown";
-    expect(organisationGraph([o]).nodes.at(-1)?.state).toBe("unknown");
+    expect(organisationGraph([o], [], NOW).nodes.at(-1)?.state).toBe("unknown");
   });
   it("does not show a missing canonical run as working", () => {
-    expect(organisationGraph([objective()], [], Date.parse("2026-12-03T12:00:00Z")).nodes.at(-1)?.state).toBe("unknown");
+    expect(organisationGraph([objective()], [], NOW).nodes.at(-1)?.state).toBe("unknown");
   });
-  it("marks a quiet canonical worker stale rather than active", () => {
+  it("leaves a worker that has been quiet for a day off the picture rather than showing it as active", () => {
     const run = domainRun({ updatedAt: "2026-12-01T00:00:00Z" });
-    expect(organisationGraph([objective()], [run], Date.parse("2026-12-03T12:00:00Z")).nodes.at(-1)?.state).toBe("stale");
+    expect(organisationGraph([objective({ updatedAt: "2026-12-01T00:00:00Z" })], [run], NOW).nodes.filter((node) => node.id.startsWith("run_"))).toEqual([]);
   });
   it("keeps a completed run in review until COS verifies the objective", () => {
     const o = objective({ briefRevision: 1 });
     o.plan![0]!.state = "completed";
     o.plan![0]!.reviewed = "domain-1:completed:2026-12-03T00:00:00Z";
-    expect(organisationGraph([o]).nodes.at(-1)?.state).toBe("review");
+    expect(organisationGraph([o], [], NOW).nodes.at(-1)?.state).toBe("review");
   });
   it("shows completion only after the current objective is verified", () => {
     const o = objective({ status: "done", briefRevision: 1 });
     o.plan![0]!.state = "completed";
     o.plan![0]!.reviewed = "domain-1:completed:2026-12-03T00:00:00Z";
-    expect(organisationGraph([o]).nodes.at(-1)?.state).toBe("done");
+    expect(organisationGraph([o], [], NOW).nodes.at(-1)?.state).toBe("done");
   });
   it("keeps work from an old brief in review", () => {
     const o = objective({ status: "done", briefRevision: 2 });
     o.plan![0]!.state = "completed";
     o.plan![0]!.validFor = 1;
     o.plan![0]!.reviewed = "domain-1:completed:2026-12-03T00:00:00Z";
-    expect(organisationGraph([o]).nodes.at(-1)?.state).toBe("review");
+    expect(organisationGraph([o], [], NOW).nodes.at(-1)?.state).toBe("review");
   });
-  it("keeps cancellation distinct from failure", () => {
+  it("does not show cancelled work, and never as a failure", () => {
     const o = objective();
     o.plan![0]!.state = "cancelled";
-    expect(organisationGraph([o]).nodes.at(-1)?.state).toBe("cancelled");
+    expect(organisationGraph([o], [], NOW).nodes.some((node) => node.state === "failed" || node.id.startsWith("run_"))).toBe(false);
   });
   it("does not hide a user decision behind working", () => {
-    expect(organisationGraph([objective({ status: "needs_george" })]).nodes.find((node) => node.label === "Needs you")?.state).toBe("blocked");
+    expect(organisationGraph([objective({ status: "needs_george" })], [], NOW).nodes.find((node) => node.id.startsWith("objective_"))?.state).toBe("blocked");
   });
   it("strips markup from labels and caps work nodes", () => {
     const o = objective();
@@ -109,13 +115,13 @@ describe("organisation graph projection", () => {
       key: "r" + i, team: "coding" as const, outcome: 'hello"] --> evil["X <script>', doneWhen: [],
       state: "queued" as const, attempt: 1, validFor: 1,
     }));
-    const result = organisationGraph([o]);
+    const result = organisationGraph([o], [], NOW);
     expect(result.nodes.filter((node) => node.id.startsWith("run_"))).toHaveLength(16);
     expect(JSON.stringify(result)).not.toContain("<script>");
     expect(result.nodes.every((node) => !/[<>"\[\]]/.test(node.label))).toBe(true);
   });
   it("says where each run stands in the orchestration's own words", () => {
-    const now = Date.parse("2026-12-03T12:00:00Z");
+    const now = NOW;
     const stateWith = (run: Partial<NonNullable<Objective["plan"]>[number]>, domain?: Partial<DomainRun>) => {
       const o = objective();
       Object.assign(o.plan![0]!, run);
@@ -131,13 +137,13 @@ describe("organisation graph projection", () => {
   });
   it("carries the question a blocked goal waits on, for answering where it is shown", () => {
     const o = objective({ status: "needs_george", waitingOn: { reportId: "rep-1", kind: "decision", question: "Ship it now?", options: ["Yes", "Not yet"], at: "2026-12-03T00:00:00Z" } as never });
-    const goal = organisationGraph([o]).nodes.find((node) => node.id.startsWith("objective_"));
+    const goal = organisationGraph([o], [], NOW).nodes.find((node) => node.id.startsWith("objective_"));
     expect(goal?.state).toBe("blocked");
     expect(goal?.decision).toEqual({ question: "Ship it now?", options: ["Yes", "Not yet"], reportId: "rep-1" });
     expect(goal?.objectiveId).toBe("objective-1");
   });
   it("shows work handed straight to a team, with no goal above it, under its team in its real state", () => {
-    const now = Date.parse("2026-12-03T12:00:00Z");
+    const now = NOW;
     const direct = (id: string, status: DomainRun["status"], updatedAt: string, domain: "coding" | "creative" = "coding") =>
       domainRun({ id, status, updatedAt, request: { ...domainRun().request, id, domain, intendedOutcome: `Outcome ${id}` } });
     const result = organisationGraph([], [
@@ -157,8 +163,46 @@ describe("organisation graph projection", () => {
     expect(result.nodes.find((node) => node.id === "flyd")?.state).toBe("blocked");
   });
   it("does not show a run twice when a goal already plans it", () => {
-    const result = organisationGraph([objective()], [domainRun()], Date.parse("2026-12-03T12:00:00Z"));
+    const result = organisationGraph([objective()], [domainRun()], NOW);
     expect(result.nodes.filter((node) => node.id.startsWith("run_"))).toHaveLength(1);
     expect(result.nodes.some((node) => node.label === "Direct work")).toBe(false);
+  });
+  it("names work in a few plain words, with no preamble and nothing about reporting back", () => {
+    expect(plainTitle("Review the Flyd Bare implementation on main and report exactly one factual, evidence-backed observation about whether a result stays in review. Include the source file.")).toBe("Flyd Bare implementation on main");
+    expect(plainTitle("Inspect the actual dispatch record behind George’s complaint. Report why the older messages were sent.")).toBe("Dispatch record behind your complaint");
+    expect(plainTitle("In the Flyd app, add and verify the smallest safe way to clear the messages from the current general-chat window. Keep history intact.")).toBe("Clear the messages from the current general-chat window");
+    expect(plainTitle("In /Users/george/Documents/flyd, update the chat conversation styling so George’s messages appear on the left.")).toBe("Update the chat conversation styling");
+    expect(plainTitle("Self-improvement for Flyd: Keep casual conversations conversational before offering plans")).toBe("Keep casual conversations conversational before offering plans");
+    expect(plainTitle("Rebuild the whole onboarding flow so that new people see the welcome screen first and then the long questionnaire and finally the payment page")).toMatch(/^Rebuild the whole onboarding flow$/);
+    expect(plainTitle("   ")).toBe("Work");
+    const long = plainTitle("Collect every invoice from the shared drive for the last three financial quarters across all companies");
+    expect(long.endsWith("…")).toBe(true);
+    expect(long.split(" ").length).toBeLessThanOrEqual(9);
+  });
+  it("says what a team is doing as one phrase", () => {
+    expect(plainDoing("Fix the GNM admin days and then report back")).toBe("Fixing the GNM admin days");
+    expect(plainDoing("Inspect the actual dispatch record behind George’s complaint")).toBe("Looking into the dispatch record behind your complaint");
+    expect(plainDoing("Nightly invoice summary")).toBe("Working on nightly invoice summary");
+  });
+  it("shows what is live for a day and what ended for a few hours, then lets it go", () => {
+    const run = (key: string, outcome: string, state: "dispatched" | "completed" | "failed", status: DomainRun["status"], updatedAt: string) => ({ plan: { key, team: "coding" as const, outcome, doneWhen: [], state, attempt: 1, ref: `d-${key}`, validFor: 1 }, domain: domainRun({ id: `d-${key}`, status, updatedAt }) });
+    const items = [
+      run("a", "Live work", "dispatched", "working", "2026-12-03T11:30:00Z"),
+      run("b", "Failed recently", "failed", "failed", "2026-12-03T09:00:00Z"),
+      run("c", "Failed long ago", "failed", "failed", "2026-12-03T04:00:00Z"),
+      run("d", "Waiting a day", "dispatched", "queued", "2026-12-02T08:00:00Z"),
+    ];
+    const o = objective({ plan: items.map((item) => item.plan) });
+    const labels = organisationGraph([o], items.map((item) => item.domain), NOW).nodes.filter((node) => node.id.startsWith("run_")).map((node) => node.label);
+    expect(labels).toEqual(["Live work", "Failed recently"]);
+  });
+  it("never shows records made by tests", () => {
+    const o = objective({ plan: [{ key: "r1", team: "coding", outcome: "Test the thing", doneWhen: [], state: "dispatched", attempt: 1, ref: "domain-1", validFor: 1 }] });
+    expect(organisationGraph([o], [domainRun()], NOW).nodes.some((node) => node.id.startsWith("run_"))).toBe(false);
+  });
+  it("keeps a question for George on the picture however old it is", () => {
+    const o = objective({ status: "needs_george", updatedAt: "2026-11-20T00:00:00Z", plan: [], words: "why am i still getting these cards?", waitingOn: { reportId: "rep-9", kind: "decision", question: "Tell me more?", at: "2026-11-20T00:00:00Z" } as never });
+    const goal = organisationGraph([o], [], NOW).nodes.find((node) => node.id.startsWith("objective_"));
+    expect(goal).toMatchObject({ label: "Why am i still getting these cards?", state: "blocked" });
   });
 });
