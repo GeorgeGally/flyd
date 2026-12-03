@@ -512,6 +512,25 @@ describe("a chat question whose result is held back reaches the asking turn whol
     expect(readObjective(id)?.status).toBe("done");
     h.store.close();
   });
+
+  it("delivers the whole result to the asking turn even when it was already shown elsewhere", async () => {
+    const h = harness(JSON.stringify({ team: "knowledge", outcome: "Find why the second run was created", done_when: ["the cause"] }), { acceptance: ["bad", "bad", "bad", "bad"] });
+    let now = Date.now();
+    const answerDir = join(home, "answers");
+    const deps = { ...h.deps, answerDir, now: () => new Date(now) };
+    const { id } = ask();
+    await cosTick(deps);
+    h.finishRun(`${id}-r1`, "completed", "The second run was queued because the first reply was cut off mid-quote.");
+    updateDomainRun(`${id}-r1`, (run) => ({ ...run, notified: true, told: { line: "Already told." } }) as DomainRun);
+    await cosTick(deps);
+    await cosTick(deps);
+    now += 5 * 60_000 + 1;
+    await cosTick(deps);
+    const answers = readDeferredAnswers(answerDir);
+    expect(answers).toHaveLength(1);
+    expect(answers[0]!.text).toContain("queued because the first reply was cut off mid-quote");
+    h.store.close();
+  });
 });
 
 describe("the active-run limit", () => {

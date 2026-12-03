@@ -813,7 +813,7 @@ async function finish(id: string, deps: CosTickDeps, store: IntelligenceEventSto
     const crew = await crewTasks(finals);
     const seen = finals.length === 1 && finals[0]!.ref && !finals[0]!.ref.includes(":") ? readDomainRun(finals[0]!.ref) : null;
     const told = (seen && shownLine(seen)) || finals.every((run) => run.ref?.startsWith("crew:") && crew.some((task) => task.id === run.ref?.slice(5) && !task.objectiveId));
-    const said = told ? "" : await heldResult(finals);
+    const said = told && !objective.answerTurn ? "" : await heldResult(finals);
     const note = `${workOf(objective)} was reported finished, but I couldn't verify it against what you asked for.`;
     const made: CosReport = {
       ...plainReport(objective, "blocked", said ? `${said}\n\n${note}` : note, "unchecked:" + reportId), id: reportId,
