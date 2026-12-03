@@ -1,19 +1,20 @@
 import { createHash } from "node:crypto";
 import { bossMessageKind, FENCE_HELD, HANDLE_IT_YOURSELF, HELD_FOR_ATTENTION, notesSentToBoss } from "../intelligence/executive/decision-step.js";
 import { recordHeld } from "../council/reply-review.js";
-import { syncFirstmateDomainRuns } from "./firstmate.js";
+import { FirstmateDomainTransport, syncFirstmateDomainRuns } from "./firstmate.js";
 import { DESIGN_MATE, syncDesignBoards, syncDesignMateRuns } from "./design-mate.js";
 import { syncLibrarianDomainRuns } from "./librarian.js";
 import { sendRunMessage } from "./messages.js";
-import { gateNotice, noticeKind, type GatedNotice } from "./notice.js";
+import { gateNotice, noticeKind, overdueNoteReports, type GatedNotice } from "./notice.js";
 import { judgeOperationalQuestion } from "./cos/operational-judgment.js";
 import type { GeorgeKind } from "../lib/reaches-george.js";
 import { listDomainRuns, mutateDomainRun, readDomainRun, updateDomainRun } from "./store.js";
-import { cameBack, isOpen, staleRequest } from "./run-state.js";
+import { cameBack, isOpen, isSettled, staleRequest } from "./run-state.js";
 import type { DomainRun } from "./types.js";
 import { readObjective } from "./cos/objectives.js";
 import { followsRun } from "./cos/plan.js";
 import { deliver, reportFromRun } from "../runtime/delivery.js";
+import type { IntelligenceEventStore } from "../intelligence/event-store.js";
 import { authorityForStaffRun, processFirstmateChange } from "../intelligence/executive/firstmate-decision.js";
 import { standingPreferences } from "../intelligence/executive/standing-rules.js";
 import type { ExecutiveDecisionRecord, ExecutiveInternalAction } from "../intelligence/executive/decision-step.js";
@@ -440,6 +441,32 @@ export async function tellDue(options: { notify?: Notify; runs?: DomainRun[]; de
   }
 }
 
+export async function tellOverdueNotes(options: {
+  transport?: FirstmateDomainTransport;
+  runs?: DomainRun[];
+  now?: () => Date;
+  notify?: Notify;
+  store?: IntelligenceEventStore;
+} = {}): Promise<void> {
+  const runs = (options.runs ?? listDomainRuns()).filter((run) =>
+    run.transport.kind === "firstmate" && !isSettled(run.status) && !run.waiting && run.messages?.some((message) => message.from === "flyd" && message.externalId && message.deliveredAt));
+  if (!runs.length) return;
+  let receipts;
+  try {
+    receipts = await (options.transport ?? new FirstmateDomainTransport()).receipts();
+  } catch {
+    return;
+  }
+  const now = options.now?.() ?? new Date();
+  const reports = runs.flatMap((run) => overdueNoteReports(run, receipts, now));
+  if (!reports.length) return;
+  await deliverOnce(reports, {
+    ...(options.store ? { store: options.store } : {}),
+    now: () => now,
+    ...(options.notify ? { say: (title, message, kind) => options.notify!(title, message, kind) } : {}),
+  });
+}
+
 /**
  * Brings every report still under way up to date with the delivery log: one cut off before it was claimed is said
  * now, and one the log settled (shown, screened, given up, briefed, withdrawn) is recorded so.
@@ -477,6 +504,7 @@ export async function commandTick(): Promise<void> {
       syncLibrarianDomainRuns(),
       syncDesignMateRuns(),
     ]);
+    await tellOverdueNotes().catch(() => undefined);
     // Every finished lab's board is listened to: a version marked final is built, pinned notes start another round.
     try { syncDesignBoards(); } catch { /* Tried again next tick. */ }
     await tellDue().catch(() => undefined);

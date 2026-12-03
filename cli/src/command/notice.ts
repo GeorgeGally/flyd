@@ -3,7 +3,21 @@ import type { Said } from "../council/standard.js";
 import { plainSaid } from "../lib/backstage.js";
 import type { GeorgeKind } from "../lib/reaches-george.js";
 import { relayShortfalls, stripCommitIds, stripRetiredPhrases } from "../runtime/honesty-check.js";
+import type { DeliveryReport } from "../runtime/delivered.js";
 import type { DomainRun } from "./types.js";
+
+const UNREAD_NOTE_REMINDER_MS = 3 * 60_000;
+
+interface NoteReceipt {
+  id: string;
+  acknowledged?: boolean;
+  reply?: unknown;
+}
+
+interface NoteReceipts {
+  pending?: NoteReceipt[];
+  handled?: NoteReceipt[];
+}
 
 // What of a finished domain run is worth a notification. A domain boss's
 // reply can carry its own machinery — acknowledgements, supervision status,
@@ -166,6 +180,23 @@ function namedOutcome(run: DomainRun): string {
 export function quotedWork(text: string): string {
   const outcome = clip(stripCommitIds(plainBrief(text)));
   return outcome && !relayShortfalls(outcome).length ? `"${outcome}"` : "";
+}
+
+export function overdueNoteReports(run: DomainRun, receipts: NoteReceipts, now = new Date()): DeliveryReport[] {
+  const pending = new Map((receipts.pending ?? []).map((note) => [note.id, note]));
+  return (run.messages ?? []).flatMap((message) => {
+    const note = message.externalId ? pending.get(message.externalId) : undefined;
+    const deliveredAt = Date.parse(message.deliveredAt ?? "");
+    if (message.from !== "flyd" || !note || note.acknowledged !== false || note.reply || !Number.isFinite(deliveredAt) || now.getTime() - deliveredAt < UNREAD_NOTE_REMINDER_MS) return [];
+    const work = run.request.intendedOutcome;
+    return [{
+      key: `domain-note:${message.id}:overdue`,
+      line: `The note about ${quotedWork(work) || "this work"} is still unread. Check whether to follow up.`,
+      kind: "blocker",
+      work,
+      evidenceRefs: [`domain-message:${message.id}`],
+    }];
+  });
 }
 
 function clip(text: string, max = 90): string {
