@@ -886,9 +886,9 @@ export class ConversationViewServer {
    * loopback, but cannot read the page that carries this token.
    */
   private readonly token = randomBytes(24).toString("hex");
-  /** Review boards and finished deliverables the fleet left in firstmate's data tree. */
   /** What Flyd and the Chief of Staff have said to each other, read back from their records for the chat screen's tab. */
   private cosTalk?: { home: string; reader: CosTalkReader };
+  /** Review boards and finished deliverables the fleet left in firstmate's data tree. */
   private readonly workshop = new Workshop(() => join(firstmateHome(), "data"));
   private canvasCache?: WorkCanvasProjection;
   private stopCanvasRefresh?: () => void;

@@ -141,7 +141,7 @@ function followUpWords(seen: Seen): string {
 
 export class CosTalkReader {
   private readonly notes = new Map<string, Seen | null>();
-  private readonly replies = new Map<string, { at: string; body: string } | null>();
+  private readonly replies = new Map<string, { at: string; body: string }>();
 
   constructor(private readonly options: { home: string; commandDir?: string; now?: () => number }) {}
 
@@ -174,7 +174,7 @@ export class CosTalkReader {
       try {
         const record = parseRecord(join(replyDir, name));
         const at = record?.header.get("at");
-        this.replies.set(name, record && at && record.body.trim() ? { at, body: record.body } : null);
+        if (record && at && record.body.trim()) this.replies.set(name, { at, body: record.body });
       } catch {
         // Written as it is read; try again next time.
       }
