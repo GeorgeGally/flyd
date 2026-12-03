@@ -157,6 +157,19 @@ describe("Flyd v10 source-grounded curiosity", () => {
     } finally { db.close(); }
   });
 
+  it("keeps a still-current finding on the next tick instead of retracting it", async () => {
+    const tmp = dir(); const db = store(tmp);
+    try {
+      const deps = { now: () => now, store: db, projects: () => [project], edition: () => edition, advisories: () => [advisory], mode: "shadow" as const, consented: () => true };
+      await runInitiativeCycle(deps);
+      await runInitiativeCycle(deps);
+      const live = db.readSource("initiative.curated");
+      expect(live.length).toBeGreaterThan(0);
+      expect(live.every(e => e.payload !== undefined)).toBe(true);
+      expect(live.some(e => e.kind === "proposed_action")).toBe(true);
+    } finally { db.close(); }
+  });
+
   it("never restores erased proposals, but permits fresh reasoning after explicit consent renewal", async () => {
     const tmp = dir(); const db = store(tmp);
     try {
@@ -216,6 +229,45 @@ describe("Flyd v10 source-grounded curiosity", () => {
       expect(cards[0]?.sourceRefs?.length).toBeGreaterThanOrEqual(2);
       expect(cards[0]?.line).toMatch(/\?/);
       expect(cards[0]?.title).not.toMatch(/worker|agent|staff/i);
+    } finally { db.close(); }
+  });
+
+  it("raises the bar for one kind of finding after explicit not-helpful reviews, and records why", async () => {
+    const tmp = dir(); const db = store(tmp);
+    const t = new Date();
+    const adv = (n: number): Advisory => ({ ...advisory, id: "advisory-" + n, text: "Review missing tests for module " + n + " output.", headline: "Untested path " + n,
+      createdAt: t.toISOString(), expires: new Date(t.getTime() + 2 * 86_400_000).toISOString().slice(0, 10) });
+    try {
+      const base = { now: () => t, store: db, projects: () => [], edition: () => null, mode: "shadow" as const, consented: () => true, maxInvestigations: 4 };
+      await runInitiativeCycle({ ...base, advisories: () => [adv(1), adv(2), adv(3)] });
+      const ids = db.readSource("initiative.curated").filter(e => e.kind === "proposed_action" && e.payload?.origin === "council").map(e => e.payload!.candidate_id as string);
+      expect(ids.length).toBe(3);
+      ids.forEach((candidateId, i) => db.append({
+        pathKind: "interface", kind: "observation", sourceId: "initiative.curated",
+        consent: { grantedAt: t.toISOString(), scopes: ["initiative.curated"] }, retentionClass: "local_default", payloadClassification: "operational",
+        provenance: "test:explicit-user-review", idempotencyKey: "neg:" + i,
+        payload: { type: "initiative_review", candidate_id: candidateId, verdict: "not_helpful", effect: "unknown" },
+      }));
+      await runInitiativeCycle({ ...base, now: () => new Date(Date.now() + 1000), advisories: () => [adv(1), adv(2), adv(3), adv(4)] });
+      const decisions = db.readSource("initiative.curated").filter(e => e.kind === "executive_decision" && String(e.payload?.why_now).includes("module 4"));
+      expect(decisions).toHaveLength(1);
+      expect(decisions[0]!.payload).toMatchObject({ disposition: "hold", min_score: 0.6, bar_raised_by_reviews: 0.3 });
+    } finally { db.close(); }
+  });
+
+  it("a weak false-positive signal makes no card, no notification and no verified outcome", async () => {
+    const tmp = dir(); const db = store(tmp);
+    const cards: ActivityRecord[] = [];
+    try {
+      const weak: Advisory = { ...advisory, id: "advisory-weak", confidence: "medium", urgency: "normal", text: "Maybe review the typography output someday." };
+      const result = await runInitiativeCycle({ now: () => now, store: db, projects: () => [], edition: () => null, advisories: () => [weak],
+        mode: "on", consented: () => true, seen: () => false, countPublished: () => 0, record: (card: ActivityRecord) => { cards.push(card); } });
+      expect(result.generated).toBe(1);
+      expect(result.published).toBe(0);
+      expect(cards).toHaveLength(0);
+      const events = db.readSource("initiative.curated");
+      expect(events.some(e => e.kind === "verified_outcome")).toBe(false);
+      expect(events.find(e => e.kind === "executive_decision")?.payload).toMatchObject({ attention: "silent" });
     } finally { db.close(); }
   });
 
