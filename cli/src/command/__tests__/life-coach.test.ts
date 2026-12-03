@@ -51,10 +51,10 @@ describe("Life team: guru / life-coach support", () => {
   });
 
   it("tells guru and life-coach asks from other Life work", () => {
-    for (const text of ["be my life coach", "I need a guru for this week", "Coach me on what to do first", "life coaching check-in", "mentor me through this"]) {
+    for (const text of ["be my life coach", "Guru / life-coach support for this week", "Coach George on what to do first", "life coaching check-in", "mentor me through this"]) {
       expect(isLifeCoachAsk(text), text).toBe(true);
     }
-    for (const text of ["Book a table for four on Friday", "coach the under-10s on Saturday", "My coach cancelled practice", "Draft the invoice", undefined]) {
+    for (const text of ["Book a table for four on Friday", "coach the under-10s on Saturday", "My coach cancelled practice", "draft an email to my life coach", "build a landing page for the Guru app", "Draft the invoice", undefined]) {
       expect(isLifeCoachAsk(text), String(text)).toBe(false);
     }
   });
@@ -72,6 +72,11 @@ describe("Life team: guru / life-coach support", () => {
     expect(job.task).toContain("- Ship Flyd's Life team by Friday");
     expect(job.task).toContain("[checkin] Starts three things and finishes none when a deadline is far off");
     expect(job.task).toContain("Coach George on what to do first this week");
+  });
+
+  it("does not give a non-coaching outcome the charter just because the objective's words ask for a coach", async () => {
+    await briefDispatcher()(objective("be my life coach"), brief("Draft an email to my life coach"), "obj-1-r1");
+    expect(jobs[0].task).toBe("Draft an email to my life coach");
   });
 
   it("says what is missing instead of leaving room to invent it", () => {

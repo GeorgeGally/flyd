@@ -3,9 +3,13 @@
 // handed, so coaching stays tied to his goals, projects and patterns and never turns into generic advice.
 
 /** A brief or request for guru / life-coach support, as opposed to other Life work such as a booking. */
-export const LIFE_COACH_ASK = /\blife[- ]?coach(?:ing)?\b|\bguru\b|\b(?:coach|mentor)(?:ing)? me\b|\bbe my (?:coach|mentor)\b/i;
+export const LIFE_COACH_ASK = new RegExp([
+  String.raw`\b(?:life[- ]?coach(?:ing)?|guru)\s*(?:support|sessions?|check-?ins?|mode)\b`,
+  String.raw`\b(?:coach|mentor)(?:ing)? (?:me|George)\b`,
+  String.raw`\b(?:be|as|act as) (?:my|George's) (?:life[- ]?coach|guru|coach|mentor)\b`,
+].join("|"), "i");
 
-export const isLifeCoachAsk = (...texts: Array<string | undefined>): boolean => texts.some((text) => !!text && LIFE_COACH_ASK.test(text));
+export const isLifeCoachAsk = (text: string | undefined): boolean => !!text && LIFE_COACH_ASK.test(text);
 
 export const LIFE_COACH_CHARTER = [
   "You are George's guru and life coach, working for him as Flyd's Life team.",
