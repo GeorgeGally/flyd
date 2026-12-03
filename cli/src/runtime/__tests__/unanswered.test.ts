@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { admitsDefeat, ASKED_ON, handOnQuestion, repliedAsAsked } from "../unanswered.js";
+import { admitsDefeat, handOnQuestion } from "../unanswered.js";
 
 const ask = (reply: string, extra: Partial<{ message: string; hitLimit: boolean; aboutWork: boolean }> = {}) =>
   admitsDefeat(reply, { message: "why was the second run created?", hitLimit: false, aboutWork: true, ...extra });
@@ -15,10 +15,11 @@ describe("a reply that gives up", () => {
     expect(ask("I can't verify that claim.", { message: "is the sky blue?", aboutWork: false })).toBe(false);
   });
 
-  it("replaces a short give-up with one plain sentence and keeps real findings above it", () => {
-    expect(repliedAsAsked("I can't verify it.")).toBe(ASKED_ON);
-    const findings = `The first run ended at 22:29. ${"It then ran again because the check wanted more. ".repeat(20)}I can't verify the third.`;
-    expect(repliedAsAsked(findings)).toBe(`${findings.trim()}\n\n${ASKED_ON}`);
+  it("does not hand on a long useful answer that holds one hedge", () => {
+    const findings = `The first run ended at 22:29. ${"It then ran again because the check wanted more. ".repeat(20)}I can't confirm the third.`;
+    expect(ask(findings)).toBe(false);
+    expect(ask(`${findings} I've reached Flyd's tool-call limit.`)).toBe(false);
+    expect(ask("I can't verify it.")).toBe(true);
   });
 });
 
@@ -27,7 +28,8 @@ describe("handing the question on", () => {
     const handler = vi.fn(async () => "Work recorded (obj-1). Take responsibility.");
     expect(await handOnQuestion(handler, "why was the second run created?", "run r1-2 queued")).toBe(true);
     expect(handler).toHaveBeenCalledTimes(1);
-    expect(handler).toHaveBeenCalledWith("hand_off", expect.objectContaining({ words: "why was the second run created?", answer_turn: false }));
+    expect(handler).toHaveBeenCalledWith("hand_off", expect.objectContaining({ words: "why was the second run created?" }));
+    expect(handler.mock.calls[0]?.[1]).not.toHaveProperty("answer_turn");
   });
 
   it("falls back to a question for the coding boss when the Chief of Staff refuses a question about Flyd", async () => {

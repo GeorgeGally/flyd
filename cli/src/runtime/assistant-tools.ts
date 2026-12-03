@@ -412,7 +412,7 @@ export async function runAssistantTool(
           words, flydNotes: String(input.notes ?? "").trim(),
           ...(context.attachmentRefs?.length ? { contextRefs: context.attachmentRefs } : {}),
           origin: { surface: "chat", ...(context.sessionId ? { sessionId: context.sessionId } : {}), ...(context.turnId ? { turnId: context.turnId } : {}) },
-          ...(context.answerTurn && input.answer_turn !== false && context.turnId && context.sessionId ? { answerTurn: true } : {}),
+          ...(context.answerTurn && context.turnId && context.sessionId ? { answerTurn: true } : {}),
           ...(urgency ? { urgency } : {}), ...(project ? { project } : {}),
           ...(context.chatScope && !context.chatScope.project ? { general: true } : {}),
         });

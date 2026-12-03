@@ -1,4 +1,4 @@
-import { admitsDefeat, handOnQuestion, repliedAsAsked } from "./unanswered.js";
+import { admitsDefeat, ASKED_ON, handOnQuestion } from "./unanswered.js";
 import { cosEnabled } from "../command/cos/enabled.js";
 import { shellEnv } from "../lib/shell-env.js";
 import { writeContextTrace } from "./context-trace.js";
@@ -176,15 +176,13 @@ export function turnBudget(
   sessionId?: string,
 ): { iterations: number; answerMs: number; toolCalls: number } {
   if (isCurrentWorkQuestion(message)) return { iterations: 6, answerMs: CONVERSATION_ANSWER_BUDGET_MS, toolCalls: 8 };
-  // Finding out why something happened, where it stands or what went wrong takes the room of a task: Flyd answers
-  // from what it finds, and only hands the question on when the evidence is still not there.
-  if (INVESTIGATIVE_QUESTION.test(message.trim()) && QUESTION_LIKE_TEXT.test(message.trim())) {
-    return { iterations: TASK_MAX_ITERATIONS, answerMs: TASK_ANSWER_BUDGET_MS, toolCalls: TASK_TOOL_CALLS };
-  }
   // Background jobs run unattended and may take a while (generating, building).
   if (sessionId?.startsWith("job-")) return { iterations: 40, answerMs: 30 * 60_000, toolCalls: 60 };
   const scheduled = sessionId?.startsWith("agenda-") ?? false;
-  if (scheduled || !QUESTION_LIKE_TEXT.test(message.trim())) {
+  // Finding out why something happened, where it stands or what went wrong takes the room of a task: Flyd answers
+  // from what it finds, and only hands the question on when the evidence is still not there.
+  const investigating = INVESTIGATIVE_QUESTION.test(message.trim()) && QUESTION_LIKE_TEXT.test(message.trim());
+  if (scheduled || investigating || !QUESTION_LIKE_TEXT.test(message.trim())) {
     return { iterations: TASK_MAX_ITERATIONS, answerMs: TASK_ANSWER_BUDGET_MS, toolCalls: TASK_TOOL_CALLS };
   }
   return { iterations: CONVERSATION_MAX_ITERATIONS, answerMs: CONVERSATION_ANSWER_BUDGET_MS, toolCalls: QUESTION_TOOL_CALLS };
@@ -197,7 +195,7 @@ const CURRENT_WORK_QUESTION =
 /** Long pastes often contain phrases like "active projects" — ignore those. */
 const CURRENT_WORK_MAX_CHARS = 280;
 /** Why / status / investigate questions: the ones Flyd must find out, not announce it cannot. */
-const INVESTIGATIVE_QUESTION = /\b(?:why|how come|what happened|what went wrong|status|investigate|find out|what(?:'s|s| is) going on|how(?:'s| is| are) .{0,40}\b(?:going|doing)|did (?:it|that|they|you)\b)/i;
+const INVESTIGATIVE_QUESTION = /\b(?:why|how come|what happened|what went wrong|investigate|find out|what(?:'s|s| is) going on|how(?:'s| is| are) .{0,40}\b(?:going|doing))/i;
 const QUESTION_LIKE_TEXT = /^(?:so\s+)?(?:how|why|what|when|where|who)\b|[?？]\s*$/i;
 
 export function isCurrentWorkQuestion(message: string): boolean {
@@ -1571,7 +1569,7 @@ export async function respondToConversation(
       const found = toolOutputs.slice(-3).join("\n").slice(0, 1200);
       if (await handOnQuestion(handler, input.message, found)) {
         toolCalls.push({ name: "hand_off", input: { words: input.message }, succeeded: true });
-        final = repliedAsAsked(final);
+        final = ASKED_ON;
       }
     }
     const retired = retiredPhrasesIn(final);

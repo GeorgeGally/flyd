@@ -76,5 +76,7 @@ describe("turnBudget", () => {
     expect(turnBudget("why was the second run created?", "conversation")).toEqual({ iterations: 25, answerMs: 180_000, toolCalls: 30 });
     expect(turnBudget("what happened with the cap5 security sweep?", "conversation")).toEqual({ iterations: 25, answerMs: 180_000, toolCalls: 30 });
     expect(turnBudget("anything new?", "conversation", "agenda-abc")).toEqual({ iterations: 25, answerMs: 180_000, toolCalls: 30 });
+    expect(turnBudget("Investigate why the build fails?", "conversation", "job-1234abcd")).toEqual({ iterations: 40, answerMs: 30 * 60_000, toolCalls: 60 });
+    expect(turnBudget("did you send it?", "conversation")).toEqual({ iterations: 12, answerMs: 45_000, toolCalls: 12 });
   });
 });
