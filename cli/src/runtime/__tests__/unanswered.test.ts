@@ -47,7 +47,7 @@ describe("the reply once handed on", () => {
 
 describe("handing the question on", () => {
   it("goes to the Chief of Staff first, in George's words, and not as an answer turn", async () => {
-    const handler = vi.fn(async () => "Work recorded (obj-1). Take responsibility.");
+    const handler = vi.fn(async (_name: string, _args: Record<string, unknown>) => "Work recorded (obj-1). Take responsibility.");
     expect(await handOnQuestion(handler, "why was the second run created?", "run r1-2 queued")).toBe("hand_off");
     expect(handler).toHaveBeenCalledTimes(1);
     expect(handler).toHaveBeenCalledWith("hand_off", expect.objectContaining({ words: "why was the second run created?" }));
