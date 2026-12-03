@@ -243,3 +243,29 @@ Follow `AGENTS.md`: from `cli/`, run `npm run lint`, focused Vitest suites and `
 Proceed with approach 2: a new, isolated Bare frontend over existing Flyd Core. Start by tracing one real Flyd → COS → FirstMate → COS → Flyd run and documenting the exact event and state gaps. Build the minimum trustworthy experience around that lifecycle.
 
 **North star:** Flyd is not where George manages agents. Flyd is who he talks to while the organisation manages the work.
+
+## Claude implementation handoff — Pele integration (2026-12-03)
+
+**Instruction to Claude:** Implement the remaining Bare vertical slice, not merely install a dependency or produce a prototype screenshot. Follow this plan and `AGENTS.md`, preserve existing user changes, and land verified code on `main`. George specifically selected Pele to **avoid wasting engineering time/tokens reinventing SVG, graph layout, edge routing, or animation infrastructure**. Use the library's documented capabilities; do not substitute a homegrown renderer.
+
+### Current code (already committed, not yet runtime-verified)
+- `cli/src/conversation-view/bare-organisation.ts`: initial deterministic COS Objective → Mermaid projection.
+- `cli/src/conversation-view/__tests__/bare-organisation.test.ts`: initial projection tests.
+- These are a starting point, **not** a complete integration. Review and fix the projection as needed, including the semantics of completed-but-unverified work, paused/blocked runs, stable labels, and source-of-truth selection. Do not claim tests passed until actually executed.
+
+### Integration steps
+1. Read official Pele documentation at https://pele.run/api and https://pele.run/theming, and pstack's `skills/statechart/references/render.md` (pins `pele@1.9.0`). Confirm exact API signatures and compatibility with Flyd's browser/CSP before writing code. The illustrative usage below is **not verified as copy-paste correct**:
+   ```ts
+   import { mount } from "pele";
+   const diagram = mount(container, mermaidSource, { /* verified supported options */ });
+   diagram.update(nextMermaidSource);
+   ```
+2. From `cli/`, install a **pinned** compatible Pele release, updating `package.json` and lockfile together: `npm install --save-exact pele@1.9.0` (or document why a different pinned version is required). Verify licensing, browser bundling, CSP, and sanitization. No CDN dependency.
+3. Inspect `cli/src/conversation-view/server.ts`, `page.ts`, `placement.ts`, `jobs.ts`, COS objective storage, existing status/events transport, and mobile authentication. Reuse existing conversation transport and canonical records. Add the minimum read-only projection endpoint/stream only if current endpoints cannot serve the panel. Do not create a second orchestration database or notification system.
+4. Add an **isolated opt-in Bare view** with the existing chat/composer and a right-hand Pele diagram on desktop. On mobile, collapse the organisation behind a lightweight disclosure. Do not break the legacy view or existing native voice.
+5. Feed Pele bounded, escaped Mermaid generated deterministically from actual COS objectives/domain runs. Reuse stable IDs. Update on meaningful canonical state changes; don't redraw per token/heartbeat. Show queued, active, review, needs George, blocked, failed, unknown, and verified completion accurately. Preserve privacy and the mobile capability ceiling.
+6. Provide an accessible DOM-based inspector for selected work, with grounded status/evidence and no exposed internal prompts. Test diagram update/re-render, resizing, zoom, reduced motion, dark/light themes and WKWebView. **Do not build custom SVG positioning, path routing, graph physics, or D3 integration.** If Pele fails a requirement, reproduce and document the limitation first.
+7. Run `npm run lint`, relevant Vitest suites, `npm run build`, and COS tests from `AGENTS.md`. Exercise a real chat → COS → FirstMate → COS → Flyd path plus Design Mate and failure/reconnect cases. After merge/pull, rerun verification on the integrated tree. Report commit SHA, test receipt, installed runtime status and any unresolved blockers.
+
+### Completion bar
+A real delegation updates the Pele-rendered organisation in the Bare interface; the user can inspect truthful work state; chat still works; no bespoke SVG engine; verified tests and rollback path. **Installing Pele alone is not completion.**
