@@ -22,12 +22,12 @@ type Handler = (name: string, input: Record<string, unknown>) => string | Promis
 
 /**
  * Hands the question on: to the Chief of Staff, or (when that is off or refuses, as it does a question about Flyd
- * itself) as a question to the coding boss. Returns whether it went; a failure leaves the reply as it was.
+ * itself) as a question to the coding boss. Returns the route that took it, or null; a failure leaves the reply as it was.
  */
-export async function handOnQuestion(handler: Handler, message: string, found: string): Promise<boolean> {
+export async function handOnQuestion(handler: Handler, message: string, found: string): Promise<"hand_off" | "pass_on_question" | null> {
   const notes = `Flyd could not finish answering this from its own tools. Find out and answer it plainly: what happened, why, and what is still open. Report with evidence, not a restatement of the question.${found.trim() ? `\nWhat Flyd had so far:\n${found.trim().slice(0, 1200)}` : ""}`;
   const tried = await Promise.resolve(handler("hand_off", { words: message, notes, urgency: "now" })).catch((error: unknown) => `Error: ${error instanceof Error ? error.message : String(error)}`);
-  if (/^Work recorded/.test(tried)) return true;
+  if (/^Work recorded/.test(tried)) return "hand_off";
   const passed = await Promise.resolve(handler("pass_on_question", { question: message, about: "code" })).catch(() => "Error");
-  return /^(?:Passed on|Queued)/.test(passed);
+  return /^(?:Passed on|Queued)/.test(passed) ? "pass_on_question" : null;
 }

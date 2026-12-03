@@ -1570,9 +1570,10 @@ export async function respondToConversation(
       && admitsDefeat(final, projectTurn || toolCalls.length >= budget.toolCalls)
       && !toolCalls.some((call) => call.succeeded && (call.name === "hand_off" || call.name === "pass_on_question"))) {
       const found = toolOutputs.slice(-3).join("\n").slice(0, 1200);
-      if (await handOnQuestion(handler, input.message, found)) {
-        toolCalls.push({ name: "hand_off", input: { words: input.message }, succeeded: true });
-        if (input.onDeferred && plan?.route === "answer" && source?.surface === "view") { input.onDeferred(); return ""; }
+      const route = await handOnQuestion(handler, input.message, found);
+      if (route) {
+        toolCalls.push({ name: route, input: { words: input.message }, succeeded: true });
+        if (route === "hand_off" && input.onDeferred && plan?.route === "answer" && source?.surface === "view") { input.onDeferred(); return ""; }
         final = ASKED_ON;
       }
     }

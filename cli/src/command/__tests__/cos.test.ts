@@ -234,7 +234,7 @@ describe("hand_off", () => {
     const handler = (name: string, input: Record<string, unknown>) => runAssistantTool(name, input, {
       userMessage: "why was the second run created?", sessionId: "view:window:abc", turnId: "ask:7", answerTurn: true,
     });
-    expect(await handOnQuestion(handler, "why was the second run created?", "run r1-2 queued")).toBe(true);
+    expect(await handOnQuestion(handler, "why was the second run created?", "run r1-2 queued")).toBe("hand_off");
     const [objective] = listObjectives();
     expect(objective).toMatchObject({ words: "why was the second run created?", answerTurn: true, origin: { sessionId: "view:window:abc", turnId: "ask:7" } });
   });

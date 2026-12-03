@@ -30,7 +30,7 @@ describe("a reply that gives up", () => {
 describe("handing the question on", () => {
   it("goes to the Chief of Staff first, in George's words, and not as an answer turn", async () => {
     const handler = vi.fn(async () => "Work recorded (obj-1). Take responsibility.");
-    expect(await handOnQuestion(handler, "why was the second run created?", "run r1-2 queued")).toBe(true);
+    expect(await handOnQuestion(handler, "why was the second run created?", "run r1-2 queued")).toBe("hand_off");
     expect(handler).toHaveBeenCalledTimes(1);
     expect(handler).toHaveBeenCalledWith("hand_off", expect.objectContaining({ words: "why was the second run created?" }));
     expect(handler.mock.calls[0]?.[1]).not.toHaveProperty("answer_turn");
@@ -38,11 +38,11 @@ describe("handing the question on", () => {
 
   it("falls back to a question for the coding boss when the Chief of Staff refuses a question about Flyd", async () => {
     const handler = vi.fn(async (name: string) => name === "hand_off" ? "Error: that is George asking about you" : "Passed on (run r1); the answer comes back.");
-    expect(await handOnQuestion(handler, "why are you sending old messages?", "")).toBe(true);
+    expect(await handOnQuestion(handler, "why are you sending old messages?", "")).toBe("pass_on_question");
     expect(handler).toHaveBeenLastCalledWith("pass_on_question", { question: "why are you sending old messages?", about: "code" });
   });
 
   it("reports false, leaving the reply as it was, when nothing could take it", async () => {
-    expect(await handOnQuestion(async () => "Error: not available", "why?", "")).toBe(false);
+    expect(await handOnQuestion(async () => "Error: not available", "why?", "")).toBeNull();
   });
 });
