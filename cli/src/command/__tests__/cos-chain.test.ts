@@ -395,8 +395,9 @@ describe("adapting before escalating", () => {
     expect(h.said).toHaveLength(1);
     expect(h.said[0]).toMatchObject({ kind: "blocked", detail: "Stripe 2.9%, Paddle 5%." });
     expect(h.said[0]!.outcome).toContain("was reported finished, but I couldn't verify it");
-    expect(readObjective(id)?.status).toBe("working");
-    expect(readObjective(id)?.parked?.reason).toContain("verification is unavailable");
+    // The result reached him and the objective left `working`: he takes it as it is, or has it tried another way.
+    expect(readObjective(id)?.status).toBe("needs_george");
+    expect(readObjective(id)?.waitingOn?.kind).toBe("accept");
     h.store.close();
   });
 
@@ -437,11 +438,41 @@ describe("adapting before escalating", () => {
     expect(h.asked.length).toBe(checks);
     expect(h.said.map((report) => report.kind)).toEqual(["blocked"]);
     expect(h.told).toEqual([]);
-    expect(readObjective(id)?.status).toBe("working");
+    // Delivered and closed, the shortfall kept: never left `working` with only a short report.
+    expect(readObjective(id)?.status).toBe("done");
     expect(readObjective(id)?.parked).toBeDefined();
     h.store.close();
   });
 
+});
+
+describe("a re-requested result that fell short (the cap5 security sweep)", () => {
+  it("tells George the whole verdict as one thread, and closes the objective instead of leaving it working", async () => {
+    const short = JSON.stringify({ met: false, missing: "the dependency inventory and the tests were not reviewed" });
+    const h = harness(JSON.stringify({ team: "knowledge", outcome: "Security assessment of cap5", done_when: ["verdict", "severity-ranked findings", "dependency inventory"] }), { acceptance: [short, short, short] });
+    const { id } = openObjective({ words: "do a security sweep of cap5. is it secure and safe", flydNotes: "", origin: { surface: "chat", sessionId: "view:window:abc", turnId: "ask:1" } });
+    await cosTick(h.deps);
+    h.finishRun(`${id}-r1`, "completed", "VERDICT: NOT SECURE as it stands, fixable quickly. F1 High: anonymous REST leak of deal contact emails (deal-fields.php:375). F2 Medium: missing rate limit.");
+    await cosTick(h.deps);
+    h.finishRun(`${id}-r1-2`, "completed", "VERDICT: NOT SECURE as it stands. F1 High: anonymous REST leak of deal contact emails (deal-fields.php:375). F2 Medium: missing rate limit on the login form.");
+    await cosTick(h.deps);
+    h.finishRun(`${id}-r1-3`, "completed", "Addendum: verdict unchanged. F1 High practical fix: require a capability on the deals endpoint.");
+    await cosTick(h.deps);
+    await cosTick(h.deps);
+    const told = h.said.at(-1)!;
+    // The latest result leads, the earlier complete one follows, in the one message he reads.
+    expect(told.outcome).toContain("Addendum: verdict unchanged");
+    expect(told.outcome).toContain("VERDICT: NOT SECURE as it stands");
+    expect(told.outcome).toContain("deal-fields.php:375");
+    expect(told.outcome).toContain("came back short of what you asked for");
+    expect(h.said).toHaveLength(1);
+    // Never left `working` with only a short report id: the objective is closed, its shortfall kept.
+    const objective = readObjective(id)!;
+    expect(objective.status).toBe("done");
+    expect(objective.reportIds).toHaveLength(1);
+    expect(objective.parked?.reason).toContain("Acceptance shortfall");
+    h.store.close();
+  });
 });
 
 describe("the active-run limit", () => {

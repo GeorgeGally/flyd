@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const state = vi.hoisted(() => ({
   calls: [] as Array<Record<string, unknown>>,
   script: [] as Array<string | null>,
+  cutOff: [] as string[],
   openAIResponses: [] as Array<{ finish_reason: string; content: string; tool_calls?: unknown[] }>,
   cursor: 0,
 }));
@@ -12,6 +13,7 @@ vi.mock("@anthropic-ai/sdk", () => ({
     messages = {
       create: (params: Record<string, unknown>) => {
         state.calls.push(params);
+        if (state.cutOff.length) return { stop_reason: "max_tokens", content: [{ type: "text", text: state.cutOff.shift() }] };
         const toolName = state.script[state.cursor] ?? null;
         state.cursor += 1;
         if (params.tools && toolName) {
@@ -75,6 +77,7 @@ describe("agentLoop tool budget", () => {
     state.calls.length = 0;
     state.script.length = 0;
     state.openAIResponses.length = 0;
+    state.cutOff.length = 0;
     state.cursor = 0;
     vi.unstubAllEnvs();
   });
@@ -120,6 +123,31 @@ describe("agentLoop tool budget", () => {
     expect(last).toContain("original goal");
     expect(last).toContain("system constraints");
     expect(observed).toContainEqual(expect.objectContaining({ elided: expect.any(Number) }));
+  });
+
+  it("continues a reply the output limit cut off mid-quote instead of delivering it cut", async () => {
+    state.cutOff = ['The reply said "I will not stop mid-qu'];
+    const answer = await agentLoop("system", "quote it", [readTool], () => "ok", "claude-test");
+    // The mock's next call ends the turn; the cut text is kept and continued, never returned alone.
+    expect(answer).toBe('The reply said "I will not stop mid-qufinal answer');
+    expect(JSON.stringify(state.calls.at(-1))).toContain("cut off by the output limit");
+  });
+
+  it("continues a cut-off OpenAI reply from where it stopped", async () => {
+    state.openAIResponses = [
+      { finish_reason: "length", content: 'He wrote: "this was cut ' },
+      { finish_reason: "stop", content: 'off no more."' },
+    ];
+    const answer = await agentLoop("system", "quote it", [readTool], () => "ok", "gpt-4o-mini");
+    expect(answer).toBe('He wrote: "this was cut off no more."');
+    expect(JSON.stringify(state.calls.at(-1))).toContain("cut off by the output limit");
+  });
+
+  it("says plainly when a reply is still cut off after continuing", async () => {
+    state.openAIResponses = Array.from({ length: 5 }, () => ({ finish_reason: "length", content: "part " }));
+    const answer = await agentLoop("system", "quote it", [readTool], () => "ok", "gpt-4o-mini");
+    expect(answer).toContain("part part part");
+    expect(answer).toContain("cut off before I finished");
   });
 
   it("names Flyd's own tool limit instead of faking an external failure", async () => {

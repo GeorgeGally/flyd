@@ -72,6 +72,9 @@ describe("turnBudget", () => {
     const { turnBudget } = await import("../conversation-responder.js");
     expect(turnBudget("what's the weather in Bali?", "conversation")).toEqual({ iterations: 12, answerMs: 45_000, toolCalls: 12 });
     expect(turnBudget("clean up my Downloads folder and summarize what was there", "conversation")).toEqual({ iterations: 25, answerMs: 180_000, toolCalls: 30 });
+    // Why / status / investigate questions get the room of a task, so Flyd finds out instead of giving up.
+    expect(turnBudget("why was the second run created?", "conversation")).toEqual({ iterations: 25, answerMs: 180_000, toolCalls: 30 });
+    expect(turnBudget("what happened with the cap5 security sweep?", "conversation")).toEqual({ iterations: 25, answerMs: 180_000, toolCalls: 30 });
     expect(turnBudget("anything new?", "conversation", "agenda-abc")).toEqual({ iterations: 25, answerMs: 180_000, toolCalls: 30 });
   });
 });

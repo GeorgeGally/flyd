@@ -64,6 +64,10 @@ export type ToolHandler = (name: string, input: Record<string, unknown>) => stri
 const TOOL_CALL_CEILING = 40;
 /** Room for a full plan, draft, or explanation; 2048 truncated long answers mid-thought. */
 const AGENT_OUTPUT_TOKENS = 8192;
+/** A reply the model's output limit cut short is continued from where it stopped, never delivered mid-sentence or mid-quote. */
+const MAX_CONTINUATIONS = 2;
+const CONTINUE_NOTE = "Your last reply was cut off by the output limit. Continue exactly where it stopped, without repeating anything already written, and finish it.";
+const CUT_OFF_NOTICE = "\n\n(That reply was cut off before I finished; ask me to continue and I'll pick up from here.)";
 const TOOL_CEILING_NOTE =
   "\n\nFlyd's tool-call limit for this turn is reached. Answer now from the evidence already gathered. If work is unfinished, say so and name Flyd's tool-call limit as the reason - never an external tool, session, or budget failure.";
 
@@ -722,6 +726,8 @@ async function agentLoopAnthropic(
   }));
   const ceiling = Math.min(TOOL_CALL_CEILING, Math.max(1, maxIterations));
   let toolCallsUsed = 0;
+  let written = "";
+  let continuations = 0;
   for (let i = 0; i < ceiling; i++) {
     // Last call drops tools so the model must answer with what it gathered
     // instead of the loop discarding everything at budget exhaustion.
@@ -745,7 +751,16 @@ async function agentLoopAnthropic(
     messages.push({ role: "assistant", content: resContent });
 
     if (res.stop_reason === "end_turn") {
-      return anthropicText(resContent);
+      return written + anthropicText(resContent);
+    }
+
+    if (res.stop_reason === "max_tokens" && !resContent.some((block) => block.type === "tool_use") && anthropicText(resContent).trim()) {
+      written += anthropicText(resContent);
+      if (continuations >= MAX_CONTINUATIONS) return written + CUT_OFF_NOTICE;
+      continuations += 1;
+      messages.push({ role: "user", content: CONTINUE_NOTE });
+      i -= 1;
+      continue;
     }
 
     if (res.stop_reason === "tool_use") {
@@ -770,7 +785,7 @@ async function agentLoopAnthropic(
       continue;
     }
 
-    return anthropicText(res.content);
+    return written + anthropicText(res.content);
   }
 
   throw new Error("agentLoop: exceeded max iterations");
@@ -802,6 +817,8 @@ async function agentLoopOpenAI(
 
   const ceiling = Math.min(TOOL_CALL_CEILING, Math.max(1, maxIterations));
   let toolCallsUsed = 0;
+  let written = "";
+  let continuations = 0;
   for (let i = 0; i < ceiling; i++) {
     const lastCall = i === ceiling - 1 || pastAnswerBy(options, toolCallsUsed);
     // History holds tool calls, so the final request keeps the tool list (some
@@ -824,12 +841,21 @@ async function agentLoopOpenAI(
         messages.push({ role: "user", content: SERIALIZED_TOOL_PROTOCOL_RETRY });
         continue;
       }
-      return choice.message.content ?? "";
+      return written + (choice.message.content ?? "");
+    }
+
+    if (choice.finish_reason === "length" && !choice.message.tool_calls?.length && choice.message.content?.trim()) {
+      written += choice.message.content;
+      if (continuations >= MAX_CONTINUATIONS) return written + CUT_OFF_NOTICE;
+      continuations += 1;
+      messages.push({ role: "user", content: CONTINUE_NOTE });
+      i -= 1;
+      continue;
     }
 
     if (lastCall) {
       // tool_choice "none" is advisory on some backends; never discard the turn.
-      return choice.message.content?.trim()
+      return (written + (choice.message.content ?? "")).trim()
         || "I reached Flyd's tool-call limit before I could finish this answer. Ask me to continue and I'll pick up from here.";
     }
 
@@ -847,7 +873,7 @@ async function agentLoopOpenAI(
       continue;
     }
 
-    return choice.message.content ?? "";
+    return written + (choice.message.content ?? "");
   }
 
   throw new Error("agentLoop: exceeded max iterations");
@@ -879,6 +905,8 @@ async function agentLoopOpenAIResponses(
 
   const ceiling = Math.min(TOOL_CALL_CEILING, Math.max(1, maxIterations));
   let toolCallsUsed = 0;
+  let written = "";
+  let continuations = 0;
   for (let iteration = 0; iteration < ceiling; iteration += 1) {
     const lastCall = iteration === ceiling - 1 || pastAnswerBy(options, toolCallsUsed);
     const response = await client.responses.create({
@@ -892,7 +920,17 @@ async function agentLoopOpenAIResponses(
     if (response.error) throw new Error(`OpenAI Responses API: ${response.error.message}`);
     input.push(...response.output);
     const calls = response.output.filter((item) => item.type === "function_call");
-    if (calls.length === 0) return response.output_text ?? "";
+    if (calls.length === 0) {
+      if (response.status === "incomplete" && response.incomplete_details?.reason === "max_output_tokens" && response.output_text?.trim()) {
+        written += response.output_text;
+        if (continuations >= MAX_CONTINUATIONS) return written + CUT_OFF_NOTICE;
+        continuations += 1;
+        input.push({ role: "user", content: CONTINUE_NOTE });
+        iteration -= 1;
+        continue;
+      }
+      return written + (response.output_text ?? "");
+    }
 
     const outputs = await runToolBatch(
       calls.map((call) => parseToolArguments(call.name, call.arguments)),

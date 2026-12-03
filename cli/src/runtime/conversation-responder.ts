@@ -1,3 +1,4 @@
+import { admitsDefeat, handOnQuestion, repliedAsAsked } from "./unanswered.js";
 import { cosEnabled } from "../command/cos/enabled.js";
 import { shellEnv } from "../lib/shell-env.js";
 import { writeContextTrace } from "./context-trace.js";
@@ -175,6 +176,11 @@ export function turnBudget(
   sessionId?: string,
 ): { iterations: number; answerMs: number; toolCalls: number } {
   if (isCurrentWorkQuestion(message)) return { iterations: 6, answerMs: CONVERSATION_ANSWER_BUDGET_MS, toolCalls: 8 };
+  // Finding out why something happened, where it stands or what went wrong takes the room of a task: Flyd answers
+  // from what it finds, and only hands the question on when the evidence is still not there.
+  if (INVESTIGATIVE_QUESTION.test(message.trim()) && QUESTION_LIKE_TEXT.test(message.trim())) {
+    return { iterations: TASK_MAX_ITERATIONS, answerMs: TASK_ANSWER_BUDGET_MS, toolCalls: TASK_TOOL_CALLS };
+  }
   // Background jobs run unattended and may take a while (generating, building).
   if (sessionId?.startsWith("job-")) return { iterations: 40, answerMs: 30 * 60_000, toolCalls: 60 };
   const scheduled = sessionId?.startsWith("agenda-") ?? false;
@@ -190,6 +196,8 @@ const CURRENT_WORK_QUESTION =
 
 /** Long pastes often contain phrases like "active projects" — ignore those. */
 const CURRENT_WORK_MAX_CHARS = 280;
+/** Why / status / investigate questions: the ones Flyd must find out, not announce it cannot. */
+const INVESTIGATIVE_QUESTION = /\b(?:why|how come|what happened|what went wrong|status|investigate|find out|what(?:'s|s| is) going on|how(?:'s| is| are) .{0,40}\b(?:going|doing)|did (?:it|that|they|you)\b)/i;
 const QUESTION_LIKE_TEXT = /^(?:so\s+)?(?:how|why|what|when|where|who)\b|[?？]\s*$/i;
 
 export function isCurrentWorkQuestion(message: string): boolean {
@@ -1555,6 +1563,17 @@ export async function respondToConversation(
       throw new Error("Flyd refused an ungrounded project answer because no evidence tool succeeded");
     }
     let final = extractFinal(answer);
+    // A why / status / investigate question that ends in "I can't verify" or "I reached my limit" is not an answer:
+    // the question is handed on, and George hears that in one plain sentence.
+    if (!mobile && !input.article && !dependencies.readOnly && !attemptMutated && !unattended
+      && admitsDefeat(final, { message: input.message, hitLimit: toolCalls.length >= budget.toolCalls, aboutWork: projectTurn || INVESTIGATIVE_QUESTION.test(input.message) })
+      && !toolCalls.some((call) => call.succeeded && (call.name === "hand_off" || call.name === "pass_on_question"))) {
+      const found = toolOutputs.slice(-3).join("\n").slice(0, 1200);
+      if (await handOnQuestion(handler, input.message, found)) {
+        toolCalls.push({ name: "hand_off", input: { words: input.message }, succeeded: true });
+        final = repliedAsAsked(final);
+      }
+    }
     const retired = retiredPhrasesIn(final);
     if (retired.length) console.warn(`[his-voice] rejected a candidate answer that used a ruled-out phrase: ${retired.join(", ")}`);
     // A name or date is grounded by what this turn actually showed the model
