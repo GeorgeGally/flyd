@@ -10,12 +10,25 @@ const CANNOT = /\b(?:can(?:'|’)?t|cannot|can not|couldn(?:'|’)?t|could not|u
 /** Past this length a reply holds real findings: a hedge inside it is not the reply's conclusion. */
 const SUBSTANTIAL = 700;
 
+/** Under this length a defeat reply holds nothing but the hedge, and is replaced by the hand-off sentence. */
+const PURE_GIVE_UP = 200;
+
 export const ASKED_ON = "I've asked for this to be looked into properly and I'll report back here as soon as I know.";
 
 /** Whether this reply gives up on a question Flyd should have answered or found out. `onWork`: a work/project turn, or its tool-call budget was reached. Pure. */
 export function admitsDefeat(reply: string, onWork: boolean): boolean {
   if (!onWork || reply.trim().length > SUBSTANTIAL) return false;
   return LIMIT.test(reply) || CANNOT.test(reply);
+}
+
+/** Whether the reply is nothing but the give-up. Pure. */
+export function isPureGiveUp(reply: string): boolean {
+  return reply.trim().length < PURE_GIVE_UP;
+}
+
+/** The reply once the question has been handed on: the sentence alone for a pure give-up, else the reply kept with it appended. Pure. */
+export function repliedAsAsked(reply: string): string {
+  return isPureGiveUp(reply) ? ASKED_ON : `${reply.trim()}\n\n${ASKED_ON}`;
 }
 
 type Handler = (name: string, input: Record<string, unknown>) => string | Promise<string>;

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { admitsDefeat, handOnQuestion } from "../unanswered.js";
+import { admitsDefeat, ASKED_ON, handOnQuestion, repliedAsAsked } from "../unanswered.js";
 
 const ask = (reply: string, onWork = true) => admitsDefeat(reply, onWork);
 
@@ -24,6 +24,24 @@ describe("a reply that gives up", () => {
     expect(ask(findings)).toBe(false);
     expect(ask(`${findings} I've reached Flyd's tool-call limit.`)).toBe(false);
     expect(ask("I can't verify it.")).toBe(true);
+  });
+});
+
+describe("the reply once handed on", () => {
+  it("replaces a pure give-up with the one sentence", () => {
+    expect(repliedAsAsked("I can't verify it.")).toBe(ASKED_ON);
+  });
+
+  it("keeps a short substantive reply and appends the sentence", () => {
+    const reply = "The build is green and tests pass; I can't confirm the deploy time, and the staging check also passed on both runs today.";
+    expect(reply.length).toBeGreaterThan(100);
+    const padded = `${reply} The release branch was cut from main at noon and nothing has landed since then.`;
+    expect(repliedAsAsked(padded)).toBe(`${padded}\n\n${ASKED_ON}`);
+  });
+
+  it("opens nothing for a long useful answer with one hedge", () => {
+    const long = `The first run ended at 22:29. ${"It then ran again because the check wanted more. ".repeat(20)}I can't confirm the third.`;
+    expect(admitsDefeat(long, true)).toBe(false);
   });
 });
 

@@ -1,4 +1,4 @@
-import { admitsDefeat, ASKED_ON, handOnQuestion } from "./unanswered.js";
+import { admitsDefeat, handOnQuestion, isPureGiveUp, repliedAsAsked } from "./unanswered.js";
 import { askedAboutFlyd } from "../command/cos/intake.js";
 import { cosEnabled } from "../command/cos/enabled.js";
 import { shellEnv } from "../lib/shell-env.js";
@@ -1573,8 +1573,8 @@ export async function respondToConversation(
       const route = await handOnQuestion(handler, input.message, found);
       if (route) {
         toolCalls.push({ name: route, input: { words: input.message }, succeeded: true });
-        if (route === "hand_off" && input.onDeferred && plan?.route === "answer" && source?.surface === "view") { input.onDeferred(); return ""; }
-        final = ASKED_ON;
+        if (route === "hand_off" && isPureGiveUp(final) && input.onDeferred && plan?.route === "answer" && source?.surface === "view") { input.onDeferred(); return ""; }
+        final = repliedAsAsked(final);
       }
     }
     const retired = retiredPhrasesIn(final);
