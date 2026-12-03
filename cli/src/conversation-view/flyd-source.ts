@@ -1,6 +1,6 @@
 import { articleChat, listArticleChats } from "./article-chat.js";
 import type { FlydDesk } from "./flyd-desk.js";
-import type { ChatScope, ConversationFollower, ConversationMessage, ConversationSnapshot, ConversationSource, Exchange, FileUpload, ImageData, ImageUpload, Recipient, SentMessage, SessionSummary } from "./types.js";
+import type { ChatScope, ConversationFollower, ReplyStatus, ConversationMessage, ConversationSnapshot, ConversationSource, Exchange, FileUpload, ImageData, ImageUpload, Recipient, SentMessage, SessionSummary } from "./types.js";
 
 export const FLYD_CONVERSATION_ID = "conversation";
 const WINDOW_SESSION = /^window:[A-Za-z0-9-]{8,64}$/;
@@ -43,12 +43,14 @@ export class FlydConversationSource implements ConversationSource {
     if (!this.isConversationSession(sessionId)) throw new Error(`No such Flyd conversation: ${sessionId}`);
     const exchanges = this.options.desk.exchanges(sessionId);
     const messages = messagesForFlyd(exchanges);
+    const replyStatus = replyStatusFor(exchanges);
     const active = exchanges.filter((exchange) => !exchange.answer && !exchange.waitingFailed).at(-1);
     const project = this.options.desk.project(sessionId);
     const confirm = this.options.desk.pendingConfirm(sessionId);
     return {
       messages,
       working: active !== undefined,
+      ...(Object.keys(replyStatus).length ? { replyStatus } : {}),
       ...(project ? { project } : {}),
       ...(confirm ? { confirm } : {}),
       ...(active?.question.timestamp ? { lastActivity: active.question.timestamp } : {}),
@@ -89,7 +91,7 @@ export class FlydConversationSource implements ConversationSource {
     return this.options.desk.recordDecisionFollowUp(text, session);
   }
 
-  async sendDecision(text: string, images: ImageUpload[] = [], decision?: { decisionId: string; taskId: string; question?: string; options?: string[] }, sessionId?: string, targetTaskId?: string): Promise<SentMessage> {
+  async sendDecision(text: string, images: ImageUpload[] = [], decision?: { decisionId: string; taskId: string; question?: string; options?: string[] }, sessionId?: string, targetTaskId?: string, _owners?: ReadonlyMap<string, string>, jobComment?: true): Promise<SentMessage> {
     const session = sessionId && this.isConversationSession(sessionId) ? sessionId : (await this.listSessions())[0]?.id ?? FLYD_CONVERSATION_ID;
     if (decision && this.options.resolveDecision) {
       if (images.length) throw new Error("Images cannot be attached to a fixed executive decision");
@@ -97,7 +99,7 @@ export class FlydConversationSource implements ConversationSource {
       const iteration = /\b(another round|one more round|try again|more options?|more versions?|not quite|not there yet|different direction|iterate|redo)\b/i.test(text);
       return this.options.desk.recordDecisionAnswer(text, decision.question ?? "", iteration, decision.options ?? [], session);
     }
-    return this.options.desk.ask(text, images, session, [], undefined, targetTaskId);
+    return this.options.desk.ask(text, images, session, [], undefined, targetTaskId, jobComment);
   }
 
   async commands(): Promise<Array<{ name: string; description: string }>> {
@@ -128,8 +130,14 @@ export class FlydConversationSource implements ConversationSource {
 }
 
 export function messagesForFlyd(exchanges: readonly Exchange[]): ConversationMessage[] {
-  return exchanges.flatMap(({ question, answer, waiting, waitingFailed }) => [
-    { ...question, ...(waiting && !answer ? { waiting, ...(waitingFailed ? { waitingFailed: true } : {}) } : {}) },
+  return exchanges.flatMap(({ question, answer, waiting, waitingFailed, status }) => [
+    // Real progress is the reply's own line (see replyStatusFor), so the question's generic waiting line gives way to it.
+    { ...question, ...(waiting && !answer && !(status && !waitingFailed) ? { waiting, ...(waitingFailed ? { waitingFailed: true } : {}) } : {}) },
     ...(answer ? [answer] : []),
   ]);
+}
+
+/** The live status line of each question Flyd is answering, by question id; only where there is real progress to say. */
+export function replyStatusFor(exchanges: readonly Exchange[]): Record<string, ReplyStatus> {
+  return Object.fromEntries(exchanges.filter((exchange) => !exchange.answer && !exchange.waitingFailed && exchange.status).map((exchange) => [exchange.question.id, exchange.status!]));
 }

@@ -56,7 +56,7 @@ export function cosJobRuns(runs: DomainRun[], objectives: Objective[], reports: 
       owner: "Flyd",
       updatedAt: waiting?.at ?? objective.updatedAt,
       started: objective.createdAt,
-      ...(shownWait ? { question: shownWait.question, questionIdentity: shownWait.question, persistentDecision: true } : {}),
+      ...(shownWait ? { question: shownWait.question, questionIdentity: shownWait.question, expectedReportId: shownWait.reportId, persistentDecision: true } : {}),
       ...(shownWait?.options?.length ? { options: shownWait.options } : {}),
       ...(!unverified && report?.recommendation ? { recommended: report.recommendation } : {}),
       ...(!unverified && !snoozed && report?.detail ? { report: report.detail } : {}),

@@ -77,6 +77,12 @@ export interface Adaptation {
   reason: string;
 }
 
+export type DecisionReceipt = { reportId: string; submissionId: string; digest: string; submittedRunId?: string } & (
+  | { state: "pending"; runId: string; sourceVersion: string; message: string; token: string; leaseUntil: number }
+  | { state: "delivered"; note?: string; late?: true; source?: { runId: string; version: string } }
+  | { state: "refused" }
+);
+
 export interface Objective {
   id: string;
   revision: number;
@@ -111,6 +117,8 @@ export interface Objective {
   /** His corrections, in order, with the run each one targeted. */
   corrections?: Array<{ revision: number; run: string; text: string; at: string }>;
   adaptations?: Adaptation[];
+  /** Decisions accepted against a specific displayed report, retained for submission replay. */
+  decisionReceipts?: DecisionReceipt[];
   /** Accepted correction messages awaiting idempotent delivery to their domain runs. */
   pendingCorrections?: Array<{ revision: number; runId: string; text: string }>;
   /** What it waits on George for, once asked (v8 Phase 7): every wait carries a question, and his reply resumes it. */
@@ -134,6 +142,10 @@ export interface Objective {
   verificationRetry?: { reportId: string; after: string; attempts: number };
   /** Intake taken by a process, so two ticks never brief it twice; a claim older than the lease is taken over. */
   claim?: { pid: number; at: string };
+  /** Intake attempts that failed; one retry, then the objective is closed with `intakeFailed` rather than asking George. */
+  intakeAttempts?: number;
+  /** Why it was closed unstarted: a record for the history, never a card that waits on him. */
+  intakeFailed?: { at: string; reason: string; attempts: number };
 }
 
 /**
@@ -161,6 +173,8 @@ export const WAIT_ANSWERS: Record<WaitKind, readonly string[]> = {
 
 export interface Waiting {
   reportId: string;
+  runId?: string;
+  sourceVersion?: string;
   kind: WaitKind;
   question: string;
   options?: string[];

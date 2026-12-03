@@ -9,7 +9,7 @@ export function activeDomainRuns(domain?: DomainId): DomainRun[] {
   return listDomainRuns().filter((run) => !isSettled(run.status) && run.request.source !== "flyd" && (!domain || run.request.domain === domain));
 }
 
-export function messageId(run: DomainRun, kind: DomainMessageKind, body: string, idempotencyKey?: string): string {
+export function messageId(run: Pick<DomainRun, "id">, kind: DomainMessageKind, body: string, idempotencyKey?: string): string {
   const source = `${run.id}\0${kind}\0${body.trim()}`;
   // Preserve legacy message IDs; a scoped correction revision gets its own receipt.
   const digest = createHash("sha256").update(idempotencyKey === undefined ? source : `${source}\0${idempotencyKey}`).digest("hex").slice(0, 20);
@@ -52,23 +52,27 @@ export async function sendRunMessage(input: {
   const id = messageId(run, input.kind, body, input.idempotencyKey);
   if (run.messages?.some((message) => message.id === id && message.deliveredAt)) return { delivered: true, run };
 
+  const firstmate = run.request.domain === "coding" && run.transport.kind === "firstmate";
+  const librarian = run.request.domain === "knowledge" && run.owner === "Librarian";
+  if (!firstmate && !librarian) return { delivered: false, run, reason: "unsupported_domain" };
+
   const pending: DomainMessage = { id, kind: input.kind, body, at: new Date().toISOString(), ...(input.from ? { from: input.from } : {}) };
   // Each write applies only its own change to the run as it is now (command/store.ts), so a message another
   // process added meanwhile survives.
   const withPending = commitDomainRun(run, {
     ...run,
     messages: [...(run.messages ?? []).filter((message) => message.id !== id), pending],
-    updatedAt: pending.at,
+    ...(input.kind !== "comment" ? { updatedAt: pending.at } : {}),
   });
 
-  if (run.request.domain === "coding" && run.transport.kind === "firstmate") {
+  if (firstmate) {
     try {
       const receipt = await (input.transport ?? new FirstmateDomainTransport()).sendMessage(run, pending);
       const delivered: DomainMessage = { ...pending, deliveredAt: new Date().toISOString(), externalId: receipt.externalId };
       const next: DomainRun = {
         ...withPending,
         messages: withPending.messages!.map((message) => message.id === id ? delivered : message),
-        updatedAt: delivered.deliveredAt!,
+        ...(input.kind !== "comment" ? { updatedAt: delivered.deliveredAt! } : {}),
         // George's cancel is the outcome; FirstMate has it, and the run stops being active.
         ...(input.kind === "cancel" ? { status: "cancelled" as const } : {}),
       };
@@ -80,11 +84,7 @@ export async function sendRunMessage(input: {
 
   // Native bosses consume durable messages from the DomainRun on their next
   // manager wake. This is still lossless, but is not a live specialist interrupt.
-  if (run.request.domain === "knowledge" && run.owner === "Librarian") {
-    const delivered: DomainMessage = { ...pending, deliveredAt: new Date().toISOString() };
-    const next = { ...withPending, messages: withPending.messages!.map((message) => message.id === id ? delivered : message), updatedAt: delivered.deliveredAt! };
-    return { delivered: true, run: commitDomainRun(withPending, next) };
-  }
-
-  return { delivered: false, run: withPending, reason: "unsupported_domain" };
+  const delivered: DomainMessage = { ...pending, deliveredAt: new Date().toISOString() };
+  const next = { ...withPending, messages: withPending.messages!.map((message) => message.id === id ? delivered : message), ...(input.kind !== "comment" ? { updatedAt: delivered.deliveredAt! } : {}) };
+  return { delivered: true, run: commitDomainRun(withPending, next) };
 }

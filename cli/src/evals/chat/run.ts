@@ -8,7 +8,9 @@
 //   npm run evals:chat -- --suite delivery    how finished work reaches George (sandboxed)
 //   npm run evals:chat -- --tools split --soul path/to/SOUL.md   (split-plan Phase 0: compare tool sets and voices)
 import { execFileSync } from "node:child_process";
+import { claudeCliAgentLoop, claudeCliQuery, isClaudeCliModel } from "./claude-cli.js";
 import { loadModelRouting, setModelRouting } from "../../runtime/model-routing.js";
+import { resolveFlydDir } from "../../lib/flyd-dir.js";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -75,7 +77,8 @@ function previousRun(directory: string): Map<string, CaseResult> | null {
 
 async function main(): Promise<void> {
   const model = argValue("--model");
-  if (model) {
+  const claudeCli = isClaudeCliModel(model);
+  if (model && !claudeCli) {
     // The model under test is chat's only model, even while Flyd's own Claude is on.
     const split = model.indexOf(":");
     const route = split > 0 ? { provider: model.slice(0, split), model: model.slice(split + 1) } : { provider: "anthropic", model };
@@ -87,7 +90,7 @@ async function main(): Promise<void> {
   const only = argValue("--only")?.split(",").map((id) => id.trim()).filter(Boolean);
   const suite = argValue("--suite") ?? "chat";
   if (!["chat", "decisions", "decisions-heldout", "delivery"].includes(suite)) throw new Error(`Unknown eval suite: ${suite}`);
-  const outputRoot = resolve(argValue("--output-dir") ?? join(process.cwd(), ".flyd", "evals", "chat"));
+  const outputRoot = resolve(argValue("--output-dir") ?? join(resolveFlydDir(), "evals", "chat"));
   let decisionSandbox: string | undefined;
   // Fictional decision cases must not inherit or alter George's personal
   // data. Configure the sandbox BEFORE importing any context/store modules.
@@ -158,6 +161,8 @@ async function main(): Promise<void> {
         }, {
           readOnly: true,
           toolProfile: tools,
+          // Eval-only subscription route: the claude CLI answers, no API key, production routing untouched.
+          ...(claudeCli ? { runAgentLoop: claudeCliAgentLoop, resolveConnection: () => ({ model: model!, apiKey: "", providerIdentity: "claude-cli" }) } : {}),
           persistReceipt: async (receipt) => {
             actualModel = receipt.model;
             providerIdentity = receipt.providerIdentity;
@@ -177,7 +182,8 @@ async function main(): Promise<void> {
       try {
         const { query } = await import("../../lib/llm.js");
         const today = new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
-        const verdict = parseJudgeVerdict(await query(buildJudgePrompt(testCase, observed.answer, today), judgeModel, undefined, undefined, undefined, { source: "evals/chat/run" }));
+        const judgePrompt = buildJudgePrompt(testCase, observed.answer, today);
+        const verdict = parseJudgeVerdict(isClaudeCliModel(judgeModel) ? await claudeCliQuery(judgeModel, judgePrompt) : await query(judgePrompt, judgeModel, undefined, undefined, undefined, { source: "evals/chat/run" }));
         if (verdict) {
           observed.judgeScore = verdict.score;
           observed.judgeReason = verdict.reason;

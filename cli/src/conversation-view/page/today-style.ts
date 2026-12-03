@@ -49,16 +49,27 @@ export const TODAY_STYLE = `
 .news-status .news-status-warn[hidden] { display: none; }
 .news-when { margin: 0 0 12px; font: 400 14px/1.4 var(--sans); color: var(--mute); }
 .news-when[hidden] { display: none; }
-.news-cols { columns: 2; column-gap: 28px; }
-.story { display: block; margin: 0 0 34px; break-inside: avoid; color: var(--ink); }
-.story img { display: block; width: 100%; height: 236px; margin: 0 0 14px; object-fit: cover; object-position: left top; }
-.story.pic h2 { margin-top: 22px; }
-.story h2 { margin: 0; font: 700 21px/1.26 var(--sans); letter-spacing: -.014em; text-wrap: pretty; }
+.news-cols { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 56px 40px; align-items: start; }
+.story { display: block; grid-column: span 4; margin: 0; min-width: 0; color: var(--ink); }
+.story img { display: block; width: 100%; height: 200px; margin: 0 0 18px; border-radius: 6px; object-fit: cover; object-position: center; }
+.story h2 { margin: 0; font: 700 22px/1.25 var(--sans); letter-spacing: -.014em; text-wrap: balance; }
 .story h2 a { color: inherit; text-decoration: none; }
 .story h2 a:hover { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
-.story.lead h2 { max-width: 324px; font-size: 26px; line-height: 1.18; letter-spacing: -.02em; }
-.story > p { margin: 6px 0 0; font: 400 17px/1.42 var(--sans); color: var(--text); text-wrap: pretty; }
-.story > p.src { margin: 8px 0 0; font: 400 14px/1.4 var(--sans); color: var(--mute); }
+.story > p { margin: 10px 0 0; font: 400 16px/1.5 var(--sans); color: var(--text); text-wrap: pretty; }
+.story > p.src { margin: 12px 0 0; font: 400 14px/1.4 var(--sans); color: var(--mute); }
+/* The lead: the first story with a picture, large, with the next three stories stacked beside it. */
+.story.lead { grid-column: 1 / span 7; grid-row: 1; }
+.news-beside { grid-column: 8 / span 5; grid-row: 1; display: flex; flex-direction: column; gap: 48px; min-width: 0; }
+.story.lead img { height: clamp(220px, 22vw, 330px); margin-bottom: 24px; }
+.story.lead h2 { font-size: clamp(30px, 3vw, 42px); line-height: 1.12; letter-spacing: -.022em; }
+.story.lead > p { margin-top: 16px; font-size: 19px; line-height: 1.5; }
+.story.aside { width: 100%; }
+.story.aside.pic { display: grid; grid-template-columns: 132px minmax(0, 1fr); column-gap: 22px; align-content: start; }
+.story.aside.pic > img { grid-column: 1; grid-row: 1 / span 6; width: 132px; height: 132px; margin: 0; }
+.story.aside.pic > :not(img) { grid-column: 2; }
+.story.aside h2 { font-size: 19px; }
+.story.aside > p { font-size: 15px; }
+.story.aside.pic > .story-chat, .story.aside > .story-chat { justify-self: start; }
 /* "Chat about this": a plain link under the source; the story he picked keeps it dark. */
 .story .story-chat { display: inline-block; margin: 6px 0 0; padding: 0; border: 0; background: none; cursor: pointer; font: 500 14px/1.4 var(--sans); color: var(--mute); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); transition: color 140ms ease; }
 .story .story-chat:hover, .story .story-chat[aria-pressed="true"] { color: var(--ink); }
@@ -131,7 +142,10 @@ export const TODAY_STYLE = `
 @media (max-width: 1000px) {
   
   
-  .news-cols { columns: 1; }
+  .news-cols { gap: 44px 32px; }
+  .story { grid-column: span 6; }
+  .news-beside { display: contents; }
+  .story.lead { grid-column: 1 / -1; grid-row: auto; }
   .wxcard .wx-deg { font-size: 80px; }
   .wxcard .wx-ic.big { width: 70px; height: 70px; }
 }
@@ -161,6 +175,16 @@ export const TODAY_STYLE = `
   
   :root[data-layout="front"][data-rtab][data-centre="news"]:not([data-job]) :is(.rtabs, .jobs, .rail, .rail:not([hidden]), .todos, .threads, .news-side) { display: none !important; }
   :root[data-layout="front"][data-centre="news"] .news-side-phone { display: block; margin: 0 0 36px; }
+  :root[data-layout="front"][data-centre="news"] .news-side-phone:empty { display: none; }
+  .news-cols { display: block; }
+  .news-beside { display: contents; }
+  .story, .story.aside, .story.lead { margin: 0 0 48px; }
+  .story.lead img { height: 240px; }
+  .story.lead h2 { font-size: 30px; }
+  .story.aside.pic { display: block; }
+  .story.aside.pic > img { width: 100%; height: 200px; margin: 0 0 18px; }
+  .story.aside h2 { font-size: 22px; }
+  .story.aside > p { font-size: 16px; }
   .wxcard .wx-deg { font-size: 72px; }
   .wxcard .wx-ic.big { width: 62px; height: 62px; }
 }

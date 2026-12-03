@@ -671,7 +671,7 @@ describe("ConversationViewServer", () => {
     viewToken = undefined;
   });
 
-  function get(port: number, path: string, host = `127.0.0.1:${port}`, authenticated = true): Promise<{ status: number; body: string; type?: string }> {
+  function get(port: number, path: string, host = `127.0.0.1:${port}`, authenticated = true, stopWhen = "event: update"): Promise<{ status: number; body: string; type?: string }> {
     return new Promise((resolve, reject) => {
       const streamPath = path.startsWith("/api/stream") && authenticated && viewToken
         ? `${path}${path.includes("?") ? "&" : "?"}token=${encodeURIComponent(viewToken)}`
@@ -682,7 +682,7 @@ describe("ConversationViewServer", () => {
         res.on("data", (chunk: string) => {
           body += chunk;
           // The stream never ends; one update event is enough.
-          if (path.startsWith("/api/stream") && body.includes("event: update")) {
+          if (path.startsWith("/api/stream") && body.includes(stopWhen)) {
             req.destroy();
             resolve({ status: res.statusCode ?? 0, body });
           }
@@ -738,6 +738,107 @@ describe("ConversationViewServer", () => {
   }
 
   const tokenOf = (page: string): string => /data-send-token="([0-9a-f]+)"/.exec(page)?.[1] ?? "";
+
+  it("serves one screen at the plain address, with no second view to opt into, and Pele from this server", async () => {
+    const port = await start();
+    const page = await get(port, "/");
+    const pele = await get(port, "/vendor/pele/core.js");
+    expect(page.status).toBe(200);
+    expect(page.body).toContain('id="org-diagram"');
+    expect(page.body).toContain('id="composer"');
+    expect(page.body).not.toMatch(/bare/i);
+    expect(page.body).not.toContain("Original view");
+    expect((await get(port, "/bare")).status).toBe(404);
+    const more = await get(port, "/more");
+    expect(more.status).toBe(200);
+    expect(more.body).toContain('id="week-page"');
+    expect(more.body).toContain('id="machines"');
+    expect(more.body).not.toMatch(/\bBare\b/);
+    expect((await get(port, "/bare/pele/core.js")).status).toBe(404);
+    expect(pele.status).toBe(200);
+    expect(pele.type).toBe("text/javascript; charset=utf-8");
+    expect((await get(port, "/vendor/pele/../../package.json")).status).toBe(404);
+  });
+
+  it("streams a redacted organisation projection from canonical COS records on the existing authenticated stream", async () => {
+    dir = mkdtempSync(join(tmpdir(), "flyd-organisation-stream-"));
+    const previous = process.env.FLYD_COMMAND_DIR;
+    vi.stubEnv("FLYD_COMMAND_DIR", join(dir, "command"));
+    const objective = openObjective({ words: "private user request", flydNotes: "private staff note", origin: { surface: "chat" } });
+    mutateObjective(objective.id, (current) => current && ({
+      ...current,
+      status: "working",
+      briefRevision: 1,
+      plan: [{ key: "r1", team: "coding", outcome: "Build the feature", doneWhen: [], state: "dispatched", attempt: 1, ref: "domain-org", validFor: 1 }],
+    }));
+    saveDomainRun({
+      id: "domain-org",
+      request: { id: "domain-org", domain: "coding", originalMessage: "private raw brief", intendedOutcome: "Build the feature", doneWhen: [], createdAt: new Date().toISOString(), source: "chat", objectiveId: objective.id },
+      owner: "FirstMate",
+      status: "working",
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      transport: { kind: "firstmate", requestId: "domain-org" },
+    });
+    try {
+      const port = await start();
+      const response = await get(port, "/api/stream", `127.0.0.1:${port}`, true, "event: organisation");
+      const data = response.body.split("event: organisation\ndata: ")[1]?.split("\n")[0];
+      expect(response.status).toBe(200);
+      expect(data).toBeTruthy();
+      expect(JSON.parse(data!)).toMatchObject({
+        nodes: expect.arrayContaining([expect.objectContaining({ label: "Build the feature", state: "working" })]),
+      });
+      expect(response.body).not.toContain("private user request");
+      expect(response.body).not.toContain("private staff note");
+      expect(response.body).not.toContain("private raw brief");
+      expect((await get(port, "/api/stream", `127.0.0.1:${port}`, false)).status).toBe(403);
+    } finally {
+      if (previous === undefined) delete process.env.FLYD_COMMAND_DIR; else process.env.FLYD_COMMAND_DIR = previous;
+    }
+  });
+
+  it("delivers an organisation change that lands inside the throttle window without waiting for the heartbeat", async () => {
+    dir = mkdtempSync(join(tmpdir(), "flyd-organisation-trailing-"));
+    vi.stubEnv("FLYD_COMMAND_DIR", join(dir, "command"));
+    const objective = openObjective({ words: "x", flydNotes: "y", origin: { surface: "chat" } });
+    const setPlan = (state: "dispatched" | "failed", outcome: string) => mutateObjective(objective.id, (current) => current && ({
+      ...current,
+      status: "working",
+      briefRevision: 1,
+      plan: [{ key: "r1", team: "coding", outcome, doneWhen: [], state, attempt: 1, ref: "domain-t", validFor: 1 }],
+    }));
+    setPlan("dispatched", "First outcome");
+    const port = await start();
+    const events: string[] = [];
+    await new Promise<void>((resolveDone, reject) => {
+      const timer = setTimeout(() => { req.destroy(); reject(new Error("no second organisation event within 4s")); }, 4000);
+      const req = request({ host: "127.0.0.1", port, path: `/api/stream?token=${encodeURIComponent(viewToken!)}` }, (res) => {
+        res.setEncoding("utf8");
+        let buffer = "";
+        let changed = false;
+        res.on("data", (chunk: string) => {
+          buffer += chunk;
+          for (const frame of buffer.split("\n\n").slice(0, -1)) {
+            if (!frame.startsWith("event: organisation")) continue;
+            events.push(frame);
+            if (events.length === 1 && !changed) {
+              changed = true;
+              // Inside the 1s window: change canonical state, then a conversation update that the throttle swallows.
+              setPlan("failed", "Second outcome");
+              appendFileSync(join(dir!, "s1.jsonl"), assistantText("more") + "\n");
+            }
+            if (events.length === 2) { clearTimeout(timer); req.destroy(); resolveDone(); }
+          }
+          buffer = buffer.slice(buffer.lastIndexOf("\n\n") + 2);
+        });
+      });
+      req.on("error", () => undefined);
+      req.end();
+    });
+    expect(events[0]).toContain("First outcome");
+    expect(events[1]).toContain("Second outcome");
+  });
 
   it("delivers a domain answer to the selected run when several need a decision", async () => {
     dir = mkdtempSync(join(tmpdir(), "flyd-domain-answer-"));
@@ -945,6 +1046,42 @@ describe("ConversationViewServer", () => {
       }
     });
 
+    it("polls a pending decision after restarting note routing and reports a late owner acknowledgement", async () => {
+      const root = home("");
+      vi.stubEnv("FLYD_COMMAND_DIR", join(root, "command"));
+      vi.stubEnv("FLYD_COS", "1");
+      const { port, headers } = await serve(feedOf(root));
+      const { tellWork } = await import("../../command/cos/steer.js");
+      const { sendRunMessage } = await import("../../command/messages.js");
+      const objective = openObjective({ words: "Choose the footer", flydNotes: "", origin: { surface: "view" } });
+      const id = "pending-owner";
+      const now = new Date().toISOString();
+      const run = { id, request: { id, domain: "knowledge" as const, originalMessage: "Footer", intendedOutcome: "Research",
+        doneWhen: [], createdAt: now, objectiveId: objective.id }, owner: "Librarian", status: "needs_decision" as const,
+        createdAt: now, updatedAt: now, transport: { kind: "native" as const, requestId: id } };
+      saveDomainRun(run);
+      const waitingOn = { reportId: "old-report", runId: id, kind: "run" as const, question: "Which footer?", at: now };
+      mutateObjective(objective.id, (current) => current && { ...current, status: "needs_george", runs: [id], waitingOn });
+      const decision = { objectiveId: objective.id, expectedReportId: waitingOn.reportId, runId: id, kind: "decision" as const,
+        message: "Blue", submissionId: "note-blue" };
+      await expect(tellWork(decision, async () => ({ delivered: false }))).resolves.toMatchObject({ reason: "decision_pending" });
+      const submitted = await post(port, JSON.stringify({ domainRun: objective.id, expectedReportId: waitingOn.reportId,
+        questionText: waitingOn.question, text: decision.message, clientId: decision.submissionId }), headers);
+      expect(submitted.status).toBe(202);
+      const receipt = JSON.parse(submitted.body);
+      expect(receipt).toEqual({ id: expect.stringMatching(/^decision-note:/), decisionStatus: "pending" });
+      const poll = async () => JSON.parse((await get(port, `/api/note?id=${encodeURIComponent(receipt.id)}&token=${viewToken}`)).body);
+      Object.assign(server!, { cardNotes: new CardNotes() });
+      const before = readObjective(objective.id);
+      expect(await poll()).toEqual(receipt);
+      expect(readObjective(objective.id)).toEqual(before);
+      expect(readDomainRun(id)?.messages).toBeUndefined();
+      mutateObjective(objective.id, (current) => current && { ...current, waitingOn: { ...waitingOn, reportId: "new-report" } });
+      await sendRunMessage({ run, kind: "decision", body: decision.message, idempotencyKey: waitingOn.reportId });
+      expect(await poll()).toMatchObject({ decisionStatus: "delivered_late" });
+      expect(readObjective(objective.id)?.waitingOn?.reportId).toBe("new-report");
+    });
+
     it("sends an objective-owned answer through Flyd instead of directly to the team", async () => {
       const root = home("");
       vi.stubEnv("FLYD_COMMAND_DIR", join(root, "command"));
@@ -955,15 +1092,15 @@ describe("ConversationViewServer", () => {
       const sent = vi.fn(async () => ({ id: "sent", timestamp: new Date().toISOString() }));
       Object.assign(source, { sendDecision: sent });
       expect((await post(port, JSON.stringify({ domainRun: id, questionText: "Which one?", text: "The first" }), headers)).status).toBe(200);
-      expect(sent).toHaveBeenCalledWith("The first", [], undefined, undefined, id, expect.any(Map));
+      expect(sent).toHaveBeenCalledWith("The first", [], undefined, undefined, id, expect.any(Map), true);
       expect(readDomainRun(id)?.messages).toBeUndefined();
       expect((await post(port, JSON.stringify({ decision: "decision-1", decisionTask: id, text: "The second" }), headers)).status).toBe(200);
-      expect(sent).toHaveBeenLastCalledWith("The second", [], undefined, undefined, id, expect.any(Map));
+      expect(sent).toHaveBeenLastCalledWith("The second", [], undefined, undefined, id, expect.any(Map), true);
       const objective = openObjective({ words: "Choose the footer", flydNotes: "", origin: { surface: "view" } });
       expect((await post(port, JSON.stringify({ domainRun: objective.id, jobTitle: "Footer", text: "Blue" }), headers)).status).toBe(200);
-      expect(sent).toHaveBeenLastCalledWith("Blue", [], undefined, undefined, objective.id, expect.any(Map));
+      expect(sent).toHaveBeenLastCalledWith("Blue", [], undefined, undefined, objective.id, expect.any(Map), true);
       mutateObjective(objective.id, (current) => current && { ...current, status: "needs_george", waitingOn: { reportId: "question-1", kind: "intake", question: "Which colour?", at: new Date().toISOString() } });
-      expect((await post(port, JSON.stringify({ domainRun: objective.id, questionText: "Which colour?", text: "Green" }), headers)).status).toBe(200);
+      expect((await post(port, JSON.stringify({ domainRun: objective.id, expectedReportId: "question-1", questionText: "Which colour?", text: "Green" }), headers)).status).toBe(200);
       expect(readObjective(objective.id)).toMatchObject({ status: "intake", flydNotes: expect.stringContaining("Green") });
       expect(sent).toHaveBeenCalledTimes(3);
       const teamRun = (id: string) => ({ id, request: { id, domain: "knowledge" as const, originalMessage: "Footer", intendedOutcome: "Research", doneWhen: [], createdAt: "2026-10-09T00:00:00Z", objectiveId: objective.id }, owner: "Librarian", status: "working" as const, createdAt: "2026-10-09T00:00:00Z", updatedAt: "2026-10-09T00:00:00Z", transport: { kind: "native" as const, requestId: id } });
@@ -971,8 +1108,22 @@ describe("ConversationViewServer", () => {
       saveDomainRun(teamRun("choice-two"));
       mutateObjective(objective.id, (current) => current && { ...current, status: "needs_george", runs: ["choice-one", "choice-two"], reportIds: ["report-choice"], waitingOn: { reportId: "report-choice", kind: "run", question: "Which direction?", at: new Date().toISOString() } });
       Object.assign(server!, { cosReports: () => [{ id: "report-choice", objectiveId: objective.id, evidenceRefs: ["domain-run:choice-two"] }] });
-      expect((await post(port, JSON.stringify({ domainRun: objective.id, questionText: "Which direction?", text: "North" }), headers)).status).toBe(200);
-      expect(readDomainRun("choice-two")?.messages?.[0]).toMatchObject({ kind: "decision", body: "North" });
+      for (const expectedReportId of ["previous-report", undefined]) {
+        const stale = await post(port, JSON.stringify({ domainRun: objective.id, expectedReportId, questionText: "Which direction?", text: "South" }), headers);
+        expect(stale.status).toBe(409);
+        expect(JSON.parse(stale.body)).toMatchObject({ staleDecision: true });
+      }
+      expect(readDomainRun("choice-two")?.messages).toBeUndefined();
+      expect(readObjective(objective.id)?.waitingOn?.reportId).toBe("report-choice");
+      const choice = { domainRun: objective.id, expectedReportId: "report-choice", questionText: "Which direction?", text: "North", clientId: "desktop-choice", images: [{ mediaType: "image/png", data: PNG }] };
+      const submit = (payload: typeof choice) => post(port, JSON.stringify(payload), headers);
+      expect((await submit(choice)).status).toBe(200);
+      expect(readDomainRun("choice-two")?.messages?.[0]).toMatchObject({ kind: "decision", body: expect.stringContaining("North") });
+      // Reopen the conversation server after the offer closed. The durable owner can replay only the original submission.
+      Object.assign(server!, { cardNotes: new CardNotes() });
+      expect((await submit(choice)).status).toBe(200);
+      expect((await submit({ ...choice, text: "South" })).status).toBe(409);
+      expect(readDomainRun("choice-two")?.messages).toHaveLength(1);
       expect(readDomainRun("choice-one")?.messages).toBeUndefined();
       vi.stubEnv("FLYD_COS", "0");
       expect((await post(port, JSON.stringify({ domainRun: id, text: "The other" }), headers)).status).toBe(409);
@@ -1386,7 +1537,7 @@ describe("ConversationViewServer", () => {
     expect(inbox.sent[1]!.text.split("\n\n").at(-1)).toBe("[Captain ran /design-review from Flyd: run it exactly as if he had typed it in Claude Code.]");
   });
 
-  it("lets the page frame a loopback preview for the right column, and no other origin", async () => {
+  it("lets the page frame nothing and load nothing from another origin", async () => {
     dir = mkdtempSync(join(tmpdir(), "flyd-csp-"));
     const source = {
       assistantLabel: "Flyd",
@@ -1410,8 +1561,9 @@ describe("ConversationViewServer", () => {
       req.on("error", reject);
       req.end();
     });
-    expect(csp).toContain("frame-src 'self' http://127.0.0.1:*");
-    expect(csp).not.toContain("frame-src *");
+    // The screen is the conversation and the organisation: it frames nothing, and loads only its own inline code and this server's modules.
+    expect(csp).toContain("script-src 'self' 'unsafe-inline'");
+    expect(csp).not.toContain("frame-src");
   });
 
   it("serves a local screenshot a reply named, only from firstmate's tree or Flyd's", async () => {

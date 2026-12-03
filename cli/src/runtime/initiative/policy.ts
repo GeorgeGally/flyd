@@ -108,6 +108,6 @@ export function safeInitiativePayload(candidate: InitiativeCandidate, finding: I
     next_check: finding.nextCheck,
     verified: false,
     expires_at: candidate.expiresAt,
-    sources: candidate.sources.map(s => ({ id: s.id, revision: s.revision, scope: s.scope })),
+    sources: candidate.sources.map(s => ({ id: s.id, revision: s.revision, scope: s.scope, evidenceRef: s.evidenceRef })),
   };
 }

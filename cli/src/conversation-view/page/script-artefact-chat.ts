@@ -5,15 +5,17 @@ export const NOTE_SEND_TIMEOUT_MS = 20_000;
 
 /** The chat box under every artefact, scene questions and answerable "needs you" lines. */
 export const ARTEFACT_CHAT_SCRIPT = `
+  // Keep recent stale reply pictures in this window; only words and picture counts go to browser storage.
+  var staleReplyImages = new Map();
   // A sidebar item's chat sits behind one small icon until he opens it.
-  function sidebarChat(key, target) {
-    var chat = artefactChat(key, target, "Say something about this…");
+  function sidebarChat(key, target, label) {
+    var chat = artefactChat(key, target, label || "Say something about this…");
     var form = chat.form;
     form.hidden = !chat.state.open;
-    var opener = el("button", "art-chat-open");
+    var opener = el("button", label ? "art-chat-reply" : "art-chat-open", label);
     opener.type = "button";
-    opener.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg>';
-    opener.setAttribute("aria-label", "Chat about this item");
+    if (!label) opener.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg>';
+    opener.setAttribute("aria-label", label || "Chat about this item");
     opener.setAttribute("aria-expanded", String(!form.hidden));
     opener.addEventListener("click", function () {
       form.hidden = !form.hidden;
@@ -30,13 +32,20 @@ export const ARTEFACT_CHAT_SCRIPT = `
   // plain words: sent, then "Flyd has it" once firstmate has read the note.
   // \`target\` is what the words answer: a fleet decision, a reply's question, or
   // the artefact itself ({ about: { title, task, url } }).
-  function artefactChat(key, target, label, earlierKey) {
+  function artefactChat(key, target, label, earlierKey, sharedThreadKey) {
+    // A newer decision has its own draft and choices, but carries the job's earlier replies.
+    var threadKey = sharedThreadKey || key;
     var state = {};
     try { state = JSON.parse(sessionStorage.getItem(key) || (earlierKey && sessionStorage.getItem(earlierKey)) || "{}") || {}; } catch (_) {}
     if (state.receipt === "sending") state.receipt = "";
     state.attachmentRetry = false;
-    try { state.thread = JSON.parse(store(key) || (earlierKey && store(earlierKey)) || "[]"); } catch (_) {}
+    try { state.thread = JSON.parse(store(threadKey) || (earlierKey && store(earlierKey)) || "[]"); } catch (_) {}
     if (!Array.isArray(state.thread)) state.thread = [];
+    function waitingForDecision() {
+      return sharedThreadKey && (state.thread || []).some(function (entry) {
+        return entry.reportId === target.expectedReportId && entry.decisionStatus === "pending" && !entry.done;
+      });
+    }
     var form = el("form", "art-chat");
     form.setAttribute("aria-label", label);
     var input = el("textarea", "art-chat-input");
@@ -70,7 +79,7 @@ export const ARTEFACT_CHAT_SCRIPT = `
     function save() {
       try { sessionStorage.setItem(key, JSON.stringify(Object.assign({}, state, { thread: undefined }))); } catch (_) {}
       var stored = [];
-      try { stored = JSON.parse(store(key) || "[]"); } catch (_) {}
+      try { stored = JSON.parse(store(threadKey) || "[]"); } catch (_) {}
       var mine = state.thread || [];
       var after = -1;
       (Array.isArray(stored) ? stored : []).forEach(function (other) {
@@ -82,11 +91,14 @@ export const ARTEFACT_CHAT_SCRIPT = `
         if (!entry.id && other.id && other.id.indexOf("pending:") !== 0) { entry.id = other.id; delete entry.failed; }
         if (!entry.answer && other.answer) entry.answer = other.answer;
         if (other.done) entry.done = true;
+        if (other.staleDecision) entry.staleDecision = other.staleDecision;
+        if (other.staleImageCount) entry.staleImageCount = other.staleImageCount;
+        if (other.decisionStatus && (!entry.decisionStatus || entry.decisionStatus === "pending")) entry.decisionStatus = other.decisionStatus;
         after = Math.max(after, at);
       });
       state.thread = mine.slice(-50);
       // What a note carries on its way stays with the copy that sent it: only that copy can send it again.
-      store(key, JSON.stringify(state.thread.filter(function (entry) { return entry.id; }).map(function (entry) {
+      store(threadKey, JSON.stringify(state.thread.filter(function (entry) { return entry.id; }).map(function (entry) {
         var kept = Object.assign({}, entry);
         delete kept.body;
         delete kept.images;
@@ -160,10 +172,23 @@ export const ARTEFACT_CHAT_SCRIPT = `
       (state.thread || []).forEach(function (entry) {
         var box = el("div", "art-entry");
         box.appendChild(el("p", "art-msg art-msg--you", entry.text));
-        if (!entry.id) {
+        if (entry.staleDecision) {
+          box.appendChild(el("p", "art-msg art-working art-failed", entry.staleDecision));
+          var useDraft = el("button", "art-chat-reply art-stale-draft", "Use as draft");
+          useDraft.type = "button";
+          useDraft.addEventListener("click", function () {
+            if (chat.useDraft) chat.useDraft(entry);
+            else restoreDraft(entry);
+          });
+          box.appendChild(useDraft);
+        } else if (!entry.id) {
           box.appendChild(unsentLine(entry));
         } else if (entry.answer) {
           box.appendChild(el("p", "art-msg art-msg--them", entry.answer));
+        } else if (entry.decisionStatus === "delivered_late") {
+          box.appendChild(el("p", "art-msg art-working", "Your answer reached the previous decision."));
+        } else if (entry.decisionStatus === "refused") {
+          box.appendChild(el("p", "art-msg art-failed", "The work could not accept this answer."));
         } else if (entry === open) {
           var line = el("p", "art-msg art-working");
           line.setAttribute("role", "status");
@@ -172,7 +197,7 @@ export const ARTEFACT_CHAT_SCRIPT = `
           line.appendChild(el("span", "", workingWords(entry)));
           box.appendChild(line);
         }
-        if (entry.id && entry.id !== entry.key && entry.id.indexOf("pending:") !== 0) box.appendChild(replyOpener(entry));
+        if (!entry.staleDecision && entry.id && entry.id !== entry.key && entry.id.indexOf("pending:") !== 0) box.appendChild(replyOpener(entry));
         thread.appendChild(box);
       });
       if (focused && focused.isConnected && document.activeElement !== focused) focused.focus();
@@ -181,12 +206,13 @@ export const ARTEFACT_CHAT_SCRIPT = `
       thread.hidden = !(state.thread || []).length;
     }
     function paint() {
-      receipt.textContent = state.error || (state.receipt === "read" ? "Flyd has it" : state.receipt === "sent" ? "Sent to Flyd" : state.receipt === "sending" ? "Sending…" : "");
-      receipt.classList.toggle("problem", !!state.error);
-      receipt.classList.toggle("sent", !state.error && (state.receipt === "sent" || state.receipt === "read"));
+      receipt.textContent = state.error || state.staleDecision || (state.receipt === "read" ? "Flyd has it" : state.receipt === "sent" ? "Sent to Flyd" : waitingForDecision() ? "Checking delivery…" : state.receipt === "sending" ? "Sending…" : "");
+      receipt.classList.toggle("problem", !!(state.staleDecision || state.error));
+      receipt.classList.toggle("sent", !state.staleDecision && !state.error && (state.receipt === "sent" || state.receipt === "read"));
       // A picture alone says enough about an artefact; an answer still needs words.
       // An earlier note on its way never holds up the next: notes queue and go in order.
-      send.disabled = !(input.value.trim() || ((target.about || state.attachmentRetry) && images.length));
+      review.hidden = !state.staleDecision || !chat.canReviewDecision || !chat.canReviewDecision();
+      send.disabled = !!state.staleDecision || !!waitingForDecision() || !(input.value.trim() || ((target.about || state.attachmentRetry) && images.length));
       if (chat.onPaint) chat.onPaint();
       if (chat.afterPaint) chat.afterPaint();
     }
@@ -240,14 +266,15 @@ export const ARTEFACT_CHAT_SCRIPT = `
       if (!unanswered().length) return;
       var asking = false;
       watching = setInterval(function () {
-        if (!form.isConnected) { clearInterval(watching); watching = null; return; }
+        if (!form.isConnected && !sharedThreadKey) { clearInterval(watching); watching = null; return; }
         if (asking) return;
         var waiting = unanswered();
         // Nothing left to hear back about: the card stops asking.
         if (!waiting.length) { clearInterval(watching); watching = null; return; }
         asking = true;
         Promise.all(waiting.map(function (entry) {
-          return fetch("/api/note?id=" + encodeURIComponent(entry.id) + "&token=" + encodeURIComponent(VIEW_TOKEN))
+          var fallback = entry.decisionNote ? "&decisionNote=" + encodeURIComponent(entry.decisionNote) : "";
+          return fetch("/api/note?id=" + encodeURIComponent(entry.id) + "&token=" + encodeURIComponent(VIEW_TOKEN) + fallback)
             .then(function (response) { return response.ok ? response.json() : null; })
             .catch(function () { return null; });
         })).then(function (results) {
@@ -256,14 +283,32 @@ export const ARTEFACT_CHAT_SCRIPT = `
           results.forEach(function (data, index) {
             if (!data) return;
             var entry = waiting[index];
+            if (data.decisionStatus) {
+              var before = entry.decisionStatus;
+              var previousId = entry.id;
+              decisionReceipt(entry, data);
+              if (entry.decisionStatus !== before || entry.id !== previousId) changed = true;
+              return;
+            }
+            if (data.staleDecision === true) {
+              staleDecision(entry, data.failed);
+              changed = true;
+              return;
+            }
             // Accepted while its route was being worked out: now the card follows the real note.
-            if (data.id && data.id !== entry.id) { entry.id = data.id; settle(entry, data); changed = true; }
+            if (data.id && data.id !== entry.id) { entry.id = data.id; settle(entry, data); notify(entry, true); changed = true; }
             // Accepted, then it could not be delivered after all: he sees that, with a way to send it again.
+            if (entry.decisionNote && data.refused && data.notDelivered) {
+              decisionReceipt(entry, { id: entry.key, decisionStatus: "refused" });
+              changed = true;
+              return;
+            }
             if (data.notDelivered && !entry.answer) {
               delete entry.id;
               entry.failed = true;
               state.receipt = "";
               state.error = data.notDelivered;
+              if (entry.decisionStatus === "pending") { delete entry.decisionStatus; notify(entry, false); }
               changed = true;
               return;
             }
@@ -273,7 +318,15 @@ export const ARTEFACT_CHAT_SCRIPT = `
             // keeps asking, as the window keeps showing it.
             var missed = data.receipt === null ? (entry.missed || 0) + 1 : 0;
             if (missed !== (entry.missed || 0)) { entry.missed = missed; changed = true; }
-            if (missed >= 3) { entry.done = true; changed = true; }
+            if (missed >= 3) {
+              entry.done = true;
+              if (entry.decisionStatus === "pending") {
+                delete entry.decisionStatus;
+                state.error = "Delivery could not be confirmed.";
+                notify(entry, false);
+              }
+              changed = true;
+            }
             if (data.answer && data.answer.text && !entry.answer) {
               entry.answer = data.answer.text;
               delete entry.doing;
@@ -296,7 +349,7 @@ export const ARTEFACT_CHAT_SCRIPT = `
             }
             if (data.handoff && data.handoff !== entry.handoff) { entry.handoff = data.handoff; changed = true; }
           });
-          if (changed) { save(); paint(); }
+          if (changed) { save(); paint(); pump(); }
         });
       }, 3000);
     }
@@ -364,12 +417,67 @@ export const ARTEFACT_CHAT_SCRIPT = `
       } else if (!unsent().length) state.attachmentRetry = false;
       paintImages();
     }
+    function notify(entry, sent) {
+      if (after[entry.key]) { after[entry.key](sent); delete after[entry.key]; }
+    }
+    function staleDecision(entry, message) {
+      var error = message || "This decision changed. Review the current offer before answering.";
+      if (entry.reportId === target.expectedReportId) {
+        state.staleDecision = error;
+        unsent().forEach(function (queued) {
+          if (queued !== inFlight) markStale(queued, error);
+        });
+      }
+      markStale(entry, error);
+      state.receipt = "";
+      if (chat.onStaleDecision) chat.onStaleDecision(error, entry.text);
+    }
+    function markStale(entry, error) {
+      entry.id = entry.id || entry.key;
+      entry.staleDecision = error;
+      entry.done = true;
+      if (entry.images && entry.images.length) {
+        entry.staleImageCount = entry.images.length;
+        staleReplyImages.set(entry.key, entry.images);
+        if (staleReplyImages.size > 4) staleReplyImages.delete(staleReplyImages.keys().next().value);
+      }
+      delete entry.body;
+      delete entry.images;
+      delete entry.doing;
+      notify(entry, false);
+    }
+    function decisionReceipt(entry, data) {
+      entry.id = data.id || entry.id;
+      entry.decisionStatus = data.decisionStatus;
+      if (data.decisionStatus === "pending") {
+        entry.doing = "Checking delivery";
+        state.receipt = "";
+        state.error = "";
+        return;
+      }
+      if (data.decisionStatus === "superseded") {
+        staleDecision(entry, "This decision changed before your answer could be delivered.");
+        return;
+      }
+      var delivered = data.decisionStatus === "delivered" || data.decisionStatus === "delivered_late";
+      entry.done = true;
+      settle(entry, data);
+      delete entry.doing;
+      state.receipt = delivered ? "sent" : "";
+      state.error = delivered ? "" : "The work could not accept this answer.";
+      notify(entry, data.decisionStatus === "delivered");
+    }
     function deliver(text, done) {
+      if (state.staleDecision || waitingForDecision()) { if (done) done(false); return; }
       state.error = "";
       var sending = takesImages ? images.slice() : [];
       // His words stand in the card's own thread the moment he sends them, not when a reply comes.
       // Only the newest few dozen are kept: old ones have long scrolled off the card anyway.
       var entry = { text: text, key: "note-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10), body: bodyFor(text, []), images: sending };
+      if (sharedThreadKey) {
+        entry.reportId = target.expectedReportId;
+        entry.decisionNote = "decision-note:" + target.domainRun + ":" + encodeURIComponent(entry.key);
+      }
       typedHere[entry.key] = true;
       if (done) after[entry.key] = done;
       state.thread = (state.thread || []).concat([entry]).slice(-50);
@@ -385,7 +493,7 @@ export const ARTEFACT_CHAT_SCRIPT = `
     }
     // Sends the oldest note not yet gone. One that failed holds the ones after it, so they never arrive out of order.
     function pump() {
-      if (inFlight) return;
+      if (inFlight || waitingForDecision()) return;
       var entry = unsent()[0];
       if (!entry || entry.failed) {
         if (state.receipt === "sending") state.receipt = "";
@@ -405,19 +513,43 @@ export const ARTEFACT_CHAT_SCRIPT = `
       var init = { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) };
       if (controller) init.signal = controller.signal;
       authed("/api/send", init, true)
-        .then(function (response) { return response.json().then(function (data) { return { ok: response.ok, data: data }; }); })
+        .then(function (response) { return response.json().then(function (data) { return { ok: response.ok, status: response.status, data: data }; }); })
         .then(function (result) {
           clearTimeout(timer);
           inFlight = null;
+          if (result.data.staleDecision === true) {
+            staleDecision(entry, result.data.error);
+            save();
+            paint();
+            return;
+          }
+          if (entry.decisionNote && !result.data.decisionStatus && result.status >= 400 && result.status < 500) {
+            decisionReceipt(entry, { id: entry.key, decisionStatus: "refused" });
+            save();
+            paint();
+            pump();
+            return;
+          }
+          if (result.data.decisionStatus) {
+            decisionReceipt(entry, result.data);
+            save();
+            paint();
+            watch();
+            pump();
+            return;
+          }
           // The server's reason is Flyd's to read: he sees one plain line and the note stays to send again.
           if (!result.ok) throw new Error("Not delivered. Try again.");
           // Accepted is accepted: a receipt without an id still never sends the note again.
           entry.id = typeof result.data.id === "string" && result.data.id ? result.data.id : entry.key;
           state.receipt = unsent().length ? "sending" : "sent";
           // Accepted while still routing: the note is kept whole until Core says where it went, in case it must go again.
-          if (entry.id.indexOf("pending:") === 0) state.error = "";
+          if (entry.id.indexOf("pending:") === 0) {
+            state.error = "";
+            if (entry.decisionNote) decisionReceipt(entry, { decisionStatus: "pending" });
+          }
           else settle(entry, result.data);
-          if (after[entry.key]) { after[entry.key](); delete after[entry.key]; }
+          if (!sharedThreadKey || entry.id.indexOf("pending:") !== 0) notify(entry, true);
           save();
           paint();
           watch();
@@ -469,6 +601,31 @@ export const ARTEFACT_CHAT_SCRIPT = `
       try { input.setSelectionRange(input.value.length, input.value.length); } catch (_) {}
       try { field.scrollIntoView({ block: "nearest", behavior: "smooth" }); } catch (_) {}
     }
+    function restoreDraft(entry) {
+      if ((input.value || images.length) && input.value !== entry.text) {
+        state.error = "Clear your current draft before using this one.";
+        replyHere("");
+        return;
+      }
+      var kept = staleReplyImages.get(entry.key);
+      var recovered = (kept || []).filter(function (image) {
+        return !images.some(function (attached) { return attached.url === image.url; });
+      });
+      if (images.length + recovered.length > 4) {
+        state.error = "Remove some pictures from the current draft to use these.";
+        replyHere("");
+        return;
+      }
+      input.value = entry.text;
+      state.text = entry.text;
+      if (entry.reportId === target.expectedReportId) state.staleDecision = entry.staleDecision;
+      images = images.concat(recovered);
+      state.error = entry.staleImageCount && !kept ? "Paste the original pictures again to include them." : "";
+      paintImages();
+      save();
+      replyHere("");
+      if (state.staleDecision) input.select();
+    }
     // Escape on an empty box folds it back to Reply; anything typed stays put.
     input.addEventListener("keydown", function (event) {
       if (event.key === "Escape" && !input.value.trim() && !images.length) { event.preventDefault(); closeHere(); try { reply.focus(); } catch (_) {} }
@@ -480,6 +637,11 @@ export const ARTEFACT_CHAT_SCRIPT = `
     form.appendChild(field);
     form.appendChild(reply);
     form.appendChild(receipt);
+    var review = el("button", "art-chat-reply", "Review current decision");
+    review.type = "button";
+    review.hidden = true;
+    review.addEventListener("click", function () { if (chat.reviewDecision) chat.reviewDecision(); });
+    if (sharedThreadKey) form.appendChild(review);
     // A picture he is replying about goes into this card's box with his words.
     function attachHere(src) {
       if (!src || images.length >= 4 || images.some(function (one) { return one.from === src; })) return;
@@ -502,7 +664,7 @@ export const ARTEFACT_CHAT_SCRIPT = `
       replyHere(label ? 'On "' + label + '": ' : "");
       if (takesImages && src) attachHere(src);
     }
-    var chat = { form: form, state: state, deliver: deliver, save: save, target: target, watch: watch, quote: quote, reply: replyHere, onPaint: null };
+    var chat = { waitingForDecision: waitingForDecision, form: form, state: state, deliver: deliver, save: save, target: target, watch: watch, quote: quote, reply: replyHere, restoreDraft: restoreDraft, onPaint: null };
     paintThread();
     paint();
     watch();
@@ -525,10 +687,9 @@ export const ARTEFACT_CHAT_SCRIPT = `
   function pickChoice(chat, key, decision, choice, onChange) {
     if (pickedFor(chat.state, decision) || choicePending[key]) return;
     choicePending[key] = choice;
-    chat.deliver(choice, function () {
+    chat.deliver(choice, function (sent) {
       delete choicePending[key];
-      chat.state.picked = choice;
-      chat.state.pickedFor = askedOf(decision);
+      if (sent) { chat.state.picked = choice; chat.state.pickedFor = askedOf(decision); }
       chat.save();
       if (onChange) onChange();
     });
@@ -551,9 +712,9 @@ export const ARTEFACT_CHAT_SCRIPT = `
     function answer(text) {
       if (chat.state.answers[asked] || choicePending[pendingKey]) return;
       choicePending[pendingKey] = text;
-      chat.deliver('On "' + one.question + '": ' + text, function () {
+      chat.deliver('On "' + one.question + '": ' + text, function (sent) {
         delete choicePending[pendingKey];
-        chat.state.answers[asked] = text;
+        if (sent) chat.state.answers[asked] = text;
         chat.save();
         paint();
       });
@@ -599,10 +760,10 @@ export const ARTEFACT_CHAT_SCRIPT = `
       var chosen = chat.state.answers[asked] || choicePending[pendingKey] || "";
       buttons.forEach(function (button, index) {
         button.setAttribute("aria-pressed", String(chosen === ordered[index]));
-        button.disabled = !!chosen;
+        button.disabled = !!chosen || chat.waitingForDecision();
       });
-      words.disabled = !!chosen;
-      go.disabled = !!chosen;
+      words.disabled = !!chosen || chat.waitingForDecision();
+      go.disabled = words.disabled;
       own.hidden = !!chosen && ordered.indexOf(chosen) !== -1;
       sent.textContent = chat.state.answers[asked] ? (ordered.indexOf(chosen) === -1 ? "Sent: " + chosen : "Sent") : choicePending[pendingKey] ? "Sending…" : "";
       item.classList.toggle("art-decision--answered", !!chat.state.answers[asked]);
@@ -692,11 +853,11 @@ export const ARTEFACT_CHAT_SCRIPT = `
       if (!chat.state.steps) chat.state.steps = { at: 0, answers: [] };
       chat.state.steps.sending = false;
       var steps = stepper(decision.steps, chat.state.steps, { option: "choice-pick", input: "art-chat-input", next: "art-chat-send" }, chat.save, function (text) {
-        chat.deliver(text, function () { chat.state.steps.sent = true; });
+        chat.deliver(text, function (sent) { if (sent) chat.state.steps.sent = true; });
       });
       // Redrawn only when sending starts or ends, so a half-typed answer stays put.
       chat.onPaint = function () {
-        var sending = chat.state.receipt === "sending";
+        var sending = chat.state.receipt === "sending" || chat.waitingForDecision();
         if (sending === !!chat.state.steps.sending && !(chat.state.steps.sent && steps.el.querySelector(".step-send"))) return;
         chat.state.steps.sending = sending;
         steps.draw();
@@ -723,7 +884,7 @@ export const ARTEFACT_CHAT_SCRIPT = `
         var chosen = pickedFor(chat.state, decision) || choicePending[key] || "";
         buttons.forEach(function (button, index) {
           button.setAttribute("aria-pressed", String(chosen === ordered[index]));
-          button.disabled = !!chosen;
+          button.disabled = !!chosen || !!chat.state.staleDecision || chat.waitingForDecision();
         });
       };
       chat.onPaint();

@@ -258,6 +258,7 @@ describe("notifyRun", () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     if (oldDir === undefined) delete process.env.FLYD_COMMAND_DIR;
     else process.env.FLYD_COMMAND_DIR = oldDir;
     rmSync(dir, { recursive: true, force: true });
@@ -332,9 +333,9 @@ describe("notifyRun", () => {
   });
 
   it("tells a recent request's finish, checked or not, and never rings for one made days before it finished", async () => {
+    // The story is told as of 1 Dec: staleness is measured against the clock, so pin it.
     vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(new Date("2026-12-01T10:00:00.000Z"));
-    try {
+    vi.setSystemTime(new Date("2026-12-01T10:00:00Z"));
     const sent: string[] = [];
     const notify = async (_title: string, message: string) => { sent.push(message); };
     const decide = (item: DomainRun, deliver: Parameters<typeof decideRun>[1]) => decideRun(item, deliver, async () => "{}");
@@ -367,9 +368,6 @@ describe("notifyRun", () => {
     await notifyRun(finished("stale-checked", "Codex is back on.", "2026-11-10T09:00:00.000Z"), notify, undefined, async () => landed, () => false);
     expect(sent).toEqual([]);
     expect([readDomainRun("stale-unchecked")?.report?.state, readDomainRun("stale-checked")?.report?.state]).toEqual(["quiet", "quiet"]);
-    } finally {
-      vi.useRealTimers();
-    }
   });
 
   it("still tells recent real work whose change was closed without going in", async () => {

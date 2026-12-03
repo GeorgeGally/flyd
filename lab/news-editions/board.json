@@ -1,0 +1,138 @@
+{
+  "format": 1,
+  "name": "Flyd News · Five editions",
+  "tabs": [
+    {
+      "id": "main",
+      "label": "Main"
+    }
+  ],
+  "items": [
+    {
+      "id": "01-morning-paper",
+      "label": "Morning paper",
+      "file": "01-morning-paper.html",
+      "tab": "main",
+      "x": 0,
+      "y": 0,
+      "w": 1366,
+      "h": 910,
+      "status": "open",
+      "notes": [],
+      "tune": {},
+      "elementTune": {},
+      "textEdits": {},
+      "imageDrops": [],
+      "builds": [
+        {
+          "at": "2026-11-30T03:04:08.063Z",
+          "hash": "f4fd681cd3abb2ed83860284bdb0896103db5a15",
+          "label": ""
+        }
+      ],
+      "versions": [],
+      "guides": []
+    },
+    {
+      "id": "02-contact-sheet",
+      "label": "Contact sheet",
+      "file": "02-contact-sheet.html",
+      "tab": "main",
+      "x": 1450,
+      "y": 0,
+      "w": 1366,
+      "h": 910,
+      "status": "open",
+      "notes": [],
+      "tune": {},
+      "elementTune": {},
+      "textEdits": {},
+      "imageDrops": [],
+      "builds": [
+        {
+          "at": "2026-11-30T03:04:08.064Z",
+          "hash": "a6b15d0d01d52f63a207376a8f0e5cbf2b12da3f",
+          "label": ""
+        }
+      ],
+      "versions": [],
+      "guides": []
+    },
+    {
+      "id": "03-resonance",
+      "label": "Resonance",
+      "file": "03-resonance.html",
+      "tab": "main",
+      "x": 2900,
+      "y": 0,
+      "w": 1366,
+      "h": 910,
+      "status": "open",
+      "notes": [],
+      "tune": {},
+      "elementTune": {},
+      "textEdits": {},
+      "imageDrops": [],
+      "builds": [
+        {
+          "at": "2026-11-30T03:04:08.065Z",
+          "hash": "bcf0b89d64be11858c39fb557c115447aacd50f9",
+          "label": ""
+        }
+      ],
+      "versions": [],
+      "guides": []
+    },
+    {
+      "id": "04-index",
+      "label": "The index",
+      "file": "04-index.html",
+      "tab": "main",
+      "x": 0,
+      "y": 1100,
+      "w": 1366,
+      "h": 910,
+      "status": "open",
+      "notes": [],
+      "tune": {},
+      "elementTune": {},
+      "textEdits": {},
+      "imageDrops": [],
+      "builds": [
+        {
+          "at": "2026-11-30T03:04:08.066Z",
+          "hash": "52110f88f053d7ad801b41896386ebb4e22ef4a1",
+          "label": ""
+        }
+      ],
+      "versions": [],
+      "guides": []
+    },
+    {
+      "id": "05-correspondence",
+      "label": "Correspondence",
+      "file": "05-correspondence.html",
+      "tab": "main",
+      "x": 1450,
+      "y": 1100,
+      "w": 1366,
+      "h": 910,
+      "status": "open",
+      "notes": [],
+      "tune": {},
+      "elementTune": {},
+      "textEdits": {},
+      "imageDrops": [],
+      "builds": [
+        {
+          "at": "2026-11-30T03:04:08.067Z",
+          "hash": "f4b70352b87cb60162edd3b95b57d01d569b5104",
+          "label": ""
+        }
+      ],
+      "versions": [],
+      "guides": []
+    }
+  ],
+  "pairs": []
+}

@@ -378,10 +378,10 @@ This builds on the split plan (`docs/plans/2026-10-30-flyd-chief-of-staff-split-
   - coding goes to FirstMate, with the compatibility crew as fallback;
   - knowledge goes to the Librarian;
   - creative goes to Design Mate's lab;
-  - life goes to a background job.
+  - life goes to a background job; guru / life-coach support is the same Life job in coaching mode (`command/life-coach.ts`): a short charter plus his real goals, patterns, work and USER.md, with missing context stated as missing, never invented.
 
   `refuseLeakedLaunch` runs first. The brief is kept on the objective before dispatch, so a restart dispatches the same brief by the same id, and the team replays it rather than starting the work twice.
-- **Refusals.** An intake or dispatch that fails or is refused becomes one `blocked` report ("I couldn't get … started"). It never fails silently.
+- **Refusals.** A dispatch that fails or is refused becomes one `blocked` report ("I couldn't get … started"). An intake that fails is released and tried once more on the next pass; a second failure closes the objective as `cancelled` with an `intakeFailed` record and raises no card, so a transient provider failure never leaves a stale item waiting on George (`intakeFailed` in `cos/tick.ts`). Work that did ask for more words and got none for a day (`INTAKE_WAIT_MS`) is closed the same way, and the organisation graph stops showing it.
 
 **Reports.** A run that serves an objective is never told on its own: while the objective lists the run or is dispatching it right now, including during rollback, `notifyRun` leaves it to the CoS. A life job or new compatibility crew task started for an objective never delivers itself; its result goes through the objective. Legacy crew tasks retain their original delivery path. A crew task that is ready but not landed remains open and reports that it awaits `/land`. When a run settles, the CoS reviews it with the same executive review step. A send-back stays with its boss. Otherwise the CoS writes one `cos.report` event in the SQLite spine, and Flyd tells George through the shared delivery step (`tellRun` in `command/scheduler.ts`: lead line, focus timing, told once). The report kind follows the run's outcome:
 

@@ -53,7 +53,7 @@ describe("the lab's board", () => {
 
   it("reads a version marked final, and pinned notes with the frame and spot they are on", () => {
     expect(readBoardFeedback([
-      { prompt: "make the headline smaller", prompt_id: "p1", item: { id: "v2", label: "V2 · Wall label" }, pin: { number: 3, excerpt: "Flyd" } },
+      { prompt: "make the headline smaller", uid: "p1", item: { id: "v2", label: "V2 · Wall label" }, pin: { number: 3, excerpt: "Flyd" } },
       { prompt: "Build the final design into the real site: V3 · Departure board (item v3, v3.html) is chosen as final", prompt_id: "p2" },
       { prompt: "  ", prompt_id: "p3" },
     ])).toEqual({ final: 3, notes: ["V2 · Wall label on \"Flyd\": make the headline smaller"], ids: ["p1", "p2", "p3"] });

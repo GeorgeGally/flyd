@@ -15,7 +15,7 @@ import { existsSync } from "node:fs";
 import { readFile, realpath } from "node:fs/promises";
 import type { AddressInfo } from "node:net";
 import { homedir } from "node:os";
-import { dirname, extname, join, sep } from "node:path";
+import { dirname, extname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { projectFirstmateWork, readWorkMedia, workCanvasEnabled, type WorkCanvasProjection } from "./work-canvas.js";
 import { FLYD_DIR } from "../lib/config.js";
@@ -25,6 +25,7 @@ import { firstmateHome } from "../lib/firstmate-home.js";
 import { answerHtml } from "./answer-form.js";
 import { renderCaptainMarkdown, renderMarkdown } from "./markdown.js";
 import { renderPage } from "./page.js";
+import { renderRailPage } from "./rail-page.js";
 import { currentPage, type CurrentPage } from "./site-changes.js";
 import { readTaste, restoreRule, rewordRule, vetoRule } from "../council/taste.js";
 import { syncTasteSkills } from "../council/taste-skills.js";
@@ -38,7 +39,7 @@ import { renderTastePage } from "./taste-page.js";
 import type { PlanUsageReader } from "./plan-usage.js";
 import { IslandRung, islandStatusOf, statusOf } from "./status.js";
 import { authorSummary, digestReply, isActionable, isRoutine, isRoutineAnswer, askedForArtefact, replyArtefact, ReplySummarizer, SUMMARY_MIN_CHARS, type ReplyArtefact, type SummarySource } from "./summaries.js";
-import { QuestionGone, type ConversationMessage, type ConversationSnapshot, type ConversationSource, type Exchange, type FileUpload, type ImageUpload } from "./types.js";
+import { QuestionGone, type ReplyStatus, type ConversationMessage, type ConversationSnapshot, type ConversationSource, type Exchange, type FileUpload, type ImageUpload } from "./types.js";
 import { HELD_READING, type AnswerInterpreter } from "./interpret.js";
 import type { ArtefactJudge } from "./artefact-judge.js";
 import type { SemanticJudge } from "./semantic-judge.js";
@@ -80,6 +81,7 @@ import type { WeatherReader } from "./weather.js";
 import type { WeekReader } from "./week.js";
 import { ComposerPredictions, eligibleDraft, boundedPredictionMessages } from "./composer-predictions.js";
 import { ComposerDrafts, draftKey } from "./drafts.js";
+import { ClearedChats, clearableSession } from "./cleared.js";
 import { concernKind, readStaffView, type StaffView } from "../command/fleet-monitor.js";
 import { labsDir } from "../command/design-mate.js";
 import { reachesGeorge } from "../lib/reaches-george.js";
@@ -87,11 +89,16 @@ import { noteSaid, screenOutgoing } from "../council/reply-review.js";
 import { stripCommitIds } from "../runtime/honesty-check.js";
 import { expandScrawl, fileScrawl } from "./scrawl-capture.js";
 import { NoticeBoard, noticeLine, noticeOf, type NoticeInput } from "./notices.js";
-import { CardNotes } from "./card-notes.js";
+import { decisionNoteId, CardNotes } from "./card-notes.js";
 import { findInspirations, inspirationTerms, type Inspiration } from "./inspirations.js";
+import { organisationGraph } from "./organisation.js";
+import { listJobs } from "../runtime/background-jobs.js";
 
 // Loopback-only view. Explicit composer typing may request a bounded model
 // completion; predictions cannot invoke the source's send or dispatch work.
+
+/** Where the organisation diagram renderer (Pele) is served from: this server, never a CDN. */
+const PELE_ESM_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../node_modules/pele/dist/esm");
 
 export const VIEW_HOST = "127.0.0.1";
 export const DEFAULT_VIEW_PORT = 4818;
@@ -107,6 +114,8 @@ const RAIL_FILE_TYPES: Record<string, string> = {
   ".json": "application/json",
   ".svg": "image/svg+xml",
   ".pdf": "application/pdf",
+  ".md": "text/plain; charset=utf-8",
+  ".txt": "text/plain; charset=utf-8",
   ".woff": "font/woff",
   ".woff2": "font/woff2",
   ".ttf": "font/ttf",
@@ -165,6 +174,8 @@ export interface RenderedMessage {
    */
   card?: { kind: "landed" | "blocker" | "note"; line: string; sub?: string; url?: string };
   timestamp?: string;
+  /** The quiet line under one of Flyd's replies: live while it works, then finished and kept. */
+  status?: ReplyStatus;
   waiting?: string;
   waitingFailed?: boolean;
   settled?: boolean;
@@ -667,7 +678,7 @@ export class SnapshotDiffer {
       // What he has to act on stays open under the card, never folded behind "as written".
       // The staff's own words are never opened by default: Flyd's line leads, the original one tap away.
       const expanded = !staffWords && (parts.expanded === true || (card !== undefined && !artifact && isActionable(message.text)));
-      const key = JSON.stringify([message.text, message.images ?? [], message.files ?? [], shots, message.page, parts.summary, parts.compare, artifact, routine, expanded, card, message.waiting, message.waitingFailed, message.settled, message.doing, message.answers, message.aside, message.replyTo, message.receipt, choice, message.answeredFor, message.form, undone.has(message.id)]);
+      const key = JSON.stringify([message.text, message.images ?? [], message.files ?? [], shots, message.page, parts.summary, parts.compare, artifact, routine, expanded, card, message.waiting, message.waitingFailed, message.settled, message.doing, message.status, message.answers, message.aside, message.replyTo, message.receipt, choice, message.answeredFor, message.form, undone.has(message.id)]);
       if (this.sent.get(message.id) === key) continue;
       this.sent.set(message.id, key);
       changed.push({
@@ -686,6 +697,7 @@ export class SnapshotDiffer {
         ...(artifact ? { artifact } : {}),
         ...(card ? { card } : {}),
         ...(message.timestamp ? { timestamp: message.timestamp } : {}),
+        ...(message.role === "assistant" && message.status ? { status: message.status } : {}),
         ...(message.waiting ? { waiting: message.waiting } : {}),
         ...(message.waiting && message.waitingFailed ? { waitingFailed: true } : {}),
         ...(message.waiting && message.settled ? { settled: true, ...(message.doing ? { doing: message.doing } : {}) } : {}),
@@ -696,6 +708,20 @@ export class SnapshotDiffer {
         ...(choice ? { choice } : {}),
         ...(message.answeredFor !== undefined ? { answeredFor: message.answeredFor, ...(undone.has(message.id) ? { undone: true } : {}) } : {}),
       });
+    }
+    // A reply Flyd is still working on holds its place under its question (the id its answer will take), carrying only
+    // its live status line; the answer replaces it in place.
+    for (const [questionId, status] of Object.entries(snapshot.replyStatus ?? {})) {
+      const at = order.indexOf(questionId);
+      if (at < 0) continue;
+      const id = questionId.replace(/^ask:/, "answer:");
+      if (id === questionId || order.includes(id)) continue;
+      order.splice(at + 1, 0, id);
+      seen.add(id);
+      const key = JSON.stringify(["working", status]);
+      if (this.sent.get(id) === key) continue;
+      this.sent.set(id, key);
+      changed.push({ id, role: "assistant", html: "", answers: questionId, status });
     }
     for (const id of [...this.sent.keys()]) if (!seen.has(id)) this.sent.delete(id);
     const artefact = this.show?.artefact?.();
@@ -838,7 +864,7 @@ function cardOf(payload: SendPayload): string {
 }
 
 /** What a message to Flyd may carry, from the composer, a card's chat box or a reply. */
-type SendPayload = { session?: unknown; text?: unknown; images?: unknown; files?: unknown; decision?: unknown; decisionFollowUp?: unknown; decisionTask?: unknown; domainRun?: unknown; jobTitle?: unknown; replyTo?: unknown; questionText?: unknown; comment?: unknown; about?: unknown; passage?: unknown; scope?: unknown };
+type SendPayload = { session?: unknown; text?: unknown; images?: unknown; files?: unknown; decision?: unknown; decisionFollowUp?: unknown; decisionTask?: unknown; domainRun?: unknown; expectedReportId?: unknown; clientId?: unknown; jobTitle?: unknown; replyTo?: unknown; questionText?: unknown; comment?: unknown; about?: unknown; passage?: unknown; scope?: unknown };
 
 function sendJson(res: ServerResponse, status: number, body: unknown): void {
   res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
@@ -878,6 +904,8 @@ export class ConversationViewServer {
   private readonly jobWake = new Set<() => void>();
   /** Each open stream's way to bring the exchanges above what it has drawn, by the id its page was told. */
   private readonly earlierOf = new Map<string, () => void>();
+  /** Open streams per conversation, redrawn when it is cleared. */
+  private readonly refreshOf = new Map<string, Set<() => void>>();
   /** The jobs the column last drew: a tick on a Flyd ask is checked against these. */
   private boardJobs: Job[] = [];
   private boardJobsAt = 0;
@@ -910,6 +938,8 @@ export class ConversationViewServer {
     private readonly machines?: MachinesBoard,
     /** The Week tab's eight days, hour by hour; without it the tab says it has nothing to show. */
     private readonly week?: WeekReader,
+    /** Where each general chat was last cleared from the window; its history is never deleted. */
+    private readonly cleared = new ClearedChats(),
   ) {}
 
 
@@ -1035,6 +1065,23 @@ export class ConversationViewServer {
       return;
     }
     const url = new URL(req.url ?? "/", `http://${VIEW_HOST}:${this.port}`);
+    if (url.pathname.startsWith("/vendor/pele/")) {
+      if (req.method !== "GET") { sendJson(res, 405, { error: "method not allowed" }); return; }
+      const asset = url.pathname.slice("/vendor/pele/".length);
+      if (!/^(?:[a-zA-Z0-9._-]+\/)*[a-zA-Z0-9._-]+\.js$/.test(asset) || asset.split("/").includes("..")) { sendJson(res, 404, { error: "not found" }); return; }
+      const path = resolve(PELE_ESM_ROOT, asset);
+      if (!path.startsWith(`${PELE_ESM_ROOT}${sep}`)) { sendJson(res, 404, { error: "not found" }); return; }
+      const source = await readFile(path).catch(() => null);
+      if (!source) { sendJson(res, 404, { error: "not found" }); return; }
+      res.writeHead(200, {
+        "content-type": "text/javascript; charset=utf-8",
+        "cache-control": "public, max-age=31536000, immutable",
+        "x-content-type-options": "nosniff",
+        "referrer-policy": "no-referrer",
+      });
+      res.end(source);
+      return;
+    }
     if (url.pathname === "/work" || url.pathname === "/work/" || url.pathname.startsWith("/work/assets/") || url.pathname.startsWith("/api/work/")) {
       await this.workAction(req, res, url); return;
     }
@@ -1136,6 +1183,10 @@ export class ConversationViewServer {
       await this.send(req, res);
       return;
     }
+    if (req.method === "POST" && url.pathname === "/api/clear") {
+      await this.clear(req, res);
+      return;
+    }
     if (req.method === "POST" && url.pathname === "/api/earlier") {
       await this.earlier(req, res);
       return;
@@ -1216,11 +1267,28 @@ export class ConversationViewServer {
         "content-type": "text/html; charset=utf-8",
         "cache-control": "no-store",
         // Inline page only; the right column may frame a loopback site it previews.
-        "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; media-src 'self'; frame-src 'self' http://127.0.0.1:* http://localhost:*",
+        "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; media-src 'self'; object-src 'none'; base-uri 'none'",
+        "referrer-policy": "no-referrer",
       });
       // One lasting conversation: every window opens the one he last talked in, never a fresh one of its own.
       const lasting = this.source.newSession ? await this.lastingSession() : undefined;
       res.end(renderPage({
+        assistantLabel: this.source.assistantLabel,
+        ...(this.source.canSend ? { sendToken: this.token } : {}),
+        ...(this.source.newSession ? { newSession: lasting ?? `window:${randomBytes(16).toString("hex")}` } : {}),
+      }));
+      return;
+    }
+    if (url.pathname === "/more") {
+      // The secondary pages (News, Week, Machines, Projects ...): the main screen links here; it is not the default.
+      res.writeHead(200, {
+        "content-type": "text/html; charset=utf-8",
+        "cache-control": "no-store",
+        // Inline page only; the right column may frame a loopback site it previews.
+        "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; media-src 'self'; frame-src 'self' http://127.0.0.1:* http://localhost:*",
+      });
+      const lasting = this.source.newSession ? await this.lastingSession() : undefined;
+      res.end(renderRailPage({
         assistantLabel: this.source.assistantLabel,
         workCanvas: workCanvasEnabled(),
         ...(this.source.canSend ? { sendToken: this.token } : {}),
@@ -1277,9 +1345,29 @@ export class ConversationViewServer {
       // A note accepted while its route was still being worked out: once routed, the card is told its real id.
       if (id.startsWith("pending:")) {
         const outcome = this.cardNotes.outcome(id);
-        if (!outcome) { sendJson(res, 200, { receipt: this.cardNotes.routing(id) ? "sent" : null }); return; }
-        if ("failed" in outcome) { sendJson(res, 200, { receipt: "sent", notDelivered: outcome.failed }); return; }
-        ({ id, ...said } = outcome);
+        if (!outcome) {
+          if (this.cardNotes.routing(id)) { sendJson(res, 200, { receipt: "sent" }); return; }
+          id = url.searchParams.get("decisionNote") ?? "";
+        } else if ("failed" in outcome) {
+          sendJson(res, 200, outcome.staleDecision ? { receipt: "sent", ...outcome } : { receipt: "sent", notDelivered: outcome.failed, ...(outcome.refused ? { refused: true } : {}) });
+          return;
+        } else {
+          ({ id, ...said } = outcome);
+        }
+      }
+      if (id.startsWith("decision-note:")) {
+        const [, objectiveId, encodedSubmissionId, extra] = id.split(":");
+        let submissionId: string | undefined;
+        if (encodedSubmissionId && extra === undefined) {
+          try { submissionId = decodeURIComponent(encodedSubmissionId); } catch { /* unknown receipt */ }
+        }
+        const objective = objectiveId && submissionId ? readObjective(objectiveId) : null;
+        const decision = objective?.decisionReceipts?.find((item) => item.submissionId === submissionId);
+        if (!objective || !decision) { sendJson(res, 200, { receipt: null }); return; }
+        const { decisionDeliveryStatus } = await import("../command/cos/steer.js");
+        const decisionStatus = decisionDeliveryStatus(objective, decision);
+        sendJson(res, 200, { id, decisionStatus });
+        return;
       }
       const routedId = id === url.searchParams.get("id") ? {} : { id, ...said };
       const note = (this.source.exchanges?.() ?? []).find((exchange) => exchange.question.id === id);
@@ -1418,6 +1506,22 @@ export class ConversationViewServer {
     const held = this.notices.add(input);
     if (!held) { sendJson(res, 400, { error: "a notice needs a message" }); return; }
     sendJson(res, 200, { id: held.id, kind: held.kind, count: held.count });
+  }
+
+  /** "Clear" under the message box: the general chat's window empties; its transcript stays archived. */
+  private async clear(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const origin = req.headers.origin;
+    if (!this.source.canSend || (origin !== undefined && !isLoopbackHost(origin.replace(/^http:\/\//, ""), this.port)) || !sameToken(req.headers["x-flyd-view-token"], this.token)) {
+      sendJson(res, 403, { error: "forbidden" }); return;
+    }
+    if (!(req.headers["content-type"] ?? "").startsWith("application/json")) { sendJson(res, 415, { error: "expected application/json" }); return; }
+    let session: unknown;
+    try { session = (JSON.parse(await readBody(req, 1024)) as { session?: unknown }).session; }
+    catch { sendJson(res, 400, { error: "invalid body" }); return; }
+    if (!clearableSession(session)) { sendJson(res, 400, { error: "only Flyd's general chat can be cleared" }); return; }
+    this.cleared.clear(session);
+    for (const refresh of this.refreshOf.get(session) ?? []) refresh();
+    sendJson(res, 200, { ok: true });
   }
 
   /** He scrolled to the top of a long conversation: its stream draws the exchanges before the ones it shows. */
@@ -1626,6 +1730,9 @@ export class ConversationViewServer {
     };
   }
 
+  /** The result files the organisation picture names right now: the only places outside firstmate's tree the window will open. */
+  private resultFiles = new Set<string>();
+
   /** The same-origin src of a file in firstmate's data tree; its relative assets resolve under the same prefix. */
   private railFileSrc(path: string): string {
     return `/rail-file/${this.token}${path.split("/").map((part) => encodeURIComponent(part)).join("/")}`;
@@ -1649,6 +1756,11 @@ export class ConversationViewServer {
       // Firstmate's data tree, or a lab Design Mate built.
       const roots = await Promise.all([join(firstmateHome(), "data"), labsDir()].map((dir) => realpath(dir).catch(() => "")));
       root = roots.find((dir) => dir && real.startsWith(dir + sep)) ?? roots[0]!;
+      // A job's delivered result, exactly that file (no folder around it), as the organisation picture links it.
+      if (!root || !real.startsWith(root + sep)) {
+        const named = await Promise.all([...this.resultFiles].map((path) => realpath(path).catch(() => "")));
+        if (named.includes(real)) root = dirname(real);
+      }
     } catch {
       sendJson(res, 404, { error: "not found" });
       return;
@@ -1999,8 +2111,10 @@ export class ConversationViewServer {
     // for a fresh fleet read) goes on behind, in the order he sent his notes.
     const clientId = typeof payload.clientId === "string" && payload.clientId.length <= 100 ? payload.clientId : undefined;
     if (payload.domainRun !== undefined || payload.decision !== undefined || payload.decisionFollowUp !== undefined || payload.about !== undefined || (payload.replyTo !== undefined && clientId)) {
-      const { clientId: _client, ...note } = payload;
-      const result = await this.cardNotes.accept(clientId, cardOf(note), (held) => this.routeNote(note, held as unknown as ServerResponse));
+      const note = { ...payload, clientId };
+      // Versioned decisions deduplicate in the objective store, which also checks the submitted content.
+      const cacheId = note.expectedReportId === undefined ? clientId : undefined;
+      const result = await this.cardNotes.accept(cacheId, cardOf(note), (held) => this.routeNote(note, held as unknown as ServerResponse));
       sendJson(res, result.status, result.body);
       return;
     }
@@ -2024,26 +2138,43 @@ export class ConversationViewServer {
         return;
       }
       const objective = readObjective(payload.domainRun);
-      if (objective) {
+      if (objective || payload.expectedReportId !== undefined || (payload.domainRun.startsWith("obj-") && payload.questionText !== undefined)) {
+        const waiting = objective?.status === "needs_george" ? objective.waitingOn : undefined;
+        const stale = () => sendJson(res, 409, { staleDecision: true, error: waiting
+          ? "This decision changed. Review the current choices before answering."
+          : "This decision has closed. Your reply was not sent." });
+        if (!objective) { stale(); return; }
         if (!cosEnabled()) {
-          sendJson(res, 409, { error: "This work is paused with the chief of staff. Your answer was not sent." });
+          sendJson(res, 409, { error: "This work is paused with Flyd. Your answer was not sent." });
           return;
         }
-        const waiting = objective.status === "needs_george" ? objective.waitingOn : undefined;
-        if (!waiting || !sameQuestion(payload.questionText, waiting.question)) {
-          await this.sendAbout(res, { title: payload.jobTitle ?? objective.words, task: objective.id, detail: payload.questionText }, payload.text, images as ImageUpload[], session);
+        const reportId = payload.expectedReportId;
+        if (reportId === undefined && !waiting && payload.questionText === undefined) {
+          await this.sendAbout(res, { title: payload.jobTitle ?? objective.words, task: objective.id }, payload.text, images as ImageUpload[], session);
           return;
         }
+        if (typeof reportId !== "string" || !reportId) { stale(); return; }
+        const saved = objective.decisionReceipts?.find((item) => item.reportId === reportId &&
+          (payload.clientId ? item.submissionId === payload.clientId : item.state !== "refused"));
+        if (!saved && (waiting?.reportId !== reportId || !sameQuestion(payload.questionText, waiting.question))) { stale(); return; }
         try {
-          const paths = new FirstmateInbox({ home: commandDir() }).saveImages(images as ImageUpload[]);
-          const { tellWork } = await import("../command/cos/steer.js");
-          const runId = cosDecisionRun(objective, this.cosReports());
-          const outcome = await tellWork({ objectiveId: objective.id, expectedReportId: waiting.reportId, kind: "decision", message: payload.text, ...(runId ? { runId } : {}), ...(paths.length ? { contextRefs: paths } : {}) });
-          if (!outcome.delivered) {
-            sendJson(res, 409, { error: outcome.ask || "Your answer could not be delivered to the right work yet." });
+          const paths = new FirstmateInbox({ home: commandDir() }).saveImages(images as ImageUpload[], reportId);
+          const { tellWork, decisionDeliveryStatus } = await import("../command/cos/steer.js");
+          const runId = saved ? saved.submittedRunId : cosDecisionRun(objective, this.cosReports());
+          const outcome = await tellWork({ objectiveId: objective.id, expectedReportId: reportId, kind: "decision", message: payload.text,
+            ...(typeof payload.clientId === "string" ? { submissionId: payload.clientId } : {}),
+            ...(runId ? { runId } : {}), ...(paths.length ? { contextRefs: paths } : {}) });
+          const latest = readObjective(objective.id);
+          const receipt = latest?.decisionReceipts?.slice().reverse().find((item) => item.reportId === reportId &&
+            (typeof payload.clientId !== "string" || item.submissionId === payload.clientId));
+          if (latest && receipt && (outcome.delivered || outcome.reason === "decision_pending" || outcome.reason === "decision_refused")) {
+            const decisionStatus = decisionDeliveryStatus(latest, receipt);
+            const id = decisionNoteId(latest.id, receipt.submissionId);
+            sendJson(res, decisionStatus === "pending" ? 202 : decisionStatus === "refused" ? 409 : 200, { id, decisionStatus });
             return;
           }
-          sendJson(res, 200, { id: `objective:${objective.id}:${waiting.reportId}`, waiting: "Sent to Flyd" });
+          if (outcome.reason === "stale_decision") { stale(); return; }
+          sendJson(res, 409, { error: outcome.ask || "Your answer could not be delivered to the right work yet." });
         } catch {
           sendJson(res, 502, { error: "Your answer could not be delivered. Please try again." });
         }
@@ -2310,7 +2441,7 @@ export class ConversationViewServer {
         return;
       }
       const note = owned ? words : words ? withCommandMarker(`${named}\n\n${words}`, await this.commandIn(words)) : named;
-      respond(200, { ...await (task ? this.source.sendDecision(note, images, undefined, session, owner ?? task, known) : this.source.sendDecision(note, images, undefined, session)), waiting: "Sent." });
+      respond(200, { ...await (task ? this.source.sendDecision(note, images, undefined, session, owner ?? task, known, owned ? true : undefined) : this.source.sendDecision(note, images, undefined, session)), waiting: "Sent." });
     } catch (error) {
       respond(502, { error: error instanceof Error ? error.message : String(error) });
     }
@@ -2861,7 +2992,33 @@ export class ConversationViewServer {
         todos: (jobs) => this.todoList(jobs),
       });
     if (from) differ.startAt(from);
-    const emitUpdate = (snapshot: ConversationSnapshot) => {
+    let organisationSignature = "";
+    let organisationAt = 0;
+    let organisationTimer: ReturnType<typeof setTimeout> | null = null;
+    const emitOrganisation = () => {
+      if (closed) return;
+      const now = Date.now();
+      const wait = 1000 - (now - organisationAt);
+      if (wait > 0) {
+        if (!organisationTimer) {
+          organisationTimer = setTimeout(() => {
+            organisationTimer = null;
+            emitOrganisation();
+          }, wait);
+          organisationTimer.unref?.();
+        }
+        return;
+      }
+      organisationAt = now;
+      const organisation = organisationGraph(listObjectives(), listDomainRuns(), Date.now(), listJobs());
+      this.resultFiles = new Set(organisation.nodes.flatMap((node) => node.resultPath ? [node.resultPath] : []));
+      const signature = JSON.stringify(organisation);
+      if (signature === organisationSignature) return;
+      organisationSignature = signature;
+      sseEvent(res, "organisation", organisation);
+    };
+    const emitUpdate = (raw: ConversationSnapshot) => {
+      const snapshot = { ...raw, messages: this.cleared.visible(session.id, raw.messages) };
       const update = differ.next(snapshot);
       sseEvent(res, "update", {
         ...update,
@@ -2869,7 +3026,10 @@ export class ConversationViewServer {
           ? { ...message, choice: { ...message.choice, session: session.id } }
           : message),
       });
+      emitOrganisation();
     };
+    const redraw = () => { if (!closed && latest) emitUpdate(latest); };
+    (this.refreshOf.get(session.id) ?? this.refreshOf.set(session.id, new Set()).get(session.id)!).add(redraw);
     this.earlierOf.set(streamId, () => {
       differ.showEarlier();
       if (!closed && latest) emitUpdate(latest);
@@ -2878,8 +3038,9 @@ export class ConversationViewServer {
       session.id,
       (snapshot) => {
         latest = snapshot;
-        this.cachePredictionContext(session.id, snapshot.messages);
-        this.chaseArtefact(session.id, snapshot);
+        const visible = { ...snapshot, messages: this.cleared.visible(session.id, snapshot.messages) };
+        this.cachePredictionContext(session.id, visible.messages);
+        this.chaseArtefact(session.id, visible);
         emitUpdate(snapshot);
       },
       (error) => sseEvent(res, "problem", { error: error.message }),
@@ -2897,7 +3058,7 @@ export class ConversationViewServer {
     });
     // A notice came: the column shows it.
     const stopNotices = this.notices.onChange(() => {
-      if (!closed && latest) sseEvent(res, "update", differ.next(latest));
+      if (!closed && latest) emitUpdate(latest);
     });
     // Flyd did or started something: the left column's cards change.
     const stopActivity = this.activity?.onChange(() => {
@@ -2921,6 +3082,7 @@ export class ConversationViewServer {
         jevNotice = currentJevNotice;
         if (!closed && latest) emitUpdate(latest);
       }
+      emitOrganisation();
     }, HEARTBEAT_MS);
     heartbeat.unref?.();
     // On the live session (not one he chose): another session taking the lock ends this stream, and the page
@@ -2941,6 +3103,7 @@ export class ConversationViewServer {
     req.on("close", () => {
       closed = true;
       clearInterval(heartbeat);
+      if (organisationTimer) clearTimeout(organisationTimer);
       markWindowClosed(presence);
       if (moved) clearInterval(moved);
       stopFeed();
@@ -2949,6 +3112,7 @@ export class ConversationViewServer {
       stopActivity?.();
       this.jobWake.delete(wakeJobs);
       this.earlierOf.delete(streamId);
+      this.refreshOf.get(session.id)?.delete(redraw);
       stopNotices();
       follower.close();
       this.predictionContexts.delete(session.id);

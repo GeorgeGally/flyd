@@ -152,17 +152,37 @@ describe("every wait carries a question", () => {
     expect([readObjective(stale)?.status, readObjective(stale)?.flydNotes]).toEqual(["intake", "His answer when asked for more: the Etsy ones, not eBay"]);
     mutateObjective(stale, (current) => current && { ...current, status: "done" });
 
-    // Couldn't start; his answer goes back to intake on the same objective, with his words.
+    h.store.close();
+  });
+
+  it("retries a failed intake once, then closes it with a record instead of asking him", async () => {
+    const h = harness("{}");
     const vague = openObjective({ words: "do the thing", flydNotes: "", origin: { surface: "chat" } }).id;
     await cosTick(h.deps);
-    expect(h.said.at(-1)?.outcome).toBe("I couldn't get “do the thing” started; tell me a bit more and I'll set it going.");
-    await tellWork({ message: "compare Stripe and Paddle fees for the print shop", kind: "decision" }, h.deps.send, h.clock());
-    expect([readObjective(vague)?.status, readObjective(vague)?.flydNotes]).toEqual(["intake", "His answer when asked for more: compare Stripe and Paddle fees for the print shop"]);
-    // Refused again: told again, and it waits on him rather than briefing every tick.
-    h.later(1_000);
+    // First failure: tried again on the next pass, nothing said.
+    expect([readObjective(vague)?.status, readObjective(vague)?.intakeAttempts, readObjective(vague)?.claim]).toEqual(["intake", 1, undefined]);
     await cosTick(h.deps);
+    const closed = readObjective(vague);
+    expect([closed?.status, closed?.intakeAttempts, closed?.waitingOn, closed?.intakeFailed?.attempts]).toEqual(["cancelled", 2, undefined, 2]);
+    expect(closed?.intakeFailed?.reason).toContain("intake");
+    expect(h.said.filter((report) => report.objectiveId === vague)).toEqual([]);
     await cosTick(h.deps);
-    expect([readObjective(vague)?.status, readObjective(vague)?.waitingOn?.kind, h.said.filter((report) => report.kind === "blocked" && report.objectiveId === vague).length]).toEqual(["needs_george", "intake", 2]);
+    expect(readObjective(vague)?.status).toBe("cancelled");
+    h.store.close();
+  });
+
+  it("lets go of a wait for more words that has gone unanswered for a day", async () => {
+    const h = harness("{}");
+    const id = openObjective({ words: "why am i still getting nosense cards", flydNotes: "", origin: { surface: "chat" } }).id;
+    const at = new Date(Date.now() - 25 * 60 * 60_000).toISOString();
+    mutateObjective(id, (current) => current && { ...current, status: "needs_george", runs: [], plan: [], waitingOn: { reportId: "r-old", kind: "intake", question: "I couldn't get it started.", at } });
+    await cosTick(h.deps);
+    expect([readObjective(id)?.status, readObjective(id)?.waitingOn, readObjective(id)?.intakeFailed?.reason]).toEqual(["cancelled", undefined, "no answer when asked for more"]);
+    // A fresh one still waits on him.
+    const fresh = openObjective({ words: "sort the invoices", flydNotes: "", origin: { surface: "chat" } }).id;
+    mutateObjective(fresh, (current) => current && { ...current, status: "needs_george", runs: [], plan: [], waitingOn: { reportId: "r-new", kind: "intake", question: "I couldn't get it started.", at: new Date().toISOString() } });
+    await cosTick(h.deps);
+    expect(readObjective(fresh)?.status).toBe("needs_george");
     h.store.close();
   });
 });

@@ -165,6 +165,10 @@ describe("George → Flyd → Chief of Staff → team → back, with fake teams"
     await tellWork({ objectiveId: objective!.id, expectedReportId: waiting.waitingOn!.reportId, kind: "decision", message: "Ship it to production." }, team.send);
     expect(readDomainRun(runId)!.messages?.filter((message) => message.body.includes("Ship it to production.")).length).toBe(1);
 
+    await cosTick(team.deps(store));
+    expect(readObjective(objective!.id)?.waitingOn).toBeUndefined();
+    expect(team.told).toHaveLength(1);
+
     // The specialist's report: reviewed against done_when and reported to Flyd once, even when the result arrives twice.
     team.move(runId, { status: "completed", result: result("The header no longer overlaps; deployed") });
     await cosTick(team.deps(store));

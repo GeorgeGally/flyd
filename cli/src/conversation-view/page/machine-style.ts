@@ -8,6 +8,8 @@
  */
 export const MACHINE_STYLE = `
 .machines { display: none; }
+/* Generous outer padding all round: the content, its right column and the message box keep 48px (24px on a phone) from the window's edge. */
+:root[data-layout="front"][data-centre="machines"]:not([data-job]) { --pad-x: max(48px, calc((100vw - var(--c-left) - var(--c-right) - var(--measure)) / 2)); }
 :root[data-layout="front"][data-centre="machines"]:not([data-job]) main,
 :root[data-layout="front"][data-centre="machines"]:not([data-job]) .stage-head,
 :root[data-layout="front"][data-centre="machines"]:not([data-job]) .jump { display: none !important; }
@@ -15,13 +17,13 @@ export const MACHINE_STYLE = `
 
 .mach-fleet {
   position: fixed; z-index: 2; top: calc(var(--top) + 16px); bottom: var(--composer-h, 130px); left: var(--c-left); right: var(--c-right);
-  padding: 0 var(--pad-x) 28px; overflow-y: auto; scrollbar-width: none; animation: column-in .24s ease both;
+  padding: 24px var(--pad-x) 40px; overflow-y: auto; scrollbar-width: none; animation: column-in .24s ease both;
   -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent);
 }
 .mach-fleet::-webkit-scrollbar, .mach-tools::-webkit-scrollbar { display: none; }
 .mach-tools {
   position: fixed; z-index: 3; top: calc(var(--top) + 16px); bottom: 0; right: var(--gut); width: var(--arts-w);
-  padding: 0 0 48px; overflow-y: auto; scrollbar-width: none; color: var(--ink); animation: column-in .24s ease both;
+  padding: 24px 16px 64px 24px; overflow-y: auto; scrollbar-width: none; color: var(--ink); animation: column-in .24s ease both;
 }
 .mach-tools[hidden] { display: none; }
 @media (min-width: 761px) {
@@ -29,7 +31,7 @@ export const MACHINE_STYLE = `
 }
 
 .machine-list { display: grid; }
-.machine { padding: 0 0 56px; color: var(--ink); }
+.machine { padding: 0 0 80px; color: var(--ink); }
 .machine-name { margin: 0; font: 800 clamp(56px, 6.3vw, 90px)/1 var(--sans); letter-spacing: -.04em; overflow-wrap: anywhere; }
 .machine-body { display: flex; flex-direction: column; align-items: flex-start; }
 .machine-say { margin: 14px 0 0; font: 400 clamp(26px, 2.4vw, 34px)/1.2 var(--sans); letter-spacing: -.02em; text-wrap: pretty; overflow-wrap: anywhere; }
@@ -66,11 +68,11 @@ export const MACHINE_STYLE = `
 .machine-acts { display: flex; gap: 10px; margin: 28px 0 0; }
 
 .mach-tools-say, .mach-models { margin: 0; font: 400 clamp(24px, 2.4vw, 34px)/1.2 var(--sans); letter-spacing: -.02em; text-wrap: pretty; overflow-wrap: anywhere; }
-#machines-tools:not(:empty) { margin: 0 0 56px; }
+#machines-tools:not(:empty) { margin: 0 0 80px; }
 .machine-setup { color: var(--ink); }
-.mach-models { margin: 0 0 48px; }
+.mach-models { margin: 0 0 64px; }
 .setup-spend { margin: 0; font: 400 18px/1.5 var(--sans); font-variant-numeric: tabular-nums; text-wrap: pretty; }
-.setup-usage { display: grid; grid-template-columns: minmax(0, 1fr); gap: 22px; margin: 48px 0 0; padding: 0; list-style: none; }
+.setup-usage { display: grid; grid-template-columns: minmax(0, 1fr); gap: 32px; margin: 56px 0 0; padding: 0; list-style: none; }
 .setup-usage li { min-width: 0; }
 .setup-usage .u-top { display: flex; justify-content: space-between; gap: 8px; font: 600 16px/1.3 var(--sans); }
 .setup-usage .u-top span { font-weight: 400; color: var(--mute); font-variant-numeric: tabular-nums; }
@@ -82,12 +84,13 @@ export const MACHINE_STYLE = `
 .setup-usage-read { margin: 18px 0 0; font: 400 14px/1.35 var(--sans); color: var(--mute); }
 
 @media (max-width: 760px) {
+  :root[data-layout="front"][data-centre="machines"]:not([data-job]) { --pad-x: 24px; }
   :root[data-layout="front"][data-centre="machines"]:not([data-job]) :is(.rtabs, .jobs, .rail, .rail:not([hidden]), .todos, .threads) { display: none !important; }
   .mach-fleet, .mach-tools { position: static; overflow: visible; -webkit-mask-image: none; mask-image: none; }
-  .mach-fleet { padding: 4px var(--gut) 8px; }
-  .mach-tools { width: auto; margin: 40px 0 0; padding: 0 var(--gut) calc(var(--composer-h, 130px) + 36px); }
+  .mach-fleet { padding: 20px var(--pad-x) 8px; }
+  .mach-tools { width: auto; margin: 48px 0 0; padding: 0 var(--pad-x) calc(var(--composer-h, 130px) + 36px); }
   .machines:not(:has(.mach-tools:not([hidden]))) .mach-fleet { padding-bottom: calc(var(--composer-h, 130px) + 24px); }
-  .machine { padding-bottom: 44px; }
+  .machine { padding-bottom: 56px; }
   .machine-name { font-size: 56px; }
   .machine-say, .mach-tools-say, .mach-models { font-size: 26px; }
   .machine .mach-btn, .machine .mach-confirm { align-self: flex-start; }

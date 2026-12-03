@@ -72,6 +72,7 @@ import { startBriefScheduler, stopBriefScheduler, runAndPersistBrief } from "./r
 import { startAgendaScheduler, stopAgendaScheduler } from "./runtime/agenda-runner.js";
 import { startTransitionJudge, stopTransitionJudge } from "./transitions/judge.js";
 import { getKey } from "./lib/config.js";
+import { resolveFlydDir } from "./lib/flyd-dir.js";
 import { handleCompoundNl, isCompoundNlUtterance } from "./work-intelligence/compound-nl.js";
 import { readPresentModel, projectHypothesisLine } from "./work/work-hypothesis/index.js";
 import { handleJournalPost, handleJournalList, handleJournalEntry, handleWorkInteractionContractNegotiation } from "./http/work-interaction-handlers.js";
@@ -1292,7 +1293,7 @@ export async function startServer(port = 4815, host = "127.0.0.1", options: { so
   }
   buildCommit = resolveBuildCommit(options.sourceDir ?? fileURLToPath(new URL("..", import.meta.url)));
 
-  releaseDesktopOwner = acquireDesktopOwner(process.env.FLYD_DIR || join(homedir(), ".flyd"));
+  releaseDesktopOwner = acquireDesktopOwner(resolveFlydDir());
 
   // Fail repository-action runs stranded by a previous process BEFORE the
   // socket opens — otherwise this sweep can clobber jobs started moments

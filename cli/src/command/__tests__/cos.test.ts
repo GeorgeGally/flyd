@@ -116,6 +116,8 @@ describe("Chief of Staff tick", () => {
   it("persists report intent before notifying, and keeps a claim when notification fails", async () => {
     const h = harness();
     const objective = openObjective({ words: "ambiguous request", flydNotes: "", origin: { surface: "chat" } });
+    // Waiting on him with nothing asked and nothing planned: the report that asks is written, then told.
+    mutateObjective(objective.id, (current) => current && { ...current, status: "needs_george", runs: [], plan: [] });
     const deps = {
       ...h.deps,
       complete: async () => "{}",
@@ -132,14 +134,16 @@ describe("Chief of Staff tick", () => {
     h.store.close();
   });
 
-  it("turns a refused intake into one blocked report, never a silent failure", async () => {
+  it("tries a refused intake once more, then closes it with a record and no report", async () => {
     const h = harness();
     const objective = openObjective({ words: "do the thing", flydNotes: "", origin: { surface: "chat" } });
     const deps = { ...h.deps, complete: async () => "{}" };
     await cosTick(deps);
+    expect([readObjective(objective.id)?.status, readObjective(objective.id)?.intakeAttempts]).toEqual(["intake", 1]);
     await cosTick(deps);
-    expect([h.dispatched.length, h.said.map((report) => report.kind), readObjective(objective.id)?.status]).toEqual([0, ["blocked"], "needs_george"]);
-    expect(h.said[0]?.outcome).toBe("I couldn't get “do the thing” started; tell me a bit more and I'll set it going.");
+    await cosTick(deps);
+    const closed = readObjective(objective.id);
+    expect([h.dispatched.length, h.said.length, closed?.status, closed?.waitingOn, closed?.intakeFailed?.attempts]).toEqual([0, 0, "cancelled", undefined, 2]);
     h.store.close();
   });
 });
@@ -163,6 +167,7 @@ describe("Chief of Staff reports", () => {
   it("tells a report again when the tell failed, and records it only once told", async () => {
     const store = new IntelligenceEventStore({ path: join(home, "intelligence.sqlite") });
     const objective = openObjective({ words: "do the thing", flydNotes: "", origin: { surface: "chat" } });
+    mutateObjective(objective.id, (current) => current && { ...current, status: "needs_george", runs: [], plan: [], progressAt: current.createdAt });
     let calls = 0;
     let nowMs = Date.now();
     const deps = { store, dispatch: (async () => ({ refused: "no" })) as Dispatch,

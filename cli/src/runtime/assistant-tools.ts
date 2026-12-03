@@ -232,6 +232,7 @@ export interface AssistantToolContext {
   /** Private local files saved from this turn, retained as evidence for the receiving team. */
   attachmentRefs?: string[];
   targetTaskId?: string;
+  jobComment?: true;
   skill?: { name: string; body: string } | null;
   /** Called when the model hands a job to the coding runtime. */
   onCodingHandoff?: (outcome: string) => void;
@@ -396,6 +397,7 @@ export async function runAssistantTool(
         return reply ?? `${specialist.name} had nothing to add.`;
       }
       case "hand_off": {
+        if (context.jobComment) return "This is a comment on existing work. Keep it with that job or answer the question from evidence.";
         const { cosEnabled, openObjective } = await import("../command/cos/objectives.js");
         if (!cosEnabled()) return "Error: hand_off is not available";
         // His own message is the record of what he asked; the model's copy only stands in when there is none.
@@ -427,6 +429,15 @@ export async function runAssistantTool(
         const target = context.targetTaskId ? (await import("../command/store.js")).readDomainRun(context.targetTaskId) : null;
         const targetObjective = context.targetTaskId && !target ? (await import("../command/cos/objectives.js")).readObjective(context.targetTaskId) : null;
         if (context.targetTaskId && !target && !targetObjective) return "This item could not be matched to existing work. Nothing was sent; keep his message and explain that it could not be matched safely.";
+        if (context.jobComment) {
+          const objectiveId = target?.request.objectiveId ?? targetObjective?.id;
+          if (!objectiveId) return "The job comment could not be matched to its objective. Nothing was sent.";
+          const { commentOnWork } = await import("../command/cos/steer.js");
+          const outcome = await commentOnWork({ objectiveId, runId: target?.id, message: context.userMessage ?? "", contextRefs: context.attachmentRefs });
+          return outcome.delivered
+            ? outcome.note ?? "The comment reached the job without answering any open decision."
+            : "The comment could not be delivered to the existing work.";
+        }
         if (target && !target.request.objectiveId) {
           if (input.kind === "snooze") return "This action cannot be applied safely to the existing legacy work. Nothing was sent.";
           if ((await import("../command/run-state.js")).isSettled(target.status)) return "The existing legacy work has already ended. Nothing was sent; do not claim it was updated.";

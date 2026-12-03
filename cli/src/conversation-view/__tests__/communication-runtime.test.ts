@@ -68,6 +68,7 @@ describe("grounded answer production through the real conversation surface", () 
         expect(desk.exchanges(session)[0]).toMatchObject({ answer: { form: { form: "communication" } } });
         const wire = await streamUpdate(port, token, session);
         const rendered = wire.messages.find((message) => message.role === "assistant")!;
+        expect(rendered.html).not.toContain("<script");
         window.document.body.innerHTML = rendered.html;
         const root = window.document.querySelector(".communication")!;
         expect(root.getAttribute("data-semantic-kind")).toBe("investigation");

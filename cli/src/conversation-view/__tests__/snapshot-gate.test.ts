@@ -140,15 +140,17 @@ describe("ArtefactFeed fleet reads", () => {
     // too and lets go of the output pipe - the shape of a firstmate check outliving a killed snapshot.
     writeFileSync(script, `#!/bin/sh\necho run >> '${runs}'\ntrap '' TERM\nperl -e '$SIG{TERM}="IGNORE"; setpgrp(0,0); open(my $f, ">", $ARGV[0]); print $f $$; close $f; exec "sleep", 60' '${childPid}' </dev/null >/dev/null 2>&1 &\nsleep 60\n`, { mode: 0o755 });
     const count = () => (existsSync(runs) ? readFileSync(runs, "utf8").split("\n").filter(Boolean).length : 0);
-    const feed = feedFor(home, { timeoutMs: 300 });
+    const timeoutMs = 3_000;
+    const feed = feedFor(home, { timeoutMs });
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
       let settled = false;
+      const started = performance.now();
       const first = feed.refresh().finally(() => { settled = true; });
       await until(() => existsSync(childPid) && readFileSync(childPid, "utf8").trim().length > 0);
       const child = Number(readFileSync(childPid, "utf8"));
       // Past the timeout and the SIGTERM it ignores, the run is still in flight: every refresh shares it.
-      await new Promise((resolve) => setTimeout(resolve, 1_000));
+      await new Promise((resolve) => setTimeout(resolve, Math.max(0, started + timeoutMs + 1_000 - performance.now())));
       expect(settled).toBe(false);
       expect(alive(child)).toBe(true);
       // The next run records whether the old tree's child was still alive when it started.

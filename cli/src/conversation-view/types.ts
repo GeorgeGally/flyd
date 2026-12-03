@@ -10,6 +10,9 @@ import type { AnswerBody } from "./answer-form.js";
 import type { ThreadList } from "./project-threads.js";
 import type { ChatScope } from "../runtime/chat-scope.js";
 import type { SiteHints, SitePage } from "./site-changes.js";
+import type { ReplyStatus } from "./reply-status.js";
+
+export type { ReplyStatus };
 
 export type ConversationRole = "user" | "assistant";
 
@@ -67,6 +70,8 @@ export interface ConversationMessage {
   /** Flyd gave this answer for him, by a standing rule of his: the rule, in his recorded words. */
   answeredFor?: string;
   flydAsked?: boolean;
+  /** The one quiet line under one of Flyd's replies: what it is doing while it works, then a finished line that stays. */
+  status?: ReplyStatus;
   /** He took back the answer Flyd gave for him to the question this replies to. */
   undoes?: boolean;
 }
@@ -77,6 +82,8 @@ export interface Exchange {
   answer?: ConversationMessage;
   /** Shown under the question while there is no answer. */
   waiting: string;
+  /** While Flyd works on it: the line under the reply it is about to give, once there is real progress to say. */
+  status?: ReplyStatus;
   /** The waiting line says the answer failed, not that work is under way. */
   waitingFailed?: boolean;
   /** The waiting line is the outcome firstmate gave in its own chat, not work under way. */
@@ -100,6 +107,8 @@ export interface ConversationSnapshot {
   working: boolean;
   /** While working: what the assistant is doing now, in a few plain words. */
   activity?: string;
+  /** The live status line of each reply being worked on, by the id of the question it answers; only where there is real progress to say. */
+  replyStatus?: Record<string, ReplyStatus>;
   /** While working: the notes this turn has picked up, by question id; the activity is about them. */
   workingOn?: string[];
   /** ISO timestamp of the newest activity the source saw, if known. */
@@ -183,7 +192,7 @@ export interface ConversationSource {
    */
   /** `scope`: where he wrote it from (a project, or the general chat), as the message box showed it. */
   send(sessionId: string, text: string, images?: ImageUpload[], files?: FileUpload[], to?: Recipient, scope?: ChatScope): Promise<SentMessage>;
-  sendDecision?(text: string, images?: ImageUpload[], decision?: { decisionId: string; taskId: string; question?: string; options?: string[] }, sessionId?: string, targetTaskId?: string, owners?: ReadonlyMap<string, string>): Promise<SentMessage>;
+  sendDecision?(text: string, images?: ImageUpload[], decision?: { decisionId: string; taskId: string; question?: string; options?: string[] }, sessionId?: string, targetTaskId?: string, owners?: ReadonlyMap<string, string>, jobComment?: true): Promise<SentMessage>;
   sendDecisionFollowUp?(text: string, decision: { decisionId: string; taskId: string }, sessionId?: string): Promise<SentMessage>;
   /** Skills and slash commands the captain can run by typing "/" (empty when the source has none). */
   commands(): Promise<Array<{ name: string; description: string }>>;

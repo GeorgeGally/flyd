@@ -8,10 +8,10 @@ import { planTurn } from "../../runtime/turn-plan.js";
 import { runAssistantTool } from "../../runtime/assistant-tools.js";
 import { listObjectives, mutateObjective, openObjective, readObjective } from "../cos/objectives.js";
 import type { Dispatch } from "../cos/dispatch.js";
-import { flushPendingCorrections, tellWork, workStatus } from "../cos/steer.js";
+import { decisionSourceVersion, flushPendingCorrections, tellWork, workStatus } from "../cos/steer.js";
 import { cosTick } from "../cos/tick.js";
 import { IntelligenceEventStore } from "../../intelligence/event-store.js";
-import type { sendRunMessage } from "../messages.js";
+import { sendRunMessage } from "../messages.js";
 import { createDomainRun, mutateDomainRun, readDomainRun } from "../store.js";
 import type { DomainId, DomainRun } from "../types.js";
 
@@ -130,8 +130,116 @@ describe("tell_work", () => {
     const objective = underWay("Fix the footer", "coding");
     mutateObjective(objective, (current) => current && { ...current, status: "needs_george", waitingOn: { reportId: "new-question", kind: "run", question: "Which colour?", at: new Date().toISOString() } });
     const { sent, send } = recorder();
-    expect(await tellWork({ objectiveId: objective, expectedReportId: "old-question", message: "yes", kind: "decision" }, send)).toMatchObject({ delivered: false, reason: "not_steerable" });
+    expect(await tellWork({ objectiveId: objective, expectedReportId: "old-question", message: "yes", kind: "decision" }, send)).toMatchObject({ delivered: false, reason: "stale_decision" });
     expect(sent).toEqual([]);
+  });
+
+  it("claims one answer per report, preserves a replacement on late acknowledgement, and replays the result", async () => {
+    const objectiveId = underWay("Fix the footer", "coding");
+    const runId = `${objectiveId}-r1`;
+    const install = (reportId: string) => mutateObjective(objectiveId, (current) => current && ({
+      ...current, status: "needs_george",
+      waitingOn: { reportId, runId, kind: "run", question: "Which colour?", at: new Date().toISOString() },
+    }));
+    install("question-a");
+    let release = () => {};
+    const promise = new Promise<void>((resolve) => { release = resolve; });
+    const keys: Array<string | undefined> = [];
+    const send: typeof sendRunMessage = async ({ idempotencyKey }) => {
+      keys.push(idempotencyKey);
+      await promise;
+      return { delivered: true };
+    };
+    const first = { objectiveId, runId, expectedReportId: "question-a", message: "Blue", kind: "decision" as const, submissionId: "blue" };
+    const delivering = tellWork(first, send);
+    expect(await tellWork(first, send)).toMatchObject({ delivered: false, reason: "decision_pending" });
+    expect(await tellWork({ ...first, message: "Green", submissionId: "green" }, send)).toMatchObject({ delivered: false, reason: "stale_decision" });
+    expect(await tellWork({ objectiveId, runId, message: "Green", kind: "decision" }, send)).toMatchObject({ delivered: false });
+    install("question-b");
+    release();
+    expect(await delivering).toMatchObject({ delivered: true });
+    expect(await tellWork(first, send)).toMatchObject({ delivered: true });
+    expect(readObjective(objectiveId)?.waitingOn?.reportId).toBe("question-b");
+    expect(await tellWork({ ...first, expectedReportId: "question-b", submissionId: "blue-b" }, send)).toMatchObject({ delivered: true });
+    expect(keys).toHaveLength(2);
+    expect(keys[0]).toBeDefined();
+    expect(keys[0]).not.toBe(keys[1]);
+    expect(await tellWork({ objectiveId, runId, message: "Green", kind: "decision" }, send)).toMatchObject({ delivered: false });
+    expect(keys).toHaveLength(2);
+  });
+
+  it("rejects an offer when the bound producer reply changes before CoS publishes its next report", async () => {
+    const objectiveId = underWay("Fix the footer", "coding");
+    const runId = `${objectiveId}-r1`;
+    const run = mutateDomainRun(runId, (current) => current && { ...current, status: "needs_decision" })!;
+    mutateObjective(objectiveId, (current) => current && ({
+      ...current, status: "needs_george",
+      waitingOn: { reportId: "question-a", runId, sourceVersion: decisionSourceVersion(run), kind: "run", question: "Which colour?", at: new Date().toISOString() },
+    }));
+    mutateDomainRun(runId, (current) => current && { ...current, transport: { ...current.transport, replyCursor: "new-reply" } });
+    const { sent, send } = recorder();
+    const submission = { objectiveId, runId, expectedReportId: "question-a", message: "Blue", kind: "decision" as const, submissionId: "blue" };
+    expect(await tellWork(submission, send)).toMatchObject({ delivered: false, reason: "stale_decision" });
+    expect(sent).toEqual([]);
+  });
+
+  it("reuses the persisted delivery key after an interrupted acknowledgement", async () => {
+    const objectiveId = underWay("Fix the footer", "coding");
+    const runId = `${objectiveId}-r1`;
+    mutateObjective(objectiveId, (current) => current && ({
+      ...current, status: "needs_george",
+      waitingOn: { reportId: "question-a", runId, kind: "run", question: "Which colour?", at: new Date().toISOString() },
+    }));
+    const keys: Array<string | undefined> = [];
+    const send: typeof sendRunMessage = async ({ idempotencyKey }) => {
+      keys.push(idempotencyKey);
+      return { delivered: keys.length > 1 };
+    };
+    const submission = { objectiveId, runId, expectedReportId: "question-a", message: "Blue", kind: "decision" as const, submissionId: "blue" };
+    expect(await tellWork(submission, send)).toMatchObject({ delivered: false, reason: "decision_pending" });
+    expect(await tellWork(submission, send, new Date(Date.now() + 60_000))).toMatchObject({ delivered: true });
+    expect(keys).toEqual([expect.any(String), keys[0]]);
+  });
+
+  it("records an unsupported delivery as refused and allows a fresh answer", async () => {
+    const objectiveId = underWay("Fix the footer", "coding");
+    const runId = `${objectiveId}-r1`;
+    mutateObjective(objectiveId, (current) => current && ({
+      ...current, status: "needs_george",
+      waitingOn: { reportId: "question-a", runId, kind: "run", question: "Which colour?", at: new Date().toISOString() },
+    }));
+    const answer = { objectiveId, runId, expectedReportId: "question-a", message: "Blue", kind: "decision" as const, submissionId: "blue" };
+    expect(await tellWork(answer, async () => ({ delivered: false, reason: "unsupported_domain" })))
+      .toMatchObject({ delivered: false, reason: "decision_refused" });
+    expect(readObjective(objectiveId)?.decisionReceipts).toMatchObject([{ submissionId: "blue", state: "refused" }]);
+    expect(await tellWork(answer, recorder().send)).toMatchObject({ delivered: false, reason: "decision_refused" });
+    expect(await tellWork({ ...answer, message: "Green", submissionId: "green" }, recorder().send))
+      .toMatchObject({ delivered: true });
+    expect(readObjective(objectiveId)?.decisionReceipts).toMatchObject([
+      { submissionId: "blue", state: "refused" }, { submissionId: "green", state: "delivered" },
+    ]);
+  });
+
+  it("recovers the owner's durable receipt without sending again after a lost acknowledgement", async () => {
+    const objectiveId = underWay("Research paper stocks", "knowledge");
+    const runId = `${objectiveId}-r1`;
+    mutateDomainRun(runId, (current) => current && ({
+      ...current, owner: "Librarian", status: "needs_decision", transport: { kind: "native", requestId: runId },
+    }));
+    mutateObjective(objectiveId, (current) => current && ({
+      ...current, status: "needs_george",
+      waitingOn: { reportId: "question-a", runId, kind: "run", question: "Check the local suppliers?", at: new Date().toISOString() },
+    }));
+    const submission = { objectiveId, runId, expectedReportId: "question-a", message: "Yes", kind: "decision" as const, submissionId: "yes" };
+    expect(await tellWork(submission, async (input) => {
+      expect((await sendRunMessage(input)).delivered).toBe(true);
+      throw new Error("Process interrupted before it could settle the decision");
+    })).toMatchObject({ delivered: false, reason: "decision_pending" });
+    const { sent, send } = recorder();
+    expect(await tellWork(submission, send)).toMatchObject({ delivered: true });
+    expect(sent).toEqual([]);
+    expect(readDomainRun(runId)?.messages).toHaveLength(1);
+    expect(readObjective(objectiveId)?.waitingOn).toBeUndefined();
   });
 
   it("delivers a decision to the identified objective run and never a different run", async () => {
@@ -179,6 +287,21 @@ describe("tell_work", () => {
     expect(readDomainRun(id)?.messages?.[0]).toMatchObject({ kind: "correction", body: "Use EUR" });
     expect(readObjective(objective.id)?.corrections?.[0]?.text).toBe("Use EUR");
   });
+  it("forwards a job comment without answering the current decision even when the tool requests a decision", async () => {
+    const objectiveId = underWay("Research pricing", "knowledge");
+    const runId = `${objectiveId}-r1`;
+    mutateDomainRun(runId, (current) => current && { ...current, owner: "Librarian", status: "needs_decision", transport: { kind: "native", requestId: runId } });
+    const waitingOn = { reportId: "pricing-approval", runId, kind: "run" as const, question: "Approve the budget?", at: new Date().toISOString() };
+    mutateObjective(objectiveId, (current) => current && { ...current, status: "needs_george", waitingOn });
+    const response = await runAssistantTool("tell_work", { kind: "decision", message: "Approve" }, {
+      targetTaskId: objectiveId, jobComment: true, userMessage: "Please include EUR pricing.",
+    });
+    expect(response).toContain("comment");
+    expect(readDomainRun(runId)?.messages).toMatchObject([{ kind: "comment", body: "Please include EUR pricing." }]);
+    expect(readObjective(objectiveId)?.waitingOn).toEqual(waitingOn);
+    expect(readObjective(objectiveId)?.decisionReceipts).toBeUndefined();
+  });
+
   it("steers a directly identified objective without guessing among other objectives", async () => {
     underWay("A different job", "coding");
     const objective = underWay("Research pricing", "knowledge");
