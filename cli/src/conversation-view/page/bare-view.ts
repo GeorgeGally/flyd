@@ -1,6 +1,11 @@
 export const BARE_HTML = `<details class="bare-org" id="bare-organisation">
   <summary>Teams</summary>
   <div class="bare-org-body">
+    <section class="bare-answer" id="bare-answer" aria-label="Answer" hidden>
+      <div class="bare-org-head"><h2>Answer</h2><button type="button" class="bare-hide" id="bare-answer-hide">Hide</button></div>
+      <div class="bare-answer-body" id="bare-answer-body"></div>
+    </section>
+    <div class="bare-team" id="bare-team">
     <div class="bare-org-head"><h2>Organisation</h2><button type="button" class="bare-hide" id="bare-hide">Hide</button></div>
     <div class="bare-diagram" id="bare-diagram" role="group" aria-label="Organisation diagram" aria-describedby="bare-work-list"></div>
     <section class="bare-work" aria-label="Work">
@@ -8,6 +13,7 @@ export const BARE_HTML = `<details class="bare-org" id="bare-organisation">
       <div class="bare-work-list" id="bare-work-list"></div>
       <div class="bare-inspector" id="bare-inspector" aria-live="polite"></div>
     </section>
+    </div>
   </div>
 </details>
 `;
@@ -60,6 +66,10 @@ export const BARE_STYLE = `
 .bare-hide:hover { color: var(--fg); }
 .bare-hide:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .bare-reopen[hidden] { display: none; }
+.bare-team { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+.bare-team[hidden], .bare-answer[hidden] { display: none; }
+.bare-answer { flex: none; min-width: 0; }
+.bare-answer-body { font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
 .bare-org h2 { flex: none; margin: 0; color: var(--strong); font: 500 21px/1.2 var(--sans); }
 .bare-diagram {
   flex: 0 0 auto; min-width: 0; min-height: 180px; overflow: visible;
@@ -137,8 +147,15 @@ export const BARE_SCRIPT = `
   var bareReopen = document.getElementById("bare-reopen");
   var bareDismissKey = "flyd-bare-dismissed";
   function bareDismissed() { try { return JSON.parse(localStorage.getItem(bareDismissKey) || "null"); } catch (_) { return null; } }
-  function bareDismissedFor(m) {
-    var saved = bareDismissed();
+  var bareAnswerKey = "flyd-bare-answer-dismissed";
+  var bareAnswerData = null;
+  var bareAnswerShown = "";
+  var bareTeam = document.getElementById("bare-team");
+  var bareAnswerEl = document.getElementById("bare-answer");
+  var bareAnswerBody = document.getElementById("bare-answer-body");
+  function bareSync() { bareDetails.hidden = bareTeam.hidden && bareAnswerEl.hidden; }
+  function bareDismissedFor(m, key) {
+    var saved = key ? (function () { try { return JSON.parse(localStorage.getItem(key) || "null"); } catch (_) { return null; } })() : bareDismissed();
     return Boolean(saved && m && saved.semanticId === m.semanticId && saved.version === m.version && m.attention !== "requires_decision");
   }
   bareDetails.hidden = true;
@@ -152,6 +169,26 @@ export const BARE_SCRIPT = `
   if (bareReopen) bareReopen.addEventListener("click", function () {
     try { localStorage.removeItem(bareDismissKey); } catch (_) {}
     bareDraw(bareLatest);
+  });
+  function bareAnswerDraw(data) {
+    bareAnswerData = data;
+    var m = data && data.manifestation;
+    var shown = Boolean(m && m.renderer !== "none" && data.html && !bareDismissedFor(m, bareAnswerKey));
+    bareAnswerEl.hidden = !shown;
+    if (!shown) {
+      bareAnswerBody.replaceChildren();
+      bareAnswerShown = "";
+    } else if (bareAnswerShown !== m.semanticId + ":" + m.version) {
+      bareAnswerShown = m.semanticId + ":" + m.version;
+      bareAnswerBody.innerHTML = data.html;
+    }
+    bareSync();
+  }
+  window.__flydBareAnswer = bareAnswerDraw;
+  document.getElementById("bare-answer-hide").addEventListener("click", function () {
+    var m = bareAnswerData && bareAnswerData.manifestation;
+    if (m) { try { localStorage.setItem(bareAnswerKey, JSON.stringify({ semanticId: m.semanticId, version: m.version })); } catch (_) {} }
+    bareAnswerDraw(bareAnswerData);
   });
   document.getElementById("bare-theme").addEventListener("click", function () { document.getElementById("theme").click(); });
 
@@ -219,7 +256,8 @@ export const BARE_SCRIPT = `
     if (!data || !Array.isArray(data.nodes) || !Array.isArray(data.workItems) || typeof data.mermaid !== "string") return;
     bareLatest = data;
     if (!data.nodes.length || !data.mermaid) {
-      bareDetails.hidden = true;
+      bareTeam.hidden = true;
+      bareSync();
       if (bareReopen) bareReopen.hidden = true;
       bareWorkList.replaceChildren();
       bareInspector.replaceChildren();
@@ -235,7 +273,8 @@ export const BARE_SCRIPT = `
     var manifestation = data.manifestation;
     var hidden = Boolean(manifestation && (manifestation.renderer === "none" || bareDismissedFor(manifestation)));
     if (bareReopen) bareReopen.hidden = !(manifestation && manifestation.renderer !== "none" && hidden);
-    bareDetails.hidden = hidden;
+    bareTeam.hidden = hidden;
+    bareSync();
     if (hidden) return;
     var items = data.workItems;
     var signature = JSON.stringify(items);

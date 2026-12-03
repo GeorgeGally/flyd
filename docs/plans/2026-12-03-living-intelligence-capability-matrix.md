@@ -24,13 +24,13 @@ Legend: **shipped** · **partial** · **missing** · **unverified**.
 |---|---|---|---|
 | Intent chosen from meaning, not kind | shipped (inline only) | `conversation-view/communication.ts` `communicationIntent`, `manifestationPlan` | `__tests__/communication.test.ts` |
 | Organisation / handoff Pele graph | shipped, fixed rather than selected | `bare-organisation.ts`, `page/bare-view.ts`, SSE `organisation` in `server.ts` | `bare-organisation.test.ts`, `view-server.test.ts` |
-| Investigation evidence | partial | `communication.ts` evidence validation; `semantic.ts` `investigation` not wired to the secondary area | `communication.test.ts`, `communication-runtime.test.ts` |
-| Decision options | partial | `communication.ts` comparison; `semantic.ts` `needsGeorge` | `communication.test.ts`, `semantic.test.ts` |
+| Investigation evidence | partial | `communication.ts` evidence validation; routed to the Bare secondary area via SSE `answer` (`semantic.ts` `investigation` still not wired) | `communication.test.ts`, `communication-runtime.test.ts` |
+| Decision options | partial | `communication.ts` comparison, routed to the Bare secondary area via SSE `answer`; `semantic.ts` `needsGeorge` | `communication.test.ts`, `semantic.test.ts` |
 | Creation variants | partial | `visual-manifestation` gallery | `visual-manifestation.test.ts` |
 | Trajectory | missing | — | — |
 | Outcome with minimum proof | partial → improved by R2 proof ladder | `bare-organisation.ts` `proof` | `bare-organisation.test.ts` |
 | Silence / attention budget / dismiss | **shipped in R3 slice** for the organisation surface: `conversation-view/manifestation.ts` `selectManifestation()` (idle → `none`; routine → ambient; blocked → `requires_decision`), Hide / Show teams in Bare, re-opens on a new version or a decision. Tested by `manifestation.test.ts`. Surface budget beyond this (cooldowns) still open. | analogues: `runtime/attention.ts`, `runtime/initiative/cycle.ts` one-card cap | `attention.test.ts`, `initiative-cycle.test.ts` |
-| `LivingManifestation` contract | **shipped (reconciled)**: `manifestation.ts` `LivingManifestation`, derived from `BareOrganisation` and `CommunicationPlan` (`communicationManifestation()` maps cause → evidence, options → comparison, else none). Answers are still rendered inline in chat; routing them into the secondary area is not built. | nearest: `SemanticObject`, `CommunicationPlan.revision`, `BareNode` | — |
+| `LivingManifestation` contract | **shipped (reconciled)**: `manifestation.ts` `LivingManifestation`, derived from `BareOrganisation` and `CommunicationPlan` (`communicationManifestation()` maps cause → evidence, options → comparison, else none). Validated evidence and comparison answers are also sent over the Bare SSE `answer` event (`server.ts` `emitAnswerSurface`, HTML only from `communicationHtml(plan)`) and shown in the secondary area with the same Hide / version-keyed dismissal; the inline chat rendering remains. | nearest: `SemanticObject`, `CommunicationPlan.revision`, `BareNode` | — |
 | Stable identity / no jitter | partial | `semantic.ts` identity; Bare draws only on signature change | `semantic.test.ts`, `view-server.test.ts`; no DOM test for focus persistence (unverified) |
 | Zero model calls per event | shipped for Bare | `bareOrganisation` is pure | `bare-organisation.test.ts` determinism |
 
