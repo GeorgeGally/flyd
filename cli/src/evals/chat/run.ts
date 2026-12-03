@@ -9,6 +9,7 @@
 //   npm run evals:chat -- --tools split --soul path/to/SOUL.md   (split-plan Phase 0: compare tool sets and voices)
 import { execFileSync } from "node:child_process";
 import { loadModelRouting, setModelRouting } from "../../runtime/model-routing.js";
+import { resolveFlydDir } from "../../lib/flyd-dir.js";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -87,7 +88,7 @@ async function main(): Promise<void> {
   const only = argValue("--only")?.split(",").map((id) => id.trim()).filter(Boolean);
   const suite = argValue("--suite") ?? "chat";
   if (!["chat", "decisions", "decisions-heldout", "delivery"].includes(suite)) throw new Error(`Unknown eval suite: ${suite}`);
-  const outputRoot = resolve(argValue("--output-dir") ?? join(process.cwd(), ".flyd", "evals", "chat"));
+  const outputRoot = resolve(argValue("--output-dir") ?? join(resolveFlydDir(), "evals", "chat"));
   let decisionSandbox: string | undefined;
   // Fictional decision cases must not inherit or alter George's personal
   // data. Configure the sandbox BEFORE importing any context/store modules.

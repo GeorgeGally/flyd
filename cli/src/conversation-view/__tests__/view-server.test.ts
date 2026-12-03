@@ -788,7 +788,6 @@ describe("ConversationViewServer", () => {
       expect(data).toBeTruthy();
       expect(JSON.parse(data!)).toMatchObject({
         nodes: expect.arrayContaining([expect.objectContaining({ label: "Build the feature", state: "working" })]),
-        mermaid: expect.stringContaining("flowchart LR"),
       });
       expect(response.body).not.toContain("private user request");
       expect(response.body).not.toContain("private staff note");

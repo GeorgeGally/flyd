@@ -502,18 +502,16 @@ var __name = function (f) { return f; };
   };
 
   // ---- The organisation: Flyd, the Chief of Staff, each goal, the teams on it and their runs,
-  // drawn live by Pele from what the orchestration records say. A node opens on tap; nothing needs it.
+  // drawn live as plain inline SVG from what the orchestration records say (Pele draws flowcharts,
+  // not a fleet on a ring around a board). A node opens on tap; nothing needs it.
   var STATE_WORDS = { idle: "Idle", queued: "Waiting", delegated: "Delegated", accepted: "Accepted", working: "Working", review: "Reviewing", blocked: "Blocked", stale: "Gone quiet", done: "Completed", failed: "Failed", unknown: "Unconfirmed", cancelled: "Cancelled" };
   var orgDiagram = document.getElementById("org-diagram");
   var orgList = document.getElementById("org-list");
   var orgDetail = document.getElementById("org-detail");
-  var orgData = { nodes: [], mermaid: "" };
+  var orgData = { nodes: [] };
   var orgSelected = "";
   var orgSent = new Map();
   var orgDraft = new Map();
-  var orgPele = null;
-  var orgMounted = null;
-  var orgMermaid = "";
   var orgSignature = "";
   function orgDot(state) {
     var dot = el("span", "dot");
@@ -601,36 +599,114 @@ var __name = function (f) { return f; };
     var hit = event.target.closest ? event.target.closest("[data-id]") : null;
     if (hit && hit.dataset.id) orgSelect(hit.dataset.id);
   });
-  function sanitizeSvg(svg) {
-    var parsed = new DOMParser().parseFromString(svg, "image/svg+xml");
-    var root = parsed.documentElement;
-    if (root.localName !== "svg" || parsed.querySelector("parsererror")) throw new Error("Invalid diagram");
-    var allowed = new Set(["svg", "g", "path", "rect", "text", "tspan", "defs", "marker", "circle", "line", "polyline", "polygon", "ellipse", "title", "desc", "clipPath"]);
-    Array.from(root.querySelectorAll("*")).forEach(function (element) {
-      if (!allowed.has(element.localName)) { element.remove(); return; }
-      Array.from(element.attributes).forEach(function (attribute) {
-        if (/^on/i.test(attribute.name) || /^(?:href|xlink:href|src)$/i.test(attribute.name)) element.removeAttribute(attribute.name);
-      });
-    });
-    return document.importNode(root, true);
+  // The picture: a spine (Me, Flyd, the orchestrator) on the local side; on the remote side the agent
+  // fleet, each team and its runs as blue dots on a thin ring around the Board, one hairline spoke apiece.
+  var SVGNS = "http://www.w3.org/2000/svg";
+  var ORG_TEAMS = [
+    { key: "coding", name: "FirstMate", angle: -45 },
+    { key: "creative", name: "Design Mate", angle: 45 },
+    { key: "knowledge", name: "Librarian", angle: 135 },
+    { key: "life", name: "Life", angle: 225 }
+  ];
+  var ORG_PRIORITY = ["blocked", "failed", "unknown", "stale", "review", "working", "accepted", "delegated", "queued", "done"];
+  var ORG_CX = 350, ORG_CY = 300, ORG_R = 100, ORG_SHOWN = 6, ORG_STEP = 13;
+  function svg(tag, attrs, text) {
+    var node = document.createElementNS(SVGNS, tag);
+    Object.keys(attrs || {}).forEach(function (key) { node.setAttribute(key, String(attrs[key])); });
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+  function orgAggregate(states) {
+    for (var i = 0; i < ORG_PRIORITY.length; i++) if (states.indexOf(ORG_PRIORITY[i]) !== -1) return ORG_PRIORITY[i];
+    return "idle";
+  }
+  function orgPoint(degrees) {
+    var radians = degrees * Math.PI / 180;
+    return { x: ORG_CX + ORG_R * Math.cos(radians), y: ORG_CY + ORG_R * Math.sin(radians) };
+  }
+  // One dot: a quiet halo that pulses while work is live, the dot, and a wider invisible target to tap.
+  function orgMark(layer, x, y, radius, state, node, title) {
+    var group = svg("g", { class: "mark " + state });
+    if (node) group.setAttribute("data-id", node.id);
+    group.appendChild(svg("title", {}, title));
+    group.appendChild(svg("circle", { class: "halo", cx: x, cy: y, r: radius }));
+    group.appendChild(svg("circle", { class: "core", cx: x, cy: y, r: radius }));
+    if (node) group.appendChild(svg("circle", { class: "hit", cx: x, cy: y, r: radius + 8 }));
+    layer.appendChild(group);
+    return group;
   }
   function orgDraw() {
     var nodes = orgData.nodes;
-    var mermaid = orgData.mermaid;
-    // With nothing running, Flyd stands alone: one quiet node.
-    if (!nodes.length || !mermaid) mermaid = 'flowchart LR\\n  flyd["' + String(assistant).replace(/[^\\w .-]/g, "") + '"]\\n  class flyd idle';
-    if (orgPele && !orgMounted) {
-      orgMounted = orgPele.mount(orgDiagram, mermaid, {
-        links: false, images: false, maxEdges: 64, limit: 12000, responsive: true, zoom: false,
-        sanitize: sanitizeSvg,
-        onRender: function () { detailDrawn = ""; orgDetailDraw(); },
-        onError: function () { orgDiagram.textContent = "The organisation could not be drawn."; }
+    var root = nodes.filter(function (n) { return n.id === "flyd"; })[0];
+    var teamNode = {};
+    var runsOf = {};
+    nodes.forEach(function (n) {
+      if (!n.team) return;
+      if (n.id.indexOf("team_") === 0 && !teamNode[n.team]) teamNode[n.team] = n;
+      if (n.id.indexOf("run_") === 0) (runsOf[n.team] = runsOf[n.team] || []).push(n);
+    });
+    var picture = svg("svg", { viewBox: "0 0 540 560", role: "group", "aria-label": "Organisation" });
+    var lines = svg("g", { class: "lines" });
+    var marks = svg("g", { class: "marks" });
+    picture.appendChild(lines);
+    picture.appendChild(marks);
+    lines.appendChild(svg("line", { class: "divider", x1: 168, y1: 56, x2: 168, y2: 520 }));
+    marks.appendChild(svg("text", { class: "zone", x: 36, y: 40 }, "local"));
+    marks.appendChild(svg("text", { class: "zone", x: 192, y: 40 }, "remote"));
+    lines.appendChild(svg("circle", { class: "ring", cx: ORG_CX, cy: ORG_CY, r: ORG_R }));
+    // The spine, and its hairline across to the Board.
+    var spine = [{ y: 130, label: "Me" }, { y: 250, label: assistant }, { y: 370, label: "Orchestrator" }];
+    lines.appendChild(svg("line", { class: "hair", x1: 36, y1: spine[0].y, x2: 36, y2: spine[2].y }));
+    lines.appendChild(svg("line", { class: "hair", x1: 36, y1: spine[2].y, x2: ORG_CX, y2: ORG_CY }));
+    // The fleet: every team seated on the ring, its runs beside it.
+    ORG_TEAMS.forEach(function (team) {
+      var runs = runsOf[team.key] || [];
+      var seat = orgPoint(team.angle);
+      var right = Math.cos(team.angle * Math.PI / 180) > 0;
+      var shown = runs.slice(0, ORG_SHOWN);
+      shown.forEach(function (run, index) {
+        var offset = (index % 2 === 0 ? 1 : -1) * (Math.floor(index / 2) + 1) * ORG_STEP;
+        var at = orgPoint(team.angle + offset);
+        lines.appendChild(svg("line", { class: "hair", x1: at.x, y1: at.y, x2: ORG_CX, y2: ORG_CY }));
+        orgMark(marks, at.x, at.y, 4, run.state, run, run.label + ": " + (STATE_WORDS[run.state] || run.state));
       });
-      orgMermaid = mermaid;
-    } else if (orgMounted && mermaid !== orgMermaid) {
-      orgMermaid = mermaid;
-      orgMounted.update(mermaid);
-    }
+      lines.appendChild(svg("line", { class: "hair", x1: seat.x, y1: seat.y, x2: ORG_CX, y2: ORG_CY }));
+      var state = runs.length ? orgAggregate(runs.map(function (run) { return run.state; })) : "idle";
+      var node = teamNode[team.key] || null;
+      orgMark(marks, seat.x, seat.y, 6, state, node, team.name + (runs.length ? ": " + (STATE_WORDS[state] || state) : ""));
+      var label = svg("text", { class: "name", x: seat.x + (right ? 14 : -14), y: seat.y + 5, "text-anchor": right ? "start" : "end" }, team.name);
+      if (runs.length > ORG_SHOWN) label.appendChild(svg("tspan", { class: "more", dx: 6 }, "+" + (runs.length - ORG_SHOWN)));
+      marks.appendChild(label);
+    });
+    var board = orgMark(marks, ORG_CX, ORG_CY, 7, "board", null, "Board");
+    board.classList.add("ink");
+    marks.appendChild(svg("text", { class: "name board-name", x: ORG_CX, y: ORG_CY + 26, "text-anchor": "middle" }, "Board"));
+    spine.forEach(function (item, index) {
+      var isFlyd = index === 1;
+      var state = isFlyd && root ? root.state : "idle";
+      var group = orgMark(marks, 36, item.y, 7, state, isFlyd ? (root || { id: "flyd" }) : null, item.label + (isFlyd ? ": " + (root ? (STATE_WORDS[root.state] || root.state) : "Idle") : ""));
+      group.classList.add("ink");
+      marks.appendChild(svg("text", { class: "name", x: 54, y: item.y + 5 }, item.label));
+    });
+    orgDiagram.replaceChildren(picture);
+    orgGoalsDraw();
+  }
+  // Each goal in words, one tap away: this is where a question waiting on George opens.
+  var orgGoals = el("ul", "goals");
+  orgDiagram.after(orgGoals);
+  function orgGoalsDraw() {
+    var goals = orgData.nodes.filter(function (n) { return n.id.indexOf("objective_") === 0; });
+    orgGoals.replaceChildren.apply(orgGoals, goals.map(function (goal) {
+      var item = el("li");
+      var button = el("button", "goal");
+      button.type = "button";
+      button.dataset.state = goal.state;
+      button.appendChild(el("b", "", goal.label));
+      button.appendChild(el("span", "", STATE_WORDS[goal.state] || goal.state));
+      button.addEventListener("click", function () { orgSelect(goal.id); });
+      item.appendChild(button);
+      return item;
+    }));
   }
   function orgRender(data) {
     orgData = data;
@@ -665,13 +741,7 @@ var __name = function (f) { return f; };
     if (node) { orgSelected = node.id; detailDrawn = ""; orgDetailDraw(); }
     return true;
   };
-  orgRender({ nodes: [], mermaid: "" });
-  // Pele draws it; it is served by this view, not fetched from elsewhere.
-  new Promise(function (resolve) { resolve(Promise.all([import("/vendor/pele/core.js"), import("/vendor/pele/diagrams/flowchart.js")])); }).then(function (modules) {
-    orgPele = modules[0];
-    orgPele.register(modules[1].default);
-    orgDraw();
-  }).catch(function () { orgDiagram.textContent = "The organisation is unavailable."; });
+  orgRender({ nodes: [] });
 
   // ---- Start: the view's token, then the stream.
   (VIEW_TOKEN ? Promise.resolve({ token: VIEW_TOKEN }) : fetch("/api/token").then(function (r) { return r.json(); }))
