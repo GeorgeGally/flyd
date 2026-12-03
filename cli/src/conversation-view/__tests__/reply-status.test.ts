@@ -27,7 +27,10 @@ describe("reply status steps", () => {
     expect(finishedStatus("Searching the web: F1 results")).toEqual({ text: "Searched the web: F1 results · finished", state: "done" });
     expect(finishedStatus("Checking your calendar")).toEqual({ text: "Checked your calendar · finished", state: "done" });
     expect(finishedStatus("Reading www.formula1.com")?.text).toBe("Read www.formula1.com · finished");
-    expect(finishedStatus(undefined)).toEqual({ text: "Replied · finished", state: "done" });
+    expect(finishedStatus(undefined)).toEqual({ text: "Replied", state: "done" });
+    // Looking at a screenshot he sent is not work: it never earns "finished".
+    expect(finishedStatus("Looking at your screenshot")).toEqual({ text: "Replied", state: "done" });
+    expect(finishedStatus("Looking at your screenshots…")).toEqual({ text: "Replied", state: "done" });
     expect(workingStatus(undefined)).toBeUndefined();
     expect(workingStatus("Checking your calendar")).toEqual({ text: "Checking your calendar", state: "working" });
   });
@@ -84,7 +87,7 @@ describe("a reply's status line on the desk", () => {
     step("Working out what you need");
     finish("Hello.");
     await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(exchange(desk, sent.id).answer?.status).toEqual({ text: "Replied · finished", state: "done" });
+    expect(exchange(desk, sent.id).answer?.status).toEqual({ text: "Replied", state: "done" });
     expect(exchange(desk, sent.id).question.status).toBeUndefined();
   });
 

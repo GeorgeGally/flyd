@@ -248,7 +248,7 @@ describe("a result that fell short", () => {
     }
     await cosTick(deps);
     expect(checks).toBe(3);
-    expect(readObjective(id)?.status).toBe("working");
+    expect(readObjective(id)?.status).toBe("done");
     expect(readObjective(id)?.parked?.reason).toContain("Paddle's payout fees");
     expect(readObjective(id)?.waitingOn).toBeUndefined();
     expect(h.said.map((report) => report.kind)).toEqual(["blocked"]);
@@ -399,7 +399,7 @@ describe("a run handed to the crew", () => {
     await cosTick(deps);
     const run = planOf(readObjective(id)!)[0];
     expect([readObjective(id)?.status, readObjective(id)?.waitingOn?.kind, run?.state, run?.attempt, h.said.map((report) => report.options)])
-      .toEqual(["working", undefined, "completed", 1, [undefined]]);
+      .toEqual(["done", undefined, "completed", 1, [undefined]]);
     expect(readObjective(id)?.parked).toBeDefined();
     h.store.close();
   });

@@ -133,7 +133,8 @@ async function report(objective: Objective, made: CosReport, deps: CosTickDeps, 
     if (answering) {
       const refs = planOf(objective).filter((run) => run.ref).map((run) => run.ref!);
       const finished = status === "done";
-      const said = finished ? await answerFrom(objective, refs.map((ref) => resultText(ref)).filter(Boolean).join("\n\n") || made.detail || made.outcome, deps) : made.outcome;
+      // A result that fell short is already said whole, as one thread, in its own outcome.
+      const said = finished ? (made.kind === "blocked" ? made.outcome : await answerFrom(objective, refs.map((ref) => resultText(ref)).filter(Boolean).join("\n\n") || made.detail || made.outcome, deps)) : made.outcome;
       const { deliverDeferredAnswer } = await import("../../conversation-view/deferred-answer.js");
       deliverDeferredAnswer({ runId: finished ? refs.at(-1) ?? objective.id : `${objective.id}:${made.id}`, sessionId: objective.origin.sessionId!.replace(/^view:/, ""), turnId: objective.origin.turnId!, text: finished && answerNote ? `${said}\n\n${answerNote}` : said, at: now.toISOString() }, deps.answerDir);
     }
@@ -164,6 +165,18 @@ async function answerFrom(objective: Objective, raw: string, deps: CosTickDeps):
     const answer = typeof said.answer === "string" ? said.answer.trim() : "";
     return answer || trimmed;
   } catch { return trimmed; }
+}
+
+/** The result as it came back, whole and plain: the latest leads, earlier results of the same request follow in the one message. */
+async function heldResult(finals: PlannedRun[]): Promise<string> {
+  const { listJobs } = await import("../../runtime/background-jobs.js");
+  const jobs = finals.some((run) => run.ref?.startsWith("job:")) ? listJobs() : [];
+  const crew = await crewTasks(finals);
+  const thread = finals.flatMap((run) => [run.ref, ...[...(run.prior ?? [])].reverse()]).filter((ref): ref is string => Boolean(ref));
+  const texts = thread.map((ref) => resultText(ref, jobs, crew)).filter(Boolean);
+  if (!texts.length) return "";
+  const [latest, ...earlier] = texts;
+  return [latest, ...(earlier.length ? [`Earlier results of the same request:\n${earlier.join("\n\n---\n\n")}`] : [])].join("\n\n").slice(0, 6000);
 }
 
 /** The wait for work that couldn't start: his words brief it again — unless he asked about Flyd, which is never work and never asks him for more. */
@@ -798,16 +811,15 @@ async function finish(id: string, deps: CosTickDeps, store: IntelligenceEventSto
     const { listJobs } = await import("../../runtime/background-jobs.js");
     const jobs = finals.some((run) => run.ref?.startsWith("job:")) ? listJobs() : [];
     const crew = await crewTasks(finals);
-    const made: CosReport = {
-      ...plainReport(objective, "blocked", `${workOf(objective)} was reported finished, but I couldn't verify it against what you asked for.`, "unchecked:" + reportId), id: reportId,
-      detail: finals.map((run) => resultText(run.ref!, jobs, crew)).filter(Boolean).join("\n\n"), evidenceRefs: finals.map((run) => linkOf(run.ref!)),
-    };
     const seen = finals.length === 1 && finals[0]!.ref && !finals[0]!.ref.includes(":") ? readDomainRun(finals[0]!.ref) : null;
     const told = (seen && shownLine(seen)) || finals.every((run) => run.ref?.startsWith("crew:") && crew.some((task) => task.id === run.ref?.slice(5) && !task.objectiveId));
-    await report(objective, made, deps, store, async () => told ? undefined : (deps.say ?? defaultSay)(made), "working");
-    mutateObjective(id, (current) => current && !current.parked
-      ? { ...current, parked: { at: new Date().toISOString(), reason: "Final result reported, but verification is unavailable." } }
-      : null);
+    const said = told && !objective.answerTurn ? "" : await heldResult(finals);
+    const note = `${workOf(objective)} was reported finished, but I couldn't verify it against what you asked for.`;
+    const made: CosReport = {
+      ...plainReport(objective, "blocked", said ? `${said}\n\n${note}` : note, "unchecked:" + reportId), id: reportId,
+      detail: finals.map((run) => resultText(run.ref!, jobs, crew)).filter(Boolean).join("\n\n"), evidenceRefs: finals.map((run) => linkOf(run.ref!)),
+    };
+    await report(objective, made, deps, store, async () => told ? undefined : (deps.say ?? defaultSay)(made), "done");
     return;
   }
   if (retry) {
@@ -832,11 +844,17 @@ async function finish(id: string, deps: CosTickDeps, store: IntelligenceEventSto
         return;
       }
     }
+    // What came back is his to read, whole, even though it fell short: never only a short "still incomplete" while the
+    // objective sits `working`.
+    const said = await heldResult(finals);
+    const note = `${workOf(objective)} came back short of what you asked for: ${missing}.`;
     const made: CosReport = {
-      ...plainReport(objective, "blocked", `${workOf(objective)} is still incomplete: ${missing}.`, shortKey),
-      evidenceRefs: finals.map((run) => linkOf(run.ref!)),
+      ...plainReport(objective, "blocked", said ? `${said}\n\n${note}` : `${note}`, shortKey),
+      detail: said, evidenceRefs: finals.map((run) => linkOf(run.ref!)),
     };
-    await report(objective, made, deps, store, async () => (deps.say ?? defaultSay)(made), "working");
+    // He is told, not asked: the result is his, the shortfall is stated in it, and the objective is closed with the
+    // shortfall kept (`parked`) rather than left `working` for ever.
+    await report(objective, made, deps, store, async () => (deps.say ?? defaultSay)(made), "done");
     mutateObjective(id, (current) => current && ({
       ...current, parked: { at: new Date().toISOString(), reason: "Acceptance shortfall: " + missing },
     }));

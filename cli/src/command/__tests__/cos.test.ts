@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { IntelligenceEventStore } from "../../intelligence/event-store.js";
 import type { ExecutiveDecisionRecord } from "../../intelligence/executive/decision-step.js";
 import { handOffProject, runAssistantTool } from "../../runtime/assistant-tools.js";
+import { handOnQuestion } from "../../runtime/unanswered.js";
 import { chatToolSet } from "../../runtime/conversation-responder.js";
 import { planTurn } from "../../runtime/turn-plan.js";
 import { runRequestId, type Dispatch } from "../cos/dispatch.js";
@@ -227,6 +228,15 @@ describe("hand_off", () => {
     expect(listObjectives()[0]).toMatchObject({
       words: "Fix this screenshot", contextRefs: ["/tmp/example.png", "/tmp/brief.pdf"],
     });
+  });
+  it("opens a question handed on by handOnQuestion as an answer turn in the asking conversation", async () => {
+    process.env.FLYD_COS = "1";
+    const handler = (name: string, input: Record<string, unknown>) => runAssistantTool(name, input, {
+      userMessage: "why was the second run created?", sessionId: "view:window:abc", turnId: "ask:7", answerTurn: true,
+    });
+    expect(await handOnQuestion(handler, "why was the second run created?", "run r1-2 queued")).toBe("hand_off");
+    const [objective] = listObjectives();
+    expect(objective).toMatchObject({ words: "why was the second run created?", answerTurn: true, origin: { sessionId: "view:window:abc", turnId: "ask:7" } });
   });
   it("from Flyd's general chat is no project's, even though Core runs inside one; from a project's conversation it is that project's", async () => {
     process.env.FLYD_COS = "1";

@@ -42,10 +42,18 @@ function pastOf(step: string): string {
   return past ? [past, ...rest].join(" ") : step;
 }
 
-/** The line a finished reply keeps: its last real step in the past, then "finished"; a plain "Replied" when no real step was seen. */
+/** Steps that only take in what George sent: looking at it proves no work was done, so it never earns "finished". */
+const INTAKE_ONLY = /^(?:looking at (?:your|the) screenshots?|reading your (?:message|document|documents|file|files))$/i;
+
+/**
+ * The line a finished reply keeps: its last real step in the past, then "finished". "finished" claims work was done,
+ * so it appears only after a step that did some; a reply with no step, or only one that took in his message
+ * (a screenshot looked at), says a plain "Replied".
+ */
 export function finishedStatus(lastStep: string | undefined): ReplyStatus {
-  const past = lastStep ? pastOf(lastStep).replace(/[.…]+$/, "") : "Replied";
-  return { text: `${past}${FINISHED}`, state: "done" };
+  const step = lastStep?.trim();
+  if (!step || INTAKE_ONLY.test(step.replace(/[.…]+$/, ""))) return { text: "Replied", state: "done" };
+  return { text: `${pastOf(step).replace(/[.…]+$/, "")}${FINISHED}`, state: "done" };
 }
 
 /** The line shown while Flyd works: its latest real step, or nothing yet. */
