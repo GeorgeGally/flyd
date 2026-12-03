@@ -225,7 +225,7 @@ var __name = function (f) { return f; };
   }
 
   function fill(article, message) {
-    Array.prototype.slice.call(article.children).forEach(function (child) { if (!child.classList.contains("body")) child.remove(); });
+    Array.prototype.slice.call(article.children).forEach(function (child) { if (!child.classList.contains("body") && !child.classList.contains("reply-status")) child.remove(); });
     var body = article.querySelector(".body");
     // Flyd's own reading leads when it replaces the staff's words; otherwise the reply as written.
     var html = message.role === "assistant" && message.summary && message.summary.source === "flyd" && !message.summary.pending ? message.summary.html : message.html;
@@ -248,12 +248,29 @@ var __name = function (f) { return f; };
     var wait = message.settled ? message.doing : message.waiting;
     if (wait) article.appendChild(el("p", "line" + (message.waitingFailed ? " failed" : ""), wait));
     if (message.choice && SEND_TOKEN) article.appendChild(choiceBlock(message.choice));
+    replyStatus(article, message);
+  }
+  // The one quiet line under each of Flyd's replies: it changes in place while Flyd works and ends as a finished
+  // line that stays. It is kept from one update to the next so a screen reader hears each change (aria-live).
+  // His own messages never carry one, nor does a reply with no real progress to say.
+  function replyStatus(article, message) {
+    var line = article.querySelector(":scope > .reply-status");
+    var status = message.role === "assistant" ? message.status : null;
+    article.classList.toggle("status-only", !!status && !message.html);
+    if (!status) { if (line) line.remove(); return; }
+    if (!line) {
+      line = el("p", "reply-status");
+      line.setAttribute("aria-live", "polite");
+    }
+    if (line.textContent !== status.text) line.textContent = status.text;
+    line.dataset.state = status.state;
+    if (article.lastElementChild !== line) article.appendChild(line);
   }
 
   function refreshWorking() {
     var recent = lastActivity && Date.now() - new Date(lastActivity).getTime() < 10 * 60 * 1000;
     var last = stream.querySelector(".msg:last-of-type");
-    var speaking = !!(last && last.querySelector(".line:not(.failed)") && last.classList.contains("user"));
+    var speaking = !!(last && ((last.querySelector(".line:not(.failed)") && last.classList.contains("user")) || last.querySelector(":scope > .reply-status[data-state=working]")));
     working.hidden = !(isWorking && recent) || speaking;
   }
   setInterval(refreshWorking, 15000);

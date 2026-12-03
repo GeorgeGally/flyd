@@ -42,6 +42,11 @@ button { font: inherit; color: inherit; }
 .line { margin: 8px 0 0; font-size: 14px; color: var(--muted); }
 .line.failed { color: var(--bad); }
 .line a { color: var(--link); }
+/* The quiet line under each of Flyd's replies: what it is doing while it works, then a finished line that stays. */
+.reply-status { margin: 6px 0 0; font-size: 13px; line-height: 1.4; color: var(--muted); }
+.reply-status[data-state="done"] { opacity: 0.8; }
+.msg.status-only > .body { display: none; }
+.msg.status-only { width: 100%; }
 
 .choice { margin-top: 12px; }
 .choice-q { margin: 0 0 8px; font-size: 15px; color: var(--muted); }
