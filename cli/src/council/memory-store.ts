@@ -49,6 +49,9 @@ export function memoryPaths(dir = process.env.FLYD_MEMORY_DIR?.trim() || FLYD_DI
 
 export const AGING_DAYS = 30;
 export const PERISHABLE_DAYS = 7;
+// Enduring identity and relationships are still revisable on contradiction,
+// but lack of fresh mention alone is not evidence they became false.
+export const ENDURING_MEMORY_SECTIONS = new Set(["Who he is", "People"]);
 /** Hard ceiling so MEMORY.md stays a map, not a journal. */
 export const MEMORY_BUDGET_CHARS = 16_000;
 
@@ -139,7 +142,8 @@ export function staleEntries(entries: MemoryEntry[], now: Date): MemoryEntry[] {
   return entries.filter((entry) => memoryEntryIsStale(entry, now));
 }
 
-export function memoryEntryIsStale(entry: { date?: string; tier?: Tier }, now: Date): boolean {
+export function memoryEntryIsStale(entry: { date?: string; tier?: Tier; section?: string }, now: Date): boolean {
+  if (entry.tier !== "perishable" && ENDURING_MEMORY_SECTIONS.has(entry.section ?? "")) return false;
   return !entry.date || !Number.isFinite(Date.parse(entry.date))
     || daysBetween(entry.date, localDay(now)) >= (entry.tier === "perishable" ? PERISHABLE_DAYS : AGING_DAYS);
 }
@@ -242,6 +246,9 @@ export function applyMemoryOps(ops: MemoryOp[], options: { now?: Date; paths?: M
   // Backstop decay: twice past its clock and still unconfirmed means retire.
   for (let index = entries.length - 1; index >= 0; index -= 1) {
     const entry = entries[index];
+    // A relationship or stable identity is not disproved by 60 days of silence.
+    // Explicit archive/update operations and the global memory budget still apply.
+    if (entry.tier === "aging" && ENDURING_MEMORY_SECTIONS.has(entry.section)) continue;
     const limit = (entry.tier === "perishable" ? PERISHABLE_DAYS : AGING_DAYS) * 2;
     if (daysBetween(entry.date, today) >= limit) {
       archived.push({ entry, reason: `unconfirmed for ${limit}+ days` });
