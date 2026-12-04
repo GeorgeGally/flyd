@@ -1165,6 +1165,8 @@ async function handOver(run: DomainRun, lab: Lab, root: string, deps: DesignMate
       ...(short.length ? [`Still under ${TARGET_SCORE}/10: ${short.map((version) => `V${version.n} (${version.score})`).join(", ")}.`] : []),
       ...(lab.dropped?.length ? [`Left out: ${lab.dropped.join("; ")}.`] : []),
       ...(boardProblem ? [`It could not be put on a board: ${boardProblem}.`] : []),
+      ...(lab.independentAcceptance?.status === "unverified"
+        ? ["Independent cross-family visual acceptance was not verified; the Creative Director's review is not a second-family check."] : []),
     ],
     evidence: board ? [`board ${board.url}`] : [],
     artifacts: [...(board ? [board.url] : []), index, ...shots],
