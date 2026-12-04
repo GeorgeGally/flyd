@@ -149,9 +149,9 @@ export function recentProjectFailureLines(
     return projectIdentity(objective.brief?.project ?? objective.project, projects) === projectId;
   }).flatMap(objective => planOf(objective).flatMap(run => {
     if (run.state !== "failed" || !run.reviewed || !run.failure?.trim()) return [];
-    const why = run.failure.replace(/\\s+/g, " ").trim().slice(0, 125);
+    const why = run.failure.replace(/\s+/g, " ").trim().slice(0, 125);
     if (/(?:password|api.?key|secret|token|credit.?card|bank account|medical|diagnosis|home address)/i.test(why)) return [];
-    const attempted = run.outcome.replace(/\\s+/g, " ").trim().slice(0, 95);
+    const attempted = run.outcome.replace(/\s+/g, " ").trim().slice(0, 95);
     return [{ at: objective.updatedAt, text: "- " + objective.updatedAt.slice(0, 10) +
       ": Unfinished attempt: " + attempted + ". Technical shortfall: " + why +
       " [objective:" + objective.id + ":run:" + run.key + "] (not a rejected creative direction)" }];
