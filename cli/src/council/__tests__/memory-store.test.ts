@@ -42,6 +42,20 @@ describe("tiered memory store", () => {
     expect(readFileSync(paths.archive, "utf8")).toContain("unconfirmed for 14+ days");
   });
 
+  it("preserves rare, enduring people and identity context without needing monthly repetition", () => {
+    applyMemoryOps([
+      { op: "add", section: "People", text: "Sam is an important person in George's life." },
+      { op: "add", section: "Who he is", text: "George values making art across disciplines." },
+      { op: "add", section: "Facts", text: "Temporary fact no longer re-confirmed." },
+    ], { now: day("2026-06-01"), paths });
+    const monthsLater = day("2026-10-01");
+    expect(staleEntries(readMemoryEntries(paths), monthsLater).map(entry => entry.section)).toEqual(["Facts"]);
+    applyMemoryOps([], { now: monthsLater, paths });
+    const surviving = readMemoryEntries(paths);
+    expect(surviving.map(entry => entry.section).sort()).toEqual(["People", "Who he is"]);
+    expect(memoryPromptText(paths, monthsLater)).toContain("Sam is an important person");
+  });
+
   it("keeps prompt provenance and searches daily notes on demand", () => {
     applyMemoryOps([
       { op: "add", section: "People", text: "Maya is George's partner" },
