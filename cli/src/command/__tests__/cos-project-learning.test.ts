@@ -19,6 +19,7 @@ function fixture() {
   const root = mkdtempSync(join(tmpdir(), "flyd-cos-learn-"));
   roots.push(root);
   vi.stubEnv("FLYD_DIR", root);
+  vi.stubEnv("FLYD_COMMAND_DIR", join(root, "command"));
   vi.stubEnv("FLYD_PROJECTS_PATH", join(root, "projects.json"));
   const codeRoot = join(root, "project-a");
   const otherRoot = join(root, "project-b");
