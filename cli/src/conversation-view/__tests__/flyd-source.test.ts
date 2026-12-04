@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -13,6 +13,19 @@ afterEach(() => {
 });
 
 describe("Flyd's standalone conversation source", () => {
+  it("offers the real skills and commands to the \"/\" menu, not an empty list", async () => {
+    dir = mkdtempSync(join(tmpdir(), "flyd-commands-"));
+    const claudeHome = join(dir, "claude");
+    mkdirSync(join(claudeHome, "skills", "design-review"), { recursive: true });
+    writeFileSync(join(claudeHome, "skills", "design-review", "SKILL.md"), "---\nname: design-review\ndescription: Designer QA\n---\n");
+    mkdirSync(join(claudeHome, "commands"), { recursive: true });
+    writeFileSync(join(claudeHome, "commands", "clean.md"), "---\ndescription: Tidy up\n---\n");
+    const source = new FlydConversationSource({ desk: new FlydDesk({ dir, answer: async () => "unused" }), commandRoots: { claudeHome } });
+    expect(await source.commands()).toEqual([
+      { name: "clean", description: "Tidy up" },
+      { name: "design-review", description: "Designer QA" },
+    ]);
+  });
   it("keeps the task identity on a comment about an artefact", async () => {
     dir = mkdtempSync(join(tmpdir(), "flyd-about-task-"));
     let received: { task?: string; comment?: true } | undefined;
