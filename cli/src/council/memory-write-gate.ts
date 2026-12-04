@@ -12,7 +12,7 @@ export interface CurationWriteDecision {
 
 const SAFE_SECTIONS = new Set(["Facts", "Decisions"]);
 const SENSITIVE = /\b(?:diagnos(?:is|ed)|medical|health|therapy|medication|prescription|password|credential|token|secret|bank|account number|income|salary|debt|card number|address|legal|lawsuit|immigration|citizenship|visa|pregnan|sex life|religion|politic|vot(?:e|ing)|wife|husband|partner|girlfriend|boyfriend|son|daughter|sister|brother|father|mother|relationship)\b/i;
-const EFFECTS = /\b(?:send(?:ing)?\s+(?:an?\s+)?(?:email|message)|paid|charged|transferred money|published|deleted|removed access|account closed|booked|signed|spent)\b/i;
+const EFFECTS = /\b(?:(?:send|sending|sent|emailed|messaged)\s+(?:an?\s+)?(?:email|message)?|paid|charged|transferred money|published|deleted|removed access|account closed|booked|signed|spent)\b/i;
 const PERSONAL_SUBJECT = /^(?:George\b|He\b|She\b|My\b|[A-Z][a-z]+\s+[A-Z][a-z]+\s+(?:is|has|works|lives|wants|likes|prefers)\b)/;
 const CHANGE = /\b(?:changed|changes|now|instead|previously|formerly|no longer|moved|switched|replaced|revised|updated|different|used to)\b/i;
 const MONEY = /(?:\$\s?\d|\b(?:USD|SGD|IDR|Rp|rupiah|dollars?)\s?\d)/i;
