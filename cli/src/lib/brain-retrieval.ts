@@ -1,4 +1,6 @@
 import { createHash } from "crypto";
+import { existsSync } from "node:fs";
+import { IntelligenceEventStore, defaultIntelligenceDbPath } from "../intelligence/event-store.js";
 import { join } from "path";
 import { RAW_DIR, WIKI_DIR } from "./config.js";
 import { getInterestKeywords } from "./interests.js";
@@ -134,6 +136,29 @@ const resilientLexicalDefaults: BrainRetrievalDependencies = {
  * The rest is the June 2026 wiki, frozen since; MEMORY.md and USER.md carry
  * what it knew, so a chat turn no longer walks and re-reads it.
  */
+/** Legacy terminal conversation copies have no per-turn consent lineage.
+ * Revoke them from QMD/lexical results when original chat was erased.
+ * Original active events remain available through canonical scoped FTS.
+ */
+export function legacyConversationEvidence(entry: Pick<BaseEntry, "path" | "metadata">): boolean {
+  const path = entry.path.replace(/^\/+/, "").toLowerCase();
+  const type = String(entry.metadata.type ?? "");
+  return type === "flyd-conversation-transcript" || type === "conversation-index"
+    || /^(?:raw\/)?conversation-[^/]+\.md$/i.test(path)
+    || /^(?:wiki\/)?conversations\/[^/]+\.md$/i.test(path);
+}
+
+function legacyChatTombstoned(): boolean {
+  const path = defaultIntelligenceDbPath();
+  if (!existsSync(path)) return false;
+  let store: IntelligenceEventStore | null = null;
+  try {
+    store = new IntelligenceEventStore({ path });
+    return store.latestTombstone("chat.cognition") !== null;
+  } catch { return true; }
+  finally { store?.close(); }
+}
+
 export const LIVE_WIKI_DIRS = ["corrections"] as const;
 
 export function searchLiveWiki(query: string, keywords: string[], wikiDir: string = WIKI_DIR): BaseEntry[] {
@@ -305,7 +330,11 @@ export async function retrieveRankedBrainEvidence(
   ]);
   // A note a newer one replaced is history: it answers only a question about the past.
   const cleanRaw = withoutReplaced(rawEntries.filter((entry) => !isPollutedCapture({ body: entry.body, metadata: entry.metadata })), query);
-  let entries = mergeEntries(cleanRaw, wikiEntries);
+  const sources = legacyChatTombstoned()
+    ? { raw: cleanRaw.filter(entry => !legacyConversationEvidence(entry)),
+        wiki: wikiEntries.filter(entry => !legacyConversationEvidence(entry)) }
+    : { raw: cleanRaw, wiki: wikiEntries };
+  let entries = mergeEntries(sources.raw, sources.wiki);
   const graphResults = dependencies.searchGraph(searchQuery);
   entries = augmentWithGraph(entries, graphResults);
 
