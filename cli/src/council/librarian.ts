@@ -344,6 +344,11 @@ export async function runLibrarian(deps: LibrarianDependencies): Promise<Librari
     purgeRevokedCuratedMemory(knowledgeStore, deps.memoryPaths ?? memoryPaths());
     purgeRevokedArchivedMemory(knowledgeStore, deps.memoryPaths ?? memoryPaths());
     prunePendingMemoryReviews(knowledgeStore, deps.memoryPaths ?? memoryPaths(), deps.rawDir ?? RAW_DIR);
+    // Source-erased generated skill lessons cannot remain indefinitely in
+    // local SKILL.md after they have been suppressed by the runtime reader.
+    // Skillify owns promotion; the Librarian only performs this source cleanup.
+    const { purgeRevokedSkillLessons } = await import("../runtime/skills.js");
+    purgeRevokedSkillLessons(undefined, knowledgeStore);
     const erasedChat = knowledgeStore.latestTombstone("chat.cognition");
     if (erasedChat) {
       purgeLegacyJournalBefore(erasedChat.erasedAt, deps.journalDir ?? journalDir());
