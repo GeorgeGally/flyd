@@ -25,7 +25,7 @@ export function profileSections(profile: string): Map<string, string[]> {
 
 export interface RoomSources {
   profile: string | null;
-  memory: Array<{ id: string; section: string; text: string; date?: string; tier?: "aging" | "perishable"; canonicalRef?: string }>;
+  memory: Array<{ id: string; section: string; text: string; date?: string; tier?: "aging" | "perishable" | "pinned"; canonicalRef?: string }>;
   retrieved: Array<{ excerpt: string; authority?: string; outcome?: string; path?: string; stale?: boolean; updatedAt?: string }>;
   now?: Date;
 }
