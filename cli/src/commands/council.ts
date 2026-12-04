@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { FLYD_DIR } from "../lib/config.js";
 import { collectNewCaptures, readLibrarianState, reprocessSources, type BackfillSource } from "../council/librarian.js";
 import { readJournalSince } from "../council/journal.js";
-import { memoryPaths, memoryWriteUsage, readMemoryEntries, staleEntries } from "../council/memory-store.js";
+import { memoryPaths, memoryWriteUsage, pendingMemoryReviews, readMemoryEntries, staleEntries } from "../council/memory-store.js";
 
 /** Old material about George, identity first, then conversation, then captures oldest-first so newer facts win. */
 export function historicalSources(stage: string, home = homedir()): BackfillSource[] {
@@ -41,7 +41,7 @@ export async function runCouncilCommand(action = "status", options: { all?: bool
       const sinceRollout = memoryWriteUsage();
       process.stdout.write(JSON.stringify({
         type: "local_memory_write_gate_audit",
-        historical, sinceRollout,
+        historical, sinceRollout, pendingEvidenceReviews: pendingMemoryReviews().length,
         note: "Local retrospective source coverage and intake gate only; not a blinded outcome evaluation or production experience signoff.",
       }, null, 2) + "\n");
       return;
@@ -72,6 +72,7 @@ export async function runCouncilCommand(action = "status", options: { all?: bool
         `  waiting: ${readJournalSince(state.journalCursor).length} journal turns, ${collectNewCaptures(state.captureCursorMs, undefined, 1000).length} captures`,
         `Memory: ${memory.length} entries (${staleEntries(memory, new Date()).length} stale) in ${memoryPaths().memory}`,
         `Reversible curation: ${usage.added} safe additions, ${usage.undos} undos, ${usage.passes} evaluated passes; holds ${Object.entries(usage.held).map(([reason, count]) => reason + "=" + count).join(", ") || "none"} (local aggregate only)`,
+        `  Held evidence-only reviews: ${pendingMemoryReviews().length} (no inferred personal statement stored)`,
         `Advisories: ${open.length} open (${open.filter((advisory) => advisory.advisor === "critic").length} critic, ${open.filter((advisory) => advisory.advisor === "strategist").length} strategist)`,
       ].join("\n") + "\n");
       return;
