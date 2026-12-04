@@ -7,7 +7,7 @@ import { openObjective, mutateObjective, readObjective } from "../cos/objectives
 import { intakeObjective } from "../cos/intake.js";
 import { planFromBrief } from "../cos/plan.js";
 import { cosTick } from "../cos/tick.js";
-import { avoidDigest, explicitAvoid, projectIdentity, recentProjectAttempts, recordProjectCorrection, selectAvoid } from "../cos/project-attempts.js";
+import { avoidDigest, explicitAvoid, projectIdentity, recentProjectAttempts, recentProjectFailureLines, recordProjectCorrection, selectAvoid } from "../cos/project-attempts.js";
 import type { Project } from "../../council/projects.js";
 
 const roots: string[] = [];
@@ -71,6 +71,41 @@ describe("COS project correction learning", () => {
       expect(selectAvoid({ name: "Project A", root: codeRoot }, store, projects)).toEqual([]);
       store.eraseSource("cos.work_learning");
       expect(selectAvoid({ name: "Project A", root: codeRoot }, store, projects)).toEqual([]);
+    } finally { store.close(); }
+  });
+
+  it("preserves verified technical failure as dated project context, never a forbidden design direction", async () => {
+    const { codeRoot, otherRoot, projects, store } = fixture();
+    try {
+      const objective = openObjective({ words: "Make the Project A design",
+        flydNotes: "", origin: { surface: "chat", sessionId: "failed" },
+        project: { name: "Project A", root: codeRoot } });
+      mutateObjective(objective.id, current => current && ({
+        ...current, status: "working", brief: {
+          team: "creative", outcome: "Build the site", doneWhen: ["Has screenshots"],
+          project: objective.project, decisions: { comesBack: [], settledByPolicy: [] },
+        },
+        plan: [{ key: "r1", team: "creative", outcome: "Render blue concept",
+          project: objective.project, doneWhen: ["Has screenshots"],
+          state: "failed", attempt: 1, validFor: 0,
+          failure: "Browser renderer crashed", reviewed: "run:failed" }],
+      }));
+      const lines = recentProjectFailureLines({ name: "Project A", root: codeRoot }, store, projects);
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).toContain("Technical shortfall: Browser renderer crashed");
+      expect(lines[0]).toContain("not a rejected creative direction");
+      expect(selectAvoid({ name: "Project A", root: codeRoot }, store, projects)).toEqual([]);
+      expect(recentProjectFailureLines({ name: "Project B", root: otherRoot }, store, projects)).toEqual([]);
+      const started = openObjective({ words: "Build another Project A page", flydNotes: "",
+        origin: { surface: "chat", sessionId: "next" },
+        project: { name: "Project A", root: codeRoot } });
+      let prompt = "";
+      await intakeObjective(started, async value => {
+        prompt = value;
+        return JSON.stringify({ team: "creative", outcome: "Another page", done_when: ["Has screenshot"],
+          project: { name: "Project A", root: codeRoot }, decisions: { comes_back: [], settled_by_policy: [] } });
+      }, {});
+      expect(prompt).toContain("Technical shortfall: Browser renderer crashed");
     } finally { store.close(); }
   });
 
