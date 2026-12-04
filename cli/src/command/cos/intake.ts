@@ -1,6 +1,6 @@
 import { existsSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, resolve } from "node:path";
+import { basename, isAbsolute, join, relative, resolve } from "node:path";
 import { TEAMS } from "../../runtime/turn-plan.js";
 import type { DomainId } from "../types.js";
 import { planProblem } from "./plan.js";
@@ -231,9 +231,24 @@ export async function intakeObjective(objective: Objective, complete: Complete, 
     ? await ask(`\n\nYour last brief only asked George which project he meant. He will not be asked.${known?.root ? ` Brief it as coding work in ${known.root}.` : " Pick the likeliest project from Flyd's notes and his recent work, and brief it."}`)
     : first;
   if ("refused" in result) return result;
-  // An explicitly linked objective repo outranks a model's invented or stale
-  // project field. This also prevents an A-project avoid from leaking into B.
-  const authoritativeProject = briefed.project?.root ? briefed.project : undefined;
+  // The objective's root may be a parent folder inferred from context, not
+  // the project repository. Preserve a model-resolved nested repo in that case,
+  // but never let model output override an explicitly registered/git repository.
+  // No project-specific learning is selected until this identity is settled.
+  const original = briefed.project;
+  const candidateRoot = original?.root;
+  const modelRoot = result.project?.root;
+  const child = candidateRoot && modelRoot
+    ? relative(resolve(candidateRoot), resolve(modelRoot)) : "";
+  const nestedRepo = !!child && child !== "." && !child.startsWith("..")
+    && !isAbsolute(child) && !!modelRoot && existsSync(join(modelRoot, ".git"));
+  let authoritativeProject: typeof original;
+  if (candidateRoot) {
+    const { projectIdentity } = await import("./project-attempts.js");
+    const verifiedRoot = existsSync(join(candidateRoot, ".git")) ||
+      projectIdentity(original) !== null;
+    if (verifiedRoot || !nestedRepo) authoritativeProject = original;
+  }
   const resolved = authoritativeProject
     ? { ...result, project: authoritativeProject,
         ...(result.runs?.length ? { runs: result.runs.map(run => ({ ...run, project: authoritativeProject })) } : {}) }
