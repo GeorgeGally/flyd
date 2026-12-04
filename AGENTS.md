@@ -30,6 +30,10 @@ The complete production implementation contract is [Flyd Memory 2.0](docs/plans/
 - Important held People/contradiction observations retain **source-only** review pointers (no speculative personal paragraph) for later controlled review. Do not silently promote them or interrupt the user for routine curation; obey source revocation and consent.
 - After every integration/pull run the focused memory and full Core test suites, then the read-only on-device `flyd council memory-audit`, and examine `flyd council status` for additions/holds/undo. Use `docs/audits/2026-12-04-memory-v2-reversibility-release-evidence.md` for the release acceptance ledger. **Do not unlock broader inferred personal-policy promotion from synthetic tests or count-only metrics.** Real consented usage, the preregistered blind behavioural comparison and macOS/live/mobile validation must pass first.
 
+### Operational learning from project failures — implementation plan
+
+Read [the committed operational learning implementation plan](docs/plans/2026-12-04-flyd-operational-learning-loop.md) before editing COS briefs, project attempt history, Skillify, skill optimization, Dream proposals or independent design review. **First deliver the paired milestone:** source-backed project "what we tried" plus typed avoid constraints present in the **first actual team dispatch**, not merely in COS storage. Then prove learning reaches the installed runtime SKILL.md through independently checked real-job evaluations. Preserve scope, consent, erasure and rollback; do not turn rejected TASTE.md characterizations into universal creative prohibitions. This paragraph links the plan; it does not claim any phase is implemented.
+
 ## Product architecture
 
 **Flyd has no primary interface. It has a primary presence.** Flyd = intelligence + harness + interface. Product authority: `docs/product/flyd-personal-intelligence-prd.md` (the only one; other PRDs are subordinate or superseded reference).
