@@ -128,9 +128,9 @@ export interface Objective {
   /** When anything last moved: a run sent or settled, his reply. */
   progressAt?: string;
   /** What the Chief of Staff chose each time it went quiet for a day, with why. */
-  triage?: Array<{ at: string; choice: "nudge" | "park" | "ongoing" | "asked"; reason: string }>;
-  /** Waiting on something outside Flyd's control: never chased. */
-  parked?: { at: string; reason: string };
+  triage?: Array<{ at: string; choice: "nudge" | "park" | "ongoing" | "asked" | "chase"; reason: string }>;
+  /** Set aside, or waiting on something outside Flyd's control: never chased, unless `failure` (the system parked it after a shortfall or exhausted recovery). */
+  parked?: { at: string; reason: string; failure?: true };
   /** Meant to run continuously: never treated as stuck. */
   ongoing?: boolean;
   /** He took a result that fell short as it is (its finals' reviewed keys): delivered without another check. */

@@ -1,3 +1,6 @@
+import { existsSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { refuseLeakedLaunch } from "./launch-guard.js";
 import type { AgentTool } from "../lib/llm.js";
 import type { ChatScope } from "./chat-scope.js";
@@ -220,6 +223,12 @@ export function handOffProject(context: Pick<AssistantToolContext, "situation" |
     : undefined;
 }
 
+/** Flyd's own repository, where a question about Flyd itself is investigated; undefined when this install has no checkout. */
+function flydRepository(): { name: string; root: string } | undefined {
+  const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
+  return existsSync(join(root, "AGENTS.md")) && existsSync(join(root, "cli")) ? { name: "flyd", root } : undefined;
+}
+
 export const ASSISTANT_TOOL_NAMES = new Set(assistantTools.map((tool) => tool.name));
 
 export interface AssistantToolContext {
@@ -403,13 +412,14 @@ export async function runAssistantTool(
         // His own message is the record of what he asked; the model's copy only stands in when there is none.
         const words = (context.userMessage ?? String(input.words ?? "")).trim();
         if (!words) return "Error: hand_off needs his words";
-        // A question or complaint about Flyd itself is his to hear answered here, never work for a team.
+        // A question or complaint about Flyd itself is investigated like any other: the Chief of Staff looks at Flyd's own repository and logs, and the answer comes back to this chat.
         const { askedAboutFlyd } = await import("../command/cos/intake.js");
-        if (askedAboutFlyd(words)) return "Error: that is George asking about you, not work to hand off. Answer it in this turn from what he said and what you can see; start nothing.";
+        const aboutFlyd = askedAboutFlyd(words);
         const urgency = ["now", "today", "whenever"].includes(String(input.urgency)) ? input.urgency as "now" | "today" | "whenever" : undefined;
-        const project = handOffProject(context);
+        const flyd = aboutFlyd ? flydRepository() : undefined;
+        const project = flyd ?? handOffProject(context);
         const objective = openObjective({
-          words, flydNotes: String(input.notes ?? "").trim(),
+          words, flydNotes: [aboutFlyd ? `George is asking about Flyd itself (its replies, cards or behaviour), not about a project of his. Investigate in Flyd's own repository${flyd ? ` (${flyd.root})` : ""} and its logs, and answer him plainly: what happened, why, and what is still open. Do not ask him anything.` : "", String(input.notes ?? "").trim()].filter(Boolean).join("\n"),
           ...(context.attachmentRefs?.length ? { contextRefs: context.attachmentRefs } : {}),
           origin: { surface: "chat", ...(context.sessionId ? { sessionId: context.sessionId } : {}), ...(context.turnId ? { turnId: context.turnId } : {}) },
           ...(context.answerTurn && context.turnId && context.sessionId ? { answerTurn: true } : {}),
@@ -418,7 +428,7 @@ export async function runAssistantTool(
         });
         // Intake starts now rather than on the next command tick (never from a test: intake asks a model).
         if (!process.env.VITEST) void import("../command/cos/tick.js").then(({ cosTick }) => cosTick()).catch(() => undefined);
-        return `Work recorded (${objective.id}). Take responsibility in a natural, short reply only if useful (for example, \"I'll fix it.\"). Do not narrate delegation or a future report; do not claim it is finished.`;
+        return `Work recorded (${objective.id}). Say in one plain sentence that you have asked for this and will report back here. Do not narrate delegation; do not claim it is finished or fixed.`;
       }
       case "tell_work": {
         const { cosEnabled } = await import("../command/cos/objectives.js");

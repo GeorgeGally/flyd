@@ -7,6 +7,7 @@ import type { ClaudeUsage } from "../lib/claude-spend.js";
 import { opencodeEndpoint, opencodeHeaders } from "../runtime/opencode-headers.js";
 import { namesBackstage } from "../runtime/honesty-check.js";
 import { plainSaid } from "../lib/backstage.js";
+import { clipAtThought } from "../lib/clip-text.js";
 
 // Plain-English summaries of the assistant's replies, so the captain can read
 // the outcome first and open the full reply only when he wants it.
@@ -80,7 +81,7 @@ export function firstSentence(text: string): string {
     .replace(/\s+/g, " ")
     .trim();
   const sentence = /^(.+?[.!?])(\s|$)/.exec(prose)?.[1] ?? prose;
-  return sentence.length > 220 ? `${sentence.slice(0, 217).trimEnd()}…` : sentence;
+  return clipAtThought(sentence, 220, 440);
 }
 
 export const SALUTATION = /^(?:captain|sir|george|boss)\s*[,!:—-]\s*/i;
@@ -107,10 +108,8 @@ export function sentences(prose: string): string[] {
   return prose.split(/(?<=[.!?]["”')\]]*)\s+(?=[A-Z0-9"“])/).map((part) => part.trim()).filter(Boolean);
 }
 
-export function clip(text: string, limit: number): string {
-  if (text.length <= limit) return text;
-  const cut = text.slice(0, limit);
-  return `${cut.slice(0, Math.max(cut.lastIndexOf(" "), limit - 20)).trimEnd()}…`;
+export function clip(text: string, limit: number, hardLimit?: number): string {
+  return clipAtThought(text, limit, hardLimit);
 }
 
 export function capitalise(text: string): string {
@@ -278,7 +277,7 @@ function pointsOf(body: string): ReplyPoint[] {
     }
     const first = sentences(inline(rest))[0] ?? "";
     if (!label && !first) continue;
-    points.push({ ...(label ? { label } : {}), text: clip(first, 140) });
+    points.push({ ...(label ? { label } : {}), text: clip(first, 140, 280) });
   }
   return points.length >= 2 ? points : [];
 }
@@ -287,7 +286,7 @@ function pointsOf(body: string): ReplyPoint[] {
 function paragraphPoints(paragraphs: string[]): ReplyPoint[] {
   return paragraphs.slice(1).flatMap((paragraph) => {
     const first = sentences(inline(paragraph))[0];
-    return first ? [{ text: clip(first, 140) }] : [];
+    return first ? [{ text: clip(first, 140, 280) }] : [];
   });
 }
 
@@ -304,13 +303,13 @@ export function digestReply(text: string, options: { relay?: boolean } = {}): Re
   const listed = pointsOf(body);
   const found = listed.length ? listed : paragraphPoints(paragraphs);
   const first = opening[0] ?? firstSentence(body);
-  if (!options.relay) return { routine: isRoutine(text), lead: capitalise(clip(first, 220)), points: found };
+  if (!options.relay) return { routine: isRoutine(text), lead: capitalise(clip(first, 220, 440)), points: found };
   // A relay is said without the machinery; what still names the staff or how the work runs is held back (the relay check).
   const points = found
     .map((point) => ({ ...point, text: plainSaid(point.text), ...(point.label ? { label: plainSaid(point.label) } : {}) }))
     .filter((point) => !namesBackstage(`${point.label ?? ""} ${point.text}`));
   const lead = (opening.length ? opening : [first]).map(plainSaid).find((sentence) => !namesBackstage(sentence)) ?? points[0]?.text ?? RELAY_LEAD;
-  return { routine: isRoutine(text), lead: capitalise(clip(lead, 220)), points };
+  return { routine: isRoutine(text), lead: capitalise(clip(lead, 220, 440)), points };
 }
 
 /** What leads a relay whose every line names the machinery: the original stays one tap away. */

@@ -106,6 +106,24 @@ describe("digestReply", () => {
   });
 });
 
+describe("a long reply is never shown cut off with an ellipsis", () => {
+  const LONG = "The reply stopped mid-quote because the old summary cut the first sentence at two hundred and seventeen characters and then added a dots character, so the captain read half a thought where the whole of it was one more clause away.";
+
+  it("keeps the whole first sentence as the lead, and as a point", () => {
+    const lead = digestReply(`${LONG} Then it did something else.`).lead;
+    expect(lead).toBe(LONG);
+    const points = digestReply(`Both are fixed.\n\n1. **Cut-off** ${LONG}\n2. **Routing** The follow-up now reaches the coding team.`).points;
+    expect(points[0]!.text).toBe(LONG);
+    expect(points.map((point) => point.text).join(" ")).not.toContain("…");
+  });
+
+  it("firstSentence ends a run-on on a full stop, not dots", () => {
+    const runOn = `${"it keeps going without ever stopping for breath, ".repeat(12)}and so on`;
+    expect(firstSentence(runOn)).not.toContain("…");
+    expect(firstSentence(runOn).endsWith(".")).toBe(true);
+  });
+});
+
 describe("isRoutineAnswer", () => {
   it("reads ROUTINE however the model dressed it, and nothing else", () => {
     for (const answer of ["ROUTINE", "ROUTINE.", "**Routine**", " routine\n"]) expect(isRoutineAnswer(answer)).toBe(true);

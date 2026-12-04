@@ -60,7 +60,8 @@ describe("conversation status for the island", () => {
     expect(headlineOf("Captain, agreed. Today Flyd's profile of you misses your design taste.")).toBe("Today Flyd's profile of you misses your design taste.");
     const long = headlineOf(`» ${"The deals page now loads the newest twelve deals first and pages the rest in ".repeat(2)}`);
     expect(long.length).toBeLessThanOrEqual(73);
-    expect(long.endsWith("…")).toBe(true);
+    expect(long).not.toContain("…");
+    expect(long.endsWith(".")).toBe(true);
   });
 
   it("names every part of a numbered report, not just its opening line", () => {

@@ -247,7 +247,7 @@ export function callHeadline(text: string | undefined, fallback?: string): strin
   const cut = line.slice(0, HEADLINE_MAX).replace(/\s+\S*$/, "");
   const clause = Math.max(cut.lastIndexOf(", "), cut.lastIndexOf("; "));
   const whole = clause > HEADLINE_MAX / 2 ? cut.slice(0, clause) : cut;
-  return `${withoutDanglingConnector(whole)}…`;
+  return `${withoutDanglingConnector(whole).replace(/[\s,;:.…]+$/, "")}.`;
 }
 
 /** A line with any word joining it to something cut off taken away: "…from the report, and" → "…from the report". Pure. */

@@ -12,6 +12,7 @@ import type { ConversationSnapshot } from "./types.js";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { homedir } from "node:os";
+import { clipAtThought } from "../lib/clip-text.js";
 
 // A glanceable status of the conversation for Flyd's notch island: is the
 // assistant working, what is it doing, and what did its newest reply say
@@ -89,9 +90,7 @@ function readingOf(text: string, handled?: (text: string) => boolean): { headlin
 
 function fit(text: string): string {
   const headline = text.replace(/\s+/g, " ").trim();
-  if (headline.length <= HEADLINE_CHARS) return headline;
-  const cut = headline.slice(0, HEADLINE_CHARS);
-  return `${cut.slice(0, Math.max(cut.lastIndexOf(" "), 40)).trimEnd()}…`;
+  return headline.length <= HEADLINE_CHARS ? headline : clipAtThought(headline, HEADLINE_CHARS - 1, HEADLINE_CHARS);
 }
 
 /** A relayed update's one line for him, or null when Flyd keeps it; a question Flyd answered for him (`handled`) is not his. */

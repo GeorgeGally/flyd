@@ -4,6 +4,7 @@ import { IntelligenceEventStore } from "../../intelligence/event-store.js";
 import type { ExecutiveDecisionRecord } from "../../intelligence/executive/decision-step.js";
 import { reportFromRun, unfitForHim } from "../../runtime/delivery.js";
 import { plainLine } from "../../lib/reaches-george.js";
+import { clipAtThought } from "../../lib/clip-text.js";
 import { TEAMS } from "../../runtime/turn-plan.js";
 import { sendRunMessage } from "../messages.js";
 import { readDomainRun } from "../store.js";
@@ -96,7 +97,7 @@ function plainReport(objective: Objective, kind: CosReportKind, outcome: string,
 
 function shortWords(words: string): string {
   const line = words.replace(/\s+/g, " ").trim();
-  return line.length > 60 ? `${line.slice(0, 59).replace(/\s+\S*$/, "")}…` : line;
+  return line.length > 60 ? clipAtThought(line, 60, 100).replace(/\.+$/, "") : line;
 }
 
 /** The objective's work in a few words, for a report's lead line. */
@@ -550,7 +551,7 @@ async function failed(objective: Objective, run: PlannedRun, key: string, why: s
   // prompt: the safe recovery budget is exhausted, not George's judgment.
   await report(objective, made, deps, store, async () => (deps.say ?? defaultSay)(made), "working");
   mutateObjective(objective.id, (current) => current && ({
-    ...current, parked: { at: new Date().toISOString(), reason: recovery.reason },
+    ...current, parked: { at: new Date().toISOString(), reason: recovery.reason, failure: true },
   }));
 }
 
@@ -856,7 +857,7 @@ async function finish(id: string, deps: CosTickDeps, store: IntelligenceEventSto
     // shortfall kept (`parked`) rather than left `working` for ever.
     await report(objective, made, deps, store, async () => (deps.say ?? defaultSay)(made), "done");
     mutateObjective(id, (current) => current && ({
-      ...current, parked: { at: new Date().toISOString(), reason: "Acceptance shortfall: " + missing },
+      ...current, parked: { at: new Date().toISOString(), reason: "Acceptance shortfall: " + missing, failure: true },
     }));
     return;
   }
@@ -923,6 +924,82 @@ async function advance(id: string, deps: CosTickDeps, store: IntelligenceEventSt
   await attend(id, deps, store, now);
 }
 
+/** How long parked work sits before Flyd's own tick chases it, and how many times it chases before it stops. */
+export const CHASE_MS = 30 * 60_000;
+const MAX_CHASES = 2;
+/** Work parked longer ago than this is history, not something to start chasing now. */
+const CHASE_WINDOW_MS = 72 * 60 * 60_000;
+
+/** Why work is parked, in a sentence he can read: never a status code, never cut off mid-thought. */
+function plainWhy(reason: string): string {
+  if (/recoveries exhausted|cannot be safely repeated/i.test(reason)) return "it hit a problem the team could not get past";
+  const said = plainLine(reason.replace(/^acceptance shortfall:\s*/i, "")).replace(/\s+/g, " ").trim();
+  return said && !unfitForHim(said).length ? clipAtThought(said, 200).replace(/[.!?]+$/, "") : "it stopped without a result";
+}
+
+/**
+ * Parked work that has sat quiet is chased by Flyd's own tick, not left for George to notice: a result the check held
+ * back is handed to him as it stands; work whose team failed internally is briefed again once; anything else is asked
+ * about again. He is told plainly what is stuck and what is being done (a status line, never a question). True when
+ * this pass chased it.
+ */
+async function chase(objective: Objective, deps: CosTickDeps, store: IntelligenceEventStore, now: Date): Promise<boolean> {
+  const parked = objective.parked;
+  if (!parked?.failure || objective.ongoing || objective.snooze) return false;
+  const chases = (objective.triage ?? []).filter((entry) => entry.choice === "chase");
+  if (chases.length >= MAX_CHASES) return false;
+  const since = Math.max(Date.parse(parked.at) || 0, Date.parse(chases.at(-1)?.at ?? "") || 0);
+  if (now.getTime() - since < CHASE_MS || now.getTime() - (Date.parse(parked.at) || 0) > CHASE_WINDOW_MS) return false;
+  const work = workOf(objective);
+  const why = plainWhy(parked.reason);
+  const at = now.toISOString();
+  const plan = planOf(objective);
+  const finals = sinks(objective);
+  const key = `chase:${chases.length + 1}`;
+  const say = (outcome: string, detail = ""): CosReport => ({ ...plainReport(objective, "blocked", outcome, key), detail });
+  const note = (action: string, settled = false) => mutateObjective(objective.id, (current) => current && ({
+    ...current, ...(settled ? { parked: undefined } : {}), progressAt: at, triage: [...(current.triage ?? []), { at, choice: "chase" as const, reason: action }],
+  }));
+
+  // The result is in and only the check held it back: it is his, as it stands.
+  if (finals.length && finals.every((run) => run.state === "completed")) {
+    if (objective.reportIds.some((id) => id.startsWith(`${objective.id}:short:`))) return false;
+    const said = await heldResult(finals);
+    const made = say(said ? `${said}\n\nI held this back because ${why}; it is the result as it stands.` : `${work} finished, but I held it back because ${why}. It is in Jobs as it stands.`, said);
+    await report(objective, made, deps, store, async () => (deps.say ?? defaultSay)(made), "done");
+    note("told the held result", true);
+    return true;
+  }
+  // A team failed on its own and nothing it did reached outside: briefed again, once, from what Flyd already knew.
+  const failedRuns = plan.filter((run) => run.state === "failed");
+  if (!chases.length && failedRuns.length && plan.every((run) => ["failed", "completed", "dropped", "cancelled"].includes(run.state)) && failedRuns.every((run) => !run.ref || run.ref.startsWith("job:"))) {
+    const made = say(`${work} stalled: ${why}. I've sent it back to be set up again and will tell you when it moves.`);
+    await report(objective, made, deps, store, async () => (deps.say ?? defaultSay)(made), "working");
+    mutateObjective(objective.id, (current) => {
+      if (!current || current.status !== "working" || !current.parked) return null;
+      const { parked: _parked, brief: _brief, plan: _plan, after: _after, claim: _claim, ...rest } = current;
+      return {
+        ...rest, status: "intake", runs: [], after: {}, intakeAttempts: 0, progressAt: at,
+        flydNotes: `${current.flydNotes}\nAn earlier try stalled (${why}). Brief it properly this time from the project Flyd names above; do not ask George what he means.`.trim(),
+        triage: [...(current.triage ?? []), { at, choice: "chase" as const, reason: "briefed again" }],
+      };
+    });
+    return true;
+  }
+  // Otherwise the teams still holding it are asked where it stands.
+  let asked = "";
+  for (const run of plan.filter((entry) => entry.state === "dispatched" && entry.ref && !entry.ref.includes(":"))) {
+    const domain = readDomainRun(run.ref!);
+    if (!domain || domain.status === "needs_decision" || domain.transport.kind === "firstmate") continue;
+    const sent = await (deps.send ?? sendRunMessage)({ run: domain, kind: "question", from: "flyd", body: "Where does this stand? It has been stuck." }).catch(() => ({ delivered: false }));
+    if (sent.delivered) asked = domain.owner;
+  }
+  const made = say(`${work} is still stuck: ${why}. ${asked ? `I've asked ${asked} where it stands.` : `I'm keeping an eye on it${chases.length + 1 < MAX_CHASES ? " and will chase it again" : ""}.`}`);
+  await report(objective, made, deps, store, async () => (deps.say ?? defaultSay)(made), "working");
+  note(asked ? `asked ${asked}` : "kept watch");
+  return true;
+}
+
 /** Work with no progress this long is settled by the Chief of Staff: chased, parked, or put to George when it can't tell. */
 export const STUCK_MS = 24 * 60 * 60_000;
 
@@ -974,6 +1051,7 @@ async function attend(id: string, deps: CosTickDeps, store: IntelligenceEventSto
     const made = plainReport(objective, "decision", `“${work}” is waiting on you for ${question && !unfitForHim(question).length ? question.replace(/[.?!]+$/, "") : "a decision"}.`, `waiting:${objective.progressAt ?? objective.updatedAt}`);
     return report(objective, made, deps, store, async () => (deps.say ?? defaultSay)(made), "needs_george", { kind: asked ? "run" : "question", runId: asked?.id, sourceVersion: asked ? decisionSourceVersion(asked) : undefined });
   }
+  if (await chase(objective, deps, store, now)) return;
   if (objective.parked || objective.ongoing || now.getTime() - lastProgress(objective) < STUCK_MS) return;
   // An unconfirmed run has its own bound (`confirm`), so it is never chased here.
   const out = planOf(objective).filter((run) => ["dispatching", "dispatched"].includes(run.state));
