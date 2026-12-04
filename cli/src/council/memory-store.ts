@@ -277,9 +277,14 @@ export function undoCuratedAddition(token: string | "latest" = "latest", paths =
   if (!selected) return { status: "not_found" };
   const entries = readMemoryEntries(paths, false);
   const entry = entries.find(item => item.id === selected.entryId);
-  if (!entry || memoryVetoHash(entry.text) !== selected.textDigest) return { status: "modified" };
-  const remaining = entries.filter(item => item.id !== selected.entryId);
   const sources = readSources(paths);
+  const currentRefs = sources[selected.entryId] ?? [];
+  // The user may have independently confirmed the same text after the
+  // machine added it. That changes ownership even if the digest did not.
+  if (!entry || memoryVetoHash(entry.text) !== selected.textDigest
+    || entry.tier === "pinned"
+    || currentRefs.some(ref => ref.startsWith("user:explicit-"))) return { status: "modified" };
+  const remaining = entries.filter(item => item.id !== selected.entryId);
   delete sources[selected.entryId];
   const vetoes = readMemoryVetoes(paths);
   vetoes.add(selected.textDigest);
