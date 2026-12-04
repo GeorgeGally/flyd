@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -171,7 +171,25 @@ export function purgeRevokedSkillLessons(
         // The promoter owns this skill until its two-file transaction ends.
         // A crash leaves the lock for explicit recovery, not a competing
         // sweep that can restore a revoked lesson from an older backup.
-        if (existsSync(path + ".flyd-promoting.lock")) continue;
+        const promotionLock = path + ".flyd-promoting.lock";
+        if (existsSync(promotionLock)) {
+          let liveOwner = true;
+          try {
+            const owner = JSON.parse(readFileSync(join(promotionLock, "owner.json"), "utf8")) as { pid?: unknown };
+            if (typeof owner.pid !== "number" || !Number.isSafeInteger(owner.pid) || owner.pid <= 0) {
+              liveOwner = Date.now() - statSync(promotionLock).mtimeMs < 15 * 60_000;
+            } else {
+              try { process.kill(owner.pid, 0); }
+              catch (error) { liveOwner = (error as NodeJS.ErrnoException).code !== "ESRCH"; }
+            }
+          } catch {
+            // The process may have died between mkdir and writing its owner.
+            // Never delete a just-created lock; old ownerless locks are stale.
+            liveOwner = Date.now() - statSync(promotionLock).mtimeMs < 15 * 60_000;
+          }
+          if (liveOwner) continue;
+          rmSync(promotionLock, { recursive: true, force: true });
+        }
         // Orphaned backups and candidate files contain generated private
         // instructions. They are never needed once no promotion owns a lock.
         for (const name of readdirSync(folder)) {
