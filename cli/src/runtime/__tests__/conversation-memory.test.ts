@@ -7,6 +7,7 @@ import { IntelligenceEventStore } from "../../intelligence/event-store.js";
 import {
   createConversationMemorySession,
   mergeAgentMemoryEvidence,
+  purgeLegacyTerminalConversationCopies,
   retrieveRecentActionableOutcome,
   retrieveRecentConversationEvidence,
 } from "../conversation-memory.js";
@@ -97,6 +98,27 @@ describe("conversation memory", () => {
       stale: false,
     });
     expect(evidence.matches[0].excerpt).toContain("release my artwork");
+  });
+
+  it("physically purges only generated pre-erasure terminal chat copies and preserves later sessions", async () => {
+    const dir = await temporaryFlydDirectory();
+    const oldSession = createConversationMemorySession({
+      flydDir: dir, id: "sourced-old",
+      now: () => new Date("2026-07-20T04:00:00.000Z"),
+    });
+    await oldSession.recordTurn({ user: "A private old conversation.", assistant: "Old reply." });
+    const freshSession = createConversationMemorySession({
+      flydDir: dir, id: "sourced-new",
+      now: () => new Date("2026-12-05T04:00:00.000Z"),
+    });
+    await freshSession.recordTurn({ user: "A new retained conversation.", assistant: "New reply." });
+    const result = await purgeLegacyTerminalConversationCopies("2026-12-04T04:00:00.000Z", dir);
+    expect(result).toMatchObject({ sessions: 1, files: 3 });
+    await expect(readFile(join(dir, "conversations", "sourced-old.json"), "utf8")).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(readFile(join(dir, "raw", "conversation-sourced-old.md"), "utf8")).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(readFile(join(dir, "wiki", "conversations", "sourced-old.md"), "utf8")).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(readFile(join(dir, "conversations", "sourced-new.json"), "utf8")).resolves.toContain("A new retained conversation");
+    expect((await purgeLegacyTerminalConversationCopies("2026-12-04T04:00:00.000Z", dir)).sessions).toBe(0);
   });
 
   it("carries the newest chat-window thread into a fresh session, not the last terminal chat", async () => {
