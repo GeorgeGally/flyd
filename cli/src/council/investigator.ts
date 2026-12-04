@@ -190,7 +190,7 @@ export async function investigate(deps: InvestigatorDependencies): Promise<Inves
   ].slice(0, 120).map((line) => `- ${line}`).join("\n");
   const window = useful.slice(0, 80);
   const ops = parseFindings(await deps.complete(investigatorPrompt(area.area, known, window.map(item => item.text), localDay(now))), window);
-  const receipt = ops.length ? applyMemoryOps(ops, { now }) : null;
+  const receipt = ops.length ? applyMemoryOps(ops, { now, auto: true }) : null;
   writeState({ lastRunAt: now.toISOString(), lastArea: index }, dir);
   return { status: "done", area: area.area, added: receipt ? receipt.added : 0 };
 }
