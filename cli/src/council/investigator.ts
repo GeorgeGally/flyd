@@ -264,7 +264,7 @@ export async function backfillArchive(deps: Pick<InvestigatorDependencies, "comp
       "anything these notes reveal about who George is, the people in his life, what he loves, how his mind works, and how he likes to be spoken to and helped",
       known, evidence.map(item => item.text), localDay(now),
     )), evidence);
-    if (ops.length) added = applyMemoryOps(ops, { now }).added;
+    if (ops.length) added = applyMemoryOps(ops, { now, auto: true }).added;
   }
   save({ done: [...state.done, ...batch.map((item) => item.id)] });
   return { status: "done", read: batch.length, added };
