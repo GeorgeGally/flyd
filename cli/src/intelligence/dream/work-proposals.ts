@@ -96,7 +96,7 @@ export function pendingDreamWorkProposals(store: IntelligenceEventStore): DreamW
             if (!evidence?.payload || evidence.erased || evidence.redacted ||
                 evidence.sourceId !== "cos.work_learning" || store.isRevoked(evidence.sourceId)) return false;
             const current = liveOriginal(evidence, erasedBefore);
-            return current?.signature === p.signature && current.projectId === p.projectId;
+            return !!current && current.signature === p.signature && current.projectId === p.projectId;
           })) return [];
       return [{ kind: "repeated_project_rejection" as const, projectId: p.projectId!,
         signature: p.signature!, supportCount: p.supportCount!,
