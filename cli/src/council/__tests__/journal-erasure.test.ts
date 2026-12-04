@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { IntelligenceEventStore } from "../../intelligence/event-store.js";
-import { appendJournalTurn, readJournalSince, recentJournal } from "../journal.js";
+import { appendJournalTurn, purgeLegacyJournalBefore, readJournalSince, recentJournal } from "../journal.js";
 
 const roots: string[] = [];
 afterEach(() => {
@@ -27,5 +27,8 @@ it("does not replay old unscoped JSONL chat after canonical source erasure, even
     expect(readJournalSince(null)).toEqual([]);
     // Only explicitly supplied fixture directories bypass this runtime guard.
     expect(readJournalSince(null, join(root, "journal")).length).toBe(1);
+    expect(purgeLegacyJournalBefore(store.latestTombstone("chat.cognition")!.erasedAt, join(root, "journal"))).toBe(1);
+    expect(purgeLegacyJournalBefore(store.latestTombstone("chat.cognition")!.erasedAt, join(root, "journal"))).toBe(0);
+    expect(readJournalSince(null, join(root, "journal"))).toEqual([]);
   } finally { store.close(); }
 });
