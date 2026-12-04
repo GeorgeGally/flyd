@@ -3,7 +3,8 @@ import { mkdirSync, rmSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { randomUUID } from 'node:crypto';
-import { configureSkillifyProposalDirectory, createProposal } from '../proposal-store.js';
+import { configureSkillifyProposalDirectory, createProposal, getProposal } from '../proposal-store.js';
+import { IntelligenceEventStore } from '../../../intelligence/event-store.js';
 import { configureOutcomeJournalDirectory } from '../../outcome-journal.js';
 import { proposeFromOutcome, proposeFromNaturalLanguage } from '../propose.js';
 import { confirmProposal, declineProposal } from '../confirm.js';
@@ -30,6 +31,31 @@ describe('skillify propose + confirm', () => {
     if (previousFlydDir === undefined) delete process.env.FLYD_DIR;
     else process.env.FLYD_DIR = previousFlydDir;
     if (existsSync(testRoot)) rmSync(testRoot, { recursive: true, force: true });
+  });
+
+  it('requires an original event and matched skill, and blocks ordinary acceptance of an untested lesson', () => {
+    const store = new IntelligenceEventStore();
+    const original = store.append({
+      pathKind: 'interface', kind: 'user_confirmed_intention', sourceId: 'chat.cognition',
+      consent: { grantedAt: new Date().toISOString(), scopes: ['user.work_corrections'] },
+      retentionClass: 'local_default', payloadClassification: 'operational',
+      provenance: 'test:source', idempotencyKey: 'real-correction',
+      payload: { conversation: { user: 'Please never use an outdated source.', assistant: '' } },
+    })!;
+    const source = 'event:' + original.sequence;
+    const proposed = proposeFromOutcome({
+      workSessionId: 'skill-ws', interactionId: 'skill-int', outcomeStatus: 'rejected',
+      correction: 'Check publication dates before relying on a source.',
+      matchedSkillName: 'research-brief', sourceRefs: [source], domain: 'research',
+    });
+    expect(proposed.some(p => p.kind === 'skill_lesson')).toBe(true);
+    const lesson = proposed.find(p => p.kind === 'skill_lesson')!;
+    expect(lesson.targetPath).toBe('skills/research-brief/SKILL.md');
+    expect(confirmProposal(lesson.id, lesson.revision).ok).toBe(false);
+    expect(existsSync(join(testRoot, 'skills', 'research-brief', 'SKILL.md'))).toBe(false);
+    store.eraseSource('chat.cognition');
+    expect(getProposal(lesson.id)).toBeNull();
+    store.close();
   });
 
   it('reject alone creates no proposal', () => {
