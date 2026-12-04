@@ -45,7 +45,8 @@ describe("held memories are checked in conversation, not queued", () => {
       expect(brief).toContain("Never state it as a fact");
       expect(brief).not.toContain("back to the market layout");
 
-      const reply = await runPersonalTool("remember", { action: "confirm", match: held.id, text: "Sam moves to Ubud in January." });
+      markReviewAsked(held.id);
+      const reply = await runPersonalTool("remember", { action: "confirm", match: held.id, text: "Sam moves to Ubud in January." }, { userMessage: "Yes, Sam moves to Ubud in January." });
       expect(reply).toContain("Saved as confirmed");
       expect(readMemoryEntries(paths, false)).toContainEqual(expect.objectContaining({ section: "People", text: "Sam moves to Ubud in January." }));
       expect(pendingMemoryReviews(paths)).toEqual([]);
@@ -76,12 +77,14 @@ describe("held memories are checked in conversation, not queued", () => {
       applyMemoryOps([{ op: "add", section: "Facts", text: "Launch date is now January 9.", sources: [source("Launch date is now January 9.")] }], { paths, auto: true });
       const [conflict] = pendingMemoryReviews(paths);
       expect(conflict.reason).toBe("possible_conflict");
-      await runPersonalTool("remember", { action: "confirm", match: conflict.id, text: "Launch date is January 9." });
+      markReviewAsked(conflict.id);
+      await runPersonalTool("remember", { action: "confirm", match: conflict.id, text: "Launch date is January 9." }, { userMessage: "Yes, January 9 is correct." });
       expect(readMemoryEntries(paths, false).map(entry => entry.text)).toEqual(["Launch date is January 9."]);
 
       applyMemoryOps([{ op: "add", section: "Facts", text: "Launch date is now February 2.", sources: [source("Launch date is now February 2?")] }], { paths, auto: true });
       const [second] = pendingMemoryReviews(paths);
-      expect(await runPersonalTool("remember", { action: "dismiss", match: second.id })).toContain("Dropped");
+      markReviewAsked(second.id);
+      expect(await runPersonalTool("remember", { action: "dismiss", match: second.id }, { userMessage: "No, that's wrong." })).toContain("Dropped");
       expect(pendingMemoryReviews(paths)).toEqual([]);
       expect(readMemoryEntries(paths, false).map(entry => entry.text)).toEqual(["Launch date is January 9."]);
     } finally { store.close(); }
@@ -130,9 +133,27 @@ describe("held memories are checked in conversation, not queued", () => {
       applyMemoryOps([{ op: "add", section: "Facts", text: "Launch date is December 12." }], { paths });
       applyMemoryOps([{ op: "add", section: "Facts", text: "Launch date is now January 9.", sources: [source("Launch date is now January 9.")] }], { paths, auto: true });
       const [held] = pendingMemoryReviews(paths);
-      expect(confirmReview(held.id, "Launch date is January 9.", paths).status).toBe("saved");
+      markReviewAsked(held.id, new Date(), paths);
+      expect(confirmReview(held.id, "Launch date is January 9.", paths, new Date(), "Yes, January 9 is correct.").status).toBe("saved");
       expect(readMemoryEntries(paths, false).map(entry => entry.text)).toEqual(["Launch date is January 9."]);
       expect(pendingMemoryReviews(paths)).toEqual([]);
+    } finally { store.close(); }
+  });
+
+  it("does not let a model confirm or dismiss a held fact without a recent user reply", async () => {
+    const { store, source, paths } = fixture();
+    try {
+      const ref = source("Sam is moving to Ubud next month.");
+      applyMemoryOps([{ op: "add", section: "People", text: "Sam is moving to Ubud next month.", sources: [ref] }], { paths, auto: true });
+      const held = pendingMemoryReviews(paths)[0]!;
+      const bogus = await runPersonalTool("remember", { action: "confirm", match: held.id, text: "Sam moves to Singapore tomorrow." });
+      expect(bogus).toContain("Not saved");
+      expect(await runPersonalTool("remember", { action: "dismiss", match: held.id })).toContain("Not dismissed");
+      markReviewAsked(held.id, new Date(), paths);
+      const invented = await runPersonalTool("remember", { action: "confirm", match: held.id, text: "Sam moves to Singapore tomorrow." }, { userMessage: "Yes, that's true." });
+      expect(invented).toContain("Not saved");
+      expect(pendingMemoryReviews(paths)).toHaveLength(1);
+      expect(readMemoryEntries(paths, false)).toEqual([]);
     } finally { store.close(); }
   });
 
