@@ -14,6 +14,11 @@
 - If test execution is unavailable (missing dependencies, Node incompatibility, unavailable machine/runner), record the exact commands not run and the reason. State **merged/pulled but unverified**, not complete or tested. A pull alone does not rebuild/restart the running Core; validate the installed process separately before claiming deployment.
 - Report a concise verification receipt: integrated commit SHA, commands executed, pass/fail results, outstanding failures, and whether the installed Core was actually rebuilt/restarted and checked. Keep routine green output backstage; escalate only genuine blockers.
 
+
+### Memory 2.0 delivery mandate
+
+The complete production implementation contract is [Flyd Memory 2.0](docs/plans/2026-12-04-flyd-memory-v2-full-implementation.md). Treat it as an end-to-end delivery obligation within the existing personal-intelligence PRD and living-intelligence roadmap: original-evidence retrieval, personal/relational/autobiographical learning, real behavioural transfer to Flyd and CoS, all-surface cutover, source-scoped privacy/erasure, legacy authority convergence, deployed runtime verification. Tests and shadow code are necessary development evidence, **never** the final deliverable. Do not report the feature as done until its final definition of done is met; do not add a second memory runtime or bypass authored USER/TASTE instructions.
+
 ## Product architecture
 
 **Flyd has no primary interface. It has a primary presence.** Flyd = intelligence + harness + interface. Product authority: `docs/product/flyd-personal-intelligence-prd.md` (the only one; other PRDs are subordinate or superseded reference).
