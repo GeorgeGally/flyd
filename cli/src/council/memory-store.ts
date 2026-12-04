@@ -213,6 +213,39 @@ export function purgeRevokedCuratedMemory(
   return remove.size;
 }
 
+/**
+ * Scrub identifiable, provenance-linked retired memory lines after original
+ * source revocation. Old archives without resolvable provenance remain
+ * quarantined/legacy — never guess that a user-authored line can be deleted.
+ */
+export function purgeRevokedArchivedMemory(
+  store: IntelligenceEventStore, paths = memoryPaths(),
+): number {
+  if (!existsSync(paths.archive) || !existsSync(paths.sources)) return 0;
+  const sources = readSources(paths);
+  const revokedChat = store.latestTombstone("chat.cognition") !== null;
+  const lines = readFileSync(paths.archive, "utf8").split("\n");
+  let removed = 0;
+  const surviving = lines.filter(line => {
+    const match = line.match(/^- (.+?) — [^,\n]+, (?:aging|perishable|pinned), last confirmed /);
+    if (!match) return true;
+    const refs = sources[entryId(match[1]!)] ?? [];
+    if (!refs.length || !refs.every(ref => canonicalOriginalReference(ref) ||
+      (legacyJournalSource(ref) && revokedChat))) return true;
+    const originalSurvives = refs.some(ref => {
+      const id = canonicalOriginalReference(ref);
+      if (!id) return false;
+      const evidence = store.getByEventReference(id);
+      return !!evidence && !evidence.erased && !evidence.redacted && !!evidence.payload;
+    });
+    if (originalSurvives) return true;
+    removed++;
+    return false;
+  });
+  if (removed) atomicWrite(paths.archive, surviving.join("\n"));
+  return removed;
+}
+
 function atomicWrite(path: string, content: string): void {
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
   const temporary = `${path}.${process.pid}.tmp`;
