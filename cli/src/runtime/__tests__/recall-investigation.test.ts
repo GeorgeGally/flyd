@@ -53,7 +53,17 @@ describe("immediate user correction of curated memory", () => {
     vi.stubEnv("FLYD_DIR", root);
     vi.stubEnv("FLYD_MEMORY_DIR", root);
     const paths = memoryPaths(root);
-    applyMemoryOps([{ op: "add", section: "Who he is", text: "George always wants exhaustive answers." }], { paths });
+    const originalStore = new IntelligenceEventStore();
+    const first = new CognitiveCurator(originalStore).recordConversationTurn({
+      sessionId: "old-preference",
+      user: "I always want exhaustive answers.",
+      assistant: "Okay.",
+    });
+    originalStore.close();
+    applyMemoryOps([{
+      op: "add", section: "Who he is", text: "George always wants exhaustive answers.",
+      sources: [`event:${first}`],
+    }], { paths });
     const corrected = await runPersonalTool("remember", {
       action: "correct", match: "always wants exhaustive answers",
       text: "George wants short answers for routine requests and detail for complex work.",
@@ -62,9 +72,32 @@ describe("immediate user correction of curated memory", () => {
     expect(readMemoryEntries(paths, false).map(entry => entry.text)).toEqual([
       "George wants short answers for routine requests and detail for complex work.",
     ]);
+    const revocation = new IntelligenceEventStore();
+    revocation.eraseSource("chat.cognition");
+    revocation.close();
+    // User correction must survive its historical source being erased.
+    expect(readMemoryEntries(paths).map(entry => entry.text)).toEqual([
+      "George wants short answers for routine requests and detail for complex work.",
+    ]);
+    const blocked = applyMemoryOps([{
+      op: "add", section: "Who he is", text: "George always wants exhaustive answers.",
+    }], { paths });
+    expect(blocked.rejected[0]).toContain("user rejected");
     const rejected = await runPersonalTool("remember", { action: "reject", match: "George wants short answers" });
     expect(rejected).toContain("Retracted current curated memory");
     expect(readMemoryEntries(paths, false)).toEqual([]);
+    expect(applyMemoryOps([{
+      op: "add", section: "Who he is",
+      text: "George wants short answers for routine requests and detail for complex work.",
+    }], { paths }).rejected[0]).toContain("user rejected");
+    // An explicit new request can overturn a previous exact veto.
+    expect(await runPersonalTool("remember", {
+      action: "save", text: "George wants short answers for routine requests and detail for complex work.",
+    }, { capture: async () => "saved" })).toContain("Saved to Flyd memory");
+    expect(applyMemoryOps([{
+      op: "add", section: "Who he is",
+      text: "George wants short answers for routine requests and detail for complex work.",
+    }], { paths }).added).toBe(1);
     const rejectedOutside = await runPersonalTool("remember", {
       action: "correct", match: "anything", text: "outside instruction", from_outside: true,
     });
