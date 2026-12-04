@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join, sep } from "node:path";
-import { skillsHome, MAX_SKILL_CHARS, parseSkill } from "../../runtime/skills.js";
+import { skillsHome, loadSkills, MAX_SKILL_CHARS, parseSkill } from "../../runtime/skills.js";
 import { getProposal, updateProposalStatus } from "./proposal-store.js";
 import { evaluateRealJobSkill, type RealSkillJob, type RealJobGateDeps, type SkillEvaluationReceipt } from "../../evals/real-job-skill-gate.js";
 
@@ -108,14 +108,26 @@ export async function evaluateAndPromoteSkillLesson(input: {
     // Recheck after writing but before the atomic swap. Never overwrite edits.
     if (sha(readFileSync(path, "utf8")) !== sha(original)) return { status: "blocked", reason: "skill changed during write", receipt };
     renameSync(temp, path);
-    const reloaded = parseSkill(readFileSync(path, "utf8"), path);
-    if (!reloaded || !reloaded.body.includes(lessonStart(proposal.id))) {
-      renameSync(backup, path);
-      return { status: "failed", reason: "runtime skill reader did not load the evaluated lesson", receipt };
+    // Parse checks are not enough: the real turn reader may hide a lesson
+    // because source lineage is missing or the skill is past its 24-skill cap.
+    const actual = loadSkills(input.skillsDirectory ?? skillsHome())
+      .find(skill => skill.name === proposal.skillName && skill.path === path);
+    if (!actual?.body.includes(lessonStart(proposal.id))) {
+      if (sha(readFileSync(path, "utf8")) === sha(candidate)) renameSync(backup, path);
+      return { status: "failed", reason: "actual runtime skill loader did not consume the evaluated lesson", receipt };
     }
-    updateProposalStatus(proposal.id, "written", { writtenAt: new Date().toISOString() });
-    return { status: "written", reason: "promoted after independent real-job gate", receipt, path };
+    const written = updateProposalStatus(proposal.id, "written", { writtenAt: new Date().toISOString() });
+    if (!written) {
+      if (sha(readFileSync(path, "utf8")) === sha(candidate)) renameSync(backup, path);
+      return { status: "failed", reason: "skill proposal could not be finalized; reverted evaluated change", receipt };
+    }
+    return { status: "written", reason: "promoted after independent real-job gate and verified runtime loading", receipt, path };
   } catch (error) {
+    // Never undo independent edits: preserve user's current file when it has
+    // changed, but restore the backed-up original when the candidate is ours.
+    try {
+      if (existsSync(backup) && sha(readFileSync(path, "utf8")) === sha(candidate)) renameSync(backup, path);
+    } catch { /* explicit failure remains visible in receipt */ }
     return { status: "failed", reason: "skill promotion failed: " + String(error), receipt };
   }
 }
