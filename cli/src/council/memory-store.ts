@@ -288,7 +288,44 @@ export function undoCuratedAddition(token: string | "latest" = "latest", paths =
   atomicWrite(paths.memory, renderMemory(remaining));
   atomicWrite(paths.sources, JSON.stringify(sources, null, 2) + "\n");
   atomicWrite(memoryUndoPath(paths), JSON.stringify(history.filter(item => item.token !== selected.token), null, 2) + "\n");
+  logMemoryUsage(paths, { action: "undo", at: new Date().toISOString() });
   return { status: "undone", entryId: selected.entryId };
+}
+
+type MemoryUsageRecord =
+  | { action: "curation"; at: string; added: number; held: Record<string, number> }
+  | { action: "undo"; at: string };
+
+function usagePath(paths: MemoryPaths): string {
+  return join(dirname(paths.sources), "memory-write-usage.jsonl");
+}
+
+function logMemoryUsage(paths: MemoryPaths, record: MemoryUsageRecord): void {
+  mkdirSync(dirname(usagePath(paths)), { recursive: true, mode: 0o700 });
+  appendFileSync(usagePath(paths), JSON.stringify(record) + "\n", { encoding: "utf8", mode: 0o600 });
+}
+
+/** Aggregate LOCAL usage only: no original content, names, queries or evidence refs. */
+export function memoryWriteUsage(paths = memoryPaths()): {
+  passes: number; added: number; undos: number; held: Record<string, number>;
+} {
+  const summary = { passes: 0, added: 0, undos: 0, held: {} as Record<string, number> };
+  let raw = "";
+  try { raw = readFileSync(usagePath(paths), "utf8"); } catch { return summary; }
+  for (const line of raw.trim().split("\n").slice(-10_000)) {
+    try {
+      const record = JSON.parse(line) as Partial<MemoryUsageRecord> & { held?: Record<string, unknown>; added?: number };
+      if (record.action === "undo") { summary.undos++; continue; }
+      if (record.action !== "curation") continue;
+      summary.passes++;
+      if (Number.isFinite(record.added)) summary.added += Math.max(0, record.added!);
+      for (const [reason, count] of Object.entries(record.held ?? {})) {
+        if (!/^[a-z_]{3,65}$/.test(reason) || typeof count !== "number" || !Number.isFinite(count)) continue;
+        summary.held[reason] = (summary.held[reason] ?? 0) + Math.max(0, count);
+      }
+    } catch { /* torn line from a crash or old schema */ }
+  }
+  return summary;
 }
 
 function daysBetween(fromDay: string, toDay: string): number {
@@ -352,6 +389,7 @@ export function applyMemoryOps(ops: MemoryOp[], options: { now?: Date; paths?: M
     } catch { return null; }
   };
   const undoReceipts: MemoryUndoReceipt[] = [];
+  const gateHolds: Record<string, number> = {};
   const archived: Array<{ entry: MemoryEntry; reason: string }> = [];
   const notes: string[] = [];
   const byId = () => new Map(entries.map((entry, index) => [entry.id, index]));
@@ -364,6 +402,7 @@ export function applyMemoryOps(ops: MemoryOp[], options: { now?: Date; paths?: M
     if (automatic && op.op !== "reinforce") {
       const gate = assessCurationWrite(op, entries, ref => originalStore?.getByEventReference(ref) ?? null, readOriginalCapture);
       if (gate.decision !== "safe_add") {
+        gateHolds[gate.reason] = (gateHolds[gate.reason] ?? 0) + 1;
         receipt.rejected.push(op.op + ": automatic write held (" + gate.reason + "); user correction/approval or source review required");
         continue;
       }
@@ -499,6 +538,7 @@ export function applyMemoryOps(ops: MemoryOp[], options: { now?: Date; paths?: M
     receipt.undoTokens = undoReceipts.map(item => item.token);
   }
   if (vetoesChanged) atomicWrite(vetoPath(paths), JSON.stringify([...vetoes].sort()) + "\n");
+  if (automatic) logMemoryUsage(paths, { action: "curation", at: now.toISOString(), added: undoReceipts.length, held: gateHolds });
   if (archived.length) {
     mkdirSync(dirname(paths.archive), { recursive: true, mode: 0o700 });
     appendFileSync(paths.archive, [
