@@ -111,35 +111,45 @@ export function renderMemory(entries: MemoryEntry[]): string {
 }
 
 /** A revoked original must not be reintroduced by machine-curated legacy prose. */
-function survivingSourcedEntries(entries: MemoryEntry[], paths: MemoryPaths): MemoryEntry[] {
-  const sources = readSources(paths);
-  const linked = entries.filter(entry => (sources[entry.id] ?? []).some(ref => ref.startsWith("event:")));
-  if (!linked.length) return entries;
-  // An inaccessible canonical store must fail closed for claims derived solely
-  // from its events. Directly edited/unsourced authored lines remain intact.
-  const path = defaultIntelligenceDbPath();
-  const store = existsSync(path) ? (() => { try { return new IntelligenceEventStore({ path }); } catch { return null; } })() : null;
-  try {
-    return entries.filter(entry => {
-      const refs = sources[entry.id] ?? [];
-      if (!refs.length || refs.some(ref => !ref.startsWith("event:"))) return true;
-      if (!store) return false;
-      return refs.some(ref => {
-        const original = store.getByEventReference(ref);
-        return !!original && !original.erased && !original.redacted && !!original.payload;
-      });
+function survivingSourcedEntries(
+  entries: MemoryEntry[], sources: Record<string, string[]>, store: IntelligenceEventStore | null,
+): MemoryEntry[] {
+  return entries.filter(entry => {
+    const refs = sources[entry.id] ?? [];
+    // Unsourced, user-edited, and independently sourced authorial text is
+    // retained; a machine claim backed *only* by events fails closed.
+    if (!refs.length || refs.some(ref => !ref.startsWith("event:"))) return true;
+    if (!store) return false;
+    return refs.some(ref => {
+      const original = store.getByEventReference(ref);
+      return !!original && !original.erased && !original.redacted && !!original.payload;
     });
-  } finally { store?.close(); }
+  });
 }
 
 export function readMemoryEntries(paths = memoryPaths(), effective = true, snapshot?: EffectiveKnowledge): MemoryEntry[] {
   const entries = existsSync(paths.memory) ? parseMemory(readFileSync(paths.memory, "utf8")) : [];
   if (!effective || !entries.length) return entries;
-  const view = snapshot ?? readEffectiveKnowledge();
-  return survivingSourcedEntries(entries, paths).filter((entry) => !isGovernedLegacyFact(entry.text, view) || effectiveLegacyClaim(entry.text, view)).map((entry) => {
-    const claim=effectiveLegacyClaim(entry.text,view);
-    return claim ? { ...entry, text: effectiveLegacyText(entry.text,view), canonicalRef: `event:${claim.claimId}` } : entry;
+  const sources = readSources(paths);
+  const needsOriginals = entries.some(entry => {
+    const refs = sources[entry.id] ?? [];
+    return refs.length > 0 && refs.every(ref => ref.startsWith("event:"));
   });
+  let store: IntelligenceEventStore | null = null;
+  if (needsOriginals && existsSync(defaultIntelligenceDbPath())) {
+    try { store = new IntelligenceEventStore(); } catch { /* fail closed for event-only claims */ }
+  }
+  try {
+    // Reuse the one canonical snapshot connection for both claims and source
+    // validity when possible, instead of opening SQLite twice per turn.
+    const view = snapshot ?? readEffectiveKnowledge(store ?? undefined);
+    return survivingSourcedEntries(entries, sources, store)
+      .filter(entry => !isGovernedLegacyFact(entry.text, view) || effectiveLegacyClaim(entry.text, view))
+      .map(entry => {
+        const claim = effectiveLegacyClaim(entry.text, view);
+        return claim ? { ...entry, text: effectiveLegacyText(entry.text, view), canonicalRef: `event:${claim.claimId}` } : entry;
+      });
+  } finally { store?.close(); }
 }
 
 function atomicWrite(path: string, content: string): void {
