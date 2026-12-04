@@ -14,7 +14,7 @@ import { readJournalSince, type JournalTurn } from "./journal.js";
 import { applyTasteOps, normalizeTasteOps, readTaste, tasteChanged, tastePath, tasteRuleLines, TASTE_CURATION_RULES, TASTE_OPS_FORMAT, writeTaste, type TasteApplyReceipt, type TasteOp } from "./taste.js";
 import { applyProjectOps, describeProject, PROJECT_KINDS, PROJECT_STATUSES, readProjects, type Project, type ProjectApplyReceipt, type ProjectOp } from "./projects.js";
 import {
-  applyMemoryOps, localDay, MEMORY_SECTIONS, memoryPaths, readMemoryEntries, staleEntries,
+  applyMemoryOps, localDay, MEMORY_SECTIONS, memoryPaths, purgeRevokedCuratedMemory, readMemoryEntries, staleEntries,
   type ApplyReceipt, type MemoryOp, type MemoryPaths,
 } from "./memory-store.js";
 
@@ -336,7 +336,12 @@ function applyProposal(
 export async function runLibrarian(deps: LibrarianDependencies): Promise<LibrarianRunResult> {
   const knowledgeStore = new IntelligenceEventStore();
   let pendingKnowledge = "";
-  try { pendingKnowledge = knowledgeIssuePrompt(knowledgeStore); } finally { knowledgeStore.close(); }
+  try {
+    // Complete the scoped, provenance-safe legacy cleanup before reading
+    // candidates, so erased originals cannot be relearned from MEMORY.md.
+    purgeRevokedCuratedMemory(knowledgeStore, deps.memoryPaths ?? memoryPaths());
+    pendingKnowledge = knowledgeIssuePrompt(knowledgeStore);
+  } finally { knowledgeStore.close(); }
   const now = (deps.now ?? (() => new Date()))();
   const state = readLibrarianState(deps.statePath);
   const turns = readJournalSince(state.journalCursor, deps.journalDir, 120);
