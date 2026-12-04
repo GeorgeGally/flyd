@@ -1,3 +1,4 @@
+import { discoverCommands, type SlashCommand } from "./commands.js";
 import { articleChat, listArticleChats } from "./article-chat.js";
 import type { FlydDesk } from "./flyd-desk.js";
 import type { ChatScope, ConversationFollower, ReplyStatus, ConversationMessage, ConversationSnapshot, ConversationSource, Exchange, FileUpload, ImageData, ImageUpload, Recipient, SentMessage, SessionSummary } from "./types.js";
@@ -11,6 +12,7 @@ export class FlydConversationSource implements ConversationSource {
   readonly answersInSession = true;
   private readonly pollMs: number;
   private knownSessions = new Set<string>();
+  private commandCache?: { at: number; commands: SlashCommand[] };
 
   constructor(private readonly options: {
     desk: FlydDesk;
@@ -19,6 +21,8 @@ export class FlydConversationSource implements ConversationSource {
     articlesDir?: string;
     resolveDecision?: (decisionId: string, taskId: string, answer: string, question?: string, options?: string[]) => Promise<void>;
     followUpDecision?: (decisionId: string, taskId: string, answer: string) => Promise<void>;
+    /** Where "/" looks for skills and commands; default is the user's Claude home. Tests point it at a temp folder. */
+    commandRoots?: { claudeHome?: string; projectDir?: string };
   }) {
     this.pollMs = options.pollMs ?? 400;
   }
@@ -102,8 +106,19 @@ export class FlydConversationSource implements ConversationSource {
     return this.options.desk.ask(text, images, session, [], undefined, targetTaskId, jobComment);
   }
 
-  async commands(): Promise<Array<{ name: string; description: string }>> {
-    return [];
+  /** Skills and commands the "/" menu offers, re-read at most once a minute; a failed read keeps the last list. */
+  async commands(): Promise<SlashCommand[]> {
+    const now = Date.now();
+    if (!this.commandCache || now - this.commandCache.at > 60_000) {
+      let commands: SlashCommand[];
+      try {
+        commands = discoverCommands(this.options.commandRoots ?? {});
+      } catch {
+        commands = this.commandCache?.commands ?? [];
+      }
+      this.commandCache = { at: now, commands };
+    }
+    return this.commandCache.commands;
   }
 
   async image(_sessionId: string, imageId: string): Promise<ImageData | null> {
