@@ -1,4 +1,5 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import { assessCurationWrite } from "./memory-write-gate.js";
 import { effectiveLegacyClaim, effectiveLegacyText, isGovernedLegacyFact, readEffectiveKnowledge } from "../cognition/effective-knowledge.js";
 import { IntelligenceEventStore, defaultIntelligenceDbPath } from "../intelligence/event-store.js";
 import type { EffectiveKnowledge } from "../cognition/effective-knowledge.js";
@@ -235,6 +236,60 @@ export function clearMemoryVeto(text: string, paths = memoryPaths()): void {
   atomicWrite(vetoPath(paths), JSON.stringify([...vetoes].sort()) + "\n");
 }
 
+interface MemoryUndoReceipt {
+  token: string;
+  entryId: string;
+  textDigest: string;
+  createdAt: string;
+}
+
+function memoryUndoPath(paths: MemoryPaths): string {
+  return join(dirname(paths.sources), "memory-undo.json");
+}
+
+function readMemoryUndoReceipts(paths: MemoryPaths): MemoryUndoReceipt[] {
+  try {
+    const data: unknown = JSON.parse(readFileSync(memoryUndoPath(paths), "utf8"));
+    if (!Array.isArray(data)) return [];
+    return data.filter((item): item is MemoryUndoReceipt => {
+      if (!item || typeof item !== "object") return false;
+      const x = item as Partial<MemoryUndoReceipt>;
+      return typeof x.token === "string" && /^[0-9a-f-]{36}$/i.test(x.token) &&
+        typeof x.entryId === "string" && /^[0-9a-f]{6}$/.test(x.entryId) &&
+        typeof x.textDigest === "string" && /^[0-9a-f]{64}$/.test(x.textDigest) &&
+        typeof x.createdAt === "string";
+    }).slice(-200);
+  } catch { return []; }
+}
+
+/**
+ * Exact-content undo of one model-added local fact. Never rewrites user-owned
+ * USER/TASTE, older edited entries, or the original source conversation.
+ * Veto prevents the next Librarian cycle from restoring the rejected claim.
+ */
+export function undoCuratedAddition(token: string | "latest" = "latest", paths = memoryPaths()): {
+  status: "undone" | "not_found" | "modified";
+  entryId?: string;
+} {
+  const history = readMemoryUndoReceipts(paths);
+  const selected = token === "latest" ? history.at(-1) : history.find(item => item.token === token);
+  if (!selected) return { status: "not_found" };
+  const entries = readMemoryEntries(paths, false);
+  const entry = entries.find(item => item.id === selected.entryId);
+  if (!entry || memoryVetoHash(entry.text) !== selected.textDigest) return { status: "modified" };
+  const remaining = entries.filter(item => item.id !== selected.entryId);
+  const sources = readSources(paths);
+  delete sources[selected.entryId];
+  const vetoes = readMemoryVetoes(paths);
+  vetoes.add(selected.textDigest);
+  // Commit the veto before the text disappears so curation cannot resurrect it.
+  atomicWrite(vetoPath(paths), JSON.stringify([...vetoes].sort()) + "\n");
+  atomicWrite(paths.memory, renderMemory(remaining));
+  atomicWrite(paths.sources, JSON.stringify(sources, null, 2) + "\n");
+  atomicWrite(memoryUndoPath(paths), JSON.stringify(history.filter(item => item.token !== selected.token), null, 2) + "\n");
+  return { status: "undone", entryId: selected.entryId };
+}
+
 function daysBetween(fromDay: string, toDay: string): number {
   return Math.round((Date.parse(`${toDay}T00:00:00Z`) - Date.parse(`${fromDay}T00:00:00Z`)) / 86_400_000);
 }
@@ -263,6 +318,8 @@ export interface ApplyReceipt {
   archived: number;
   notes: number;
   rejected: string[];
+  /** Opaque receipts for reverting automatic safe additions. */
+  undoTokens?: string[];
 }
 
 /**
@@ -271,7 +328,7 @@ export interface ApplyReceipt {
  * provenance. Entries left stale long past their clock retire on their own so
  * memory cannot grow without bound when curation stalls.
  */
-export function applyMemoryOps(ops: MemoryOp[], options: { now?: Date; paths?: MemoryPaths } = {}): ApplyReceipt {
+export function applyMemoryOps(ops: MemoryOp[], options: { now?: Date; paths?: MemoryPaths; auto?: boolean } = {}): ApplyReceipt {
   const now = options.now ?? new Date();
   const paths = options.paths ?? memoryPaths();
   const today = localDay(now);
@@ -281,6 +338,9 @@ export function applyMemoryOps(ops: MemoryOp[], options: { now?: Date; paths?: M
   const vetoes = readMemoryVetoes(paths);
   let vetoesChanged = false;
   const receipt: ApplyReceipt = { added: 0, updated: 0, reinforced: 0, archived: 0, notes: 0, rejected: [] };
+  const automatic = options.auto === true;
+  const originalStore = automatic ? new IntelligenceEventStore() : null;
+  const undoReceipts: MemoryUndoReceipt[] = [];
   const archived: Array<{ entry: MemoryEntry; reason: string }> = [];
   const notes: string[] = [];
   const byId = () => new Map(entries.map((entry, index) => [entry.id, index]));
@@ -290,6 +350,13 @@ export function applyMemoryOps(ops: MemoryOp[], options: { now?: Date; paths?: M
   };
 
   for (const op of ops) {
+    if (automatic && op.op !== "reinforce") {
+      const gate = assessCurationWrite(op, entries, ref => originalStore?.getByEventReference(ref) ?? null);
+      if (gate.decision !== "safe_add") {
+        receipt.rejected.push(op.op + ": automatic write held (" + gate.reason + "); user correction/approval or source review required");
+        continue;
+      }
+    }
     const index = "id" in op ? byId().get(op.id) : undefined;
     const text = "text" in op ? op.text : index === undefined ? "" : entries[index].text;
     if (["add","update","reinforce","daily_note"].includes(op.op) && (isGovernedLegacyFact(text,knowledge) || index !== undefined && isGovernedLegacyFact(entries[index].text,knowledge))) {
@@ -309,6 +376,10 @@ export function applyMemoryOps(ops: MemoryOp[], options: { now?: Date; paths?: M
         const section = (MEMORY_SECTIONS as readonly string[]).find((name) => name.toLowerCase() === String(op.section ?? "").toLowerCase()) ?? "Facts";
         entries.push({ id, section, text, tier: op.tier === "perishable" ? "perishable" : "aging", date: today });
         addSources(id, op.sources);
+        if (automatic) undoReceipts.push({
+          token: randomUUID(), entryId: id, textDigest: memoryVetoHash(text),
+          createdAt: now.toISOString(),
+        });
         receipt.added += 1;
         break;
       }
@@ -373,6 +444,8 @@ export function applyMemoryOps(ops: MemoryOp[], options: { now?: Date; paths?: M
     }
   }
 
+  originalStore?.close();
+
   // Backstop decay: twice past its clock and still unconfirmed means retire.
   for (let index = entries.length - 1; index >= 0; index -= 1) {
     const entry = entries[index];
@@ -409,6 +482,11 @@ export function applyMemoryOps(ops: MemoryOp[], options: { now?: Date; paths?: M
 
   atomicWrite(paths.memory, renderMemory(entries));
   atomicWrite(paths.sources, `${JSON.stringify(sources, null, 2)}\n`);
+  if (undoReceipts.length) {
+    const history = readMemoryUndoReceipts(paths);
+    atomicWrite(memoryUndoPath(paths), JSON.stringify([...history, ...undoReceipts].slice(-200), null, 2) + "\n");
+    receipt.undoTokens = undoReceipts.map(item => item.token);
+  }
   if (vetoesChanged) atomicWrite(vetoPath(paths), JSON.stringify([...vetoes].sort()) + "\n");
   if (archived.length) {
     mkdirSync(dirname(paths.archive), { recursive: true, mode: 0o700 });
