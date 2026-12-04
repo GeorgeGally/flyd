@@ -175,7 +175,7 @@ export function purgeRevokedSkillLessons(
         // Orphaned backups and candidate files contain generated private
         // instructions. They are never needed once no promotion owns a lock.
         for (const name of readdirSync(folder)) {
-          if (!/^(?:SKILL\\.md\\.flyd-(?:backup|temp)-[0-9a-f-]{36}|\\.flyd-lessons\\.json\\.flyd-temp-[0-9a-f-]{36})$/i.test(name)) continue;
+          if (!/^(?:SKILL\.md\.flyd-(?:backup|temp)-[0-9a-f-]{36}|\.flyd-lessons\.json\.flyd-temp-[0-9a-f-]{36})$/i.test(name)) continue;
           const leftover = join(folder, name);
           if (lstatSync(leftover).isFile() && !lstatSync(leftover).isSymbolicLink())
             rmSync(leftover, { force: true });
