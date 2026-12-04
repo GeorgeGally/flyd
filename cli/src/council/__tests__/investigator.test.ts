@@ -11,9 +11,11 @@ beforeEach(() => {
   process.env.FLYD_MEMORY_DIR = join(home, "memory");
   process.env.FLYD_USER_PROFILE = join(home, "USER.md");
   process.env.FLYD_INVESTIGATOR = "1";
+  process.env.FLYD_DIR = home;
 });
 afterEach(() => {
   process.env.FLYD_INVESTIGATOR = "0";
+  delete process.env.FLYD_DIR;
   rmSync(home, { recursive: true, force: true });
 });
 
@@ -29,25 +31,36 @@ describe("investigator", () => {
       { section: "People", text: "Sam is George's brother; they have dinner most Sundays.", sources: ["e2"] },
       { section: "Facts", text: "Invented fact.", sources: ["e9"] },
       { section: "Facts", text: "No source." },
-    ] }), 3);
-    expect(ops).toEqual([{ op: "add", section: "People", text: "Sam is George's brother; they have dinner most Sundays.", tier: "aging", sources: ["investigator:e2"] }]);
+    ] }), [{}, { sourceRef: "event:42" }, {}]);
+    expect(ops).toEqual([{ op: "add", section: "People", text: "Sam is George's brother; they have dinner most Sundays.", tier: "aging", sources: ["event:42"] }]);
+    expect(parseFindings(JSON.stringify({ facts: [{ section: "People", text: "An unsupported calendar guess.", sources: ["e1"] }] }), [{}])).toEqual([]);
   });
 
-  it("goes looking in his own data and quietly adds what it learns to memory", async () => {
+  it("persists only memories tied to a surviving original event, never calendar-only guesses", async () => {
     writeFileSync(process.env.FLYD_USER_PROFILE!, "## About me\n- Artist in Cape Town.\n");
+    const { IntelligenceEventStore } = await import("../../intelligence/event-store.js");
+    const { CognitiveCurator } = await import("../../cognition/curator/curator.js");
+    const store = new IntelligenceEventStore();
+    const source = new CognitiveCurator(store).recordConversationTurn({
+      sessionId: "source", user: "I have Sunday dinner with Sam.", assistant: "",
+    });
+    store.close();
     const complete = vi.fn(async (prompt: string) => {
       expect(prompt).toContain("calendar (past month): Sunday dinner with Sam");
-      return JSON.stringify({ facts: [{ section: "People", text: "George has Sunday dinner with Sam.", sources: ["e1"] }] });
+      const linked = prompt.match(/\[e(\d+)\] his notes on "[^"]+": [^\n]*event:\d+/);
+      expect(linked).toBeTruthy();
+      return JSON.stringify({ facts: [{ section: "People", text: "George has Sunday dinner with Sam.", sources: [`e${linked![1]}`] }] });
     });
     const result = await investigate({
       complete,
       calendar: async (from) => (from < "2026-09-27" ? "Sunday dinner with Sam — 2026-09-20 19:00" : "No calendar events"),
       reminders: async () => "Call Sam",
-      recall: async () => "",
+      recall: async () => `- [older] I have Sunday dinner with Sam. (event:${source})`,
       now: () => new Date("2026-09-27T10:00:00Z"),
     });
     expect(result).toEqual({ status: "done", area: expect.stringContaining("people"), added: 1 });
     expect(readFileSync(join(home, "memory", "MEMORY.md"), "utf8")).toContain("George has Sunday dinner with Sam.");
+    expect(readFileSync(join(home, "memory", "memory-sources.json"), "utf8")).toContain(`event:${source}`);
     expect((await investigate({ complete, now: () => new Date("2026-09-27T12:00:00Z") })).status).toBe("not_due");
   });
 });
