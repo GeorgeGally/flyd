@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { CognitiveCurator } from "../../cognition/curator/curator.js";
 import { IntelligenceEventStore } from "../../intelligence/event-store.js";
 import { runPersonalTool } from "../../runtime/personal-tools.js";
-import { applyMemoryOps, memoryPaths, memoryWriteUsage, pendingMemoryReviews, readMemoryEntries, undoCuratedAddition } from "../memory-store.js";
+import { applyMemoryOps, memoryPaths, memoryWriteUsage, pendingMemoryReviews, prunePendingMemoryReviews, readMemoryEntries, undoCuratedAddition } from "../memory-store.js";
 
 const roots: string[] = [];
 function fixture() {
@@ -71,6 +71,9 @@ describe("reversibility-first write boundary", () => {
       expect(update.updated).toBe(0);
       expect(update.rejected[0]).toContain("not_additive");
       expect(readMemoryEntries(paths, false)[0].text).toBe(statement);
+      store.eraseSource("chat.cognition");
+      expect(prunePendingMemoryReviews(store, paths)).toBeGreaterThan(0);
+      expect(pendingMemoryReviews(paths)).toEqual([]);
     } finally { store.close(); }
   });
 
