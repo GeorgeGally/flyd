@@ -448,7 +448,7 @@ async function settle(objective: Objective, run: PlannedRun, deps: CosTickDeps, 
         changeRun(objective.id, run.key, () => ({
           operationalQuestionId: currentQuestionKey,
           reviewed: `${ref}:${domain.status}:${sent.run?.updatedAt ?? domain.updatedAt}`,
-        }), (current) => toldWith(current, `review:${key}`, "review", `${shortWords(run.outcome)}: the team asked ${shortWords(question.question) || "a question"}. I answered it myself and sent it back to carry on.`));
+        }), (current) => toldWith(current, `question:${key}:${run.attempt}:${currentQuestionKey}`, "review", `${shortWords(run.outcome)}: the team asked ${shortWords(question.question) || "a question"}. I answered it myself and sent it back to carry on.`));
         return;
       }
       // A failed send is retried by its stable message ID, not as user approval.
@@ -544,7 +544,7 @@ async function failed(objective: Objective, run: PlannedRun, key: string, why: s
       }),
       (current) => ({
         adaptations: [...(current.adaptations ?? []), adaptation(run.key, "rebrief", recovery.reason)],
-        ...toldWith(current, `review:${key}`, "review", `${shortWords(run.outcome)} didn't work the first time${reason ? `: ${reason}` : ""}. I'm trying another way.`),
+        ...toldWith(current, `rebrief:${key}:${run.attempt}`, "review", `${shortWords(run.outcome)} didn't work the first time${reason ? `: ${reason}` : ""}. I'm trying another way.`),
       }));
     return;
   }
