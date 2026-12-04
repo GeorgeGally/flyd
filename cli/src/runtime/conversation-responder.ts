@@ -1,4 +1,4 @@
-import { admitsDefeat, handOnQuestion, isPureGiveUp, repliedAsAsked } from "./unanswered.js";
+import { admitsDefeat, askedAboutItself, handOnQuestion, isPureGiveUp, promisesFix, repliedAsAsked } from "./unanswered.js";
 import { askedAboutFlyd } from "../command/cos/intake.js";
 import { cosEnabled } from "../command/cos/enabled.js";
 import { shellEnv } from "../lib/shell-env.js";
@@ -1564,10 +1564,11 @@ export async function respondToConversation(
       throw new Error("Flyd refused an ungrounded project answer because no evidence tool succeeded");
     }
     let final = extractFinal(answer);
-    // A why / status / investigate question that ends in "I can't verify" or "I reached my limit" is not an answer:
-    // the question is handed on, and George hears that in one plain sentence.
+    // A why / status / investigate question that ends in "I can't verify" or "I reached my limit" is not an answer, nor
+    // is "I'll fix it" when nothing was started: the question is handed on, and George hears that in one plain sentence.
+    // Questions about Flyd itself, or about a request just run for him, are included.
     if (!mobile && !input.article && !dependencies.readOnly && !attemptMutated && !unattended
-      && admitsDefeat(final, projectTurn || toolCalls.length >= budget.toolCalls)
+      && (admitsDefeat(final, projectTurn || askedAboutItself(input.message, input.sessionId) || toolCalls.length >= budget.toolCalls) || promisesFix(final))
       && !toolCalls.some((call) => call.succeeded && (call.name === "hand_off" || call.name === "pass_on_question"))) {
       const found = toolOutputs.slice(-3).join("\n").slice(0, 1200);
       const route = await handOnQuestion(handler, input.message, found);

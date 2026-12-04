@@ -216,7 +216,7 @@ function basePlan(reading: Pick<RouteReading, "route" | "source" | "domain"> | n
       if (cosEnabled()) {
         return {
           route, source, cover, allows: new Set(), handoffs: new Set(["hand_off"]), budget: { iterations: 3, toolCalls: 2 }, hidden: null,
-          instruction: "This is work to hand off now, not to do or research inline. Hand it to his Chief of Staff with hand_off in your first step: his exact words, and what you know that the brief needs (project, people, taste, urgency). Then acknowledge the accepted work only if useful, in one natural sentence of ownership (for example, \"I'll fix it.\"). Do not narrate delegation, management, or promise a future report. A message about work already under way goes to tell_work instead.",
+          instruction: "This is work to hand off now, not to do or research inline. Hand it to his Chief of Staff with hand_off in your first step: his exact words, and what you know that the brief needs (project, people, taste, urgency). Then acknowledge the accepted work only if useful, in one natural sentence, and only after hand_off has returned Work recorded; never say you will fix or look into it when you have not handed it off. Do not narrate delegation or management. A message about work already under way goes to tell_work instead.",
         };
       }
       // Reading the code is the crewmate's job, not the dispatcher's: given

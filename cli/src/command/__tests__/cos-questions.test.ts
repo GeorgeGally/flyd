@@ -63,13 +63,17 @@ describe("a question about Flyd is never work", () => {
     }
   });
 
-  it("refuses to open work for one, and still opens it for real work", async () => {
-    const refused = await runAssistantTool("hand_off", { words: "why am i still getting nosense cards?" }, { userMessage: "why am i still getting nosense cards?" });
-    expect(refused).toContain("asking about you");
-    expect(listObjectives(join(home, "command"))).toEqual([]);
+  it("investigates one through the Chief of Staff, in Flyd's own repository, rather than refusing it", async () => {
+    const said = "why am i still getting nosense cards?";
+    const opened = await runAssistantTool("hand_off", { words: said }, { userMessage: said });
+    expect(opened).toContain("Work recorded");
+    expect(opened).not.toContain("I'll fix it");
+    const [objective] = listObjectives(join(home, "command"));
+    expect(objective?.flydNotes).toContain("asking about Flyd itself");
+    expect(objective?.words).toBe(said);
     const accepted = await runAssistantTool("hand_off", { words: "fix the footer on the easel page" }, { userMessage: "fix the footer on the easel page" });
     expect(accepted).toContain("Work recorded");
-    expect(listObjectives(join(home, "command"))).toHaveLength(1);
+    expect(listObjectives(join(home, "command"))).toHaveLength(2);
   });
 
   it("never asks him to say more when a question's start fails: it is retried once, then closed with a record", async () => {

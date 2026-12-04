@@ -7,6 +7,7 @@ import type { ClaudeUsage } from "../lib/claude-spend.js";
 import { opencodeEndpoint, opencodeHeaders } from "../runtime/opencode-headers.js";
 import { namesBackstage } from "../runtime/honesty-check.js";
 import { plainSaid } from "../lib/backstage.js";
+import { clipAtThought } from "../lib/clip-text.js";
 
 // Plain-English summaries of the assistant's replies, so the captain can read
 // the outcome first and open the full reply only when he wants it.
@@ -80,7 +81,7 @@ export function firstSentence(text: string): string {
     .replace(/\s+/g, " ")
     .trim();
   const sentence = /^(.+?[.!?])(\s|$)/.exec(prose)?.[1] ?? prose;
-  return sentence.length > 220 ? `${sentence.slice(0, 217).trimEnd()}…` : sentence;
+  return clipAtThought(sentence, 220);
 }
 
 export const SALUTATION = /^(?:captain|sir|george|boss)\s*[,!:—-]\s*/i;
@@ -108,9 +109,7 @@ export function sentences(prose: string): string[] {
 }
 
 export function clip(text: string, limit: number): string {
-  if (text.length <= limit) return text;
-  const cut = text.slice(0, limit);
-  return `${cut.slice(0, Math.max(cut.lastIndexOf(" "), limit - 20)).trimEnd()}…`;
+  return clipAtThought(text, limit);
 }
 
 export function capitalise(text: string): string {

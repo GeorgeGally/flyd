@@ -1,5 +1,9 @@
-import { describe, expect, it, vi } from "vitest";
-import { admitsDefeat, ASKED_ON, handOnQuestion, repliedAsAsked } from "../unanswered.js";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { openObjective } from "../../command/cos/objectives.js";
+import { admitsDefeat, askedAboutItself, ASKED_ON, handOnQuestion, promisesFix, repliedAsAsked } from "../unanswered.js";
 
 const ask = (reply: string, onWork = true) => admitsDefeat(reply, onWork);
 
@@ -62,5 +66,30 @@ describe("handing the question on", () => {
 
   it("reports false, leaving the reply as it was, when nothing could take it", async () => {
     expect(await handOnQuestion(async () => "Error: not available", "why?", "")).toBeNull();
+  });
+});
+
+describe("a question about Flyd itself, or about a request just run", () => {
+  let home: string;
+  beforeEach(() => { home = mkdtempSync(join(tmpdir(), "flyd-unanswered-")); process.env.FLYD_COMMAND_DIR = join(home, "command"); });
+  afterEach(() => { delete process.env.FLYD_COMMAND_DIR; rmSync(home, { recursive: true, force: true }); });
+
+  it("counts a complaint or question about Flyd as one to find out, with no work turn needed", () => {
+    expect(askedAboutItself("why am i still getting nosense cards?")).toBe(true);
+    expect(askedAboutItself("why is the pricing page blank?")).toBe(false);
+    expect(admitsDefeat("I can't tell why from what's visible.", askedAboutItself("why are u sending old messages to firstmate?"))).toBe(true);
+  });
+
+  it("counts 'did it get done?' as one only in the chat where he made the request", () => {
+    openObjective({ words: "complete the security fixes", flydNotes: "", origin: { surface: "chat", sessionId: "view:window:abc" } }, join(home, "command"));
+    expect(askedAboutItself("why didn't that get done?", "window:abc")).toBe(true);
+    expect(askedAboutItself("why didn't that get done?", "window:other")).toBe(false);
+    expect(askedAboutItself("what is the capital of France", "window:abc")).toBe(false);
+  });
+
+  it("recognises a promise to fix it, which only a hand-off makes true", () => {
+    expect(promisesFix("I'll fix it.")).toBe(true);
+    expect(promisesFix("Sure, I'll look into it.")).toBe(true);
+    expect(promisesFix("The second run was created because the first fell short.")).toBe(false);
   });
 });
