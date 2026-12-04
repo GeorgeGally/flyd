@@ -96,6 +96,7 @@ beforeEach(() => {
       sent.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
       return json(sendResponse.body, sendResponse.status);
     }
+    if (url === "/api/commands") return json({ commands: [{ name: "claude-api", description: "Claude API reference" }, { name: "design-review", description: "Designer QA" }] });
     if (String(url).startsWith("/api/cos-talk")) return json({ entries: talkEntries });
     return json({ token: "a".repeat(48) });
   }));
@@ -105,6 +106,68 @@ beforeEach(() => {
 afterEach(() => {
   intervals.splice(0).forEach((id) => clearInterval(id));
   vi.unstubAllGlobals();
+});
+
+describe("typing / in the main message box", () => {
+  const typeSlash = async (text: string) => {
+    const input = mounted("input") as HTMLTextAreaElement;
+    input.value = text;
+    input.dispatchEvent(new Event("input"));
+    await settle();
+  };
+  const key = (name: string) => {
+    const event = new KeyboardEvent("keydown", { key: name, cancelable: true });
+    mounted("input").dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+
+  it("suggests clear first for /cl and fills the box with it on Tab instead of sending", async () => {
+    load();
+    await settle();
+    open("s1", []);
+    await settle();
+    await typeSlash("/cl");
+    expect(mounted("commands").hidden).toBe(false);
+    expect(texts("#commands .name")).toEqual(["/clear", "/claude-api"]);
+    expect(key("Tab")).toBe(true);
+    expect((mounted("input") as HTMLTextAreaElement).value).toBe("/clear ");
+    expect(mounted("commands").hidden).toBe(true);
+    expect(cleared).toEqual([]);
+  });
+
+  it("sends a typed /clear on Enter so it clears the window", async () => {
+    load();
+    await settle();
+    open("s1", []);
+    await settle();
+    await typeSlash("/clear");
+    key("Enter");
+    await settle();
+    expect((mounted("input") as HTMLTextAreaElement).value).not.toBe("/clear ");
+    expect(cleared).toEqual([{ session: "s1" }]);
+  });
+
+  it("does not offer clear in a project thread", async () => {
+    load();
+    await settle();
+    open("project:flyd", []);
+    await settle();
+    await typeSlash("/cl");
+    expect(texts("#commands .name")).toEqual(["/claude-api"]);
+  });
+
+  it("lists everything for a bare /, moves with the arrows and closes on Escape", async () => {
+    load();
+    await settle();
+    open("s1", []);
+    await settle();
+    await typeSlash("/");
+    expect(texts("#commands .name")).toEqual(["/clear", "/claude-api", "/design-review"]);
+    key("ArrowDown");
+    expect(texts("#commands .selected .name")).toEqual(["/claude-api"]);
+    key("Escape");
+    expect(mounted("commands").hidden).toBe(true);
+  });
 });
 
 describe("the Chief of Staff tab", () => {

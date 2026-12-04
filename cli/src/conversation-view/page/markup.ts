@@ -34,6 +34,7 @@ export function pageMarkup(options: PageOptions, style: string, script: string):
     <p class="problem" id="problem" role="status"></p>
     <form class="composer" id="composer" hidden autocomplete="off">
       <div class="attachments" id="attachments" hidden></div>
+      <ul class="commands" id="commands" role="listbox" aria-label="Commands" hidden></ul>
       <div class="field">
         <button class="attach" id="attach" type="button" aria-label="Attach images or documents">+</button>
         <input type="file" id="attach-input" multiple hidden tabindex="-1">

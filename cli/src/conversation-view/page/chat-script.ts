@@ -382,6 +382,79 @@ var __name = function (f) { return f; };
     input.style.height = Math.min(input.scrollHeight, window.innerHeight * 0.4) + "px";
     sendBtn.disabled = !input.value.trim() && !attachments.length;
   }
+  // "/" lists the commands and skills, matching by prefix first; "clear" is the window's own and comes first.
+  var commandsEl = document.getElementById("commands");
+  var commandList = null;
+  var matches = [];
+  var matchAt = 0;
+  var menuRevision = 0;
+  function closeMenu() { menuRevision += 1; commandsEl.hidden = true; matches = []; }
+  function drawMenu() {
+    commandsEl.textContent = "";
+    matches.forEach(function (command, at) {
+      var item = el("li", at === matchAt ? "selected" : "");
+      item.setAttribute("role", "option");
+      item.appendChild(el("span", "name", "/" + command.name));
+      item.appendChild(el("span", "about", command.description));
+      item.addEventListener("mousedown", function (event) { event.preventDefault(); pickCommand(at); });
+      commandsEl.appendChild(item);
+    });
+    var chosen = commandsEl.children[matchAt];
+    if (chosen && chosen.scrollIntoView) chosen.scrollIntoView({ block: "nearest" });
+  }
+  function loadCommands() {
+    if (commandList) return Promise.resolve(commandList);
+    return fetch("/api/commands").then(function (r) { return r.json(); }).then(function (data) {
+      var found = (data.commands || []).filter(function (c) { return c.name !== "clear"; });
+      commandList = [{ name: "clear", description: "Clear this window" }].concat(found);
+      return commandList;
+    }).catch(function () { return [{ name: "clear", description: "Clear this window" }]; });
+  }
+  function updateMenu() {
+    var typed = /^\\/([\\w:.-]*)$/.exec(input.value);
+    if (!typed) { closeMenu(); return; }
+    var request = ++menuRevision;
+    var query = typed[1].toLowerCase();
+    loadCommands().then(function (list) {
+      if (request !== menuRevision) return;
+      var clearable = !!current && current.indexOf("project:") !== 0;
+      list = list.filter(function (c) { return c.name !== "clear" || clearable; });
+      var starts = list.filter(function (c) { return c.name.toLowerCase().indexOf(query) === 0; });
+      var contains = list.filter(function (c) { return c.name.toLowerCase().indexOf(query) > 0; });
+      matches = starts.concat(contains).slice(0, 30);
+      matchAt = 0;
+      if (!matches.length) { commandsEl.hidden = true; return; }
+      commandsEl.hidden = false;
+      drawMenu();
+    });
+  }
+  function pickCommand(at) {
+    var command = matches[at];
+    if (!command) return;
+    input.value = "/" + command.name + " ";
+    closeMenu();
+    grow();
+    input.focus();
+    input.setSelectionRange(input.value.length, input.value.length);
+  }
+  input.addEventListener("input", updateMenu);
+  input.addEventListener("blur", closeMenu);
+  input.addEventListener("keydown", function (event) {
+    if (event.isComposing || commandsEl.hidden || !matches.length) return;
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      matchAt = (matchAt + (event.key === "ArrowDown" ? 1 : matches.length - 1)) % matches.length;
+      drawMenu();
+    } else if (event.key === "Enter" && input.value.toLowerCase() === "/" + matches[matchAt].name.toLowerCase()) {
+      closeMenu();
+      return;
+    } else if (event.key === "Enter" || event.key === "Tab") {
+      pickCommand(matchAt);
+    } else if (event.key === "Escape") {
+      closeMenu();
+    } else return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  });
   input.addEventListener("input", grow);
   input.addEventListener("keydown", function (event) {
     if (event.key === "Enter" && !event.shiftKey && !event.isComposing) { event.preventDefault(); composer.requestSubmit(); }

@@ -23,6 +23,13 @@ button { font: inherit; color: inherit; }
 .stream > .msg.user { margin-inline-end: auto; margin-inline-start: max(0px, calc((100% - 44rem) / 2)); }
 .msg.assistant { align-self: flex-end; max-width: 36rem; width: fit-content; margin-inline: auto 0; }
 .stream > .msg.assistant { margin-inline-start: auto; margin-inline-end: max(0px, calc((100% - 44rem) / 2)); }
+.composer { position: relative; }
+.commands { position: absolute; left: 0; right: 0; bottom: calc(100% + 10px); z-index: 6; max-height: 40vh; overflow-y: auto; margin: 0; padding: 6px; list-style: none; background: var(--tint); border-radius: 12px; box-shadow: 0 10px 30px rgba(0,0,0,.2); }
+.commands[hidden] { display: none; }
+.commands li { display: flex; gap: 14px; align-items: baseline; padding: 8px 12px; border-radius: 8px; cursor: pointer; }
+.commands li.selected { background: color-mix(in srgb, var(--accent) 16%, transparent); }
+.commands .name { font: 500 14px/1.3 var(--mono); color: var(--strong); white-space: nowrap; }
+.commands .about { font: 400 13px/1.3 var(--sans); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .composer .clear { display: block; margin: 2px auto 6px; padding: 2px 8px; border: 0; background: none; color: var(--muted); font: 400 12px/1.4 var(--sans); cursor: pointer; }
 .composer .clear:hover { color: var(--strong); text-decoration: underline; }
 .msg.routine { color: var(--muted); font-size: 15px; }
