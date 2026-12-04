@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { refuseLeakedLaunch } from "./launch-guard.js";
+import { redactSensitiveText } from "./context-redactor.js";
 import type { AgentTool } from "../lib/llm.js";
 import type { ChatScope } from "./chat-scope.js";
 import type { AfterLandStep } from "../crew/crew.js";
@@ -77,12 +78,12 @@ export const assistantTools: AgentTool[] = [
   },
   {
     name: "hand_off",
-    description: "Hand this piece of George's work to his Chief of Staff, who chooses the team, writes the brief, runs it and reports back to you when there is something for him. Give his exact words and what you know that would help: the project, people, taste, urgency. Returns at once, once it is safely recorded.",
+    description: "Hand George's work to his Chief of Staff with exact user words. Include only task-relevant project, urgency, constraints and established working preferences in notes; never dump private relationship history, full profile, speculation or unrelated personal memory. Returns once safely recorded.",
     input_schema: {
       type: "object",
       properties: {
         words: { type: "string", description: "George's exact words for the work, unchanged" },
-        notes: { type: "string", description: "What you know and judge that the brief needs: project, people, taste, constraints, urgency" },
+        notes: { type: "string", description: "Smallest task-relevant goal, project, taste, constraints and urgency; no unrelated personal history or inferred motives" },
         urgency: { type: "string", enum: ["now", "today", "whenever"], description: "How soon he needs it, when he said or it is clear" },
       },
       required: ["words", "notes"],
@@ -419,7 +420,7 @@ export async function runAssistantTool(
         const flyd = aboutFlyd ? flydRepository() : undefined;
         const project = flyd ?? handOffProject(context);
         const objective = openObjective({
-          words, flydNotes: [aboutFlyd ? `George is asking about Flyd itself (its replies, cards or behaviour), not about a project of his. Investigate in Flyd's own repository${flyd ? ` (${flyd.root})` : ""} and its logs, and answer him plainly: what happened, why, and what is still open. Do not ask him anything.` : "", String(input.notes ?? "").trim()].filter(Boolean).join("\n"),
+          words, flydNotes: [aboutFlyd ? `George is asking about Flyd itself (its replies, cards or behaviour), not about a project of his. Investigate in Flyd's own repository${flyd ? ` (${flyd.root})` : ""} and its logs, and answer him plainly: what happened, why, and what is still open. Do not ask him anything.` : "", redactSensitiveText(String(input.notes ?? "").trim()).slice(0, 2_500)].filter(Boolean).join("\n"),
           ...(context.attachmentRefs?.length ? { contextRefs: context.attachmentRefs } : {}),
           origin: { surface: "chat", ...(context.sessionId ? { sessionId: context.sessionId } : {}), ...(context.turnId ? { turnId: context.turnId } : {}) },
           ...(context.answerTurn && context.turnId && context.sessionId ? { answerTurn: true } : {}),
