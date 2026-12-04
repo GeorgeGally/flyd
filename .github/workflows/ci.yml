@@ -118,7 +118,7 @@ jobs:
         run: npm ci
       - name: Verify first-dispatch project learning and full COS behavioural tests
         working-directory: cli
-        run: npx vitest run src/command/__tests__/cos-project-learning.test.ts src/command/__tests__/cos.test.ts src/work-intelligence/skillify/__tests__/propose-confirm.test.ts src/evals/__tests__/real-job-skill-gate.test.ts src/runtime/__tests__/skills.test.ts
+        run: npx vitest run src/command/__tests__/cos-project-learning.test.ts src/command/__tests__/cos.test.ts src/work-intelligence/skillify/__tests__/propose-confirm.test.ts src/work-intelligence/skillify/__tests__/skill-promotion.test.ts src/evals/__tests__/real-job-skill-gate.test.ts src/runtime/__tests__/skills.test.ts
       - name: Compile Flyd Core
         working-directory: cli
         run: npm run build
