@@ -58,9 +58,10 @@ describe("investigator", () => {
       recall: async () => `- [older] I have Sunday dinner with Sam. (event:${source})`,
       now: () => new Date("2026-09-27T10:00:00Z"),
     });
-    expect(result).toEqual({ status: "done", area: expect.stringContaining("people"), added: 1 });
-    expect(readFileSync(join(home, "memory", "MEMORY.md"), "utf8")).toContain("George has Sunday dinner with Sam.");
-    expect(readFileSync(join(home, "memory", "memory-sources.json"), "utf8")).toContain(`event:${source}`);
+    // People-page changes now need human authority, even when the Investigator found an original.
+    expect(result).toEqual({ status: "done", area: expect.stringContaining("people"), added: 0 });
+    const { readMemoryEntries, memoryPaths } = await import("../memory-store.js");
+    expect(readMemoryEntries(memoryPaths(process.env.FLYD_MEMORY_DIR!), false)).toEqual([]);
     expect((await investigate({ complete, now: () => new Date("2026-09-27T12:00:00Z") })).status).toBe("not_due");
   });
 });
@@ -84,11 +85,11 @@ describe("archive backfill", () => {
         { section: "People", text: "Ana is George's sister.", sources: ["e2"] },
       ] });
     });
-    expect(await backfillArchive({ complete, rawDir: raw })).toEqual({ status: "done", read: 2, added: 2 });
+    // Backfill may investigate people/preferences, but cannot silently turn them into authored profile truth.
+    expect(await backfillArchive({ complete, rawDir: raw })).toEqual({ status: "done", read: 2, added: 0 });
     expect(await backfillArchive({ complete, rawDir: raw })).toEqual({ status: "finished", read: 0, added: 0 });
     expect(complete).toHaveBeenCalledTimes(1);
-    const memory = readFileSync(join(home, "memory", "MEMORY.md"), "utf8");
-    expect(memory).toContain("## Who he is");
-    expect(memory).toContain("Ana is George's sister.");
+    const { readMemoryEntries, memoryPaths } = await import("../memory-store.js");
+    expect(readMemoryEntries(memoryPaths(process.env.FLYD_MEMORY_DIR!), false)).toEqual([]);
   });
 });
