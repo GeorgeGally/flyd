@@ -315,7 +315,7 @@ async function defaultRepos(): Promise<Array<{ name: string; root: string }>> {
 /** Apply a proposal: memory, projects and profile, each through its own validation. */
 function applyProposal(
   proposal: LibrarianProposal,
-  options: { now: Date; paths: MemoryPaths; repos: Array<{ root: string }>; deps: Pick<LibrarianDependencies, "addProfileFact" | "projectsPath" | "tastePath"> },
+  options: { now: Date; paths: MemoryPaths; repos: Array<{ root: string }>; deps: Pick<LibrarianDependencies, "addProfileFact" | "projectsPath" | "tastePath" | "rawDir"> },
 ): { memory: ApplyReceipt; projects: ProjectApplyReceipt; taste: TasteApplyReceipt; profileAdded: number } {
   writeNewsInterests(proposal.newsInterests, newsInterestsPath(options.paths.memory));
   // Automatic curation is limited to sourced, additive, reversible facts.
