@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { FLYD_DIR } from "../lib/config.js";
+import { IntelligenceEventStore } from "../intelligence/event-store.js";
 
 // Skills: how to do one kind of job well (chase a payment, plan a launch,
 // write a message he can send), loaded into a chat turn only when that turn
@@ -69,16 +70,60 @@ export function seedSkills(home = skillsHome(), bundled = bundledSkillsDir()): s
   return added;
 }
 
+export interface EvaluatedSkillLineage {
+  proposalId: string;
+  sourceRefs: string[];
+  blockHash: string;
+}
+
+export function filteredSkillLessonText(
+  text: string, lineage: readonly EvaluatedSkillLineage[],
+  validSource: (ref: string) => boolean,
+): string {
+  const byId = new Map(lineage.map(item => [item.proposalId, item]));
+  return text.replace(/<!-- flyd-evaluated-lesson:([0-9a-f-]{36}) -->[\s\S]*?<!-- \/flyd-evaluated-lesson:\1 -->/gi,
+    (block, id: string) => {
+      const record = byId.get(id);
+      if (!record || !record.sourceRefs.length || !record.sourceRefs.every(validSource)) return "";
+      // The exact accepted block is the only machine-controlled copy.
+      return block;
+    });
+}
+
 export function loadSkills(home = skillsHome()): Skill[] {
   if (!existsSync(home)) return [];
-  return readdirSync(home, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory())
-    .flatMap((entry) => {
-      const path = join(home, entry.name, "SKILL.md");
-      try { const skill = parseSkill(readFileSync(path, "utf8"), path); return skill ? [skill] : []; } catch { return []; }
-    })
-    .sort((a, b) => a.name.localeCompare(b.name))
-    .slice(0, MAX_MATCHED_SKILLS);
+  const files = readdirSync(home, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory()).map(entry => ({
+      name: entry.name, file: join(home, entry.name, "SKILL.md"),
+      lineage: join(home, entry.name, ".flyd-lessons.json"),
+    }));
+  let store: IntelligenceEventStore | null = null;
+  try {
+    return files.flatMap(({ file, lineage }) => {
+      try {
+        let content = readFileSync(file, "utf8");
+        if (content.includes("<!-- flyd-evaluated-lesson:")) {
+          let entries: EvaluatedSkillLineage[] = [];
+          try {
+            const parsed: unknown = JSON.parse(readFileSync(lineage, "utf8"));
+            if (Array.isArray(parsed)) entries = parsed.filter(x =>
+              x && typeof x === "object" && typeof x.proposalId === "string" &&
+              Array.isArray(x.sourceRefs) && typeof x.blockHash === "string");
+          } catch { /* no trusted lineage: strip all generated blocks */ }
+          if (!store) { try { store = new IntelligenceEventStore(); } catch { /* fail closed */ } }
+          const active = store as IntelligenceEventStore | null;
+          content = filteredSkillLessonText(content, entries, ref => {
+            if (!active) return false;
+            const event = active.getByEventReference(ref);
+            return !!event?.payload && !event.erased && !event.redacted &&
+              !active.isRevoked(event.sourceId);
+          });
+        }
+        const skill = parseSkill(content, file);
+        return skill ? [skill] : [];
+      } catch { return []; }
+    }).sort((a,b)=>a.name.localeCompare(b.name)).slice(0, MAX_MATCHED_SKILLS);
+  } finally { (store as IntelligenceEventStore | null)?.close(); }
 }
 
 /** Bring one of his Claude/OpenCode skills into Flyd; he chose it, so it's trusted like his own. */
