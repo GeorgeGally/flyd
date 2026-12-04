@@ -291,8 +291,15 @@ export function applyMemoryOps(ops: MemoryOp[], options: { now?: Date; paths?: M
         if (op.userConfirmed) {
           // The user's correction is independent of a later-erased source,
           // and the rejected earlier phrasing must not be relearned.
-          vetoes.add(memoryVetoHash(previous.text));
-          vetoesChanged = true;
+          const newHash = memoryVetoHash(text);
+          const oldHash = memoryVetoHash(previous.text);
+          // A direct correction also reverses a previous veto on its new
+          // wording; re-confirming unchanged text never rejects itself.
+          if (vetoes.delete(newHash)) vetoesChanged = true;
+          if (oldHash !== newHash && !vetoes.has(oldHash)) {
+            vetoes.add(oldHash);
+            vetoesChanged = true;
+          }
           sources[next.id] = ["user:explicit-correction", ...(op.sources ?? [])].slice(-12);
         } else {
           sources[next.id] = [...(sources[previous.id] ?? []), ...(op.sources ?? [])].slice(-12);
