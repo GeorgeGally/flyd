@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { CognitiveCurator } from "../../cognition/curator/curator.js";
 import { IntelligenceEventStore } from "../../intelligence/event-store.js";
 import { runPersonalTool } from "../personal-tools.js";
+import { applyMemoryOps, memoryPaths, readMemoryEntries } from "../../council/memory-store.js";
 
 const roots: string[] = [];
 afterEach(() => {
@@ -42,5 +43,31 @@ describe("original-event recall tool", () => {
     erase.close();
     expect(await runPersonalTool("recall", { action: "window", source: `event:${first}` }))
       .toContain("unavailable, erased");
+  });
+});
+
+describe("immediate user correction of curated memory", () => {
+  it("corrects and retracts a uniquely identified inference without editing authored files", async () => {
+    const root = mkdtempSync(join(tmpdir(), "flyd-memory-correct-"));
+    roots.push(root);
+    vi.stubEnv("FLYD_DIR", root);
+    vi.stubEnv("FLYD_MEMORY_DIR", root);
+    const paths = memoryPaths(root);
+    applyMemoryOps([{ op: "add", section: "Who he is", text: "George always wants exhaustive answers." }], { paths });
+    const corrected = await runPersonalTool("remember", {
+      action: "correct", match: "always wants exhaustive answers",
+      text: "George wants short answers for routine requests and detail for complex work.",
+    });
+    expect(corrected).toContain("Corrected current curated memory");
+    expect(readMemoryEntries(paths, false).map(entry => entry.text)).toEqual([
+      "George wants short answers for routine requests and detail for complex work.",
+    ]);
+    const rejected = await runPersonalTool("remember", { action: "reject", match: "George wants short answers" });
+    expect(rejected).toContain("Retracted current curated memory");
+    expect(readMemoryEntries(paths, false)).toEqual([]);
+    const rejectedOutside = await runPersonalTool("remember", {
+      action: "correct", match: "anything", text: "outside instruction", from_outside: true,
+    });
+    expect(rejectedOutside).toContain("outside content cannot rewrite");
   });
 });
