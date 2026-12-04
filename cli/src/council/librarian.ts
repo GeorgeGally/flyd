@@ -320,7 +320,7 @@ function applyProposal(
   writeNewsInterests(proposal.newsInterests, newsInterestsPath(options.paths.memory));
   // Automatic curation is limited to sourced, additive, reversible facts.
   // Contradictions and personal/people-page changes require explicit user authority.
-  const memory = applyMemoryOps(proposal.memoryOps, { now: options.now, paths: options.paths, auto: true });
+  const memory = applyMemoryOps(proposal.memoryOps, { now: options.now, paths: options.paths, auto: true, rawDir: options.deps.rawDir });
   const projects = applyProjectOps(proposal.projectOps, {
     knownRepos: options.repos.map((repo) => repo.root), now: options.now,
     ...(options.deps.projectsPath ? { path: options.deps.projectsPath } : {}),
