@@ -46,7 +46,11 @@ function recordProposed(proposal: SkillifyProposal): void {
     details: {
       domain: proposal.domain,
       artifactKind: proposal.kind,
-      userCorrection: proposal.body.slice(0, 200),
+      // Do not duplicate a rejected user's original words into generic
+      // journaling; a skill lesson is source-linked in its governed proposal.
+      ...(proposal.kind === "skill_lesson"
+        ? { lessonProposalId: proposal.id }
+        : { userCorrection: proposal.body.slice(0, 200) }),
     },
   });
 }
@@ -239,7 +243,9 @@ export function proposeFromCloseoutLearnings(
 }
 
 export function buildSkillifyAugmentOptions(proposals: SkillifyProposal[]): Array<{ id: string; label: string }> {
-  const options = proposals.map((p) => ({
+  // Skill lessons need independent real-job evaluation before promotion;
+  // they are intentionally not user-facing one-click approvals.
+  const options = proposals.filter(p => p.kind !== "skill_lesson").map((p) => ({
     id: p.id,
     label: `Accept ${p.kind} → ${p.targetPath}`,
   }));
