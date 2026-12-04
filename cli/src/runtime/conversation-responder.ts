@@ -25,7 +25,7 @@ import { decisionPolicyBlock, decisionPolicyVersion } from "../lib/decision-poli
 import { roomBrief, type RoomInput } from "./read-the-room.js";
 import type { RoutingTrace } from "./routing-learning.js";
 import { authorSummary } from "../conversation-view/summaries.js";
-import { artefactRequiredViolation, honestyRewritePrompt, retiredPhraseProblems, retiredPhrasesIn, roleProblems, styleProblems, unsupportedClaims } from "./honesty-check.js";
+import { artefactRequiredViolation, DELEGATIONS, honestyRewritePrompt, retiredPhraseProblems, retiredPhrasesIn, roleProblems, styleProblems, unsupportedClaims } from "./honesty-check.js";
 import { isMutatingToolCall, PERSONAL_TOOL_NAMES, personalTools, runPersonalTool, type PersonalToolDependencies } from "./personal-tools.js";
 import { ASSISTANT_TOOL_NAMES, assistantTools, runAssistantTool, type AssistantToolContext } from "./assistant-tools.js";
 import { fetchPublicUrl } from "./url-guard.js";
@@ -1568,8 +1568,8 @@ export async function respondToConversation(
     // is "I'll fix it" when nothing was started: the question is handed on, and George hears that in one plain sentence.
     // Questions about Flyd itself, or about a request just run for him, are included.
     if (!mobile && !input.article && !dependencies.readOnly && !attemptMutated && !unattended
-      && (admitsDefeat(final, projectTurn || askedAboutItself(input.message, input.sessionId) || toolCalls.length >= budget.toolCalls) || promisesFix(final))
-      && !toolCalls.some((call) => call.succeeded && (call.name === "hand_off" || call.name === "pass_on_question"))) {
+      && (admitsDefeat(final, projectTurn || askedAboutItself(input.message, input.sessionId) || toolCalls.length >= budget.toolCalls) || (promisesFix(final) && (projectTurn || plan?.route === "act" || plan?.route === "delegate")))
+      && !toolCalls.some((call) => call.succeeded && DELEGATIONS.has(call.name))) {
       const found = toolOutputs.slice(-3).join("\n").slice(0, 1200);
       const route = await handOnQuestion(handler, input.message, found);
       if (route) {

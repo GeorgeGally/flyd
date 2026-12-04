@@ -551,7 +551,7 @@ async function failed(objective: Objective, run: PlannedRun, key: string, why: s
   // prompt: the safe recovery budget is exhausted, not George's judgment.
   await report(objective, made, deps, store, async () => (deps.say ?? defaultSay)(made), "working");
   mutateObjective(objective.id, (current) => current && ({
-    ...current, parked: { at: new Date().toISOString(), reason: recovery.reason },
+    ...current, parked: { at: new Date().toISOString(), reason: recovery.reason, failure: true },
   }));
 }
 
@@ -857,7 +857,7 @@ async function finish(id: string, deps: CosTickDeps, store: IntelligenceEventSto
     // shortfall kept (`parked`) rather than left `working` for ever.
     await report(objective, made, deps, store, async () => (deps.say ?? defaultSay)(made), "done");
     mutateObjective(id, (current) => current && ({
-      ...current, parked: { at: new Date().toISOString(), reason: "Acceptance shortfall: " + missing },
+      ...current, parked: { at: new Date().toISOString(), reason: "Acceptance shortfall: " + missing, failure: true },
     }));
     return;
   }
@@ -945,7 +945,7 @@ function plainWhy(reason: string): string {
  */
 async function chase(objective: Objective, deps: CosTickDeps, store: IntelligenceEventStore, now: Date): Promise<boolean> {
   const parked = objective.parked;
-  if (!parked || objective.ongoing || objective.snooze) return false;
+  if (!parked?.failure || objective.ongoing || objective.snooze) return false;
   const chases = (objective.triage ?? []).filter((entry) => entry.choice === "chase");
   if (chases.length >= MAX_CHASES) return false;
   const since = Math.max(Date.parse(parked.at) || 0, Date.parse(chases.at(-1)?.at ?? "") || 0);

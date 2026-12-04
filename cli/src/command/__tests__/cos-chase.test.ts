@@ -46,14 +46,18 @@ const CODING = (root: string) => JSON.stringify({
 
 describe("a follow-up resolves from what Flyd knew and his recent work, never into a question for him", () => {
   it("reads the project out of Flyd's own notes", () => {
-    expect(projectFromNotes(NOTES, (path) => path === CAP5)).toEqual({ name: "cap5", root: CAP5 });
+    expect(projectFromNotes(NOTES, (path) => path === CAP5 || path === `${CAP5}/.git`)).toEqual({ name: "cap5", root: CAP5 });
     expect(projectFromNotes("no folder named here", () => true)).toBeUndefined();
+    const home = "/Users/x/Documents";
+    expect(projectFromNotes(`saved in ${home}/notes.md`, (path) => path === home)).toBeUndefined();
+    expect(projectFromNotes(`saved in ${home}/notes.md`, (path) => path === home || path === `${home}/.git`)).toEqual({ name: "Documents", root: home });
   });
 
   it("takes 'the security fixes' to be the project of the sweep just run in this chat, and 'fix the footer' to be nobody's follow-up", () => {
     const sweep = { ...SWEEP, id: "obj-1" } as Objective;
     expect(projectFromRecentWork(WORDS, { surface: "chat", sessionId: "view:window:45467b" }, [sweep])?.root).toBe(CAP5);
     expect(projectFromRecentWork(WORDS, { surface: "chat", sessionId: "view:window:other" }, [sweep])).toBeUndefined();
+    expect(projectFromRecentWork("do that for the logan site", { surface: "chat", sessionId: "view:window:45467b" }, [sweep])).toBeUndefined();
     expect(projectFromRecentWork("compare two banks", { surface: "chat", sessionId: "view:window:45467b" }, [sweep])).toBeUndefined();
   });
 
@@ -96,7 +100,7 @@ function parkedAsBefore(at: string): Objective {
     ...current, status: "working", runs: ["job:feeaaf41"], progressAt: at,
     brief: { team: "life", outcome: "Ask George which project he means by “the security fixes.”", doneWhen: ["George names it"], decisions: { comesBack: [], settledByPolicy: [] } },
     plan: [{ key: "r1", team: "life", outcome: "Ask George which project", doneWhen: ["George names it"], state: "failed", attempt: 1, validFor: 0, ref: "job:feeaaf41", reviewed: "job:feeaaf41:short" }],
-    reportIds: ["x:job:feeaaf41:short"], parked: { at, reason: "recoveries exhausted or a possible outward effect cannot be safely repeated" },
+    reportIds: ["x:job:feeaaf41:short"], parked: { at, reason: "recoveries exhausted or a possible outward effect cannot be safely repeated", failure: true },
   }))!;
 }
 
@@ -143,7 +147,7 @@ describe("Flyd's own tick chases parked work", () => {
     mutateObjective(objective.id, (current) => current && ({
       ...current, status: "working", runs: ["job:aaa"], progressAt: run.at(),
       brief: SWEEP.brief, plan: [{ key: "r1", team: "coding", outcome: "Security sweep", doneWhen: ["verdict"], state: "completed", attempt: 1, validFor: 0, ref: "job:aaa", reviewed: key }],
-      reportIds: [`${current.id}:short:${key}`], parked: { at: run.at(), reason: "Acceptance shortfall: F2–F4 lack their descriptions, evidence, impacts, and fixes" },
+      reportIds: [`${current.id}:short:${key}`], parked: { at: run.at(), reason: "Acceptance shortfall: F2–F4 lack their descriptions, evidence, impacts, and fixes", failure: true },
     }));
     run.later(CHASE_MS + 60_000);
     await cosTick(run.deps);
@@ -151,5 +155,15 @@ describe("Flyd's own tick chases parked work", () => {
     expect(run.said[0]!.outcome).toMatch(/held (?:this|it) back because F2–F4 lack their descriptions, evidence, impacts, and fixes/);
     expect(run.said[0]!.outcome).not.toContain("…");
     expect(readObjective(objective.id)?.status).toBe("done");
+  });
+
+  it("never chases work he parked himself", async () => {
+    const run = harness();
+    const parked = parkedAsBefore(run.at());
+    mutateObjective(parked.id, (current) => current && ({ ...current, parked: { at: run.at(), reason: "he parked it" } }));
+    run.later(CHASE_MS + 60_000);
+    await cosTick(run.deps);
+    expect(run.said.filter((report) => report.id.includes(":chase:"))).toHaveLength(0);
+    expect(readObjective(parked.id)?.triage?.some((entry) => entry.choice === "chase")).toBeFalsy();
   });
 });

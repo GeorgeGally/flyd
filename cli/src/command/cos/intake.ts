@@ -29,7 +29,7 @@ export function projectFromNotes(notes: string, isDir: (path: string) => boolean
     // The path may run into the next words ("…/cap5 (WordPress theme"): try it whole, then a segment shorter.
     for (let path = raw.trim(); path.length > 1; path = path.replace(/[ /][^ /]*$/, "")) {
       const root = resolve(path.replace(/[.,;:)\s]+$/, ""));
-      if (isDir(root) && root.split("/").length > 3) return { name: basename(root), root };
+      if (isDir(root) && root.split("/").length > 3 && isDir(`${root}/.git`)) return { name: basename(root), root };
     }
   }
   return undefined;
@@ -38,9 +38,12 @@ export function projectFromNotes(notes: string, isDir: (path: string) => boolean
 /** His words refer back to earlier work: "the security fixes", "that", "it", "those findings". */
 const REFERS_BACK = /\b(?:it|that|this|those|these|them|the (?:\w+ ){0,2}(?:fix(?:es)?|findings?|issues?|changes?|results?|report|review|sweep|audit|work|thing))\b/i;
 
+/** His words name some other project, site or repo themselves: "do that for the cap5 site". */
+const NAMES_ANOTHER = /\b(?:for|in|on|to|of)\s+(?:the\s+|my\s+)?[\w.-]+\s+(?:site|project|repo(?:sitory)?|app|website|codebase|page|theme)\b|\b(?:site|project|repo(?:sitory)?|app|website|codebase)\s+(?:called|named)\b/i;
+
 /** The project of his latest work in this chat (or just before, anywhere) when his words only point back at it. Pure given the objectives. */
 export function projectFromRecentWork(words: string, origin: Objective["origin"], objectives: Objective[], now = Date.now()): { name?: string; root?: string } | undefined {
-  if (!REFERS_BACK.test(words)) return undefined;
+  if (!REFERS_BACK.test(words) || NAMES_ANOTHER.test(words)) return undefined;
   const recent = objectives
     .filter((other) => other.status !== "cancelled" && (other.brief?.project?.root || other.project?.root) && now - Date.parse(other.createdAt) < RECENT_MS)
     .sort((a, b) => Number(b.origin.sessionId === origin.sessionId) - Number(a.origin.sessionId === origin.sessionId) || Date.parse(b.createdAt) - Date.parse(a.createdAt));
