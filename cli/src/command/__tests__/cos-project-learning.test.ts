@@ -144,6 +144,26 @@ describe("COS project correction learning", () => {
     } finally { store.close(); }
   });
 
+  it("parks an erased original request instead of cycling it through repeated first dispatches", async () => {
+    const { codeRoot, store } = fixture();
+    try {
+      const objective = openObjective({ words: "Build a new screen", flydNotes: "",
+        origin: { surface: "chat", sessionId: "erasure" }, project: { name: "Project A", root: codeRoot } });
+      mutateObjective(objective.id, x => x && ({ ...x, status: "working",
+        brief: { team: "creative", outcome: "New screen", doneWhen: ["Done"], project: x.project,
+          decisions: { comesBack: [], settledByPolicy: [] } },
+        plan: [{ key: "r1", team: "creative", outcome: "New screen", doneWhen: ["Done"], project: x.project,
+          state: "queued", attempt: 0, validFor: 0 }] }));
+      store.eraseSource("chat.cognition");
+      let invoked = 0;
+      await cosTick({ store, dispatch: async () => { invoked++; return { ref: "bad" }; }, now: () => new Date() });
+      expect(invoked).toBe(0);
+      const saved = readObjective(objective.id)!;
+      expect(saved.plan?.[0]?.state).toBe("failed");
+      expect(saved.parked?.reason).toContain("require fresh user authority");
+    } finally { store.close(); }
+  });
+
   it("blocks an erased original chat request even without learned avoids", () => {
     const { codeRoot, store } = fixture();
     try {
