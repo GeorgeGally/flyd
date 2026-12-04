@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { FLYD_DIR } from "../lib/config.js";
 import { collectNewCaptures, readLibrarianState, reprocessSources, type BackfillSource } from "../council/librarian.js";
 import { readJournalSince } from "../council/journal.js";
-import { memoryPaths, readMemoryEntries, staleEntries } from "../council/memory-store.js";
+import { memoryPaths, memoryWriteUsage, readMemoryEntries, staleEntries } from "../council/memory-store.js";
 
 /** Old material about George, identity first, then conversation, then captures oldest-first so newer facts win. */
 export function historicalSources(stage: string, home = homedir()): BackfillSource[] {
@@ -53,11 +53,13 @@ export async function runCouncilCommand(action = "status", options: { all?: bool
     case "status": {
       const state = readLibrarianState();
       const memory = readMemoryEntries();
+      const usage = memoryWriteUsage();
       const open = openAdvisories();
       process.stdout.write([
         `Librarian: ${state.runs} pass${state.runs === 1 ? "" : "es"}, last ${state.lastRunAt ?? "never"}`,
         `  waiting: ${readJournalSince(state.journalCursor).length} journal turns, ${collectNewCaptures(state.captureCursorMs, undefined, 1000).length} captures`,
         `Memory: ${memory.length} entries (${staleEntries(memory, new Date()).length} stale) in ${memoryPaths().memory}`,
+        `Reversible curation: ${usage.added} safe additions, ${usage.undos} undos, ${usage.passes} evaluated passes; holds ${Object.entries(usage.held).map(([reason, count]) => reason + "=" + count).join(", ") || "none"} (local aggregate only)`,
         `Advisories: ${open.length} open (${open.filter((advisory) => advisory.advisor === "critic").length} critic, ${open.filter((advisory) => advisory.advisor === "strategist").length} strategist)`,
       ].join("\n") + "\n");
       return;
