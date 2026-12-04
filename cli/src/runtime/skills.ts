@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -168,6 +168,18 @@ export function purgeRevokedSkillLessons(
       const path = join(folder, "SKILL.md");
       const lineagePath = join(folder, ".flyd-lessons.json");
       try {
+        // The promoter owns this skill until its two-file transaction ends.
+        // A crash leaves the lock for explicit recovery, not a competing
+        // sweep that can restore a revoked lesson from an older backup.
+        if (existsSync(path + ".flyd-promoting.lock")) continue;
+        // Orphaned backups and candidate files contain generated private
+        // instructions. They are never needed once no promotion owns a lock.
+        for (const name of readdirSync(folder)) {
+          if (!/^(?:SKILL\\.md\\.flyd-(?:backup|temp)-[0-9a-f-]{36}|\\.flyd-lessons\\.json\\.flyd-temp-[0-9a-f-]{36})$/i.test(name)) continue;
+          const leftover = join(folder, name);
+          if (lstatSync(leftover).isFile() && !lstatSync(leftover).isSymbolicLink())
+            rmSync(leftover, { force: true });
+        }
         if (!existsSync(path) || !lstatSync(path).isFile() || lstatSync(path).isSymbolicLink()) continue;
         const original = readFileSync(path, "utf8");
         if (!original.includes("<!-- flyd-evaluated-lesson:")) continue;
