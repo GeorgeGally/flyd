@@ -14,6 +14,10 @@ export interface RealSkillJob {
   historicalFailure: boolean;
   sealed: boolean;
 }
+/** Only execution inputs reach the evaluated model. Sealed status, rubric,
+ * original labels and failure history must NEVER be sent to the optimizer. */
+export type RealSkillExecutionJob = Pick<RealSkillJob, "id" | "prompt" | "cutoff" | "frozenEvidence">;
+
 export interface SkillEvalTrial {
   answer: string;
   modelFamily: string;
@@ -55,7 +59,7 @@ export interface SkillEvaluationReceipt {
 export interface RealJobGateDeps {
   store: IntelligenceEventStore;
   /** No production default: caller must install actual frozen, effect-isolated replay. */
-  execute(input: { job: RealSkillJob; variant: SkillEvalVariant; skillText: string; trial: number; effectsDisabled: true }): Promise<SkillEvalTrial>;
+  execute(input: { job: RealSkillExecutionJob; variant: SkillEvalVariant; skillText: string; trial: number; effectsDisabled: true }): Promise<SkillEvalTrial>;
   checker(input: { job: RealSkillJob; answer: string; variant: SkillEvalVariant; trial: number }): Promise<SkillCheck>;
   isolatedReplayVerified: boolean;
   /** Precommitted budget, never inferred from candidate results. */
@@ -106,7 +110,11 @@ export async function evaluateRealJobSkill(
       for (let trial = 0; trial < 3; trial++) {
         if (++calls > deps.maxCalls || totalInput + totalOutput >= deps.maxTotalTokens)
           throw new Error("Evaluation exceeded its precommitted usage cap");
-        const out = await deps.execute({ job, variant, skillText: texts[variant], trial, effectsDisabled: true });
+        const executionJob: RealSkillExecutionJob = {
+          id: job.id, prompt: job.prompt, cutoff: job.cutoff,
+          frozenEvidence: [...job.frozenEvidence],
+        };
+        const out = await deps.execute({ job: executionJob, variant, skillText: texts[variant], trial, effectsDisabled: true });
         if (!Number.isFinite(out.inputTokens) || !Number.isFinite(out.outputTokens) || !Number.isFinite(out.latencyMs))
           throw new Error("Missing actual provider usage receipt");
         if (out.effectAttempts) throw new Error("Replay attempted outward or destructive effects");
