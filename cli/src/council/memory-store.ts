@@ -120,6 +120,13 @@ function canonicalOriginalReference(ref: string): string | null {
   return null;
 }
 
+/** Older JSONL journal ids were not canonical UUIDs. No stable source
+ * survives those entries after chat-source erasure, so treat them as at-risk
+ * instead of mistaking them for independent authored evidence. */
+function legacyJournalSource(ref: string): boolean {
+  return /^j:[a-zA-Z0-9._:-]{1,150}$/.test(ref) && canonicalOriginalReference(ref) === null;
+}
+
 /** A revoked original must not be reintroduced by machine-curated legacy prose. */
 function survivingSourcedEntries(
   entries: MemoryEntry[], sources: Record<string, string[]>, store: IntelligenceEventStore | null,
@@ -128,10 +135,16 @@ function survivingSourcedEntries(
     const refs = sources[entry.id] ?? [];
     // Unsourced, user-edited, and independently sourced authorial text is
     // retained; a machine claim backed *only* by events fails closed.
-    if (!refs.length || refs.some(ref => !canonicalOriginalReference(ref))) return true;
+    if (!refs.length) return true;
+    const revoked = store?.latestTombstone("chat.cognition") !== null;
+    const originalOnly = refs.every(ref => canonicalOriginalReference(ref) ||
+      (legacyJournalSource(ref) && revoked));
+    if (!originalOnly) return true;
     if (!store) return false;
     return refs.some(ref => {
-      const original = store.getByEventReference(canonicalOriginalReference(ref)!);
+      const id = canonicalOriginalReference(ref);
+      if (!id) return false;
+      const original = store.getByEventReference(id);
       return !!original && !original.erased && !original.redacted && !!original.payload;
     });
   });
@@ -143,7 +156,7 @@ export function readMemoryEntries(paths = memoryPaths(), effective = true, snaps
   const sources = readSources(paths);
   const needsOriginals = entries.some(entry => {
     const refs = sources[entry.id] ?? [];
-    return refs.length > 0 && refs.every(ref => canonicalOriginalReference(ref) !== null);
+    return refs.length > 0 && refs.every(ref => canonicalOriginalReference(ref) !== null || legacyJournalSource(ref));
   });
   let store: IntelligenceEventStore | null = null;
   if (needsOriginals && existsSync(defaultIntelligenceDbPath())) {
@@ -179,9 +192,13 @@ export function purgeRevokedCuratedMemory(
   const remove = new Set<string>();
   for (const entry of entries) {
     const refs = sources[entry.id] ?? [];
-    if (!refs.length || !refs.every(ref => canonicalOriginalReference(ref) !== null)) continue;
+    if (!refs.length) continue;
+    const revoked = store.latestTombstone("chat.cognition") !== null;
+    if (!refs.every(ref => canonicalOriginalReference(ref) !== null || (legacyJournalSource(ref) && revoked))) continue;
     const valid = refs.some(ref => {
-      const original = store.getByEventReference(canonicalOriginalReference(ref)!);
+      const id = canonicalOriginalReference(ref);
+      if (!id) return false;
+      const original = store.getByEventReference(id);
       return original && !original.erased && !original.redacted && !!original.payload;
     });
     if (!valid) remove.add(entry.id);
