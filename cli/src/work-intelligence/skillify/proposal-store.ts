@@ -41,6 +41,18 @@ function readProposalFile(id: string): SkillifyProposal | null {
   if (!existsSync(path)) return null;
   try {
     const proposal = JSON.parse(readFileSync(path, 'utf-8')) as SkillifyProposal;
+    if (proposal.kind === "skill_lesson") {
+      const safe = proposal.skillName && /^[a-z0-9][a-z0-9-]{1,63}$/.test(proposal.skillName)
+        && proposal.targetPath === "skills/" + proposal.skillName + "/SKILL.md";
+      if (!safe || !proposal.sourceRefs?.length) return null;
+      const store = new IntelligenceEventStore();
+      try {
+        if (!proposal.sourceRefs.every(ref => {
+          const event = store.getByEventReference(ref);
+          return event && !event.erased && !event.redacted && event.payload && !store.isRevoked(event.sourceId);
+        })) return null;
+      } finally { store.close(); }
+    }
     if (proposal.knowledgeEvidence?.length) {
       const store = new IntelligenceEventStore();
       let invalid = false;
@@ -135,7 +147,11 @@ export function createProposal(
     return null;
   }
 
-  const canonicalTarget = canonicalizeSkillifyTargetPath(input.targetPath);
+  const canonicalTarget = input.kind === "skill_lesson"
+    ? (input.skillName && /^[a-z0-9][a-z0-9-]{1,63}$/.test(input.skillName)
+      && input.targetPath === "skills/" + input.skillName + "/SKILL.md"
+      && input.sourceRefs?.length ? input.targetPath : null)
+    : canonicalizeSkillifyTargetPath(input.targetPath);
   if (!canonicalTarget) return null;
 
   const now = new Date();
@@ -145,6 +161,8 @@ export function createProposal(
     id: randomUUID(),
     kind: input.kind,
     targetPath: canonicalTarget,
+    ...(input.skillName ? { skillName: input.skillName } : {}),
+    ...(input.sourceRefs?.length ? { sourceRefs: input.sourceRefs } : {}),
     body: input.body,
     provenance: input.provenance,
     sourceOutcome: input.sourceOutcome,
