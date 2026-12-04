@@ -963,6 +963,7 @@ async function chase(objective: Objective, deps: CosTickDeps, store: Intelligenc
 
   // The result is in and only the check held it back: it is his, as it stands.
   if (finals.length && finals.every((run) => run.state === "completed")) {
+    if (objective.reportIds.some((id) => id.startsWith(`${objective.id}:short:`))) return false;
     const said = await heldResult(finals);
     const made = say(said ? `${said}\n\nI held this back because ${why}; it is the result as it stands.` : `${work} finished, but I held it back because ${why}. It is in Jobs as it stands.`, said);
     await report(objective, made, deps, store, async () => (deps.say ?? defaultSay)(made), "done");
@@ -993,7 +994,7 @@ async function chase(objective: Objective, deps: CosTickDeps, store: Intelligenc
     const sent = await (deps.send ?? sendRunMessage)({ run: domain, kind: "question", from: "flyd", body: "Where does this stand? It has been stuck." }).catch(() => ({ delivered: false }));
     if (sent.delivered) asked = domain.owner;
   }
-  const made = say(`${work} is still stuck: ${why}. ${asked ? `I've asked ${asked} where it stands.` : "I'm keeping an eye on it and will chase it again."}`);
+  const made = say(`${work} is still stuck: ${why}. ${asked ? `I've asked ${asked} where it stands.` : `I'm keeping an eye on it${chases.length + 1 < MAX_CHASES ? " and will chase it again" : ""}.`}`);
   await report(objective, made, deps, store, async () => (deps.say ?? defaultSay)(made), "working");
   note(asked ? `asked ${asked}` : "kept watch");
   return true;

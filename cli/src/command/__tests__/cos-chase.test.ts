@@ -148,7 +148,7 @@ describe("Flyd's own tick chases parked work", () => {
     mutateObjective(objective.id, (current) => current && ({
       ...current, status: "working", runs: ["job:aaa"], progressAt: run.at(),
       brief: SWEEP.brief, plan: [{ key: "r1", team: "coding", outcome: "Security sweep", doneWhen: ["verdict"], state: "completed", attempt: 1, validFor: 0, ref: "job:aaa", reviewed: key }],
-      reportIds: [`${current.id}:short:${key}`], parked: { at: run.at(), reason: "Acceptance shortfall: F2–F4 lack their descriptions, evidence, impacts, and fixes", failure: true },
+      parked: { at: run.at(), reason: "Acceptance shortfall: F2–F4 lack their descriptions, evidence, impacts, and fixes", failure: true },
     }));
     run.later(CHASE_MS + 60_000);
     await cosTick(run.deps);
@@ -160,6 +160,20 @@ describe("Flyd's own tick chases parked work", () => {
     run.later(CHASE_MS + 60_000);
     await cosTick(run.deps);
     expect(run.said).toHaveLength(1);
+  });
+
+  it("does not say a shortfall again when he was already told it", async () => {
+    const run = harness();
+    const objective = openObjective({ words: "do a security sweep of cap5", flydNotes: NOTES, origin: { surface: "chat", sessionId: "view:window:45467b" }, general: true });
+    const key = "r1:completed:2026-12-03T22:37:41Z";
+    mutateObjective(objective.id, (current) => current && ({
+      ...current, status: "done", runs: ["job:aaa"], progressAt: run.at(),
+      brief: SWEEP.brief, plan: [{ key: "r1", team: "coding", outcome: "Security sweep", doneWhen: ["verdict"], state: "completed", attempt: 1, validFor: 0, ref: "job:aaa", reviewed: key }],
+      reportIds: [`${current.id}:short:${key}`], parked: { at: run.at(), reason: "Acceptance shortfall: F2 lacks evidence", failure: true },
+    }));
+    run.later(CHASE_MS + 60_000);
+    await cosTick(run.deps);
+    expect(run.said).toHaveLength(0);
   });
 
   it("never chases work he parked himself", async () => {
