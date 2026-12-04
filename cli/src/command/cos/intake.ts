@@ -262,10 +262,30 @@ export async function intakeObjective(objective: Objective, complete: Complete, 
   try {
     const selected = selectAvoid(resolved.project ?? known, store);
     if (!selected.length) return resolved;
+    // Dream identifies repeated explicit failures, not a second memory
+    // writer. COS turns a still-supported, project-matched pattern into an
+    // acceptance check; it never wakes George to approve routine learning.
+    let repeated: string[] = [];
+    if (process.env.FLYD_DREAM_PROPOSALS === "1") {
+      const [{ pendingDreamWorkProposals }, { projectIdentity }] = await Promise.all([
+        import("../../intelligence/dream/work-proposals.js"), import("./project-attempts.js"),
+      ]);
+      const projectId = projectIdentity(resolved.project ?? known);
+      if (projectId) {
+        const all = pendingDreamWorkProposals(store).filter(item => item.projectId === projectId);
+        repeated = selected.filter(avoid => all.some(proposal => proposal.evidenceRefs.some(ref => {
+          const evidence = store.getByEventReference(ref);
+          const p = evidence?.payload as { objectiveId?: string; revision?: number } | undefined;
+          return p?.objectiveId && avoid.sourceRef === "objective:" + p.objectiveId + ":correction:" + p.revision;
+        }))).slice(0, 2).map(avoid => "Verify this earlier user-rejected approach is absent: " + avoid.text);
+      }
+    }
     return {
       ...resolved, avoid: selected,
+      ...(repeated.length ? { doneWhen: [...resolved.doneWhen, ...repeated] } : {}),
       ...(resolved.runs?.length
-        ? { runs: resolved.runs.map(run => ({ ...run, avoid: selected })) }
+        ? { runs: resolved.runs.map(run => ({ ...run, avoid: selected,
+          ...(repeated.length ? { doneWhen: [...run.doneWhen, ...repeated] } : {}) })) }
         : {}),
     };
   } finally { store.close(); }
