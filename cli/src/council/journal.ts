@@ -129,12 +129,30 @@ function viewTurnsFromEventSpine(sinceIso: string | null, limit: number): Journa
 }
 
 /**
+ * Legacy JSONL chat has no per-turn source grants. After the canonical chat
+ * source has EVER been erased, old unlabelled journal files cannot be safely
+ * replayed. A later renewed source writes new canonical events instead.
+ * We fail closed on these legacy copies rather than silently resurrecting
+ * a deleted conversation from a different local reader.
+ */
+function legacyJournalReadable(): boolean {
+  const path = defaultIntelligenceDbPath();
+  if (!existsSync(path)) return true;
+  try {
+    const store = new IntelligenceEventStore({ path });
+    try { return store.latestTombstone("chat.cognition") === null; }
+    finally { store.close(); }
+  } catch { return false; }
+}
+
+/**
  * Turns after `sinceIso`, oldest first: a reader that advances a cursor to the last turn it
  * took must take the oldest `limit`, or a backlog longer than one batch is skipped for good.
  * With no cursor, the newest `limit`.
  */
 export function readJournalSince(sinceIso: string | null, dir?: string, limit = 400): JournalTurn[] {
-  const legacy = turnsFromFile(sinceIso, dir ?? journalDir(), sinceIso ? Infinity : limit);
+  const legacy = dir !== undefined || legacyJournalReadable()
+    ? turnsFromFile(sinceIso, dir ?? journalDir(), sinceIso ? Infinity : limit) : [];
   const view = dir === undefined ? viewTurnsFromEventSpine(sinceIso, limit) : [];
   const turns = [...legacy, ...view].sort((a, b) => a.at.localeCompare(b.at));
   return sinceIso ? turns.slice(0, limit) : turns.slice(-limit);
@@ -144,7 +162,8 @@ export function readJournalSince(sinceIso: string | null, dir?: string, limit = 
 export function recentJournal(count: number, dir?: string): JournalTurn[] {
   const legacyDir = dir ?? journalDir();
   const legacy: JournalTurn[] = [];
-  if (existsSync(legacyDir)) {
+  const includeLegacy = dir !== undefined || legacyJournalReadable();
+  if (includeLegacy && existsSync(legacyDir)) {
     const files = readdirSync(legacyDir).filter((name) => name.endsWith(".jsonl")).sort().slice(-3);
     for (const file of files) {
       for (const line of readFileSync(join(legacyDir, file), "utf8").split("\n")) {
