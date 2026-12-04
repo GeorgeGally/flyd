@@ -16,6 +16,7 @@ import { cameBack, isAtWork } from "../run-state.js";
 import { shownLine } from "../report.js";
 import type { DomainRun } from "../types.js";
 import { dispatchBrief, type Dispatch, type Dispatched, type SentBrief } from "./dispatch.js";
+import { avoidDigest, avoidLines } from "./project-attempts.js";
 import { askedAboutFlyd, intakeObjective, readRun, type Complete } from "./intake.js";
 import { cosEnabled, listObjectives, mutateObjective, readObjective } from "./objectives.js";
 import { decisionSourceVersion, flushPendingCorrections, flushPendingDecision } from "./steer.js";
@@ -276,9 +277,11 @@ function sentBrief(objective: Objective, run: PlannedRun, found?: { synthesis: s
     ...(objective.corrections?.length ? [`George's corrections since he asked:\n${objective.corrections.map((item) => `- ${item.text}`).join("\n")}`] : []),
     ...(run.prior?.length ? ["Your earlier result is attached as prior work; keep what still holds."] : []),
     ...(run.failure ? [`Last attempt: ${run.failure}. Take that into account this time.`] : []),
+    ...(run.avoid?.length ? [avoidLines(run.avoid).join("\n")] : []),
   ].join("\n\n");
   return {
     team: run.team, outcome: text, doneWhen: run.doneWhen, ...(run.project ? { project: run.project } : {}),
+    ...(run.avoid?.length ? { avoid: run.avoid } : {}),
     decisions: objective.brief?.decisions ?? { comesBack: [], settledByPolicy: [] }, ...(refs.length ? { contextRefs: [...new Set(refs)] } : {}),
   };
 }
@@ -706,6 +709,7 @@ async function release(id: string, deps: CosTickDeps, store: IntelligenceEventSt
       const attempt = run.attempt + 1;
       Object.assign(run, { state: "dispatching", attempt, dispatching: { pid: process.pid, at: now.toISOString() }, validFor: current.briefRevision ?? 0 });
       run.sent = sentBrief(current, { ...run, sent: undefined }, join).outcome;
+      run.avoidDigest = avoidDigest(run.avoid ?? []);
       const adaptations = [...(current.adaptations ?? [])];
       for (const cut of join?.cancel ?? []) {
         const other = plan.find((found) => found.key === cut.key);
