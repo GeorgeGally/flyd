@@ -14,7 +14,7 @@ import { journalDir, purgeLegacyJournalBefore, readJournalSince, type JournalTur
 import { applyTasteOps, normalizeTasteOps, readTaste, tasteChanged, tastePath, tasteRuleLines, TASTE_CURATION_RULES, TASTE_OPS_FORMAT, writeTaste, type TasteApplyReceipt, type TasteOp } from "./taste.js";
 import { applyProjectOps, describeProject, PROJECT_KINDS, PROJECT_STATUSES, readProjects, type Project, type ProjectApplyReceipt, type ProjectOp } from "./projects.js";
 import {
-  applyMemoryOps, localDay, MEMORY_SECTIONS, memoryPaths, purgeRevokedArchivedMemory, purgeRevokedCuratedMemory, readMemoryEntries, staleEntries,
+  applyMemoryOps, localDay, MEMORY_SECTIONS, memoryPaths, prunePendingMemoryReviews, purgeRevokedArchivedMemory, purgeRevokedCuratedMemory, readMemoryEntries, staleEntries,
   type ApplyReceipt, type MemoryOp, type MemoryPaths,
 } from "./memory-store.js";
 
@@ -343,6 +343,7 @@ export async function runLibrarian(deps: LibrarianDependencies): Promise<Librari
     // candidates, so erased originals cannot be relearned from MEMORY.md.
     purgeRevokedCuratedMemory(knowledgeStore, deps.memoryPaths ?? memoryPaths());
     purgeRevokedArchivedMemory(knowledgeStore, deps.memoryPaths ?? memoryPaths());
+    prunePendingMemoryReviews(knowledgeStore, deps.memoryPaths ?? memoryPaths(), deps.rawDir ?? RAW_DIR);
     const erasedChat = knowledgeStore.latestTombstone("chat.cognition");
     if (erasedChat) {
       purgeLegacyJournalBefore(erasedChat.erasedAt, deps.journalDir ?? journalDir());
