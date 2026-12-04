@@ -414,6 +414,49 @@ export class IntelligenceEventStore {
     return rows;
   }
 
+  /**
+   * Bounded causal investigation around original evidence, never arbitrary SQL
+   * delegated to a model. Returns the anchor plus permitted upstream parents
+   * and downstream children with explicit event/causation references.
+   */
+  traceEvent(reference: string, depth = 2, limit = 15): StoredEvent[] {
+    const anchor = this.getByEventReference(reference);
+    if (!anchor || anchor.erased || anchor.redacted) return [];
+    const maxDepth = Math.max(0, Math.min(3, Math.floor(depth)));
+    const maxEvents = Math.max(1, Math.min(20, Math.floor(limit)));
+    const discovered: StoredEvent[] = [];
+    const seen = new Set<string>();
+    const queue: Array<{ event: StoredEvent; level: number }> = [{ event: anchor, level: 0 }];
+    while (queue.length && discovered.length < maxEvents) {
+      const next = queue.shift()!;
+      const event = next.event;
+      if (seen.has(event.id) || event.erased || event.redacted) continue;
+      seen.add(event.id);
+      discovered.push(event);
+      if (next.level >= maxDepth) continue;
+      for (const id of [...event.evidenceRefs, ...event.causationIds].slice(0, 16)) {
+        const ref = id.startsWith("event:") ? id : /^[a-f0-9-]{36}$/i.test(id) ? "event:" + id : "";
+        if (!ref) continue;
+        const parent = this.getByEventReference(ref);
+        if (parent && !parent.erased && !parent.redacted && !seen.has(parent.id)) {
+          queue.push({ event: parent, level: next.level + 1 });
+        }
+      }
+      const references = ["event:" + event.id, "event:" + event.sequence, event.id];
+      const children = this.db.prepare(
+        "SELECT * FROM personal_events WHERE erased = 0 AND redacted = 0" +
+        " AND (EXISTS (SELECT 1 FROM json_each(personal_events.evidence_refs) WHERE value IN (?,?,?))" +
+        " OR EXISTS (SELECT 1 FROM json_each(personal_events.causation_ids) WHERE value IN (?,?,?)))" +
+        " ORDER BY sequence ASC LIMIT ?",
+      ).all(...references, ...references, maxEvents) as Array<Record<string, unknown>>;
+      for (const row of children) {
+        const child = this.mapRow(row);
+        if (!seen.has(child.id)) queue.push({ event: child, level: next.level + 1 });
+      }
+    }
+    return discovered.sort((a, b) => a.sequence - b.sequence);
+  }
+
   count(): number {
     const row = this.db.prepare(`SELECT COUNT(*) AS n FROM personal_events`).get() as { n: number };
     return row.n;
