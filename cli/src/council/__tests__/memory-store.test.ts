@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  applyMemoryOps, entryId, memoryPaths, memoryPromptText, readMemoryEntries, searchDailyNotes, staleEntries, type MemoryPaths,
+  applyMemoryOps, entryId, memoryPaths, memoryPromptText, purgeRevokedCuratedMemory, readMemoryEntries, searchDailyNotes, staleEntries, type MemoryPaths,
 } from "../memory-store.js";
 
 describe("tiered memory store", () => {
@@ -40,6 +40,31 @@ describe("tiered memory store", () => {
     applyMemoryOps([], { now: day("2026-09-20"), paths });
     expect(readMemoryEntries(paths).map((entry) => entry.text)).toEqual(["Studio is in Canggu"]);
     expect(readFileSync(paths.archive, "utf8")).toContain("unconfirmed for 14+ days");
+  });
+
+  it("physically purges only erased original-only curated claims while preserving authored notes and mixed-source facts", async () => {
+    vi.stubEnv("FLYD_DIR", dir);
+    const { IntelligenceEventStore } = await import("../../intelligence/event-store.js");
+    const { CognitiveCurator } = await import("../../cognition/curator/curator.js");
+    const store = new IntelligenceEventStore();
+    const seq = new CognitiveCurator(store).recordConversationTurn({
+      sessionId: "limited", user: "We once considered a violet palette.", assistant: "",
+    });
+    const id = store.getBySequence(seq)!.id;
+    applyMemoryOps([
+      { op: "add", section: "Who he is", text: "George always wants violet.", sources: [`j:${id}`] },
+      { op: "add", section: "Facts", text: "Another fact has an independent note.", sources: [`event:${seq}`, "user:explicit-confirmation"] },
+      { op: "add", section: "People", text: "A separate manually edited and authored memory." },
+    ], { paths });
+    store.eraseSource("chat.cognition");
+    expect(purgeRevokedCuratedMemory(store, paths)).toBe(1);
+    expect(purgeRevokedCuratedMemory(store, paths)).toBe(0);
+    const actual = readFileSync(paths.memory, "utf8");
+    expect(actual).not.toContain("George always wants violet");
+    expect(actual).toContain("independent note");
+    expect(actual).toContain("manually edited and authored");
+    expect(JSON.stringify(readFileSync(paths.sources, "utf8"))).not.toContain(entryId("George always wants violet."));
+    store.close();
   });
 
   it("never injects curated claims backed only by revoked original conversation events", async () => {
