@@ -417,6 +417,8 @@ var __name = function (f) { return f; };
     var query = typed[1].toLowerCase();
     loadCommands().then(function (list) {
       if (request !== menuRevision) return;
+      var clearable = !!current && current.indexOf("project:") !== 0;
+      list = list.filter(function (c) { return c.name !== "clear" || clearable; });
       var starts = list.filter(function (c) { return c.name.toLowerCase().indexOf(query) === 0; });
       var contains = list.filter(function (c) { return c.name.toLowerCase().indexOf(query) > 0; });
       matches = starts.concat(contains).slice(0, 30);
@@ -442,6 +444,9 @@ var __name = function (f) { return f; };
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       matchAt = (matchAt + (event.key === "ArrowDown" ? 1 : matches.length - 1)) % matches.length;
       drawMenu();
+    } else if (event.key === "Enter" && input.value.toLowerCase() === "/" + matches[matchAt].name.toLowerCase()) {
+      closeMenu();
+      return;
     } else if (event.key === "Enter" || event.key === "Tab") {
       pickCommand(matchAt);
     } else if (event.key === "Escape") {

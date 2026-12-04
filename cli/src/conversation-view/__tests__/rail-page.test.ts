@@ -1736,7 +1736,7 @@ describe("conversation page", () => {
 
     await typeText("/");
     expect(menu.hidden).toBe(false);
-    expect(Array.from(menu.querySelectorAll(".name")).map((n) => n.textContent)).toEqual(["/clear", "/caveman:caveman", "/design-review", "/design-shotgun", "/review"]);
+    expect(Array.from(menu.querySelectorAll(".name")).map((n) => n.textContent)).toEqual(["/caveman:caveman", "/design-review", "/design-shotgun", "/review"]);
 
     await typeText("/des");
     expect(Array.from(menu.querySelectorAll(".name")).map((n) => n.textContent)).toEqual(["/design-review", "/design-shotgun"]);
@@ -1754,23 +1754,6 @@ describe("conversation page", () => {
     await settle();
     const call = vi.mocked(fetch).mock.calls.find(([url]) => url === "/api/send")!;
     expect(JSON.parse(String((call[1] as RequestInit).body))).toMatchObject({ text: "/design-review the cards look flat" });
-  });
-
-  it("suggests the built-in clear first for '/cl' and fills the box with it on Tab", async () => {
-    load("");
-    await settle();
-    open("latest", []);
-    const input = document.getElementById("input") as HTMLTextAreaElement;
-    const menu = document.getElementById("commands")!;
-    input.value = "/cl";
-    input.dispatchEvent(new Event("input"));
-    await settle();
-    expect(menu.hidden).toBe(false);
-    expect(Array.from(menu.querySelectorAll(".name")).map((n) => n.textContent)).toEqual(["/clear"]);
-    expect(menu.querySelector(".selected .name")!.textContent).toBe("/clear");
-    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", cancelable: true }));
-    expect(input.value).toBe("/clear ");
-    expect(menu.hidden).toBe(true);
   });
 
   it("says when nothing matches and closes on Escape", async () => {

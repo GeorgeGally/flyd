@@ -121,7 +121,7 @@ describe("typing / in the main message box", () => {
     return event.defaultPrevented;
   };
 
-  it("suggests clear first for /cl and fills the box with it instead of sending", async () => {
+  it("suggests clear first for /cl and fills the box with it on Tab instead of sending", async () => {
     load();
     await settle();
     open("s1", []);
@@ -129,10 +129,31 @@ describe("typing / in the main message box", () => {
     await typeSlash("/cl");
     expect(mounted("commands").hidden).toBe(false);
     expect(texts("#commands .name")).toEqual(["/clear", "/claude-api"]);
-    expect(key("Enter")).toBe(true);
+    expect(key("Tab")).toBe(true);
     expect((mounted("input") as HTMLTextAreaElement).value).toBe("/clear ");
     expect(mounted("commands").hidden).toBe(true);
     expect(cleared).toEqual([]);
+  });
+
+  it("sends a typed /clear on Enter so it clears the window", async () => {
+    load();
+    await settle();
+    open("s1", []);
+    await settle();
+    await typeSlash("/clear");
+    expect(key("Enter")).toBe(false);
+    mounted("input").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", cancelable: true }));
+    await settle();
+    expect(cleared).toEqual([{ session: "s1" }]);
+  });
+
+  it("does not offer clear in a project thread", async () => {
+    load();
+    await settle();
+    open("project:flyd", []);
+    await settle();
+    await typeSlash("/cl");
+    expect(texts("#commands .name")).toEqual(["/claude-api"]);
   });
 
   it("lists everything for a bare /, moves with the arrows and closes on Escape", async () => {

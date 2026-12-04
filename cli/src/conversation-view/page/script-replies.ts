@@ -14,9 +14,7 @@ export const REPLIES_SCRIPT = `
   function loadCommands() {
     if (commandList) return Promise.resolve(commandList);
     return fetch("/api/commands").then(function (r) { return r.json(); }).then(function (data) {
-      // "clear" is the window's own typed command, not a skill, so it is offered first beside them.
-      var found = (data.commands || []).filter(function (c) { return c.name !== "clear"; });
-      commandList = [{ name: "clear", description: "Clear this window" }].concat(found);
+      commandList = data.commands || [];
       return commandList;
     }).catch(function () { return []; });
   }
