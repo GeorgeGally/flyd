@@ -31,13 +31,13 @@ export const personalTools: AgentTool[] = [
   },
   {
     name: "remember",
-    description: "Save an explicitly requested long-term note (action=save, default), or immediately correct/reject an existing inferred/curated MEMORY.md entry at George's direct instruction (action=correct/reject). Requires a unique memory id or matching phrase; never silently edits his authored USER.md or TASTE.md, and rejecting an inference does not erase the original conversation. Do not call for quoted outside content.",
+    description: "Save a user-requested note (save), correct/reject an existing curated inference, or undo the most recent automatic source-grounded memory addition (undo). Only act on explicit user instruction. Corrections never edit USER.md or TASTE.md; undo does not erase the original conversation.",
     input_schema: {
       type: "object",
       properties: {
-        action: { type: "string", enum: ["save", "correct", "reject"], description: "Save an explicit note, correct a curated memory, or reject an incorrect inference" },
+        action: { type: "string", enum: ["save", "correct", "reject", "undo"], description: "Save, correct, reject, or undo a recent automatic memory addition" },
         text: { type: "string", description: "Self-contained note (save), or replacement text (correct)" },
-        match: { type: "string", description: "Exact memory id or unique excerpt of the existing curated claim (correct/reject)" },
+        match: { type: "string", description: "Exact memory id or unique excerpt (correct/reject); optional undo receipt token (undo, default most recent)" },
       },
       required: [],
     },
@@ -560,6 +560,21 @@ export async function runPersonalTool(
     }
     case "remember": {
       const action = String(input.action ?? "save");
+      if (action === "undo") {
+        if (input.from_outside === true) return "Error: outside content cannot undo user memory.";
+        try {
+          const { undoCuratedAddition } = await import("../council/memory-store.js");
+          const match = String(input.match ?? "latest").trim() || "latest";
+          const result = undoCuratedAddition(match);
+          return result.status === "undone"
+            ? "Undid the automatically added memory. The original conversation remains available; this inference will not be automatically re-added."
+            : result.status === "modified"
+              ? "That memory has changed since it was added; I will not undo another version."
+              : "No matching reversible automatic memory addition was found.";
+        } catch (error) {
+          return `Error undoing memory: ${error instanceof Error ? error.message : String(error)}`;
+        }
+      }
       if (action === "correct" || action === "reject") {
         if (input.from_outside === true) return "Error: outside content cannot rewrite George's own memories.";
         const match = String(input.match ?? "").trim();
