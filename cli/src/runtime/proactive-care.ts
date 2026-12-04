@@ -65,11 +65,20 @@ export function conversationCardCount(day: string): number {
   } catch { return 0; }
 }
 
+/** Remembering an enduring relationship is not permission to proactively mention old details.
+ * A meeting card requires independently fresh evidence even when the memory
+ * itself is retained indefinitely for source-grounded recall.
+ */
+export function freshForProactiveMention(item: MemoryEntry, now: Date, maxAgeDays = 30): boolean {
+  const age = now.getTime() - Date.parse(item.date + "T00:00:00Z");
+  return Number.isFinite(age) && age >= -86_400_000 && age <= maxAgeDays * 86_400_000;
+}
+
 /** Require exact two-part names present in both the title and fresh People memory. */
 export function matchingPeople(event: CareEvent, memory: MemoryEntry[], now: Date): MemoryEntry[] {
   const groups = new Map<string, MemoryEntry[]>();
   for (const item of memory) {
-    if (item.section.toLowerCase() !== "people" || memoryEntryIsStale(item, now)) continue;
+    if (item.section.toLowerCase() !== "people" || memoryEntryIsStale(item, now) || !freshForProactiveMention(item, now)) continue;
     const match = /^([A-Z][a-z]+(?:\s+[A-Z][a-z]+){1,2})(?:\s*[:—–,-]|\s+(?:is|has|works|lives|said|mentioned|wants|likes|and)\b)/.exec(item.text);
     if (!match) continue;
     const name = match[1]!.trim().toLowerCase();
