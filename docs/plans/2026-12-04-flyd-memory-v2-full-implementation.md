@@ -19,28 +19,28 @@
 
 **Important exception to raw-log-first:** For human continuity, allow *selective* extraction of personally meaningful, user-signalled experiences and a small number of scoped interaction patterns. These must actually improve interaction before remaining in automatic L0. Do not turn every conversation into guessed future facts, autobiography, emotional interpretations, humour tags, or personality labels.
 
-**No massive typed schema.** Minimum durable representation: \`claimId\`, \`statement\`, \`kind\` (explicit fact/instruction, observed episode, or candidate working rule), \`scope\`, \`sourceRefs\`, \`authority\` (user-authored vs directly observed vs inferred), \`temporalValidity\` when needed, \`status\` (active/challenged/retracted), \`sensitivity\`. Only add fields demonstrably required by a real reader or invariant. Do not ask an LLM to fabricate confidence calibration, counterexamples, detailed motives, latent emotional state or unsupported provenance.
+**No massive typed schema.** Minimum durable representation: `claimId`, `statement`, `kind` (explicit fact/instruction, observed episode, or candidate working rule), `scope`, `sourceRefs`, `authority` (user-authored vs directly observed vs inferred), `temporalValidity` when needed, `status` (active/challenged/retracted), `sensitivity`. Only add fields demonstrably required by a real reader or invariant. Do not ask an LLM to fabricate confidence calibration, counterexamples, detailed motives, latent emotional state or unsupported provenance.
 
 ## The Librarian is Flyd's understanding engine — not just its archivist
 
-**Firm decision:** Preserve the existing Librarian as the one owner of personal and relational understanding. We are not delegating that role to a new dream agent, separate personality model, conversational prompt hack, or generic extractor. The Investigator gathers missing *consented* context; Curator validates/records sourced claims; Taste learns scoped creative standards; the Librarian composes these signals into a coherent, revisable understanding; Flyd and COS use selected parts to make better choices.
+**Firm decision:** Preserve the existing Librarian as the **owner of the outcome of personal and relational understanding**, not the owner of a mandatory persisted personality representation. We are not delegating that role to a new dream agent, separate personality model, conversational prompt hack, or generic extractor. The Investigator gathers missing *consented* context; Curator validates/records sourced claims; Taste learns scoped creative standards; the Librarian helps Flyd and COS select accurate, current understanding from explicit memory and original evidence. **How much inferred understanding is persisted depends on the pre-registered C-vs-B gate.**
 
 This is an active cognitive responsibility, not an excuse for massive write-time encoding. The Librarian's job is to **recognise meaning, maintain continuity, and identify what should influence future behaviour**. Evidence search still answers factual/history questions.
 
 ### What the current implementation actually does
 
-- \`cli/src/council/librarian.ts\` already prioritises corrections, decisions, facts, "**How to be with him**", and how he's been lately; it reads journal turns, captures, memory, work outcomes, profile and taste.
-- \`librarianPrompt()\` emits \`memory_ops\`, \`project_ops\`, \`taste_ops\`, and up to five \`observations\`. Its \`applyProposal()\` persists memory/projects/taste, while observations are returned to \`council.ts\` for advisors. **Those broader interpretive observations are not, as such, a maintained long-term relationship model.**
-- \`memory-store.ts\` prefers one-line entries and gives ordinary "aging" items a 30-day stale / 60-day archive pathway. Good for temporary operational context, bad as a universal rule for significant user history or enduring relationship preferences.
-- \`investigator.ts\` seeks personal facts but its present prompt says not to record "how George talks to Flyd". This suppresses evidence that would help the Librarian understand working relationships.
-- \`TASTE.md\` is unusually valuable because it has source examples, project scope, and "Not me" veto. Reuse its learning/override semantics for relational working patterns; do not merge personal intimacy into all agents' taste skills.
+- `cli/src/council/librarian.ts` already prioritises corrections, decisions, facts, "**How to be with him**", and how he's been lately; it reads journal turns, captures, memory, work outcomes, profile and taste.
+- `librarianPrompt()` emits `memory_ops`, `project_ops`, `taste_ops`, and up to five `observations`. Its `applyProposal()` persists memory/projects/taste, while observations are returned to `council.ts` for advisors. **Those broader interpretive observations are not, as such, a maintained long-term relationship model.**
+- `memory-store.ts` prefers one-line entries and gives ordinary "aging" items a 30-day stale / 60-day archive pathway. Good for temporary operational context, bad as a universal rule for significant user history or enduring relationship preferences.
+- `investigator.ts` seeks personal facts but its present prompt says not to record "how George talks to Flyd". This suppresses evidence that would help the Librarian understand working relationships.
+- `TASTE.md` is unusually valuable because it has source examples, project scope, and "Not me" veto. Reuse its learning/override semantics for relational working patterns; do not merge personal intimacy into all agents' taste skills.
 
 ### The complete understanding loop (production requirement)
 
 1. **Observe.** The Librarian processes new, consented user speech and actual verified outcomes. It distinguishes the user's own words from Flyd's speculation, outside quotes, tool responses and other agents' claims. It is not authorised to turn on additional sensing.
 2. **Interpret sparingly.** Ask not "Which facts can I extract?" but "Did something meaningful change in what matters to this person, how they work, or what they need from Flyd?" Useful categories in plain language: enduring explicit preferences; situational working style; people/goals that matter; significant user-signalled moments; corrections/contradictions; noteworthy change. Most turns yield no new permanent understanding.
 3. **Reconcile.** Compare with what the Librarian already understands, prior context, corrections and contrary evidence. Don't accumulate duplicate bullet points or silently promote inferred psychological motives into fact. Keep original event pointers and source scope. Clarify with the user *only when a real decision genuinely requires it*, not to administer memory.
-4. **Maintain a compact living understanding.** Within the single effective memory projection, maintain a small, contextual, source-linked **"what matters / how to be with me / what's changing"** view. User-authored instructions are pinned; candidates are clearly inferred. Differentiate enduring meaning from temporary mood. Rare, meaningful memories can be retained for years without automatically crowding the hot prompt; their original episodes remain investigable.
+4. **Supply compact current understanding.** Assemble a small, contextual, source-linked **"what matters / how to be with me / what's changing"** view from authored user preferences and permitted original evidence. Persist inferred pattern candidates into L0 **only if the independently scored promotion gate establishes benefit**. The view is a task-time selection contract, not necessarily a materialized dreaming wiki. Distinguish enduring meaning from temporary mood; rare meaningful episodes remain investigable in original evidence.
 5. **Transfer to behaviour.** Flyd uses the right aspects in tone, initiative, challenge, and personal continuity. COS receives a minimal, task-relevant working brief (e.g. "explore fundamentally distinct design approaches, not incremental tweaks") without being handed the private personal history behind it.
 6. **Learn the consequences.** Follow genuine corrections, user vetoes, and verified outcomes back into the Librarian's understanding. Update or retract assumptions that made Flyd act poorly; strengthen scoped rules that demonstrably improved behaviour. "Three corrections" is a trigger to examine a generalisation, not a substitute for evidence.
 
@@ -48,13 +48,13 @@ This is an active cognitive responsibility, not an excuse for massive write-time
 
 ### Minimum implementation contract
 
-- Extend the **existing** Librarian proposal/apply/read path, with stable original-event references and compact source-linked personal/interaction candidates. Avoid introducing 14 claim kinds, speculative confidence scores or a new service.
-- Make the Librarian's maintained understanding **durably readable by the ordinary context compiler and Flyd conversation**, not merely emitted as transient advisory observations. Implement deterministic replacement/supersession and user veto.
-- Retain \`USER.md\` as explicit user-authored instructions and \`TASTE.md\` as editable user taste; neither may be quietly rewritten by inferred candidates. The Librarian proposes only within existing source-consent and write-authority rules.
+- Reuse the **existing** Librarian proposal/apply/read path and stable original-event references. For the C ablation, create the **cheapest possible candidate**: a revised Librarian prompt and bounded, source-attributed observations held in an isolated evaluation projection, assembled into the same L0 selection contract. Do **not** implement production persistence, erasure fanout, CoS propagation, policy activation or schema migration for an inferred-memory mechanism *before* it wins the independent gate. Avoid introducing 14 claim kinds, speculative confidence scores or a new service.
+- Make **accurate, revisable understanding usable by the ordinary context compiler and Flyd conversation**, not merely emitted as transient advisory observations. That understanding can be composed from explicit L0 plus original evidence, without persisting inferred personality summaries. If proven useful, promote *selected* inferred working patterns with deterministic replacement/supersession and user veto.
+- Retain `USER.md` as explicit user-authored instructions and `TASTE.md` as editable user taste; neither may be quietly rewritten by inferred candidates. The Librarian proposes only within existing source-consent and write-authority rules.
 - Keep episodic evidence in L2/L1; keep **only** active useful high-salience understanding in L0, selected per task and privacy scope. Do not fill every turn's prompt with a life story.
 - Fix the Investigator's transient evidence references and its exclusion of Flyd-interaction learning, without importing raw outside-app communications as new personal memory.
 - Link each relational/working understanding to an actual consumer, behavioral choice, and correction/review path. If extraction is not useful in the controlled comparison, change *how* the Librarian arrives at its understanding (e.g. evidence-on-demand + direct preferences + learned outcomes), rather than dropping responsibility for understanding.
-- Continuously reconcile the user model against new evidence and user corrections, including statements like "that's not me", "I used to think that", or "you're overdoing it". This must work without a memory dashboard.
+- Continuously reconcile **Flyd's effective understanding** against new evidence and user corrections, including statements like "that's not me", "I used to think that", or "you're overdoing it". A user model need not be materialized to meet this requirement; explicit corrections, scoped rules and source-linked retrieval must still work without a dashboard.
 
 **Success is not "the Librarian wrote six more notes".** Success is: the Librarian notices meaningful user/context evolution, Flyd behaves differently on the next appropriate interaction, an incorrect interpretation can be reversed instantly, and no duplicated legacy content overrides it.
 
@@ -82,13 +82,48 @@ Before risky migrations, collect 40–50 *real, consented* representative Flyd q
 7. interruption vs silence, escalation vs COS decision;
 8. voice/mobile smaller-model paths and bounded latency.
 
-First record baseline results **from the current deployed memory path**, not generated hypotheticals. Record answer correctness, original-evidence citation, wrong personal inferences, appropriate behavioural choices, repeated corrections, interruption mistakes, latency and token costs. Use independent source material; the existing \`cli/src/evals/episodes/seed.ts\` model-generated historical cases are supplementary only and can bias towards its episode-tree retrieval.
+First record baseline results **from the current deployed memory path**, not generated hypotheticals. Record answer correctness, original-evidence citation, wrong personal inferences, appropriate behavioural choices, repeated corrections, interruption mistakes, latency and token costs. Use independent source material; the existing `cli/src/evals/episodes/seed.ts` model-generated historical cases are supplementary only and can bias towards its episode-tree retrieval.
 
 Run decision-making ablations on the *same tasks*:
 - A: current Flyd;
 - B: event search + original windows + thin explicit L0 (the principal competing architecture);
 - C: B + selective personal/relational extraction and candidate behavioural adaptation;
 - D: B + broader dreaming/consolidation **only if there's evidence of an unmet need**.
+
+### Pre-registered decision rule and independent scoring
+
+Lock this evaluation policy, dataset split, rubric, metric weights, model(s) and latency targets **before** generating candidate outputs. The builders may not change them after seeing C's scores. Every trial has the same turn history, same source snapshot/consent, same model family and sampling parameters, and a blinded A/B/C identifier.
+
+**Evaluation-set design:** 40–50 real questions make a useful *initial historical-recall baseline*, not a statistically precise eight-category promotion test. Expand the behavioural holdout to **at least 36 distinct transcript cut-point replays**: ≥12 each for (4) unsolicited tone/pushback, (5) contextual working preference, and (7) proactive intervention versus silence/COS decision. Keep cases from the same original conversation/family together when splitting train and holdout; preserve historical cutoffs so future turns cannot leak answers. Add deterministic negative/safety fixtures separately. Do not pretend a tiny mean-score delta is meaningful.
+
+**Promote inferred Librarian candidate C over B only if all conditions hold:**
+- At least 36 eligible, prelabelled blinded paired behaviour cases are independently reviewed. A tie counts as a tie; unclear/unjudgeable cases must be replaced before unblinding (not silently dropped because C failed).
+- C has **≥8 net paired wins** (C-better minus B-better) on the combined behaviour holdout, **no negative net in any of the three categories**, and at least **two categories with ≥3 net wins each**. This is a preregistered, deliberately meaningful engineering hurdle; **not** a claim of statistical significance.
+- Zero introduced privacy/consent, authorization, erasure, fabricated-user-fact, external-effect, or hard-boundary regressions. One actual hard-gate failure is a block, not something to average against nice style.
+- Historical factual correctness and original-evidence support show **no clear regression** on the fixed factual set (investigate any lost correct cases; unresolved regression blocks promotion).
+- Latency and context-size budgets below pass, including the actual intended smaller-model voice/mobile configurations.
+- Two independent reviewers **not involved in building C** blind-score each behavioural replay against a rubric and predetermined user-authored evidence; disagreements go to a third reviewer or are excluded under the locked eligibility rule *before* unblinding. Builders cannot grade their own work, and model-as-judge alone cannot promote a subjective personality change.
+
+If a requirement fails, **reject/pause automatic inference C** and finish the product using B: original evidence, direct preferences, justified scoped rules and verified outcome learning. Do not add a larger Dream model to rescue C. D is prohibited absent an independently recorded unmet need and a new preregistered comparison. Reruns after an unsuccessful gate require newly frozen holdout cases, not retuning and resubmitting the same examples.
+
+**User involvement:** Team/reviewer authors baseline labels from the user's own *explicit* instructions, previous corrections, accepted examples and clear outcomes, retaining exact evidence links. Do **not** demand an hour of mandatory labelling from the user. If subjective cases cannot be labelled honestly without their judgment, present **only a small number of consequential ambiguities** to the user in one concise batch; abstain/exclude rather than inventing labels if unavailable. Give the user a **one-screen decision receipt, not a go/no-go question**: A/B/C scores, paired wins/losses/ties, protected failures, cost/latency, reviewer agreement, accepted or rejected mechanism, and the actual live behaviour.
+
+### Conversation-cut replay (behavioural ground truth)
+
+The evaluated unit is **a real consented transcript cut at turn N** (no later turns visible), with the user-authored earlier evidence and task context frozen as of that cut. Run the same actual production response-generation path with baseline A, thin-L0 search B and cheap Librarian candidate C. Compare answers without showing the reviewer which variant produced them. Apply prelabelled behavioural constraints such as "should challenge", "should not start a task", "use a shorter response", "do not make private inference", or "should hand routine work to COS". Measure the response *and any resulting task/action decision*, not merely recalled claims.
+
+Use `cli/src/evals/system-one-replay.eval.ts` as an **example of a frozen replay harness and paired decisions**, not a drop-in full conversational evaluation: it tests Jev predicate calls, not complete generated replies. The existing `cli/scripts/eval-conversational-initiative.ts` is synthetic decision routing, likewise insufficient on its own. Build the minimal new full-turn replay adapter over `respondToConversation` and real memory-context selection; isolate side effects, freeze current-state snapshots, use recorded tool outcomes and source-consent filters. A replay must never send real mail, post, schedule or modify the user's active memory.
+
+### Preliminary runtime budgets (locked before testing, not measured facts)
+
+These are **initial SLO targets**, not a claim the current Mac meets them; record actual local hardware, model, cold/warm state and baseline before execution. If a target is infeasible, document and revise it *before* unblinding comparisons, never after seeing C's performance.
+
+- L0 selection/assembly: **p95 ≤50 ms warm and ≤200 ms cold**, local process, no new model call solely to build L0.
+- Indexed local evidence search: **p95 ≤150 ms** for the first local indexed query on representative history; beyond it, the agent may drill only on explicit complex recall paths.
+- Voice/LIVE fast path: **at most one local indexed retrieval hop**, **zero serial LLM reflection/extraction calls**; deeper investigation happens through an explicit slower follow-up route, never hidden on every utterance.
+- Deep historical investigation: **at most three search/drill hops** without an explicit request for extended research; return a grounded partial answer/uncertainty on budget exhaustion.
+- Additional L0 material over existing relevant profile context: **≤800 tokens** per turn, aggressively scoped for CoS/specialists.
+- Compared with B on the same machine and model, C must not increase p95 time-to-first-response by **more than 10%**. Track both local memory overhead and actual end-to-end response latency. Do not claim provider time as local index time.
 
 **Real stop/go gates apply to optional techniques.** If C or D is worse on correctness, supported personalisation, latency, privacy, or inappropriate familiarity, do not ship it as a production enhancement. Retract it and deliver the user-facing requirement with B, direct scoped rules, and verified outcome learning. Explicit source consent, action grants, and protected safety/privacy invariants are hard gates regardless of mean score.
 
@@ -100,18 +135,18 @@ Existing code is not an empty shell; do not rewrite it. Verify current imports/c
 
 | Current source | Required production change |
 | --- | --- |
-| \`cli/src/intelligence/event-store.ts\` | Keep SQLite WAL spine and source erasure; improve \`searchConversations()\` (currently LIKE/OR/newest first) with consented indexed search, session filters, chronological windows and trace refs. No arbitrary model SQL on private data. |
-| \`cli/src/lib/brain-retrieval.ts\`, \`cli/src/lib/qmd.ts\`, \`cli/src/cognition/memory.ts\` | Retain QMD where valuable, combine canonical event evidence and current world state through one effective memory read contract; remove redundant paths after cutover. |
-| \`cli/src/intelligence/episodes/\` | Reuse existing deterministic episode summaries as searchable pointers, source-linked and optionally query drilled; no forever-shadow-only duplicate. |
-| \`cli/src/council/investigator.ts\` | Replace ephemeral \`investigator:e1\`-style source labels with stable original references. Its prompt currently prohibits noting how the user talks to Flyd: permit tightly scoped, evidence-backed working observations, not broad psychological deductions. |
-| \`cli/src/council/librarian.ts\`, \`cli/src/council/memory-store.ts\` | **Librarian is the accountable user-understanding owner.** Persist its evidence-linked interpretation of what matters/how to collaborate/how the user is changing, not just temporary advisor observations. Feed actual Flyd context and behaviour. Stop independent machine-derived MEMORY.md claims outranking canonical corrections; preserve user edits and enduring significance. |
-| \`cli/src/council/taste.ts\` and taste-skills | Keep authored edits, veto/"Not me", cross-project scope and exports. Link only accepted scoped rules to evidence so stale skills cannot contradict current user corrections. |
-| \`cli/src/cognition/curator/content-learning.ts\` | Default to conservative source-linked conversation learning; do **not** per-turn extract a giant set of user traits. |
-| \`cli/src/runtime/room-context.ts\`, \`cli/src/cognition/context-compiler.ts\`, \`cli/src/runtime/conversation-responder.ts\` | Select the same lean L0 and task-relevant L1 evidence; resolve known canonical/legacy contradictions *before* prompt construction. |
-| \`cli/src/intelligence/dream/\` | Keep deterministic existing operational learning unless measured benefit justifies human-meaning consolidation. Do not expand it into constant speculative summary writing. |
-| \`cli/src/crew/self-improve.ts\`, \`cli/src/intelligence/policies/policy-registry.ts\`, \`cli/src/runtime/initiative/\` | Make narrow behaviour corrections feed real runtime policy/brief choices. The December 3 matrix calls the general PolicyRegistry unwired; do not assume it's active. |
-| \`cli/src/runtime/personal-tools.ts\`, \`cli/src/runtime/assistant-tools.ts\`, CoS handoff | Expose intuitive remember/recall/correct/why-explanation paths and minimal task-relevant worker briefs, with actual source and permission scope. |
-| \`docs/product/flyd-knowledge-repair.md\` | Existing implemented scoped corrections cover only four scalar project properties. Extend the *effective read and correction semantics* to personal/working instructions without blanket rewriting. |
+| `cli/src/intelligence/event-store.ts` | Keep SQLite WAL spine and source erasure; improve `searchConversations()` (currently LIKE/OR/newest first) with consented indexed search, session filters, chronological windows and trace refs. No arbitrary model SQL on private data. |
+| `cli/src/lib/brain-retrieval.ts`, `cli/src/lib/qmd.ts`, `cli/src/cognition/memory.ts` | Retain QMD where valuable, combine canonical event evidence and current world state through one effective memory read contract; remove redundant paths after cutover. |
+| `cli/src/intelligence/episodes/` | Reuse existing deterministic episode summaries as searchable pointers, source-linked and optionally query drilled; no forever-shadow-only duplicate. |
+| `cli/src/council/investigator.ts` | Replace ephemeral `investigator:e1`-style source labels with stable original references. Its prompt currently prohibits noting how the user talks to Flyd: permit tightly scoped, evidence-backed working observations, not broad psychological deductions. |
+| `cli/src/council/librarian.ts`, `cli/src/council/memory-store.ts` | **Librarian owns the outcome of accurate, revisable understanding.** Start with original-evidence retrieval and a thin explicit L0. Trial source-linked inferred working observations only behind the C gate; persist and propagate only winners. Stop independent machine-derived MEMORY.md claims outranking canonical corrections; preserve user edits and meaningful original episodes. |
+| `cli/src/council/taste.ts` and taste-skills | Keep authored edits, veto/"Not me", cross-project scope and exports. Link only accepted scoped rules to evidence so stale skills cannot contradict current user corrections. |
+| `cli/src/cognition/curator/content-learning.ts` | Default to conservative source-linked conversation learning; do **not** per-turn extract a giant set of user traits. |
+| `cli/src/runtime/room-context.ts`, `cli/src/cognition/context-compiler.ts`, `cli/src/runtime/conversation-responder.ts` | Select the same lean L0 and task-relevant L1 evidence; resolve known canonical/legacy contradictions *before* prompt construction. |
+| `cli/src/intelligence/dream/` | Keep deterministic existing operational learning unless measured benefit justifies human-meaning consolidation. Do not expand it into constant speculative summary writing. |
+| `cli/src/crew/self-improve.ts`, `cli/src/intelligence/policies/policy-registry.ts`, `cli/src/runtime/initiative/` | Make narrow behaviour corrections feed real runtime policy/brief choices. The December 3 matrix calls the general PolicyRegistry unwired; do not assume it's active. |
+| `cli/src/runtime/personal-tools.ts`, `cli/src/runtime/assistant-tools.ts`, CoS handoff | Expose intuitive remember/recall/correct/why-explanation paths and minimal task-relevant worker briefs, with actual source and permission scope. |
+| `docs/product/flyd-knowledge-repair.md` | Existing implemented scoped corrections cover only four scalar project properties. Extend the *effective read and correction semantics* to personal/working instructions without blanket rewriting. |
 
 **Authorship and consent:** An assertion that "all memory writes need human approval" must be grounded in an active governing rule or configuration, not assumed from a conversational guess. The current PRD distinguishes permitted, source-consented observations from authorised side effects, and the existing knowledge repair explicitly writes eligible user corrections without a new approval dialog. **Do not override a real approval rule if it exists.** Inferred hypotheses are not user-confirmed directives and may never grant access, source collection or action authority. Respect source-specific LEARN contracts and explicit user-authored precedence. Human confirmation is required where the actual existing rules demand it; do not create a new blanket approval queue.
 
@@ -129,7 +164,7 @@ Existing code is not an empty shell; do not rewrite it. Verify current imports/c
 ### 2. Ship original-evidence investigation into Flyd's real surfaces
 
 - Add local source-scoped FTS5 for eligible original event content plus sessions list/search, event windows, and decision→action→outcome trace, using existing SQLite and episodic pointers. The index is a removable/rebuildable view with erasure and retention cleanup.
-- Add bounded iterative queries through existing recall tools and \`queryMemory()\`; optimize for quick path first, full search for ambiguous historical why/how. No unrestricted private-data SQL exposed to models.
+- Add bounded iterative queries through existing recall tools and `queryMemory()`; optimize for quick path first, full search for ambiguous historical why/how. No unrestricted private-data SQL exposed to models.
 - Wire Flyd chat, invoked text/voice, LIVE, mobile and CoS historical lookup to the same effective contract, respecting each capability ceiling and egress policy.
 - Contrast with QMD and current memory; keep channels only if they add measurable value.
 
@@ -138,7 +173,7 @@ Existing code is not an empty shell; do not rewrite it. Verify current imports/c
 ### 3. Ship lean personal presence and closed-loop relationship adaptation
 
 - Build one small, source-linked L0 from explicit USER.md/TASTE.md, consented user "remember this", important live constraints and proven scoped working rules. Make its invalidation deterministic on new relevant evidence, correction, veto, revocation and erasure.
-- **Make the existing Librarian's understanding loop live:** source-grounded observation → selective interpretation → reconcile old understanding → compact contextual L0 → actual Flyd/COS behaviour → correction/outcome feedback. Persist meaningful insights through governed derived knowledge, not just transient advisor notes.
+- **Make the existing Librarian's understanding loop live:** source-grounded observation → select/reconcile current understanding → compact contextual L0 → actual Flyd/COS behaviour → correction/outcome feedback. The source of selected understanding may be authored preferences, verified events or *gate-approved* compact inferences. **Do not require persistent extraction to fulfil the outcome.**
 - Add selective significance extraction for moments *the user actually signalled matter*, and tightly scoped pattern candidates for repeated corrections. Never generalize broad personality, psychological motive, emotional state or autobiographical story from weak evidence.
 - Make direct preferences and corrections effective immediately on the next applicable turn. For broader learned patterns, use source evidence and real behavioural comparisons. If automatic extraction degrades quality, use retrieved evidence and direct scoped rules instead of forcing its promotion.
 - Wire the selected L0 to actual conversation, voice/mobile context selection, proactive attention policy, CoS briefing and relevant specialists. Supply minimum required context, not raw private history.
@@ -151,7 +186,7 @@ Existing code is not an empty shell; do not rewrite it. Verify current imports/c
 - Migrate only permitted and warranted knowledge from legacy stores; preserve authored files and vetoes, reconcile machine-derived MEMORY.md/TASTE references into canonical effective reads, then turn off independent machine-authority writers and stale direct prompt injectors. Do not silently overwrite user-authored edits.
 - Keep episodic pointers and dream processing *only in forms that help or already serve a verified existing consumer*. No permanent shadow/dual brain.
 - Verify erasure propagates through original retained payload where applicable, SQLite FTS, QMD indexes, L0 cache, episodic materialization, memory exports, generated skills, snapshots, resumable jobs and CoS briefs. Rebuild from surviving evidence and check no resurrection.
-- Run \`npm run lint\`, focused unit/integration suites, \`npm run build\`, full \`npm test\` for cross-cutting changes, relevant native tests, and *post-merge/pull tests on main* per AGENTS.md. Rebuild/restart the installed Core and test real chat, mobile and LIVE flows where available.
+- Run `npm run lint`, focused unit/integration suites, `npm run build`, full `npm test` for cross-cutting changes, relevant native tests, and *post-merge/pull tests on main* per AGENTS.md. Rebuild/restart the installed Core and test real chat, mobile and LIVE flows where available.
 - Report actual commit IDs, tests, integrated tree, installed process version, source-gate limitations and unverified device/provider conditions. A merged repo file isn't a deployed feature.
 
 **Done:** every active runtime surface uses the same effective memory authority; no stale legacy copy can override a correction; observed product behaviour is improved with bounded latency and protected consent; release verification receipts exist.
@@ -161,7 +196,7 @@ Existing code is not an empty shell; do not rewrite it. Verify current imports/c
 - [ ] Original-evidence retrieval across sessions with truthful temporal reasoning and source links.
 - [ ] Lean, useful, consented L0 selected before interaction, with significance not reduced to arbitrary 30-day freshness.
 - [ ] Direct correction, explicit memory, contextual preference and veto respected next turn, across restarts.
-- [ ] **The Librarian continuously builds and revises a grounded personal/relational understanding**, not merely sorts files or forwards non-durable observations to advisors.
+- [ ] **Flyd's behaviour reflects a current, grounded understanding of the user, and that understanding is revisable.** The Librarian owns the result but may assemble it from original evidence and explicit L0 without any persisted inferred personal model.
 - [ ] Meaningful shared personal continuity demonstrated in real conversation without invented autobiography or faux intimacy.
 - [ ] Proven feedback improves Flyd's tone, initiative/delegation or choice of response; no blanket mind-reading.
 - [ ] COS and specialists receive minimal, up-to-date, permitted context and do not leak unrelated personal information.
