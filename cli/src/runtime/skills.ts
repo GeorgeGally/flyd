@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -146,6 +146,64 @@ export function importSkill(name: string, home = skillsHome(), sources = importS
 
 export function skillPromptBlock(skill: Skill): string {
   return `## How to do this well (${skill.name})\n${skill.body}`;
+}
+
+/**
+ * Rebuildable privacy sweep: physically strip generated lessons with missing
+ * or revoked source lineage. Never touch the user's original SKILL.md body.
+ * The hot reader already fails closed even before this maintenance runs.
+ * Does not claim to erase remote model histories or backups.
+ */
+export function purgeRevokedSkillLessons(
+  home = skillsHome(), providedStore?: IntelligenceEventStore,
+): { removed: number; filesChanged: number } {
+  const receipt = { removed: 0, filesChanged: 0 };
+  if (!existsSync(home)) return receipt;
+  const dirs = readdirSync(home, { withFileTypes: true }).filter(item => item.isDirectory());
+  const ownsStore = !providedStore;
+  let store: IntelligenceEventStore | null = providedStore ?? null;
+  try {
+    for (const dir of dirs) {
+      const folder = join(home, dir.name);
+      const path = join(folder, "SKILL.md");
+      const lineagePath = join(folder, ".flyd-lessons.json");
+      try {
+        if (!existsSync(path) || !lstatSync(path).isFile() || lstatSync(path).isSymbolicLink()) continue;
+        const original = readFileSync(path, "utf8");
+        if (!original.includes("<!-- flyd-evaluated-lesson:")) continue;
+        if (!store) { try { store = new IntelligenceEventStore(); } catch { /* fail closed */ } }
+        let entries: EvaluatedSkillLineage[] = [];
+        try {
+          const parsed: unknown = JSON.parse(readFileSync(lineagePath, "utf8"));
+          if (Array.isArray(parsed)) entries = parsed.filter((item): item is EvaluatedSkillLineage =>
+            item && typeof item === "object" && typeof item.proposalId === "string"
+              && Array.isArray(item.sourceRefs) && typeof item.blockHash === "string");
+        } catch { /* untrusted generated block: eligible for removal */ }
+        const valid = (ref: string): boolean => {
+          if (!store) return false;
+          const event = store.getByEventReference(ref);
+          return !!event?.payload && !event.erased && !event.redacted
+            && !store.isRevoked(event.sourceId);
+        };
+        const next = filteredSkillLessonText(original, entries, valid);
+        if (next === original) continue;
+        const oldCount = (original.match(/<!-- flyd-evaluated-lesson:/g) ?? []).length;
+        const newCount = (next.match(/<!-- flyd-evaluated-lesson:/g) ?? []).length;
+        const tmp = path + "." + process.pid + ".flyd-erase";
+        writeFileSync(tmp, next, { mode: 0o600, flag: "w" });
+        // Never overwrite a concurrent hand edit.
+        if (readFileSync(path, "utf8") !== original) continue;
+        renameSync(tmp, path);
+        receipt.removed += oldCount - newCount;
+        receipt.filesChanged++;
+        const kept = entries.filter(entry => next.includes("<!-- flyd-evaluated-lesson:" + entry.proposalId + " -->"));
+        const lineageTemp = lineagePath + "." + process.pid + ".flyd-erase";
+        writeFileSync(lineageTemp, JSON.stringify(kept, null, 2) + "\n", { mode: 0o600, flag: "w" });
+        renameSync(lineageTemp, lineagePath);
+      } catch { /* fail closed on read; preserve unknown/user files */ }
+    }
+  } finally { if (ownsStore) store?.close(); }
+  return receipt;
 }
 
 export function describeSkills(skills = loadSkills()): string {
