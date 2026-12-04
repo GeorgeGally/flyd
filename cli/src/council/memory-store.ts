@@ -302,6 +302,8 @@ export interface PendingMemoryReview {
   reason: "protected_personal_or_people_page" | "possible_conflict";
   sourceRef: string;
   createdAt: string;
+  /** When Flyd last checked this with George in conversation (one ask, then a cooldown). */
+  askedAt?: string;
 }
 function pendingMemoryReviewPath(paths: MemoryPaths): string {
   return join(dirname(paths.sources), "memory-review-pointers.json");
@@ -318,6 +320,11 @@ export function pendingMemoryReviews(paths = memoryPaths()): PendingMemoryReview
           typeof x.createdAt === "string").slice(-200)
       : [];
   } catch { return []; }
+}
+
+/** Rewrite the held-review list (used when George confirms, dismisses or is asked about one). */
+export function writePendingMemoryReviews(items: PendingMemoryReview[], paths = memoryPaths()): void {
+  atomicWrite(pendingMemoryReviewPath(paths), JSON.stringify(items.slice(-200), null, 2) + "\n");
 }
 
 /** Remove held source pointers after revocation, expiry or disappearance.
@@ -678,7 +685,12 @@ export function applyMemoryOps(ops: MemoryOp[], options: { now?: Date; paths?: M
   if (vetoesChanged) atomicWrite(vetoPath(paths), JSON.stringify([...vetoes].sort()) + "\n");
   if (heldPointers.length) {
     const existing = pendingMemoryReviews(paths);
-    const merged = new Map([...existing, ...heldPointers].map(item => [item.id, item]));
+    const merged = new Map(existing.map(item => [item.id, item]));
+    // Holding the same thing again must not reset the "already asked" cooldown.
+    for (const item of heldPointers) {
+      const askedAt = merged.get(item.id)?.askedAt;
+      merged.set(item.id, askedAt ? { ...item, askedAt } : item);
+    }
     atomicWrite(pendingMemoryReviewPath(paths), JSON.stringify([...merged.values()].slice(-200), null, 2) + "\n");
   }
   atomicWrite(paths.memory, renderMemory(entries));

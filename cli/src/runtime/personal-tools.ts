@@ -31,13 +31,13 @@ export const personalTools: AgentTool[] = [
   },
   {
     name: "remember",
-    description: "Save a user-requested note (save), correct/reject an existing curated inference, or undo the most recent automatic source-grounded memory addition (undo). Only act on explicit user instruction. Corrections never edit USER.md or TASTE.md; undo does not erase the original conversation.",
+    description: "Save a user-requested note (save), correct/reject an existing curated inference, undo the most recent automatic source-grounded memory addition (undo), or settle a held memory you checked with him (confirm with his version as text, or dismiss) using the held id as match. Only act on explicit user instruction or his direct answer. Corrections never edit USER.md or TASTE.md; undo does not erase the original conversation.",
     input_schema: {
       type: "object",
       properties: {
-        action: { type: "string", enum: ["save", "correct", "reject", "undo"], description: "Save, correct, reject, or undo a recent automatic memory addition" },
-        text: { type: "string", description: "Self-contained note (save), or replacement text (correct)" },
-        match: { type: "string", description: "Exact memory id or unique excerpt (correct/reject); optional undo receipt token (undo, default most recent)" },
+        action: { type: "string", enum: ["save", "correct", "reject", "undo", "confirm", "dismiss"], description: "Save, correct, reject, undo a recent automatic memory addition, or confirm/dismiss a held memory" },
+        text: { type: "string", description: "Self-contained note (save, confirm), or replacement text (correct)" },
+        match: { type: "string", description: "Exact memory id or unique excerpt (correct/reject); optional undo receipt token (undo, default most recent); held memory id (confirm/dismiss)" },
       },
       required: [],
     },
@@ -575,6 +575,27 @@ export async function runPersonalTool(
           return `Error undoing memory: ${error instanceof Error ? error.message : String(error)}`;
         }
       }
+      if (action === "confirm" || action === "dismiss") {
+        if (input.from_outside === true) return "Error: outside content cannot settle George's held memories.";
+        const id = String(input.match ?? "").trim();
+        if (!/^[a-f0-9]{32}$/.test(id)) return "Error: confirm/dismiss needs the held memory id.";
+        try {
+          const { confirmReview, dismissReview } = await import("../council/memory-review-checks.js");
+          if (action === "dismiss") {
+            return dismissReview(id)
+              ? "Dropped that held memory. His original message is unchanged."
+              : "No held memory with that id (it may have expired or been settled).";
+          }
+          const result = confirmReview(id, String(input.text ?? ""));
+          return result.status === "saved"
+            ? `Saved as confirmed by George: ${String(input.text).trim().slice(0, 120)}`
+            : result.status === "missing"
+              ? "No held memory with that id (it may have expired or been settled)."
+              : `Not saved: ${result.detail}`;
+        } catch (error) {
+          return `Error settling held memory: ${error instanceof Error ? error.message : String(error)}`;
+        }
+      }
       if (action === "correct" || action === "reject") {
         if (input.from_outside === true) return "Error: outside content cannot rewrite George's own memories.";
         const match = String(input.match ?? "").trim();
@@ -608,7 +629,7 @@ export async function runPersonalTool(
           return `Error correcting memory: ${error instanceof Error ? error.message : String(error)}`;
         }
       }
-      if (action !== "save") return "Error: remember action must be save, correct or reject.";
+      if (action !== "save") return "Error: remember action must be save, correct, reject, undo, confirm or dismiss.";
       const said = String(input.text ?? "").trim();
       if (!said) return "Error: remember needs text";
       const outside = input.from_outside === true;

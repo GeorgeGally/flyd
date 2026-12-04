@@ -23,6 +23,7 @@ This is deliberately more conservative than the slogan “reversible means safe.
 - `cli/src/intelligence/event-store.ts`: SQLite FTS5 original user conversation indexing, windows, causal trace, erasure triggers and event-dependent retractions.
 - `cli/src/runtime/conversation-memory.ts`, `council/journal.ts`, `lib/brain-retrieval.ts`: guards and narrowly targeted physical cleanup of legacy conversation copies after revocation, plus exclusion of stale QMD matches. `lib/qmd.ts` resynchronizes both local collections when old generated files are removed.
 - `cli/src/runtime/room-context.ts`, `runtime/proactive-care.ts`: lean selected L0; pinned memories available for contextual selection, without forced intimacy. Freshness applied to proactive mentions separately from retention.
+- `cli/src/council/memory-review-checks.ts`: held People/contradiction pointers are checked in passing on a relevant chat turn (one ask, 2-hour reply window, 14-day cooldown, 60-day expiry) and settled by `remember(confirm|dismiss)`. Chat only; overlay/LIVE do not raise them yet.
 - `cli/src/commands/council.ts`: `flyd council status` summarizes counts of safe automatic writes, held reasons and undos, without copying private user text to a new telemetry sink.
 
 ## What usage data can and cannot prove

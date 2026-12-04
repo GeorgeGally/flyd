@@ -1378,10 +1378,24 @@ export async function respondToConversation(
   if (selfQuestion) input.onActivity?.("Checking my own setup");
   const selfSetup = selfQuestion ? await (dependencies.flydSetup ?? flydSetupReport)().catch(() => "") : "";
   input.signal?.throwIfAborted();
+  // A memory the write gate held (about a person, or a possible contradiction)
+  // is checked with him in passing when this turn touches it, never stated as
+  // fact. Unattended, read-only and outside-content turns never raise one.
+  const reviewCheck = dependencies.readOnly || unattended || input.outside || input.article ? null : await (async () => {
+    try {
+      const [{ selectReviewCheck }, { IntelligenceEventStore }] = await Promise.all([
+        import("../council/memory-review-checks.js"), import("../intelligence/event-store.js"),
+      ]);
+      const store = new IntelligenceEventStore();
+      try { return selectReviewCheck(input.message, store, roomNow); } finally { store.close(); }
+    } catch { return null; }
+  })();
+  const reviewBrief = reviewCheck ? (await import("../council/memory-review-checks.js")).reviewCheckBrief(reviewCheck) : "";
   const planBlock = [
     understanding ? presenceBrief(understanding) : "",
     input.jobComment ? "This is an ordinary comment on a specific job. Answer questions from evidence. If the comment is intended for the team, forward its exact words with tell_work. Any open choice stays open and a separate answer is required." : input.targetTaskId ? "This message was written on a specific work item. If it corrects or steers that work, use tell_work; the runtime will match the item by its recorded identity and will not guess. If it is only a question, answer it from evidence without sending a correction." : "",
     ...turnBriefParts({ plan, skill, fastNote, surface: "chat" }),
+    reviewBrief,
     domainDeliveryNote,
     preparationNote,
     selfSetup ? `He's asking about you, Flyd. This is your setup, looked up from this process now. Answer the question from the relevant facts below, and distinguish the intended chain from the enabled state. For anything it doesn't cover, read your own code at the path it gives, pass the question on, or say what you cannot verify.\n\n${selfSetup}` : "",
@@ -1618,6 +1632,11 @@ export async function respondToConversation(
     emit(final);
     await record(connection, toolCalls, final, "succeeded");
 
+    if (reviewCheck?.mode === "ask") {
+      // Raised once; it is not offered again until the cooldown passes.
+      void import("../council/memory-review-checks.js").then(({ markReviewAsked }) =>
+        markReviewAsked(reviewCheck.review.id, roomNow)).catch(() => undefined);
+    }
     if (raisedAdvisory && !dependencies.readOnly) {
       // Selected for a prompt is not shown. Only the emitted answer can
       // establish that the advice reached the conversation surface.

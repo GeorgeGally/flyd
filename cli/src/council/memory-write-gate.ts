@@ -63,7 +63,7 @@ function sentenceSupports(note: string, original: string): boolean {
   return false;
 }
 
-function factKey(value: string): string | null {
+export function factKey(value: string): string | null {
   const normalized = value.toLowerCase().replace(/[^\p{L}\p{N} ]/gu, " ").replace(/\s+/g, " ").trim();
   const match = normalized.match(/^(.{3,75}?)\s+(is|was|are|were|has|have|uses|prefers|wants|needs|lives|works|costs|starts|ends|runs|owns)\b/u);
   if (!match) return null;
