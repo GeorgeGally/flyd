@@ -45,8 +45,8 @@ describe("skills", () => {
       provenance: "test", idempotencyKey: "source", payload: { correction: "Need publication dates" },
     })!;
     const id = "00000000-0000-4000-8000-000000000001";
-    const block = "<!-- flyd-evaluated-lesson:" + id + " -->\\n- 2026-12-04: Check publication dates.\\n<!-- /flyd-evaluated-lesson:" + id + " -->";
-    const body = "---\\nname: research-brief\\ndescription: Research briefs\\n---\\n\\nUse original evidence.\\n\\n" + block;
+    const block = "<!-- flyd-evaluated-lesson:" + id + " -->\n- 2026-12-04: Check publication dates.\n<!-- /flyd-evaluated-lesson:" + id + " -->";
+    const body = "---\nname: research-brief\ndescription: Research briefs\n---\n\nUse original evidence.\n\n" + block;
     writeFileSync(join(path, "SKILL.md"), body);
     writeFileSync(join(path, ".flyd-lessons.json"), JSON.stringify([{
       proposalId: id, sourceRefs: ["event:" + source.sequence],
