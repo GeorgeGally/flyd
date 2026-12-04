@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { assessCurationWrite } from "./memory-write-gate.js";
+import { assessCurationWrite, splitSentences } from "./memory-write-gate.js";
 import { effectiveLegacyClaim, effectiveLegacyText, isGovernedLegacyFact, readEffectiveKnowledge } from "../cognition/effective-knowledge.js";
 import { IntelligenceEventStore, defaultIntelligenceDbPath } from "../intelligence/event-store.js";
 import type { EffectiveKnowledge } from "../cognition/effective-knowledge.js";
@@ -304,6 +304,20 @@ export interface PendingMemoryReview {
   createdAt: string;
   /** When Flyd last checked this with George in conversation (one ask, then a cooldown). */
   askedAt?: string;
+  /** Index of the sentence in his original message that the held note came from. */
+  sentence?: number;
+}
+
+/** The sentence of the original that shares most words with the held note (undefined if none do). */
+function heldSentenceIndex(note: string, original: string): number | undefined {
+  const words = (value: string) => new Set((value.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter(word => word.length >= 3));
+  const noteWords = words(note);
+  let best: { index: number; shared: number } | undefined;
+  splitSentences(original).forEach((sentence, index) => {
+    const shared = [...words(sentence)].filter(word => noteWords.has(word)).length;
+    if (shared > 0 && (!best || shared > best.shared)) best = { index, shared };
+  });
+  return best?.index;
 }
 function pendingMemoryReviewPath(paths: MemoryPaths): string {
   return join(dirname(paths.sources), "memory-review-pointers.json");
@@ -537,9 +551,17 @@ export function applyMemoryOps(ops: MemoryOp[], options: { now?: Date; paths?: M
             return ref.startsWith("cap:") && readOriginalCapture(ref) !== null;
           });
           if (evidence) {
+            // Which sentence of his message the held note came from: an index, never text,
+            // so a later check asks about the right thing in a multi-sentence message.
+            const canonical = canonicalOriginalReference(evidence);
+            const said = canonical
+              ? (originalStore?.getByEventReference(canonical)?.payload?.conversation as { user?: unknown } | undefined)?.user
+              : readOriginalCapture(evidence);
+            const sentence = typeof said === "string" && op.text ? heldSentenceIndex(op.text, said) : undefined;
             heldPointers.push({
               id: createHash("sha256").update([op.section, op.text, evidence].join("\0")).digest("hex").slice(0, 32),
               section: op.section, reason: gate.reason, sourceRef: evidence, createdAt: now.toISOString(),
+              ...(sentence === undefined ? {} : { sentence }),
             });
           }
         }

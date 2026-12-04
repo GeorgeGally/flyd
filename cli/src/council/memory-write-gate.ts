@@ -12,7 +12,7 @@ export interface CurationWriteDecision {
 
 const SAFE_SECTIONS = new Set(["Facts", "Decisions"]);
 // Whole words only: short words such as "son" or "visa" must not match inside other words.
-const SENSITIVE = /\b(?:medical|health|therapy|medication|prescription|password|credential|token|secret|bank|account number|income|salary|debt|card number|address|legal|lawsuit|immigration|citizenship|visa|sex|sexual|religion|religious|vot(?:e|es|ed|ing)|wife|husband|partner|girlfriend|boyfriend|son|daughter|sister|brother|father|mother|relationship|sick|illness|cancer|surgery|hospital|clinic|doctor|disorder|rehab|addict(?:ed|ion)?|divorce[ds]?|separated|dating|affair|lawyer|attorney|court|sued|police|arrest(?:ed)?|gay|lesbian|bisexual|transgender|church|mosque|temple|faith|disabilit(?:y|ies)|disabled|adhd|autism|autistic|dementia|grief|grieving|funeral|suicid\w*|overdose)\b/i;
+const SENSITIVE = /\b(?:medical|health|therapy|medication|prescription|password|credential|token|secret|bank|account number|income|salary|debt|card number|address|legal|lawsuit|immigration|citizenship|visa|sex|sexual|religion|religious|vot(?:e|es|ed|ing)|wife|husband|partner|girlfriend|boyfriend|son|daughter|sister|brother|father|mother|relationship|sick|illness|cancer|surgery|hospital|clinic|doctor|disorder|rehab|addict(?:ed|ion)?|divorce[ds]?|separated|dating|affair|lawyer|attorney|sued|police|arrest(?:ed)?|gay|lesbian|bisexual|transgender|church|mosque|disabilit(?:y|ies)|disabled|adhd|autism|autistic|dementia|grief|grieving|funeral|suicid\w*|overdose)\b/i;
 // Stems: match any word that starts with these letters (e.g. pregnant, political, therapist).
 const SENSITIVE_STEM = /\b(?:diagnos|pregnan|politic|therap|psych|depress|anxiet|anxious|medicat|miscarr|infertil|mental|chemo|bankrupt|lawsuit|religio)\w*/i;
 // Third-person pronouns mean the note is about a person, which is never a safe automatic Fact.
@@ -32,16 +32,36 @@ const plain = (word: string): string => word.length > 3 && !word.endsWith("ss") 
 const sameWord = (a: string, b: string): boolean =>
   plain(a) === plain(b) ||
   (a.length >= 5 && b.length >= 5 && a.slice(0, 5) === b.slice(0, 5) && Math.abs(a.length - b.length) <= 3);
-/** Every word of three letters or more in a source sentence, so short forms like "use" still count. */
-const sourceTerms = (value: string): string[] => (value.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter(word => word.length >= 3);
+/** Every token in a source sentence, so short forms ("use", "pc", "9am", "12") can be matched. */
+const sourceTerms = (value: string): string[] => value.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+const SHORT_STOP = new Set(["a", "an", "the", "is", "am", "are", "was", "be", "in", "on", "at", "to", "of", "for", "and", "or", "by", "as", "it", "its", "we", "i", "us", "our", "my", "so", "do", "has", "had", "have", "per", "via", "all", "any", "too", "yet", "but", "now", "out", "up"]);
+/**
+ * Words a summary most often gets wrong and the four-letter filter drops:
+ * every number ("12", "9am", "2026") and every other short word ("mac", "pc").
+ */
+const exactTerms = (value: string): string[] =>
+  [...new Set((value.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [])
+    .filter(word => /\d/.test(word) || (word.length <= 3 && !SHORT_STOP.has(word))))];
 
-/** Names that already lead an entry in the People section. */
+/** Split an original message into sentences (shared with the held-memory checks). */
+export function splitSentences(text: string): string[] {
+  return text.split(/(?<=[.!?])\s+|\n+/).map(sentence => sentence.trim()).filter(Boolean);
+}
+
+/** Capitalised words that start People entries but are not names. */
+const NOT_NAMES = new Set(["The", "A", "An", "My", "His", "Her", "Their", "Our", "Your", "This", "That", "These", "Those", "He", "She", "They", "George", "Old", "New", "Mr", "Mrs", "Ms", "Dr", "Pak", "Bu", "Ibu", "Mbak", "Mas", "Bapak", "Uncle", "Aunt", "Auntie", "Cousin"]);
+
+/** First real name in each People entry, kept with its capital: "Made" is a name, "made" is not. */
 function knownPeople(existing: readonly MemoryEntry[]): Set<string> {
   const names = new Set<string>();
   for (const item of existing) {
     if (item.section.toLowerCase() !== "people") continue;
-    const name = item.text.match(/^([A-Z][\p{L}'-]{1,30})/u)?.[1];
-    if (name) names.add(name.replace(/'s$/, "").toLowerCase());
+    for (const token of item.text.match(/\b[A-Z][\p{L}'-]{1,30}/gu) ?? []) {
+      const name = token.replace(/'s$/, "");
+      if (NOT_NAMES.has(name)) continue;
+      names.add(name);
+      break;
+    }
   }
   return names;
 }
@@ -53,11 +73,13 @@ function knownPeople(existing: readonly MemoryEntry[]): Set<string> {
  */
 function sentenceSupports(note: string, original: string): boolean {
   const noteWords = words(note);
-  if (noteWords.length < 2) return false;
+  const exact = exactTerms(note);
+  if (noteWords.length + exact.length < 2) return false;
   const noteNegated = NEGATION.test(note);
-  for (const sentence of original.split(/(?<=[.!?])\s+|\n+/)) {
+  for (const sentence of splitSentences(original)) {
     const sourceWords = sourceTerms(sentence);
     if (!noteWords.every(word => sourceWords.some(other => sameWord(word, other)))) continue;
+    if (!exact.every(word => sourceWords.includes(word))) continue;
     if (NEGATION.test(sentence) === noteNegated) return true;
   }
   return false;
@@ -91,7 +113,7 @@ export function assessCurationWrite(
   }
   if (PERSONAL_SUBJECT.test(text) || PERSON_PRONOUN.test(text)) return { decision: "hold", reason: "protected_personal_or_people_page" };
   const people = knownPeople(existing);
-  if (people.size && (text.toLowerCase().match(/[\p{L}'-]+/gu) ?? []).some(word => people.has(word.replace(/'s$/, "")))) {
+  if (people.size && (text.match(/\b[A-Z][\p{L}'-]{1,30}/gu) ?? []).some(word => people.has(word.replace(/'s$/, "")))) {
     return { decision: "hold", reason: "protected_personal_or_people_page" };
   }
   if (CHANGE.test(text)) return { decision: "hold", reason: "possible_conflict" };

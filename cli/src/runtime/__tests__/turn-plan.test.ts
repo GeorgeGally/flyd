@@ -226,3 +226,14 @@ describe("short replies take the light path", () => {
     expect(planTurn(jev("answer"), [], { unattended: true, shortReply: true })).toBeNull();
   });
 });
+
+describe("held-memory checks", () => {
+  it("lets his answer settle a held memory on routes that hide change tools, and nothing else through", () => {
+    for (const route of ["answer", "clarify"] as const) {
+      const plan = planTurn(jev(route));
+      expect(offRoute(plan, "remember", { action: "confirm", match: "a".repeat(32), text: "x" })).toBeNull();
+      expect(offRoute(plan, "remember", { action: "dismiss", match: "a".repeat(32) })).toBeNull();
+      expect(offRoute(plan, "remember", { action: "save", text: "x" })).not.toBeNull();
+    }
+  });
+});

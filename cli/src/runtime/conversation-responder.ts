@@ -1522,6 +1522,13 @@ export async function respondToConversation(
   const offered = input.article
     ? personalTools.filter((tool) => tool.name === "remember")
     : chatToolSet(plan, codeTurn, owner).filter(tool => !mobile || (MOBILE_TOOLS.has(tool.name) && (input.mobileAccounts || !CONNECTOR_TOOL_NAMES.has(tool.name))));
+  // A held-memory check needs remember(confirm|dismiss) even where the route
+  // hides change tools (most replies are "answer" turns); offRoute lets only
+  // those two actions through.
+  const rememberTool = personalTools.find((tool) => tool.name === "remember");
+  if (reviewCheck && rememberTool && !offered.some((tool) => tool.name === "remember") && (!mobile || MOBILE_TOOLS.has("remember"))) {
+    offered.push(rememberTool);
+  }
   const presentationTools = input.onAnswerContent && !input.article && !mobile && (!plan || plan.route === "answer") ? [...offered, DESCRIBE_ANSWER_TOOL] : offered;
   const selectedTools = dependencies.toolProfile ? dependencies.toolProfile.offer(presentationTools) : presentationTools;
   if (!dependencies.readOnly) {
@@ -1633,9 +1640,11 @@ export async function respondToConversation(
     await record(connection, toolCalls, final, "succeeded");
 
     if (reviewCheck?.mode === "ask") {
-      // Raised once; it is not offered again until the cooldown passes.
-      void import("../council/memory-review-checks.js").then(({ markReviewAsked }) =>
-        markReviewAsked(reviewCheck.review.id, roomNow)).catch(() => undefined);
+      // Only a question that reached him starts the cooldown and his reply window;
+      // a skipped check stays available for a better moment.
+      void import("../council/memory-review-checks.js").then(({ answerAskedAbout, markReviewAsked }) => {
+        if (answerAskedAbout(reviewCheck, final)) markReviewAsked(reviewCheck.review.id, roomNow);
+      }).catch(() => undefined);
     }
     if (raisedAdvisory && !dependencies.readOnly) {
       // Selected for a prompt is not shown. Only the emitted answer can

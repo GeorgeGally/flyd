@@ -6,7 +6,7 @@ import { CognitiveCurator } from "../../cognition/curator/curator.js";
 import { IntelligenceEventStore } from "../../intelligence/event-store.js";
 import { runPersonalTool } from "../../runtime/personal-tools.js";
 import { applyMemoryOps, memoryPaths, pendingMemoryReviews, readMemoryEntries } from "../memory-store.js";
-import { markReviewAsked, reviewCheckBrief, selectReviewCheck } from "../memory-review-checks.js";
+import { answerAskedAbout, confirmReview, markReviewAsked, reviewCheckBrief, selectReviewCheck } from "../memory-review-checks.js";
 
 const roots: string[] = [];
 function fixture() {
@@ -84,6 +84,55 @@ describe("held memories are checked in conversation, not queued", () => {
       expect(await runPersonalTool("remember", { action: "dismiss", match: second.id })).toContain("Dropped");
       expect(pendingMemoryReviews(paths)).toEqual([]);
       expect(readMemoryEntries(paths, false).map(entry => entry.text)).toEqual(["Launch date is January 9."]);
+    } finally { store.close(); }
+  });
+
+  it("asks about the sentence that was held, not another sentence of the same message", () => {
+    const { store, source, paths } = fixture();
+    try {
+      const ref = source("The market moves to Block42 in December. Sam is moving to Ubud next month.");
+      applyMemoryOps([{ op: "add", section: "People", text: "Sam is moving to Ubud next month.", sources: [ref] }], { paths, auto: true });
+      expect(pendingMemoryReviews(paths)[0].sentence).toBe(1);
+      expect(selectReviewCheck("Block42 market setup for December", store, new Date(), paths)).toBeNull();
+      expect(selectReviewCheck("Is Sam still around before Ubud?", store, new Date(), paths)?.excerpt).toBe("Sam is moving to Ubud next month.");
+    } finally { store.close(); }
+  });
+
+  it("dates the check by when he said it, not when it was held", () => {
+    const { store, source, paths } = fixture();
+    try {
+      const ref = source("Sam is moving to Ubud next month.");
+      applyMemoryOps([{ op: "add", section: "People", text: "Sam is moving to Ubud next month.", sources: [ref] }], { paths, auto: true, now: new Date("2027-03-01T00:00:00Z") });
+      const check = selectReviewCheck("Sam and Ubud", store, new Date("2027-03-02T00:00:00Z"), paths)!;
+      const said = store.getByEventReference(ref)!.capturedAt.slice(0, 10);
+      expect(reviewCheckBrief(check)).toContain(`On ${said} he said`);
+      expect(said).not.toBe("2027-03-01");
+    } finally { store.close(); }
+  });
+
+  it("only counts as asked when the answer visibly asks about it", () => {
+    const { store, source, paths } = fixture();
+    try {
+      applyMemoryOps([{ op: "add", section: "People", text: "Sam is moving to Ubud next month.", sources: [source("Sam is moving to Ubud next month.")] }], { paths, auto: true });
+      const check = selectReviewCheck("Sam in Ubud", store, new Date(), paths)!;
+      expect(answerAskedAbout(check, "Setup starts at 7. Is Sam still moving to Ubud next month?")).toBe(true);
+      expect(answerAskedAbout(check, "Setup starts at 7. Want me to draft the vendor list?")).toBe(false);
+      expect(answerAskedAbout(check, "Sam can help until she moves to Ubud.")).toBe(false);
+    } finally { store.close(); }
+  });
+
+  it("confirming text he once rejected saves it and only then replaces the old fact", () => {
+    const { store, source, paths } = fixture();
+    try {
+      applyMemoryOps([{ op: "add", section: "Facts", text: "Launch date is January 9." }], { paths });
+      const rejected = readMemoryEntries(paths, false)[0].id;
+      applyMemoryOps([{ op: "archive", id: rejected, reason: "rejected by user", userConfirmed: true }], { paths });
+      applyMemoryOps([{ op: "add", section: "Facts", text: "Launch date is December 12." }], { paths });
+      applyMemoryOps([{ op: "add", section: "Facts", text: "Launch date is now January 9.", sources: [source("Launch date is now January 9.")] }], { paths, auto: true });
+      const [held] = pendingMemoryReviews(paths);
+      expect(confirmReview(held.id, "Launch date is January 9.", paths).status).toBe("saved");
+      expect(readMemoryEntries(paths, false).map(entry => entry.text)).toEqual(["Launch date is January 9."]);
+      expect(pendingMemoryReviews(paths)).toEqual([]);
     } finally { store.close(); }
   });
 

@@ -145,6 +145,48 @@ describe("reversibility-first write boundary", () => {
     } finally { store.close(); }
   });
 
+  it("holds notes whose numbers or short words differ from the original", () => {
+    const { store, source, paths } = fixture();
+    try {
+      const cases: Array<[string, string]> = [
+        ["Launch is December 21.", "Launch is December 12."],
+        ["Market runs at 4pm on Saturday.", "Market runs at 9am on Saturday."],
+        ["Studio uses a PC.", "Studio uses a Mac."],
+      ];
+      for (const [said, note] of cases) {
+        const result = applyMemoryOps([{ op: "add", section: "Facts", text: note, sources: [source(said)] }], { paths, auto: true });
+        expect(result.added, note).toBe(0);
+        expect(result.rejected[0], note).toContain("insufficient_original_support");
+      }
+      expect(applyMemoryOps([{ op: "add", section: "Facts", text: "Studio uses a Mac.", sources: [source("Studio uses a Mac.")] }], { paths, auto: true }).added).toBe(1);
+      expect(applyMemoryOps([{ op: "add", section: "Facts", text: "Launch is December 12.", sources: [source("Launch is December 12.")] }], { paths, auto: true }).added).toBe(1);
+    } finally { store.close(); }
+  });
+
+  it("People entries that start with 'The', 'My' or a common-word name do not block ordinary facts", () => {
+    const { store, source, paths } = fixture();
+    try {
+      applyMemoryOps([
+        { op: "add", section: "People", text: "The landlord is Pak Made." },
+        { op: "add", section: "People", text: "My sister Maya visits in October." },
+      ], { paths });
+      const ordinary = applyMemoryOps([{ op: "add", section: "Facts", text: "The exhibition walls are made of paper.", sources: [source("The exhibition walls are made of paper.")] }], { paths, auto: true });
+      expect(ordinary.added).toBe(1);
+      const named = applyMemoryOps([{ op: "add", section: "Facts", text: "Maya prefers the north gallery.", sources: [source("Maya prefers the north gallery.")] }], { paths, auto: true });
+      expect(named.rejected[0]).toContain("protected_personal_or_people_page");
+      const balinese = applyMemoryOps([{ op: "add", section: "Facts", text: "Made collects rent quarterly.", sources: [source("Made collects rent quarterly.")] }], { paths, auto: true });
+      expect(balinese.rejected[0]).toContain("protected_personal_or_people_page");
+    } finally { store.close(); }
+  });
+
+  it("does not hold everyday venue words as sensitive", () => {
+    const { store, source, paths } = fixture();
+    try {
+      const result = applyMemoryOps([{ op: "add", section: "Facts", text: "Market venue is beside the temple food court.", sources: [source("Market venue is beside the temple food court.")] }], { paths, auto: true });
+      expect(result.added).toBe(1);
+    } finally { store.close(); }
+  });
+
   it("learns from user-authored original captures but refuses outside imported content", () => {
     const { dir, store, paths } = fixture();
     try {
