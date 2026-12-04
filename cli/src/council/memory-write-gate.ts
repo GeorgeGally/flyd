@@ -13,6 +13,9 @@ export interface CurationWriteDecision {
 const SAFE_SECTIONS = new Set(["Facts", "Decisions"]);
 const SENSITIVE = /\b(?:diagnos(?:is|ed)|medical|health|therapy|medication|prescription|password|credential|token|secret|bank|account number|income|salary|debt|card number|address|legal|lawsuit|immigration|citizenship|visa|pregnan|sex life|religion|politic|vot(?:e|ing)|wife|husband|partner|girlfriend|boyfriend|son|daughter|sister|brother|father|mother|relationship)\b/i;
 const EFFECTS = /\b(?:send(?:ing)?\s+(?:an?\s+)?(?:email|message)|paid|charged|transferred money|published|deleted|removed access|account closed|booked|signed|spent)\b/i;
+const PERSONAL_SUBJECT = /^(?:George\b|He\b|She\b|My\b|[A-Z][a-z]+\s+[A-Z][a-z]+\s+(?:is|has|works|lives|wants|likes|prefers)\b)/;
+const CHANGE = /\b(?:changed|changes|now|instead|previously|formerly|no longer|moved|switched|replaced|revised|updated|different|used to)\b/i;
+const MONEY = /(?:\$\s?\d|\b(?:USD|SGD|IDR|Rp|rupiah|dollars?)\s?\d)/i;
 const STOP = new Set(["the", "this", "that", "there", "then", "they", "them", "what", "when", "where", "which", "with", "from", "because", "about", "into", "have", "been", "does", "will", "would", "could", "should", "george", "flyd", "says", "said", "used", "their", "your", "ours", "always", "now", "are", "was"]);
 const words = (value: string): string[] =>
   [...new Set((value.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [])
@@ -41,9 +44,11 @@ export function assessCurationWrite(
   if (op.op !== "add") return { decision: "hold", reason: "not_additive" };
   if (!SAFE_SECTIONS.has(op.section)) return { decision: "hold", reason: "protected_personal_or_people_page" };
   const text = op.text?.trim() ?? "";
-  if (!text || text.length > 220 || SENSITIVE.test(text) || EFFECTS.test(text)) {
+  if (!text || text.length > 220 || SENSITIVE.test(text) || EFFECTS.test(text) || MONEY.test(text)) {
     return { decision: "hold", reason: "sensitive_or_external_effect" };
   }
+  if (PERSONAL_SUBJECT.test(text)) return { decision: "hold", reason: "protected_personal_or_people_page" };
+  if (CHANGE.test(text)) return { decision: "hold", reason: "possible_conflict" };
   const key = factKey(text);
   if (key && existing.some(item => {
     const theirs = factKey(item.text);
