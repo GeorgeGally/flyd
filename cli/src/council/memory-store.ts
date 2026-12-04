@@ -160,6 +160,40 @@ export function readMemoryEntries(paths = memoryPaths(), effective = true, snaps
   } finally { store?.close(); }
 }
 
+/**
+ * Remove only machine-curated entries whose *entire* surviving provenance was
+ * the canonical event spine and whose originals are now erased/unavailable.
+ * Does not touch authored/unsourced entries, mixed-source facts or the original
+ * event history. Called by the Librarian's maintenance pass, not a prompt read.
+ * This is one legacy-copies sweep component; archives/QMD/skills have their
+ * own independent cleanup obligations and cannot be marked swept here.
+ */
+export function purgeRevokedCuratedMemory(
+  store: IntelligenceEventStore, paths = memoryPaths(),
+): number {
+  if (!existsSync(paths.memory) || !existsSync(paths.sources)) return 0;
+  const entries = readMemoryEntries(paths, false);
+  const sources = readSources(paths);
+  const remove = new Set<string>();
+  for (const entry of entries) {
+    const refs = sources[entry.id] ?? [];
+    if (!refs.length || !refs.every(ref => canonicalOriginalReference(ref) !== null)) continue;
+    const valid = refs.some(ref => {
+      const original = store.getByEventReference(canonicalOriginalReference(ref)!);
+      return original && !original.erased && !original.redacted && !!original.payload;
+    });
+    if (!valid) remove.add(entry.id);
+  }
+  if (!remove.size) return 0;
+  const surviving = entries.filter(entry => !remove.has(entry.id));
+  for (const id of remove) delete sources[id];
+  // Atomic writes preserve all non-retracted user-edited/unsourced entries.
+  // Erased material is removed, NEVER appended to memory-archive.md.
+  atomicWrite(paths.memory, renderMemory(surviving));
+  atomicWrite(paths.sources, JSON.stringify(sources, null, 2) + "\n");
+  return remove.size;
+}
+
 function atomicWrite(path: string, content: string): void {
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
   const temporary = `${path}.${process.pid}.tmp`;
