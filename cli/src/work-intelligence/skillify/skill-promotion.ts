@@ -53,7 +53,7 @@ export async function evaluateAndPromoteSkillLesson(input: {
   evaluation: RealJobGateDeps;
   skillsDirectory?: string;
 }): Promise<SkillPromotionResult> {
-  if (process.env.FLYD_SKILL_PROMOTION === "0") return { status: "blocked", reason: "skill promotion is disabled" };
+  if (process.env.FLYD_SKILL_PROMOTION !== "1") return { status: "blocked", reason: "skill promotion requires explicit local enablement after acceptance" };
   const proposal = getProposal(input.proposalId);
   if (!proposal || proposal.kind !== "skill_lesson" || proposal.revision !== input.revision ||
     proposal.status !== "proposed" || !proposal.skillName || !proposal.sourceRefs?.length)
