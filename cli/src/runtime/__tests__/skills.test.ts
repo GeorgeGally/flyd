@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -62,6 +62,25 @@ describe("skills", () => {
     expect(purgeRevokedSkillLessons(join(home, "skills"), store)).toEqual({ removed: 0, filesChanged: 0 });
     expect(filteredSkillLessonText(body, [], () => true)).not.toContain("Check publication dates.");
     store.close();
+  });
+
+  it("clears orphaned private backups and a dead process lock without touching the authored skill", () => {
+    const skillsRoot = join(home, "skills");
+    const dir = join(skillsRoot, "research-brief");
+    mkdirSync(dir, { recursive: true });
+    const target = join(dir, "SKILL.md");
+    const original = "---\\nname: research-brief\\ndescription: Research\\n---\\n\\nUser-authored instructions.\\n";
+    writeFileSync(target, original);
+    const backup = target + ".flyd-backup-11111111-1111-4111-8111-111111111111";
+    writeFileSync(backup, "<!-- flyd-evaluated-lesson:22222222-2222-4222-8222-222222222222 -->\\nPrivate lesson\\n");
+    const lock = target + ".flyd-promoting.lock";
+    mkdirSync(lock);
+    writeFileSync(join(lock, "owner.json"), JSON.stringify({ pid: 9999999, startedAt: "2000-01-01T00:00:00Z" }));
+    expect(existsSync(backup)).toBe(true);
+    expect(purgeRevokedSkillLessons(skillsRoot)).toEqual({ removed: 0, filesChanged: 0 });
+    expect(existsSync(backup)).toBe(false);
+    expect(existsSync(lock)).toBe(false);
+    expect(readFileSync(target, "utf8")).toBe(original);
   });
 
   it("parses the SKILL.md format and renders the know-how for one turn", () => {
