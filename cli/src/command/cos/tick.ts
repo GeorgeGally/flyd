@@ -16,7 +16,7 @@ import { cameBack, isAtWork } from "../run-state.js";
 import { shownLine } from "../report.js";
 import type { DomainRun } from "../types.js";
 import { dispatchBrief, type Dispatch, type Dispatched, type SentBrief } from "./dispatch.js";
-import { avoidDigest, avoidLines, sealedBriefStillAuthorized, selectAvoid } from "./project-attempts.js";
+import { avoidDigest, avoidLines, originalBriefSourcesAuthorized, sealedBriefStillAuthorized, selectAvoid } from "./project-attempts.js";
 import { askedAboutFlyd, intakeObjective, readRun, type Complete } from "./intake.js";
 import { cosEnabled, listObjectives, mutateObjective, readObjective } from "./objectives.js";
 import { decisionSourceVersion, flushPendingCorrections, flushPendingDecision } from "./steer.js";
@@ -743,13 +743,22 @@ async function release(id: string, deps: CosTickDeps, store: IntelligenceEventSt
     const run = claimed && planOf(claimed).find((found) => found.key === candidate.key);
     if (!claimed || !run || run.state !== "dispatching" || run.dispatching?.pid !== process.pid) continue;
     if (!sealedBriefStillAuthorized(claimed, run, store)) {
-      // Still in the claiming process: the request has NOT been handed off,
-      // so rebuild using a NEW attempt/request ID rather than sending a
-      // revoked instruction or replaying the same id with different bytes.
-      changeRun(id, run.key, current => current.state === "dispatching" &&
-        current.attempt === run.attempt && current.dispatching?.pid === process.pid
-        ? { state: "queued", sent: undefined, avoid: [], avoidDigest: undefined, dispatching: undefined }
-        : null);
+      if (!originalBriefSourcesAuthorized(claimed, store)) {
+        // Chat/request consent was erased. Never loop this request through
+        // requeue, even after dropping all optional learned negatives.
+        changeRun(id, run.key, current => current.state === "dispatching" &&
+          current.attempt === run.attempt && current.dispatching?.pid === process.pid
+          ? { state: "failed", dispatching: undefined, failure: "Original request evidence was erased; no dispatch authorized" }
+          : null, () => ({ parked: { at: now.toISOString(),
+            reason: "Original request was erased; require fresh user authority to dispatch" } }));
+      } else {
+        // Only a derived avoid was withdrawn. This attempt never left the
+        // process, so a later tick can safely create a fresh request ID.
+        changeRun(id, run.key, current => current.state === "dispatching" &&
+          current.attempt === run.attempt && current.dispatching?.pid === process.pid
+          ? { state: "queued", sent: undefined, avoid: [], avoidDigest: undefined, dispatching: undefined }
+          : null);
+      }
       continue;
     }
     let answer: Dispatched;
