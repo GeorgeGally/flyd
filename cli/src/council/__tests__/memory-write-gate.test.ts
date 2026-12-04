@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { CognitiveCurator } from "../../cognition/curator/curator.js";
 import { IntelligenceEventStore } from "../../intelligence/event-store.js";
 import { runPersonalTool } from "../../runtime/personal-tools.js";
-import { applyMemoryOps, memoryPaths, memoryWriteUsage, readMemoryEntries, undoCuratedAddition } from "../memory-store.js";
+import { applyMemoryOps, memoryPaths, memoryWriteUsage, pendingMemoryReviews, readMemoryEntries, undoCuratedAddition } from "../memory-store.js";
 
 const roots: string[] = [];
 function fixture() {
@@ -55,6 +55,11 @@ describe("reversibility-first write boundary", () => {
       const people = applyMemoryOps([{ op: "add", section: "People", text: "Maya visits in October.", sources: [ref] }], { paths, auto: true });
       expect(people.added).toBe(0);
       expect(people.rejected[0]).toContain("protected_personal_or_people_page");
+      const pending = pendingMemoryReviews(paths);
+      expect(pending).toHaveLength(1);
+      expect(pending[0]).toMatchObject({ section: "People", reason: "protected_personal_or_people_page", sourceRef: ref });
+      const pointerFile = readFileSync(join(paths.memory, "..", "memory-review-pointers.json"), "utf8");
+      expect(pointerFile).not.toContain("Maya visits");
       const who = applyMemoryOps([{ op: "add", section: "Who he is", text: "George likes October.", sources: [ref] }], { paths, auto: true });
       expect(who.added).toBe(0);
       const statement = "Exhibition uses paper walls.";
