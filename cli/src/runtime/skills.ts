@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
@@ -84,7 +85,9 @@ export function filteredSkillLessonText(
   return text.replace(/<!-- flyd-evaluated-lesson:([0-9a-f-]{36}) -->[\s\S]*?<!-- \/flyd-evaluated-lesson:\1 -->/gi,
     (block, id: string) => {
       const record = byId.get(id);
-      if (!record || !record.sourceRefs.length || !record.sourceRefs.every(validSource)) return "";
+      if (!record || !record.sourceRefs.length ||
+          createHash("sha256").update(block).digest("hex") !== record.blockHash ||
+          !record.sourceRefs.every(validSource)) return "";
       // The exact accepted block is the only machine-controlled copy.
       return block;
     });
