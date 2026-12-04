@@ -294,6 +294,32 @@ interface MemoryUndoReceipt {
   createdAt: string;
 }
 
+/** A pending review contains NO inferred personal statement. COS can revisit
+ * original evidence when permission/context makes that appropriate. */
+export interface PendingMemoryReview {
+  id: string;
+  section: string;
+  reason: "protected_personal_or_people_page" | "possible_conflict";
+  sourceRef: string;
+  createdAt: string;
+}
+function pendingMemoryReviewPath(paths: MemoryPaths): string {
+  return join(dirname(paths.sources), "memory-review-pointers.json");
+}
+export function pendingMemoryReviews(paths = memoryPaths()): PendingMemoryReview[] {
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(pendingMemoryReviewPath(paths), "utf8"));
+    return Array.isArray(parsed)
+      ? parsed.filter((x): x is PendingMemoryReview =>
+          !!x && typeof x === "object" && typeof x.id === "string" &&
+          /^[a-f0-9]{32}$/.test(x.id) && typeof x.sourceRef === "string" &&
+          typeof x.section === "string" &&
+          (x.reason === "protected_personal_or_people_page" || x.reason === "possible_conflict") &&
+          typeof x.createdAt === "string").slice(-200)
+      : [];
+  } catch { return []; }
+}
+
 function memoryUndoPath(paths: MemoryPaths): string {
   return join(dirname(paths.sources), "memory-undo.json");
 }
@@ -445,6 +471,7 @@ export function applyMemoryOps(ops: MemoryOp[], options: { now?: Date; paths?: M
     } catch { return null; }
   };
   const undoReceipts: MemoryUndoReceipt[] = [];
+  const heldPointers: PendingMemoryReview[] = [];
   const gateHolds: Record<string, number> = {};
   const archived: Array<{ entry: MemoryEntry; reason: string }> = [];
   const notes: string[] = [];
@@ -459,6 +486,25 @@ export function applyMemoryOps(ops: MemoryOp[], options: { now?: Date; paths?: M
       const gate = assessCurationWrite(op, entries, ref => originalStore?.getByEventReference(ref) ?? null, readOriginalCapture);
       if (gate.decision !== "safe_add") {
         gateHolds[gate.reason] = (gateHolds[gate.reason] ?? 0) + 1;
+        if (op.op === "add" && (gate.reason === "protected_personal_or_people_page" || gate.reason === "possible_conflict")) {
+          const evidence = (op.sources ?? []).find(ref => {
+            if (typeof ref !== "string") return false;
+            const canonical = canonicalOriginalReference(ref);
+            if (canonical) {
+              const original = originalStore?.getByEventReference(canonical);
+              return !!original && !original.erased && !original.redacted &&
+                ["chat.cognition", "conversation.import"].includes(original.sourceId) &&
+                typeof (original.payload?.conversation as { user?: unknown } | undefined)?.user === "string";
+            }
+            return ref.startsWith("cap:") && readOriginalCapture(ref) !== null;
+          });
+          if (evidence) {
+            heldPointers.push({
+              id: createHash("sha256").update([op.section, op.text, evidence].join("\0")).digest("hex").slice(0, 32),
+              section: op.section, reason: gate.reason, sourceRef: evidence, createdAt: now.toISOString(),
+            });
+          }
+        }
         receipt.rejected.push(op.op + ": automatic write held (" + gate.reason + "); user correction/approval or source review required");
         continue;
       }
@@ -599,6 +645,11 @@ export function applyMemoryOps(ops: MemoryOp[], options: { now?: Date; paths?: M
     receipt.undoTokens = undoReceipts.map(item => item.token);
   }
   if (vetoesChanged) atomicWrite(vetoPath(paths), JSON.stringify([...vetoes].sort()) + "\n");
+  if (heldPointers.length) {
+    const existing = pendingMemoryReviews(paths);
+    const merged = new Map([...existing, ...heldPointers].map(item => [item.id, item]));
+    atomicWrite(pendingMemoryReviewPath(paths), JSON.stringify([...merged.values()].slice(-200), null, 2) + "\n");
+  }
   atomicWrite(paths.memory, renderMemory(entries));
   atomicWrite(paths.sources, `${JSON.stringify(sources, null, 2)}\n`);
   // Usage statistics are diagnostic, not an authority boundary. A broken
