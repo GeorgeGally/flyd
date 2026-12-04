@@ -115,6 +115,8 @@ textarea::placeholder { color: var(--muted); }
 .sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; list-style: none; }
 .diagram { min-width: 0; overflow: visible; }
 .diagram svg { display: block; width: 100%; height: auto; overflow: visible; }
+/* The graph scales to the panel's height as well as its width, so the whole picture, its key included, fits one screen: 36px padding + 72px tabs above, 20px + 17px key + 36px padding below. */
+@media (min-width: 761px) { .diagram svg { width: auto; max-width: 100%; max-height: calc(100vh - 181px); max-height: calc(100dvh - 181px); } }
 .diagram text { font-family: var(--sans); }
 .diagram .trunk { stroke: var(--g-line); stroke-width: 1; }
 .diagram .hair { stroke: var(--g-hair); stroke-width: 1; }
