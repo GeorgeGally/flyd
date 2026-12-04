@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { CognitiveCurator } from "../../cognition/curator/curator.js";
 import { IntelligenceEventStore } from "../../intelligence/event-store.js";
 import { runPersonalTool } from "../../runtime/personal-tools.js";
-import { applyMemoryOps, memoryPaths, readMemoryEntries, undoCuratedAddition } from "../memory-store.js";
+import { applyMemoryOps, memoryPaths, memoryWriteUsage, readMemoryEntries, undoCuratedAddition } from "../memory-store.js";
 
 const roots: string[] = [];
 function fixture() {
@@ -39,6 +39,10 @@ describe("reversibility-first write boundary", () => {
       const undo = await runPersonalTool("remember", { action: "undo" });
       expect(undo).toContain("Undid");
       expect(readMemoryEntries(paths, false)).toEqual([]);
+      expect(memoryWriteUsage(paths)).toMatchObject({ passes: 1, added: 1, undos: 1 });
+      const usage = readFileSync(join(dir, "memory-write-usage.jsonl"), "utf8");
+      expect(usage).not.toContain("Exhibition");
+      expect(usage).not.toContain("paper walls");
       expect(applyMemoryOps([{ op: "add", section: "Facts", text: "Exhibition uses paper walls.", sources: [ref] }], { paths, auto: true }).rejected)
         .toContainEqual(expect.stringContaining("user rejected"));
     } finally { store.close(); }
