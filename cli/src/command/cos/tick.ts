@@ -16,7 +16,7 @@ import { cameBack, isAtWork } from "../run-state.js";
 import { shownLine } from "../report.js";
 import type { DomainRun } from "../types.js";
 import { dispatchBrief, type Dispatch, type Dispatched, type SentBrief } from "./dispatch.js";
-import { avoidDigest, avoidLines, selectAvoid } from "./project-attempts.js";
+import { avoidDigest, avoidLines, sealedAvoidStillValid, selectAvoid } from "./project-attempts.js";
 import { askedAboutFlyd, intakeObjective, readRun, type Complete } from "./intake.js";
 import { cosEnabled, listObjectives, mutateObjective, readObjective } from "./objectives.js";
 import { decisionSourceVersion, flushPendingCorrections, flushPendingDecision } from "./steer.js";
@@ -308,6 +308,12 @@ function resultText(ref: string, jobs?: Array<{ id: string; result?: string }>, 
 
 /** Asks the executor where a run left `dispatching` stands, by its request id; one that can't answer leaves it `unknown`. */
 async function reconcile(objective: Objective, run: PlannedRun, deps: CosTickDeps, store: IntelligenceEventStore): Promise<void> {
+  if (!sealedAvoidStillValid(run, store)) {
+    // Might have reached the executor before the crash. Never replay stale
+    // original bytes just to discover whether it started.
+    await dispatched(objective.id, run.key, { unknown: "Sealed correction evidence was revoked; cannot safely replay" }, deps, store, true);
+    return;
+  }
   const answer = await (deps.dispatch ?? dispatchBrief)(objective, sentBrief(objective, run), planRequestId(objective.id, run), { replay: true })
     .catch((error: unknown): Dispatched => ({ unknown: error instanceof Error ? error.message : String(error) }));
   await dispatched(objective.id, run.key, answer, deps, store, true);
@@ -345,8 +351,10 @@ async function dispatched(id: string, key: string, answer: Dispatched, deps: Cos
  * A late receipt still unblocks the same objective, without ever blindly repeating an external effect.
  */
 async function confirm(objective: Objective, run: PlannedRun, deps: CosTickDeps, store: IntelligenceEventStore, now: Date): Promise<void> {
-  const answer = await (deps.dispatch ?? dispatchBrief)(objective, sentBrief(objective, run), planRequestId(objective.id, run), { replay: true })
-    .catch((error: unknown): Dispatched => ({ unknown: error instanceof Error ? error.message : String(error) }));
+  const answer: Dispatched = sealedAvoidStillValid(run, store)
+    ? await (deps.dispatch ?? dispatchBrief)(objective, sentBrief(objective, run), planRequestId(objective.id, run), { replay: true })
+      .catch((error: unknown): Dispatched => ({ unknown: error instanceof Error ? error.message : String(error) }))
+    : { unknown: "Sealed correction evidence was revoked; no replay permitted" };
   if ("ref" in answer) return dispatched(objective.id, run.key, answer, deps, store, true);
   const since = Date.parse(run.unknownAt ?? "");
   // Left unknown before the wait was bounded: the bound starts now.
@@ -734,6 +742,16 @@ async function release(id: string, deps: CosTickDeps, store: IntelligenceEventSt
     });
     const run = claimed && planOf(claimed).find((found) => found.key === candidate.key);
     if (!claimed || !run || run.state !== "dispatching" || run.dispatching?.pid !== process.pid) continue;
+    if (!sealedAvoidStillValid(run, store)) {
+      // Still in the claiming process: the request has NOT been handed off,
+      // so rebuild using a NEW attempt/request ID rather than sending a
+      // revoked instruction or replaying the same id with different bytes.
+      changeRun(id, run.key, current => current.state === "dispatching" &&
+        current.attempt === run.attempt && current.dispatching?.pid === process.pid
+        ? { state: "queued", sent: undefined, avoid: [], avoidDigest: undefined, dispatching: undefined }
+        : null);
+      continue;
+    }
     let answer: Dispatched;
     try {
       answer = await (deps.dispatch ?? dispatchBrief)(claimed, sentBrief(claimed, run), planRequestId(id, run));
