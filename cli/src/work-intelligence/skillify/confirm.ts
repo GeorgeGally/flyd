@@ -62,6 +62,9 @@ export function confirmProposal(proposalId: string, revision: number): SkillifyC
   if (!proposal) return { ok: false, error: 'Proposal not found' };
   if (proposal.status !== 'proposed') return { ok: false, error: `Proposal status is ${proposal.status}` };
   if (proposal.revision !== revision) return { ok: false, error: 'Proposal revision mismatch' };
+  // A click or Accept All cannot promote model-learned instructions. Only the
+  // real-job evaluator's guarded promotion path may write active SKILL.md.
+  if (proposal.kind === "skill_lesson") return { ok: false, error: "Runtime skill lesson requires independent real-job evaluation and a passing promotion receipt" };
 
   const canonical = canonicalizeSkillifyTargetPath(proposal.targetPath);
   if (!canonical) {
