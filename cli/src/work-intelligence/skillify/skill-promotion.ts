@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, sep } from "node:path";
 import { skillsHome, loadSkills, MAX_SKILL_CHARS, parseSkill } from "../../runtime/skills.js";
 import { getProposal, updateProposalStatus } from "./proposal-store.js";
@@ -62,6 +62,32 @@ export async function evaluateAndPromoteSkillLesson(input: {
     return { status: "blocked", reason: "proposal target is not the exact installed skill" };
   const path = installedSkillPath(proposal.skillName, input.skillsDirectory);
   if (!path) return { status: "blocked", reason: "unsafe or unloaded installed skill path" };
+  // Exclusive across promoters and the erasure sweep. A crashed process
+  // leaves the lock as a manual-recovery signal rather than risking a
+  // concurrent overwrite of user-authored skill instructions.
+  const lock = path + ".flyd-promoting.lock";
+  try { mkdirSync(lock, { mode: 0o700 }); }
+  catch { return { status: "blocked", reason: "skill promotion or erasure already owns this skill; inspect stale lock before retry" }; }
+  try {
+    return await promoteLocked(input, proposal, path);
+  } finally {
+    rmSync(lock, { recursive: true, force: true });
+  }
+}
+
+async function promoteLocked(
+  input: {
+    proposalId: string; revision: number; jobs: readonly RealSkillJob[];
+    evaluation: RealJobGateDeps; skillsDirectory?: string;
+  },
+  proposal: NonNullable<ReturnType<typeof getProposal>>,
+  path: string,
+): Promise<SkillPromotionResult> {
+  // Check again after locking. Other processes or the user may have changed
+  // the proposal or target between intake and lock acquisition.
+  const current = getProposal(input.proposalId);
+  if (!current || current.status !== "proposed" || current.revision !== input.revision)
+    return { status: "blocked", reason: "proposal changed before promotion" };
   const original = readFileSync(path, "utf8");
   const parsed = parseSkill(original, path);
   if (!parsed || parsed.name !== proposal.skillName || original.includes(lessonStart(proposal.id)))
@@ -85,14 +111,24 @@ export async function evaluateAndPromoteSkillLesson(input: {
   if (readFileSync(path, "utf8") !== original) return { status: "blocked", reason: "user edited skill during evaluation", receipt };
   const backup = path + ".flyd-backup-" + randomUUID();
   const temp = path + ".flyd-temp-" + randomUUID();
+  const sourceLineage = join(dirname(path), ".flyd-lessons.json");
+  const lineageTemp = sourceLineage + ".flyd-temp-" + randomUUID();
+  let previousLineage: string | null = null;
+  let appliedLineage = "";
+  let installedCandidate = false;
+  let committed = false;
   try {
     writeFileSync(backup, original, { mode: 0o600, flag: "wx" });
     writeFileSync(temp, candidate, { mode: 0o600, flag: "wx" });
-    const sourceLineage = join(dirname(path), ".flyd-lessons.json");
     let lineage: Array<{ proposalId: string; sourceRefs: string[]; blockHash: string }> = [];
     if (existsSync(sourceLineage)) {
-      const existing: unknown = JSON.parse(readFileSync(sourceLineage, "utf8"));
-      if (!Array.isArray(existing)) return { status: "blocked", reason: "malformed skill lineage sidecar", receipt };
+      if (lstatSync(sourceLineage).isSymbolicLink()) return { status: "blocked", reason: "unsafe symlink skill lineage", receipt };
+      previousLineage = readFileSync(sourceLineage, "utf8");
+      const existing: unknown = JSON.parse(previousLineage);
+      if (!Array.isArray(existing) || !existing.every(item =>
+        item && typeof item.proposalId === "string" && Array.isArray(item.sourceRefs) &&
+        typeof item.blockHash === "string"))
+        return { status: "blocked", reason: "malformed skill lineage sidecar", receipt };
       lineage = existing as typeof lineage;
     }
     const begin = candidate.indexOf(lessonStart(proposal.id));
@@ -102,12 +138,19 @@ export async function evaluateAndPromoteSkillLesson(input: {
     const newLineage = [...lineage.filter(entry => entry.proposalId !== proposal.id), {
       proposalId: proposal.id, sourceRefs: proposal.sourceRefs, blockHash: sha(block),
     }];
-    const lineageTemp = sourceLineage + ".flyd-temp-" + randomUUID();
-    writeFileSync(lineageTemp, JSON.stringify(newLineage, null, 2) + "\n", { mode: 0o600, flag: "wx" });
+    appliedLineage = JSON.stringify(newLineage, null, 2) + "\n";
+    writeFileSync(lineageTemp, appliedLineage, { mode: 0o600, flag: "wx" });
+    // Do not create a new generated copy after its original was erased
+    // while a long-running real-job evaluation was underway.
+    if (!proposal.sourceRefs.every(ref => {
+      const ev = input.evaluation.store.getByEventReference(ref);
+      return !!ev?.payload && !ev.erased && !ev.redacted && !input.evaluation.store.isRevoked(ev.sourceId);
+    })) return { status: "blocked", reason: "source revoked during skill evaluation", receipt };
+    if (sha(readFileSync(path, "utf8")) !== sha(original))
+      return { status: "blocked", reason: "skill changed during evaluation/write", receipt };
     renameSync(lineageTemp, sourceLineage);
-    // Recheck after writing but before the atomic swap. Never overwrite edits.
-    if (sha(readFileSync(path, "utf8")) !== sha(original)) return { status: "blocked", reason: "skill changed during write", receipt };
     renameSync(temp, path);
+    installedCandidate = true;
     // Parse checks are not enough: the real turn reader may hide a lesson
     // because source lineage is missing or the skill is past its 24-skill cap.
     const actual = loadSkills(input.skillsDirectory ?? skillsHome())
@@ -116,19 +159,43 @@ export async function evaluateAndPromoteSkillLesson(input: {
       if (sha(readFileSync(path, "utf8")) === sha(candidate)) renameSync(backup, path);
       return { status: "failed", reason: "actual runtime skill loader did not consume the evaluated lesson", receipt };
     }
+    if (!proposal.sourceRefs.every(ref => {
+      const ev = input.evaluation.store.getByEventReference(ref);
+      return !!ev?.payload && !ev.erased && !ev.redacted && !input.evaluation.store.isRevoked(ev.sourceId);
+    })) return { status: "blocked", reason: "source revoked before skill promotion finalization", receipt };
     const written = updateProposalStatus(proposal.id, "written", { writtenAt: new Date().toISOString() });
     if (!written) {
       if (sha(readFileSync(path, "utf8")) === sha(candidate)) renameSync(backup, path);
       return { status: "failed", reason: "skill proposal could not be finalized; reverted evaluated change", receipt };
     }
+    committed = true;
     return { status: "written", reason: "promoted after independent real-job gate and verified runtime loading", receipt, path };
   } catch (error) {
-    // Never undo independent edits: preserve user's current file when it has
-    // changed, but restore the backed-up original when the candidate is ours.
-    try {
-      if (existsSync(backup) && sha(readFileSync(path, "utf8")) === sha(candidate)) renameSync(backup, path);
-    } catch { /* explicit failure remains visible in receipt */ }
     return { status: "failed", reason: "skill promotion failed: " + String(error), receipt };
+  } finally {
+    // Avoid preserving private generated lessons in backup/temp files. If an
+    // exception occurs between sidecar and SKILL.md swaps, roll back only our
+    // exact candidate; never replace a concurrent hand-edited version.
+    if (!committed) {
+      try {
+        if (installedCandidate && existsSync(backup) && readFileSync(path, "utf8") === candidate)
+          renameSync(backup, path);
+      } catch { /* preserve user content on uncertain provenance */ }
+      try {
+        if (appliedLineage && existsSync(sourceLineage) &&
+            readFileSync(sourceLineage, "utf8") === appliedLineage) {
+          if (previousLineage === null) rmSync(sourceLineage, { force: true });
+          else {
+            const rollback = sourceLineage + ".flyd-rollback-" + randomUUID();
+            writeFileSync(rollback, previousLineage, { mode: 0o600, flag: "wx" });
+            renameSync(rollback, sourceLineage);
+          }
+        }
+      } catch { /* fail closed: runtime loader validates original refs */ }
+    }
+    for (const file of [backup, temp, lineageTemp]) {
+      try { rmSync(file, { force: true }); } catch { /* maintenance sweep repairs crash debris */ }
+    }
   }
 }
 
