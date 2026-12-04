@@ -51,6 +51,7 @@ export function pageMarkup(options: PageOptions, style: string, script: string):
       <div class="tabs" role="tablist" aria-label="Beside the chat">
         <button class="tab" id="tab-graph" type="button" role="tab" aria-selected="true" aria-controls="panel-graph">Team</button>
         <button class="tab" id="tab-talk" type="button" role="tab" aria-selected="false" aria-controls="panel-talk" tabindex="-1">Chief of Staff</button>
+        <button class="tab" id="tab-teams" type="button" role="tab" aria-selected="false" aria-controls="panel-teams" tabindex="-1">Teams</button>
       </div>
       <div class="panel" id="panel-graph" role="tabpanel" aria-labelledby="tab-graph">
       <div class="diagram" id="org-diagram" role="group" aria-label="Organisation" aria-describedby="org-list"></div>
@@ -61,6 +62,10 @@ export function pageMarkup(options: PageOptions, style: string, script: string):
       <div class="panel" id="panel-talk" role="tabpanel" aria-labelledby="tab-talk" hidden>
         <p class="talk-empty" id="talk-empty" hidden></p>
         <ol class="talk" id="talk"></ol>
+      </div>
+      <div class="panel" id="panel-teams" role="tabpanel" aria-labelledby="tab-teams" hidden>
+        <p class="talk-empty" id="teams-empty" hidden></p>
+        <ol class="talk" id="teams"></ol>
       </div>
     </div>
   </aside>
