@@ -82,6 +82,35 @@ describe("original conversation FTS5", () => {
     } finally { finalStore.close(); }
   });
 
+  it("traces decisions to original evidence and retracts Curator descendants on source erasure", () => {
+    const { store } = fixture();
+    try {
+      const curator = new CognitiveCurator(store);
+      const original = curator.recordConversationTurn({
+        sessionId: "decision",
+        user: "We decided the exhibition should be quiet.",
+        assistant: "We will build it.",
+      });
+      const decision = curator.addClaim({
+        entityId: "project:exhibition", attribute: "decision", value: "quiet",
+        authority: "inferred", evidenceRefs: [`event:${original}`],
+      });
+      const consequence = curator.addClaim({
+        entityId: "project:exhibition", attribute: "outcome", value: "reviewed",
+        authority: "inferred", evidenceRefs: [`event:${decision}`],
+      });
+      expect(store.traceEvent(`event:${original}`).map(event => event.sequence))
+        .toEqual([original, decision, consequence]);
+      expect(store.traceEvent(`event:${consequence}`).map(event => event.sequence))
+        .toEqual([original, decision, consequence]);
+      store.eraseSource("chat.cognition");
+      expect(store.getBySequence(decision)?.erased).toBe(true);
+      expect(store.getBySequence(consequence)?.erased).toBe(true);
+      expect(store.traceEvent(`event:${original}`)).toEqual([]);
+      expect(store.traceEvent(`event:${decision}`)).toEqual([]);
+    } finally { store.close(); }
+  });
+
   it("does not execute FTS operators embedded in user queries", () => {
     const { store } = fixture();
     try {
