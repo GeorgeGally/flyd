@@ -343,7 +343,11 @@ export async function runLibrarian(deps: LibrarianDependencies): Promise<Librari
     // candidates, so erased originals cannot be relearned from MEMORY.md.
     purgeRevokedCuratedMemory(knowledgeStore, deps.memoryPaths ?? memoryPaths());
     const erasedChat = knowledgeStore.latestTombstone("chat.cognition");
-    if (erasedChat) purgeLegacyJournalBefore(erasedChat.erasedAt, deps.journalDir ?? journalDir());
+    if (erasedChat) {
+      purgeLegacyJournalBefore(erasedChat.erasedAt, deps.journalDir ?? journalDir());
+      const { purgeLegacyTerminalConversationCopies } = await import("../runtime/conversation-memory.js");
+      await purgeLegacyTerminalConversationCopies(erasedChat.erasedAt);
+    }
     pendingKnowledge = knowledgeIssuePrompt(knowledgeStore);
   } finally { knowledgeStore.close(); }
   const now = (deps.now ?? (() => new Date()))();
