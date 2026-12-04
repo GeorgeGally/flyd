@@ -85,6 +85,7 @@ export function proposeDreamWorkLearning(
 }
 
 export function pendingDreamWorkProposals(store: IntelligenceEventStore): DreamWorkProposal[] {
+  const erasedBefore = store.latestTombstone("chat.cognition")?.erasedAt ?? "";
   return store.readSource(DREAM_WORK_PROPOSAL_SOURCE)
     .filter(event => !event.erased && !event.redacted && !!event.payload)
     .flatMap(event => {
@@ -92,8 +93,10 @@ export function pendingDreamWorkProposals(store: IntelligenceEventStore): DreamW
       if (p.recordType !== "dream_work_proposal" || !p.evidenceRefs?.length ||
           !p.evidenceRefs.every(ref => {
             const evidence = store.getByEventReference(ref);
-            return evidence?.payload && !evidence.erased && !evidence.redacted &&
-              !store.isRevoked(evidence.sourceId);
+            if (!evidence?.payload || evidence.erased || evidence.redacted ||
+                evidence.sourceId !== "cos.work_learning" || store.isRevoked(evidence.sourceId)) return false;
+            const current = liveOriginal(evidence, erasedBefore);
+            return current?.signature === p.signature && current.projectId === p.projectId;
           })) return [];
       return [{ kind: "repeated_project_rejection" as const, projectId: p.projectId!,
         signature: p.signature!, supportCount: p.supportCount!,
