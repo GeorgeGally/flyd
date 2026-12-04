@@ -5,7 +5,8 @@ import { IntelligenceEventStore, defaultIntelligenceDbPath } from "../intelligen
 import type { EffectiveKnowledge } from "../cognition/effective-knowledge.js";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { FLYD_DIR } from "../lib/config.js";
+import { FLYD_DIR, RAW_DIR } from "../lib/config.js";
+import { parse as parseFrontmatter } from "../lib/frontmatter.js";
 
 // Tiered, curated memory (after firstmate's stow tiers and Letta's core vs
 // deferred memory). Scripts own the mechanics here; the Archivist only
@@ -328,7 +329,7 @@ export interface ApplyReceipt {
  * provenance. Entries left stale long past their clock retire on their own so
  * memory cannot grow without bound when curation stalls.
  */
-export function applyMemoryOps(ops: MemoryOp[], options: { now?: Date; paths?: MemoryPaths; auto?: boolean } = {}): ApplyReceipt {
+export function applyMemoryOps(ops: MemoryOp[], options: { now?: Date; paths?: MemoryPaths; auto?: boolean; rawDir?: string } = {}): ApplyReceipt {
   const now = options.now ?? new Date();
   const paths = options.paths ?? memoryPaths();
   const today = localDay(now);
@@ -340,6 +341,16 @@ export function applyMemoryOps(ops: MemoryOp[], options: { now?: Date; paths?: M
   const receipt: ApplyReceipt = { added: 0, updated: 0, reinforced: 0, archived: 0, notes: 0, rejected: [] };
   const automatic = options.auto === true;
   const originalStore = automatic ? new IntelligenceEventStore() : null;
+  const readOriginalCapture = (ref: string): string | null => {
+    if (!/^cap:[a-zA-Z0-9_-]{3,150}$/.test(ref)) return null;
+    const file = join(options.rawDir ?? RAW_DIR, ref.slice(4) + ".md");
+    if (!existsSync(file)) return null;
+    try {
+      const parsed = parseFrontmatter(readFileSync(file, "utf8"));
+      if (parsed.metadata.provenance === "outside" || parsed.metadata.source !== "cli") return null;
+      return parsed.body.slice(0, 2_500);
+    } catch { return null; }
+  };
   const undoReceipts: MemoryUndoReceipt[] = [];
   const archived: Array<{ entry: MemoryEntry; reason: string }> = [];
   const notes: string[] = [];
@@ -351,7 +362,7 @@ export function applyMemoryOps(ops: MemoryOp[], options: { now?: Date; paths?: M
 
   for (const op of ops) {
     if (automatic && op.op !== "reinforce") {
-      const gate = assessCurationWrite(op, entries, ref => originalStore?.getByEventReference(ref) ?? null);
+      const gate = assessCurationWrite(op, entries, ref => originalStore?.getByEventReference(ref) ?? null, readOriginalCapture);
       if (gate.decision !== "safe_add") {
         receipt.rejected.push(op.op + ": automatic write held (" + gate.reason + "); user correction/approval or source review required");
         continue;
