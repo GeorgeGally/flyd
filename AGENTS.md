@@ -5,6 +5,10 @@
 - `main` is the working branch and source of truth. Do not leave completed work only on feature/PR branches or temporary worktrees; land it on `main` (fast-forward or otherwise) before reporting completion.
 - If local `main` is stale, dirty, or otherwise wrong, preserve any uncommitted work and make `main` match the correct source of truth.
 
+### REQUIRED ON NEXT LOCAL PULL — Memory 2.0 audit
+
+When Claude/FirstMate next pulls `main` onto the Mac, **run `flyd council memory-audit` locally against the existing Flyd memory** as part of post-pull verification. Then run `flyd council status`; record the audit's aggregate results (evaluated, wouldAutoAdd, wouldHold, heldByReason, original evidence coverage, existing additions/undo counts) alongside the pulled commit SHA in the Memory 2.0 release evidence ledger. Review unexpected holds, missing provenance and any erasure violations. **Do not skip the audit merely because GitHub CI passed; GitHub cannot inspect the Mac's personal memory data.** If the command cannot run, report the exact blocker rather than implying the audit is complete. This is a post-pull action, not authorization to upload private memory or raw transcripts.
+
 ### Merge/pull verification — mandatory
 
 - **Every time changes are merged into `main` or pulled into a local checkout, run verification against the resulting tree before claiming the merge/pull is complete or the installed build is ready.** This includes agent-driven fast-forward merges, branch integrations, `git pull`, and synchronization after another agent's commits. Do not assume tests passed on the source branch or a previous commit.
