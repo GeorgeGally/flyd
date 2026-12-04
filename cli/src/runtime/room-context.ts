@@ -65,7 +65,10 @@ export function buildRoomContext(sources: RoomSources): { core: string; facts: s
   if (people.length) coreLines.push(`People (noticed): ${people.join("; ")}`);
   const lately = curated.filter((entry) => entry.section === "Lately" && entry.observedAt && !entry.stale).map(entry => roomItemText(entry));
   if (lately.length) coreLines.push(`Lately: ${lately.join("; ")}`);
-  for (const entry of curated.filter((item) => !["People", "Who he is"].includes(item.section) || item.stale)) {
+  // User-chosen memories stay available to the room reader, but are not
+  // injected as unprompted intimate commentary. Selection is still contextual.
+  for (const entry of curated.filter((item) => !["People", "Who he is"].includes(item.section) || item.stale)
+    .sort((a, b) => Number(b.tier === "pinned") - Number(a.tier === "pinned"))) {
     if (entry.section === "Lately" && entry.observedAt && !entry.stale) continue;
     knowledge.push({ id: `m${++n}`, text: `${entry.text} (${entry.section.toLowerCase()})`, authority: entry.authority, sourceRef: entry.sourceRef, observedAt: entry.observedAt, stale: entry.stale ?? entry.section === "Lately" });
   }
