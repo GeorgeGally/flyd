@@ -212,12 +212,29 @@ export function createConversationMemorySession(
   };
 }
 
+/**
+ * The terminal JSON/wiki/raw files predate per-turn consent provenance.
+ * On deletion of chat.cognition, they can no longer be authoritative
+ * evidence and must not be replayed, including if new chat consent renews.
+ */
+function legacyConversationReadable(flydDir: string): boolean {
+  const path = join(flydDir, "intelligence.sqlite");
+  if (!existsSync(path)) return true;
+  let store: IntelligenceEventStore | undefined;
+  try {
+    store = new IntelligenceEventStore({ path });
+    return store.latestTombstone("chat.cognition") === null;
+  } catch { return false; }
+  finally { store?.close(); }
+}
+
 // Only the terminal chat writes these records (none since late September),
 // yet every turn on every surface re-read all of them. Every write renames a
 // file into the directory, so its mtime says when the parsed set is stale.
 const recordCache = new Map<string, { mtimeNs: bigint; records: ConversationRecord[] }>();
 
 async function readRecords(flydDir: string): Promise<ConversationRecord[]> {
+  if (!legacyConversationReadable(flydDir)) return [];
   const directory = stateDirectory(flydDir);
   let mtimeNs: bigint;
   try { mtimeNs = (await stat(directory, { bigint: true })).mtimeNs; } catch { return []; }
