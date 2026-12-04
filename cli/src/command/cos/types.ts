@@ -6,6 +6,16 @@ import type { BriefDecisions, DomainId } from "../types.js";
 /** A run that didn't finish is a wait on George (`needs_george`, `retry`), never a terminal state of its own. */
 export type ObjectiveStatus = "intake" | "working" | "needs_george" | "done" | "cancelled";
 
+/** A negative work constraint proved by original user correction; never a model's invented taste. */
+export interface AvoidConstraint {
+  text: string;
+  scope: "project" | "objective" | "global";
+  reason: "explicit_rejection" | "verified_repeat_failure" | "scoped_taste";
+  sourceRef: string;
+  projectId: string;
+  updatedAt: string;
+}
+
 /** One run intake plans: a team's brief, and the runs (by key) it waits on. */
 export interface RunBrief {
   /** "r1", "r2", …: the run's key in its objective; its first request id is `<objective>-<key>`. */
@@ -14,6 +24,8 @@ export interface RunBrief {
   outcome: string;
   doneWhen: string[];
   project?: { name?: string; root?: string };
+  /** Evidence-linked negative instructions, scoped to this job and project. */
+  avoid?: AvoidConstraint[];
   after: string[];
 }
 
@@ -25,6 +37,7 @@ export interface CosBrief {
   outcome: string;
   doneWhen: string[];
   project?: { name?: string; root?: string };
+  avoid?: AvoidConstraint[];
   decisions: BriefDecisions;
   /** Work that needs more than one team: the runs known now, in plan order. Absent for one-team work (one run). */
   runs?: RunBrief[];
@@ -47,6 +60,8 @@ export interface PlannedRun extends Omit<RunBrief, "after"> {
   dispatching?: { pid: number; at: string };
   /** The brief as dispatched (a join's synthesis, a correction, the failure it is re-briefed with), kept for replay. */
   sent?: string;
+  /** Fingerprint of the sealed negative constraints when this attempt started. */
+  avoidDigest?: string;
   /** The objective's `briefRevision` this run's result holds for; an older one is kept and never delivered. */
   validFor: number;
   /** Stable fingerprint of an internal question CoS already answered/sent back, so a second worker update cannot loop silently. */
