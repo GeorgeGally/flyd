@@ -624,8 +624,8 @@ export async function runPersonalTool(
                 : "No retained conversation sessions are available.";
             }
             const source = String(input.source ?? "").trim();
-            const match = source.match(/^event:(\d+)$/);
-            if (!match) return "Error: recall window needs a source like event:123 from search results.";
+            const match = source.match(/^event:(\d+|[a-f0-9-]{32,})$/i);
+            if (!match) return "Error: recall window/trace needs an original source such as event:123.";
             if (action === "trace") {
               const events = store.traceEvent(source, 2, 12);
               return events.length
@@ -633,6 +633,7 @@ export async function runPersonalTool(
                     `[event:${event.sequence}; ${event.kind}; ${event.sourceId}; ${event.capturedAt}] ${redactSensitiveText(JSON.stringify(event.payload ?? {}).slice(0, 600))}`).join("\n")
                 : "No surviving, permitted evidence can be traced from that original event.";
             }
+            if (!/^\d+$/.test(match[1])) return "Error: surrounding conversation windows need a numeric event:sequence reference.";
             const radius = Math.min(5, Math.max(0, Number.isFinite(Number(input.radius)) ? Math.floor(Number(input.radius)) : 2));
             const events = store.conversationWindow(Number(match[1]), radius);
             return events.length
