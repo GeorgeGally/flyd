@@ -320,6 +320,37 @@ export function pendingMemoryReviews(paths = memoryPaths()): PendingMemoryReview
   } catch { return []; }
 }
 
+/** Remove held source pointers after revocation, expiry or disappearance.
+ * No inferred private statement is stored, and no re-review is possible
+ * without a surviving permitted original. */
+export function prunePendingMemoryReviews(
+  store: IntelligenceEventStore, paths = memoryPaths(), rawDir = RAW_DIR, now = new Date(),
+): number {
+  const items = pendingMemoryReviews(paths);
+  if (!items.length) return 0;
+  const keep = items.filter(item => {
+    const age = now.getTime() - Date.parse(item.createdAt);
+    if (!Number.isFinite(age) || age > 60 * 86_400_000) return false;
+    const canonical = canonicalOriginalReference(item.sourceRef);
+    if (canonical) {
+      const original = store.getByEventReference(canonical);
+      return !!original && !original.erased && !original.redacted &&
+        !!original.payload && ["chat.cognition", "conversation.import"].includes(original.sourceId);
+    }
+    if (/^cap:[a-zA-Z0-9_-]{3,150}$/.test(item.sourceRef)) {
+      try {
+        const raw = parseFrontmatter(readFileSync(join(rawDir, item.sourceRef.slice(4) + ".md"), "utf8"));
+        return raw.metadata.source === "cli" && raw.metadata.provenance !== "outside";
+      } catch { return false; }
+    }
+    return false;
+  });
+  if (keep.length !== items.length) {
+    atomicWrite(pendingMemoryReviewPath(paths), JSON.stringify(keep, null, 2) + "\n");
+  }
+  return items.length - keep.length;
+}
+
 function memoryUndoPath(paths: MemoryPaths): string {
   return join(dirname(paths.sources), "memory-undo.json");
 }
