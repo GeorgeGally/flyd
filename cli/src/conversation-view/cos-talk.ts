@@ -1,19 +1,32 @@
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
+import { listObjectives } from "../command/cos/objectives.js";
+import type { Objective, Told } from "../command/cos/types.js";
+import { firstmateTasksOfRun, type TaskRecord } from "../command/run-closure.js";
 import { readDomainRun } from "../command/store.js";
 import type { DomainRun } from "../command/types.js";
+import { parseBacklog } from "./artefact.js";
 import { parseRecord } from "./firstmate-inbox.js";
 
 // The talk between Flyd and the Chief of Staff, read back in plain words from records that already exist:
 // the request, question and decision notes Flyd put in the Chief of Staff's inbox ($FM_HOME/state/inbox, and
 // handled/ once taken), the replies it recorded (.replies/<note id>), and Flyd's own run for each request
-// (~/.flyd/command/runs) for its project and outcome. Read-only: nothing is written, nothing new is stored.
+// (~/.flyd/command/runs) for its project and outcome. It also reads what the Chief of Staff told Flyd without being
+// asked: the lines it kept on each objective (~/.flyd/command/objectives, `told`) and Firstmate's own status lines for
+// the task behind a request (state/<task>.status), shown in time order as turns marked `initiated`. Read-only: nothing
+// is written, nothing new is stored.
 
 export type TalkState = "done" | "working" | "waiting" | "stuck" | "stopped";
 
 /** Words as shown: a short lead, and the whole text behind "Show more" when it is longer. */
 export interface TalkText { text: string; more?: string }
-export interface TalkTurn { who: "flyd" | "cos"; at: string; words: TalkText }
+export interface TalkTurn {
+  who: "flyd" | "cos";
+  at: string;
+  words: TalkText;
+  /** The Chief of Staff said it on its own: a milestone it told Flyd, not a reply to a question. */
+  initiated?: true;
+}
 export interface TalkEntry {
   /** When Flyd sent the request. */
   at: string;
@@ -145,6 +158,11 @@ export class CosTalkReader {
 
   constructor(private readonly options: { home: string; commandDir?: string; now?: () => number }) {}
 
+  private backlog(): Map<string, TaskRecord> {
+    const read = (file: string): string => { try { return readFileSync(join(this.options.home, "data", file), "utf8"); } catch { return ""; } };
+    return new Map([...parseBacklog(read("done-archive.md")), ...parseBacklog(read("backlog.md"))]);
+  }
+
   entries(): TalkEntry[] {
     const now = (this.options.now ?? Date.now)();
     const inbox = join(this.options.home, "state", "inbox");
@@ -186,10 +204,21 @@ export class CosTalkReader {
       byRun.set(seen.run, [...(byRun.get(seen.run) ?? []), seen]);
     }
     const entries: TalkEntry[] = [];
+    const objectives = listObjectives(this.options.commandDir).filter((objective) => !objective.answerTurn);
+    const tasks = this.backlog();
+    const covered = new Set<string>();
     for (const [runId, notes] of byRun) {
       const request = notes.find((note) => note.kind === "request");
       if (!request) continue;
-      entries.push(this.entry(runId, request, notes.filter((note) => note !== request)));
+      const objective = objectives.find((candidate) => runId === candidate.id || runId.startsWith(`${candidate.id}-`));
+      if (objective) covered.add(objective.id);
+      entries.push(this.entry(runId, request, notes.filter((note) => note !== request), objective, tasks));
+    }
+    // Work with no request note in the inbox (a job, a research task) still has what the Chief of Staff told Flyd about it.
+    for (const objective of objectives) {
+      const told = (objective.told ?? []).filter((line) => now - Date.parse(line.at) < WINDOW_DAYS * 86_400_000);
+      if (covered.has(objective.id) || !told.length) continue;
+      entries.push(this.toldEntry(objective, told));
     }
     return entries.sort((a, b) => Date.parse(b.lastAt) - Date.parse(a.lastAt)).slice(0, MAX_ENTRIES);
   }
@@ -205,7 +234,7 @@ export class CosTalkReader {
     return { noteId: id, run: requestId.split(":")[0]!, kind, at, body: record.body, taken };
   }
 
-  private entry(runId: string, request: Seen, followUps: Seen[]): TalkEntry {
+  private entry(runId: string, request: Seen, followUps: Seen[], objective: Objective | undefined, tasks: ReadonlyMap<string, TaskRecord>): TalkEntry {
     const run = readDomainRun(runId, this.options.commandDir) ?? null;
     const turns: TalkTurn[] = [{ who: "flyd", at: request.at, words: collapsed(askedWords(request.body, run)) }];
     const said: Array<TalkTurn & { status?: string }> = [];
@@ -216,14 +245,47 @@ export class CosTalkReader {
       const read = readCosReply(reply.body);
       if (read.words) said.push({ who: "cos", at: reply.at, words: collapsed(read.words), ...(read.status ? { status: read.status } : {}) });
     }
+    said.push(...initiatedTurns(objective?.told ?? [], run ? this.statusLines(run, objective, tasks) : []));
     said.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
-    turns.push(...said.map(({ who, at, words }) => ({ who, at, words })));
-    const lastReply = [...said].reverse().find((turn) => turn.who === "cos");
-    const lastStatus = [...said].reverse().find((turn) => turn.who === "cos" && turn.status)?.status;
+    turns.push(...said.map(({ who, at, words, initiated }) => ({ who, at, words, ...(initiated ? { initiated } : {}) })));
+    const lastReply = [...said].reverse().find((turn) => turn.who === "cos" && !turn.initiated);
+    const lastStatus = [...said].reverse().find((turn) => turn.who === "cos" && !turn.initiated && turn.status)?.status;
     const outcome = this.outcome(run, lastStatus, lastReply, request.taken);
     const lastAt = turns.reduce((latest, turn) => (Date.parse(turn.at) > Date.parse(latest) ? turn.at : latest), request.at);
     const project = projectOf(request.body, run);
     return { at: request.at, lastAt, ...(project ? { project } : {}), turns, outcome };
+  }
+
+  /** One work item with nothing in the inbox for it: what Flyd handed over, then what the Chief of Staff told it. */
+  private toldEntry(objective: Objective, told: Told[]): TalkEntry {
+    const turns: TalkTurn[] = [
+      { who: "flyd", at: objective.createdAt, words: collapsed(objective.brief?.outcome ?? objective.words) },
+      ...initiatedTurns(told, []).map(({ who, at, words, initiated }) => ({ who, at, words, ...(initiated ? { initiated } : {}) })),
+    ];
+    const state: TalkState = objective.status === "done" ? "done" : objective.status === "cancelled" ? "stopped" : objective.status === "needs_george" ? "waiting" : "working";
+    const label = { done: "Done", stopped: "Stopped", waiting: "Needs your decision", working: "Under way", stuck: "Didn't work out" }[state];
+    const project = objective.brief?.project?.name ?? objective.project?.name;
+    return { at: objective.createdAt, lastAt: turns.reduce((latest, turn) => (Date.parse(turn.at) > Date.parse(latest) ? turn.at : latest), objective.createdAt), ...(project ? { project } : {}), turns, outcome: { state, label } };
+  }
+
+  /** What Firstmate's own status file says for the worker behind a run, as lines the Chief of Staff would pass on. */
+  private statusLines(run: DomainRun, objective: Objective | undefined, tasks: ReadonlyMap<string, TaskRecord>): Array<TalkTurn & { status?: string }> {
+    const lines: Array<TalkTurn & { status?: string }> = [];
+    const told = objective?.told ?? [];
+    const quiet = Boolean(objective?.snooze || objective?.ongoing);
+    for (const task of firstmateTasksOfRun(run, tasks)) {
+      // A task the captain put on hold himself is never raised again.
+      if (tasks.get(task)?.hold || !/^[\w.-]+$/.test(task)) continue;
+      let text = "";
+      try { text = readFileSync(join(this.options.home, "state", `${task}.status`), "utf8"); } catch { continue; }
+      for (const said of statusTurns(text)) {
+        if (said.problem && quiet) continue;
+        if (said.pull && told.some((line) => line.line.includes(said.pull!))) continue;
+        if (!said.pull && said.kind === "done" && told.some((line) => line.kind === "done")) continue;
+        lines.push({ who: "cos", at: said.at, words: collapsed(said.line), initiated: true });
+      }
+    }
+    return lines;
   }
 
   private outcome(run: DomainRun | null, replyStatus: string | undefined, lastReply: TalkTurn | undefined, taken: boolean): TalkEntry["outcome"] {
@@ -246,4 +308,43 @@ export class CosTalkReader {
     if (lastReply) return { state: "working", label: "Answered, nothing final yet" };
     return taken ? { state: "working", label: "Under way" } : { state: "waiting", label: "Not picked up yet" };
   }
+}
+
+function initiatedTurns(told: readonly Told[], more: Array<TalkTurn & { status?: string }>): Array<TalkTurn & { status?: string }> {
+  return [...told.map((line): TalkTurn => ({ who: "cos", at: line.at, words: collapsed(line.line), initiated: true })), ...more];
+}
+
+const STATUS_LINE = /^(working|needs-decision|blocked|paused|done|failed|resolved)\s*((?:\[[^\]]*\]\s*)*):\s*(.*)$/i;
+const PULL = /https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+/;
+const MAX_STATUS_TURNS = 6;
+
+/**
+ * What a Firstmate status file says that the Chief of Staff would tell Flyd: a pull request up or merged, work done,
+ * work stuck, a call that is needed. Working, paused and resolved lines are the worker's own business. Pure.
+ */
+export function statusTurns(text: string): Array<{ at: string; kind: "done" | "stuck" | "decision"; line: string; pull?: string; problem: boolean }> {
+  const found: Array<{ at: string; kind: "done" | "stuck" | "decision"; line: string; pull?: string; problem: boolean }> = [];
+  const seen = new Set<string>();
+  for (const raw of text.split("\n")) {
+    const parsed = STATUS_LINE.exec(raw.trim());
+    if (!parsed) continue;
+    const state = parsed[1]!.toLowerCase();
+    const epoch = Number(/\bat=(\d{9,11})\b/.exec(parsed[2] ?? "")?.[1]);
+    if (!Number.isFinite(epoch) || !["done", "blocked", "failed", "needs-decision"].includes(state)) continue;
+    const said = parsed[3]!.replace(/\s+/g, " ").trim();
+    const pull = PULL.exec(said)?.[0];
+    const at = new Date(epoch * 1000).toISOString();
+    const key = `${state}:${pull ?? said}`;
+    if (!said || seen.has(key)) continue;
+    seen.add(key);
+    if (state === "done") {
+      const line = pull ? (/\bmerged\b/i.test(said) ? `A pull request was merged: ${pull}` : `A pull request is ready: ${pull}`) : `Done: ${said}`;
+      found.push({ at, kind: "done", line, ...(pull ? { pull } : {}), problem: false });
+    } else if (state === "needs-decision") {
+      found.push({ at, kind: "decision", line: `Needs a decision: ${said}`, problem: true });
+    } else {
+      found.push({ at, kind: "stuck", line: `Stuck: ${said}`, problem: true });
+    }
+  }
+  return found.slice(-MAX_STATUS_TURNS);
 }

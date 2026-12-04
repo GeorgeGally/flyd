@@ -19,6 +19,7 @@ import { dispatchBrief, type Dispatch, type Dispatched, type SentBrief } from ".
 import { avoidDigest, avoidLines, originalBriefSourcesAuthorized, sealedBriefStillAuthorized, selectAvoid } from "./project-attempts.js";
 import { askedAboutFlyd, intakeObjective, readRun, type Complete } from "./intake.js";
 import { cosEnabled, listObjectives, mutateObjective, readObjective } from "./objectives.js";
+import { noteTold, pullRequestOf, toldKindOf, toldWith } from "./told.js";
 import { decisionSourceVersion, flushPendingCorrections, flushPendingDecision } from "./steer.js";
 import { awaitsDecision, backTo, crewReadyReportId, isActive, isGone, isValid, maxActive, planFromBrief, planOf, planRequestId, releasable, requeue, sinks } from "./plan.js";
 import { WAIT_ANSWERS, type Adaptation, type CosReport, type CosReportKind, type Objective, type PlannedRun, type RunBrief, type WaitKind } from "./types.js";
@@ -155,6 +156,7 @@ async function report(objective: Objective, made: CosReport, deps: CosTickDeps, 
     return {
       ...rest, ...waiting, pendingReport: undefined, status: current.status === "cancelled" ? current.status : status,
       reportIds: current.reportIds.includes(made.id) ? current.reportIds : [...current.reportIds, made.id],
+      ...toldWith(current, `report:${made.id}`, toldKindOf(made, status), made.outcome, now),
     };
   });
 }
@@ -327,8 +329,10 @@ async function dispatched(id: string, key: string, answer: Dispatched, deps: Cos
       const runs = objective.runs.includes(ref) ? objective.runs : [...objective.runs, ref];
       // Found after all: a wait on whether it was handed over is over once nothing else is unconfirmed.
       const settled = objective.status === "needs_george" && objective.waitingOn?.kind === "unconfirmed" && !planOf(objective).some((run) => run.key !== key && run.state === "unknown");
-      return settled ? { runs, status: backTo(objective), waitingOn: undefined, snooze: undefined, parked: undefined }
-        : objective.parked?.reason.startsWith("Unconfirmed handoff") ? { runs, parked: undefined } : { runs };
+      const began = planOf(objective).find((run) => run.key === key);
+      const said = began ? toldWith(objective, `started:${key}:${began.attempt}`, began.attempt > 1 ? "again" : "started", `${began.attempt > 1 ? "Trying again" : "Started"}: ${shortWords(began.outcome)}`) : {};
+      return settled ? { runs, status: backTo(objective), waitingOn: undefined, snooze: undefined, parked: undefined, ...said }
+        : objective.parked?.reason.startsWith("Unconfirmed handoff") ? { runs, parked: undefined, ...said } : { runs, ...said };
     });
     // He cancelled while it was being sent: the run is stopped as well.
     const run = recorded?.status === "cancelled" && !ref.includes(":") ? readDomainRun(ref) : null;
@@ -456,7 +460,7 @@ async function settle(objective: Objective, run: PlannedRun, deps: CosTickDeps, 
         changeRun(objective.id, run.key, () => ({
           operationalQuestionId: currentQuestionKey,
           reviewed: `${ref}:${domain.status}:${sent.run?.updatedAt ?? domain.updatedAt}`,
-        }));
+        }), (current) => toldWith(current, `question:${key}:${run.attempt}:${currentQuestionKey}`, "review", `${shortWords(run.outcome)}: the team asked ${shortWords(question.question) || "a question"}. I answered it myself and sent it back to carry on.`));
         return;
       }
       // A failed send is retried by its stable message ID, not as user approval.
@@ -477,7 +481,11 @@ async function settle(objective: Objective, run: PlannedRun, deps: CosTickDeps, 
     }
   }
   if (decision) decisions.set(ref, decision);
-  if (domain.status === "completed") return completed(objective, run, key);
+  if (domain.status === "completed") {
+    const pull = run.validFor === (objective.briefRevision ?? 0) ? pullRequestOf(resultText(ref)) : undefined;
+    if (pull) noteTold(objective.id, `ready:${pull}`, "ready", `Ready: ${shortWords(run.outcome)}, ${pull}`);
+    return completed(objective, run, key);
+  }
   if (domain.status === "failed") return failed(objective, run, key, plainLine(domain.failure ?? domain.result.brief ?? ""), domain.result.brief, deps, store, true);
   // A call only he can make: told now, while the rest of the objective carries on.
   const id = `${objective.id}:${key}`;
@@ -548,6 +556,7 @@ async function failed(objective: Objective, run: PlannedRun, key: string, why: s
       }),
       (current) => ({
         adaptations: [...(current.adaptations ?? []), adaptation(run.key, "rebrief", recovery.reason)],
+        ...toldWith(current, `rebrief:${key}:${run.attempt}`, "review", `${shortWords(run.outcome)} didn't work the first time${reason ? `: ${reason}` : ""}. I'm trying another way.`),
       }));
     return;
   }

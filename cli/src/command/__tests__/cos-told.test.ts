@@ -1,0 +1,72 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { IntelligenceEventStore } from "../../intelligence/event-store.js";
+import type { Dispatch } from "../cos/dispatch.js";
+import { listObjectives, openObjective, readObjective } from "../cos/objectives.js";
+import { noteTold, pullRequestOf, toldWith } from "../cos/told.js";
+import { cosTick } from "../cos/tick.js";
+import type { CosReport } from "../cos/types.js";
+
+let home: string;
+beforeEach(() => {
+  home = mkdtempSync(join(tmpdir(), "flyd-cos-told-"));
+  process.env.FLYD_COMMAND_DIR = join(home, "command");
+  process.env.FLYD_BACKGROUND_JOBS_DIR = join(home, "jobs");
+  process.env.FLYD_COS = "1";
+});
+afterEach(() => {
+  delete process.env.FLYD_COMMAND_DIR;
+  delete process.env.FLYD_BACKGROUND_JOBS_DIR;
+  delete process.env.FLYD_COS;
+  rmSync(home, { recursive: true, force: true });
+});
+
+const brief = () => JSON.stringify({
+  team: "coding", outcome: "Tidy the settings page", done_when: ["it is tidy"],
+  project: { name: "flyd", root: home }, decisions: { comes_back: [], settled_by_policy: [] },
+});
+
+function harness(dispatch: Dispatch) {
+  const said: CosReport[] = [];
+  const deps = {
+    store: new IntelligenceEventStore({ path: join(home, "intelligence.sqlite") }),
+    dispatch, say: async (report: CosReport) => { said.push(report); }, complete: async () => brief(),
+  };
+  return { said, deps };
+}
+
+describe("what the Chief of Staff tells Flyd is kept once", () => {
+  it("says 'Started' when work goes out, and not again on later passes", async () => {
+    const run = harness(async (_objective, _brief, requestId) => ({ ref: requestId }));
+    const objective = openObjective({ words: "tidy the settings page", flydNotes: "", origin: { surface: "chat" } });
+    await cosTick(run.deps);
+    await cosTick(run.deps);
+    await cosTick(run.deps);
+    const told = readObjective(objective.id)!.told ?? [];
+    expect(told.map((line) => [line.kind, line.line])).toEqual([["started", "Started: Tidy the settings page"]]);
+  });
+
+  it("keeps a report it sends as one line, even when the tick comes round again", async () => {
+    const run = harness(async () => ({ refused: "no team could take it" }));
+    const objective = openObjective({ words: "tidy the settings page", flydNotes: "", origin: { surface: "chat" } });
+    await cosTick(run.deps);
+    await cosTick(run.deps);
+    const told = readObjective(objective.id)!.told ?? [];
+    expect(run.said).toHaveLength(1);
+    expect(told).toHaveLength(1);
+    expect(told[0]).toMatchObject({ kind: "stuck", line: run.said[0]!.outcome });
+    expect(listObjectives()).toHaveLength(1);
+  });
+
+  it("records a milestone by its id once, however often it is noted", () => {
+    const objective = openObjective({ words: "x", flydNotes: "", origin: { surface: "chat" } });
+    expect(noteTold(objective.id, "ready:https://github.com/o/r/pull/7", "ready", "Ready: x, https://github.com/o/r/pull/7")).toBe(true);
+    expect(noteTold(objective.id, "ready:https://github.com/o/r/pull/7", "ready", "Ready: x again")).toBe(false);
+    expect(readObjective(objective.id)!.told).toHaveLength(1);
+    expect(toldWith(readObjective(objective.id)!, "ready:https://github.com/o/r/pull/7", "ready", "again")).toEqual({});
+    expect(pullRequestOf("opened https://github.com/o/r/pull/7 today")).toBe("https://github.com/o/r/pull/7");
+    expect(pullRequestOf("nothing here")).toBeUndefined();
+  });
+});

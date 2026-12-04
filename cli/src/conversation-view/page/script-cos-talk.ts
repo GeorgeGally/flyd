@@ -1,5 +1,5 @@
 /**
- * The tab beside the team picture: what Flyd and the Chief of Staff have said to each other, newest first,
+ * The tab beside the team picture: what Flyd and the Chief of Staff have said to each other (and what the Chief of Staff told Flyd unprompted), newest first,
  * in plain words (read from /api/cos-talk). It runs inside the chat script's closure and uses its
  * el(), orgDot(), orgAgo(), withToken(), orgEl and orgBar. Read-only: nothing here sends anything.
  */
@@ -52,9 +52,9 @@ export const COS_TALK_SCRIPT = `
       var item = el("li", "thread");
       if (entry.project) item.appendChild(el("p", "thread-project", entry.project));
       entry.turns.forEach(function (turn) {
-        var line = el("div", "turn " + turn.who);
+        var line = el("div", "turn " + turn.who + (turn.initiated ? " initiated" : ""));
         var who = el("p", "turn-who");
-        who.appendChild(el("span", "", TALK_WHO[turn.who] + (turn === entry.turns[0] ? " asked" : " said")));
+        who.appendChild(el("span", "", turn.initiated ? TALK_WHO.cos + " told " + assistant : TALK_WHO[turn.who] + (turn === entry.turns[0] ? " asked" : " said")));
         who.appendChild(talkWhen(turn.at));
         line.appendChild(who);
         line.appendChild(talkWords(turn.words));
