@@ -318,7 +318,9 @@ function applyProposal(
   options: { now: Date; paths: MemoryPaths; repos: Array<{ root: string }>; deps: Pick<LibrarianDependencies, "addProfileFact" | "projectsPath" | "tastePath"> },
 ): { memory: ApplyReceipt; projects: ProjectApplyReceipt; taste: TasteApplyReceipt; profileAdded: number } {
   writeNewsInterests(proposal.newsInterests, newsInterestsPath(options.paths.memory));
-  const memory = applyMemoryOps(proposal.memoryOps, { now: options.now, paths: options.paths });
+  // Automatic curation is limited to sourced, additive, reversible facts.
+  // Contradictions and personal/people-page changes require explicit user authority.
+  const memory = applyMemoryOps(proposal.memoryOps, { now: options.now, paths: options.paths, auto: true });
   const projects = applyProjectOps(proposal.projectOps, {
     knownRepos: options.repos.map((repo) => repo.root), now: options.now,
     ...(options.deps.projectsPath ? { path: options.deps.projectsPath } : {}),
