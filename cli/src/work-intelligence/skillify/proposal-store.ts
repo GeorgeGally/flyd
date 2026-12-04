@@ -44,13 +44,21 @@ function readProposalFile(id: string): SkillifyProposal | null {
     if (proposal.kind === "skill_lesson") {
       const safe = proposal.skillName && /^[a-z0-9][a-z0-9-]{1,63}$/.test(proposal.skillName)
         && proposal.targetPath === "skills/" + proposal.skillName + "/SKILL.md";
-      if (!safe || !proposal.sourceRefs?.length) return null;
+      if (!safe || !proposal.sourceRefs?.length) {
+        unlinkSync(path);
+        return null;
+      }
       const store = new IntelligenceEventStore();
       try {
         if (!proposal.sourceRefs.every(ref => {
           const event = store.getByEventReference(ref);
-          return event && !event.erased && !event.redacted && event.payload && !store.isRevoked(event.sourceId);
-        })) return null;
+          return !!event?.payload && !event.erased && !event.redacted && !store.isRevoked(event.sourceId);
+        })) {
+          // A hidden proposal still contains the machine's copy of personal
+          // correction text. Physically delete it on source revocation.
+          unlinkSync(path);
+          return null;
+        }
       } finally { store.close(); }
     }
     if (proposal.knowledgeEvidence?.length) {
@@ -85,6 +93,20 @@ function writeProposal(proposal: SkillifyProposal): void {
     encoding: 'utf-8',
     mode: 0o600,
   });
+}
+
+/** Read every proposal, including already written/declined ones, so a
+ * deleted original physically removes any copied skill-lesson text. */
+export function purgeRevokedSkillLessonProposals(): number {
+  ensureDir();
+  let removed = 0;
+  for (const file of readdirSync(proposalDir()).filter(f => /^[0-9a-f-]{36}\\.json$/i.test(f))) {
+    const path = join(proposalDir(), file);
+    const was = existsSync(path);
+    readProposalFile(file.slice(0, -5));
+    if (was && !existsSync(path)) removed++;
+  }
+  return removed;
 }
 
 /** Expire pending proposals past TTL. Returns count expired. */
