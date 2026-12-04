@@ -104,6 +104,25 @@ jobs:
             exit 1
           fi
 
+  memory:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: cli/package-lock.json
+      - name: Install CLI dependencies
+        working-directory: cli
+        run: npm ci
+      - name: Verify original memory search, investigation, curation and room context
+        working-directory: cli
+        run: npx vitest run src/intelligence/__tests__/conversation-fts.test.ts src/cognition/__tests__/memory-conversations.test.ts src/runtime/__tests__/recall-investigation.test.ts src/council/__tests__/investigator.test.ts src/council/__tests__/memory-store.test.ts src/runtime/__tests__/read-the-room.test.ts
+      - name: Build TypeScript Core
+        working-directory: cli
+        run: npm run build
+
   core:
     runs-on: ubuntu-latest
     services:
