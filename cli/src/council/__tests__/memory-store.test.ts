@@ -1,7 +1,7 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   applyMemoryOps, entryId, memoryPaths, memoryPromptText, readMemoryEntries, searchDailyNotes, staleEntries, type MemoryPaths,
 } from "../memory-store.js";
@@ -11,7 +11,7 @@ describe("tiered memory store", () => {
   let paths: MemoryPaths;
   const day = (text: string) => new Date(`${text}T12:00:00`);
   beforeEach(() => { dir = mkdtempSync(join(tmpdir(), "flyd-memory-")); paths = memoryPaths(dir); });
-  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+  afterEach(() => { vi.unstubAllEnvs(); rmSync(dir, { recursive: true, force: true }); });
 
   it("adds, updates, reinforces and archives with provenance", () => {
     const receipt = applyMemoryOps([
@@ -40,6 +40,21 @@ describe("tiered memory store", () => {
     applyMemoryOps([], { now: day("2026-09-20"), paths });
     expect(readMemoryEntries(paths).map((entry) => entry.text)).toEqual(["Studio is in Canggu"]);
     expect(readFileSync(paths.archive, "utf8")).toContain("unconfirmed for 14+ days");
+  });
+
+  it("never injects curated claims backed only by revoked original conversation events", async () => {
+    vi.stubEnv("FLYD_DIR", dir);
+    const { IntelligenceEventStore } = await import("../../intelligence/event-store.js");
+    const { CognitiveCurator } = await import("../../cognition/curator/curator.js");
+    const store = new IntelligenceEventStore();
+    const seq = new CognitiveCurator(store).recordConversationTurn({
+      sessionId: "old", user: "I used to prefer orange interfaces.", assistant: "",
+    });
+    applyMemoryOps([{ op: "add", section: "Who he is", text: "George prefers orange interfaces.", sources: [`event:${seq}`] }], { paths });
+    expect(readMemoryEntries(paths).some(entry => entry.text.includes("orange"))).toBe(true);
+    store.eraseSource("chat.cognition");
+    expect(readMemoryEntries(paths).some(entry => entry.text.includes("orange"))).toBe(false);
+    store.close();
   });
 
   it("preserves rare, enduring people and identity context without needing monthly repetition", () => {
