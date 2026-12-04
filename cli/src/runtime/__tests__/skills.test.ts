@@ -1,10 +1,10 @@
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { IntelligenceEventStore } from "../../intelligence/event-store.js";
-import { bundledSkillsDir, filteredSkillLessonText, importSkill, loadSkills, parseSkill, seedSkills, skillPromptBlock } from "../skills.js";
+import { bundledSkillsDir, filteredSkillLessonText, importSkill, loadSkills, parseSkill, purgeRevokedSkillLessons, seedSkills, skillPromptBlock } from "../skills.js";
 
 let home: string;
 beforeEach(() => { home = mkdtempSync(join(tmpdir(), "flyd-skills-")); });
@@ -55,6 +55,11 @@ describe("skills", () => {
     expect(loadSkills(join(home, "skills"))[0].body).toContain("Check publication dates.");
     store.eraseSource("cos.job_history");
     expect(loadSkills(join(home, "skills"))[0].body).not.toContain("Check publication dates.");
+    expect(purgeRevokedSkillLessons(join(home, "skills"), store)).toEqual({ removed: 1, filesChanged: 1 });
+    const onDisk = readFileSync(join(path, "SKILL.md"), "utf8");
+    expect(onDisk).not.toContain("Check publication dates.");
+    expect(onDisk).toContain("Use original evidence.");
+    expect(purgeRevokedSkillLessons(join(home, "skills"), store)).toEqual({ removed: 0, filesChanged: 0 });
     expect(filteredSkillLessonText(body, [], () => true)).not.toContain("Check publication dates.");
     store.close();
   });
