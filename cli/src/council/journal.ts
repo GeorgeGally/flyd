@@ -1,4 +1,4 @@
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { FLYD_DIR } from "../lib/config.js";
 import type { TurnUnderstanding } from "../runtime/conversation-presence.js";
@@ -48,6 +48,44 @@ export function appendJournalTurn(
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   appendFileSync(dayFile(at, dir), `${JSON.stringify(entry)}\n`, { encoding: "utf8", mode: 0o600 });
   return entry;
+}
+
+/**
+ * Physical legacy-files sweep for a specifically erased chat source. Historical
+ * JSONL had no source label per line; preserve any non-conversation records
+ * and post-erasure turns, remove only attributable old chat entries.
+ * This file sweep is separate from canonical SQLite and MUST NOT be
+ * reported as proof that every other archive/QMD/export was cleaned.
+ */
+export function purgeLegacyJournalBefore(cutoffIso: string, dir = journalDir()): number {
+  if (!existsSync(dir) || !Number.isFinite(Date.parse(cutoffIso))) return 0;
+  let removed = 0;
+  for (const name of readdirSync(dir)) {
+    if (!/^\d{4}-\d{2}-\d{2}\.jsonl$/.test(name)) continue;
+    const path = join(dir, name);
+    try {
+      if (!lstatSync(path).isFile()) continue;
+      const lines = readFileSync(path, "utf8").split("\n");
+      const kept: string[] = [];
+      for (const line of lines) {
+        if (!line.trim()) continue;
+        let row: Record<string, unknown>;
+        try { row = JSON.parse(line) as Record<string, unknown>; }
+        catch { kept.push(line); continue; }
+        const isChat = typeof row.user === "string" && typeof row.assistant === "string";
+        // An unknown timestamp on an attributable legacy chat is unsafe:
+        // don't let it survive an explicit full-source erasure.
+        if (isChat && (typeof row.at !== "string" || row.at <= cutoffIso)) { removed++; continue; }
+        kept.push(line);
+      }
+      if (!removed) continue;
+      if (!kept.length) { unlinkSync(path); continue; }
+      const temp = path + "." + process.pid + ".erase.tmp";
+      writeFileSync(temp, kept.join("\n") + "\n", { encoding: "utf8", mode: 0o600 });
+      renameSync(temp, path);
+    } catch { /* inaccessible file: keep outstanding erasure work visible */ }
+  }
+  return removed;
 }
 
 /** Turns strictly after `sinceIso`, oldest first. */
