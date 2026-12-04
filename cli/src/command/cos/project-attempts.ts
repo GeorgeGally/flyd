@@ -4,7 +4,8 @@ import { resolve } from "node:path";
 import { IntelligenceEventStore } from "../../intelligence/event-store.js";
 import { validateEnvelope } from "../../intelligence/context-envelope.js";
 import { readProjects, type Project } from "../../council/projects.js";
-import { readObjective } from "./objectives.js";
+import { listObjectives, readObjective } from "./objectives.js";
+import { planOf } from "./plan.js";
 import type { AvoidConstraint, Objective } from "./types.js";
 
 const SOURCE = "cos.work_learning";
@@ -129,6 +130,33 @@ export function selectAvoid(
       sourceRef: "objective:" + item.objectiveId + ":correction:" + item.revision,
       projectId, updatedAt: item.at }];
   });
+}
+
+/** Project-specific verified work shortfalls, not user rejections and NEVER
+ * blanket prohibited approaches. Read the original COS run state on demand,
+ * instead of copying failed worker prose into a new memory store. */
+export function recentProjectFailureLines(
+  hint: { name?: string; root?: string } | undefined,
+  store: IntelligenceEventStore,
+  projects: readonly Project[] = readProjects(),
+  limit = 3,
+): string[] {
+  const projectId = projectIdentity(hint, projects);
+  if (!projectId || process.env.FLYD_PROJECT_ATTEMPTS === "0") return [];
+  const erasedBefore = store.latestTombstone("chat.cognition")?.erasedAt ?? "";
+  return listObjectives().filter(objective => {
+    if (erasedBefore && objective.createdAt <= erasedBefore) return false;
+    return projectIdentity(objective.brief?.project ?? objective.project, projects) === projectId;
+  }).flatMap(objective => planOf(objective).flatMap(run => {
+    if (run.state !== "failed" || !run.reviewed || !run.failure?.trim()) return [];
+    const why = run.failure.replace(/\\s+/g, " ").trim().slice(0, 125);
+    if (/(?:password|api.?key|secret|token|credit.?card|bank account|medical|diagnosis|home address)/i.test(why)) return [];
+    const attempted = run.outcome.replace(/\\s+/g, " ").trim().slice(0, 95);
+    return [{ at: objective.updatedAt, text: "- " + objective.updatedAt.slice(0, 10) +
+      ": Unfinished attempt: " + attempted + ". Technical shortfall: " + why +
+      " [objective:" + objective.id + ":run:" + run.key + "] (not a rejected creative direction)" }];
+  })).sort((a,b)=>b.at.localeCompare(a.at))
+    .slice(0, Math.max(1, Math.min(5, limit))).map(item=>item.text);
 }
 
 export function avoidDigest(avoid: readonly AvoidConstraint[]): string {
