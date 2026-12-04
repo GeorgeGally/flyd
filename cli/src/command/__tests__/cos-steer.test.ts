@@ -317,7 +317,12 @@ describe("tell_work", () => {
     expect(await tellWork({ message: "make it blue, not grey", kind: "correction" }, send)).toEqual({ delivered: true, objectiveId: footer });
     const research = underWay("Compare Stripe and Paddle", "knowledge");
     const ambiguous = await tellWork({ message: "stop that" }, send);
-    expect([ambiguous.reason, ambiguous.ask]).toEqual(["ambiguous", "Which is this for: “Fix the cap5 footer” or “Compare Stripe and Paddle”?"]);
+    // Objectives created in the same millisecond tie on createdAt, so the order of the two options is not fixed.
+    expect(ambiguous.reason).toBe("ambiguous");
+    expect([
+      "Which is this for: “Fix the cap5 footer” or “Compare Stripe and Paddle”?",
+      "Which is this for: “Compare Stripe and Paddle” or “Fix the cap5 footer”?",
+    ]).toContain(ambiguous.ask);
     // The team hint settles it, and a cancel closes the objective.
     expect(await tellWork({ message: "stop that", kind: "cancel", team: "knowledge" }, send)).toEqual({ delivered: true, objectiveId: research });
     expect(readObjective(research)?.status).toBe("cancelled");
