@@ -128,6 +128,19 @@ async function correct(objective: Objective, message: string, team: DomainId | u
     };
   });
   if (!saved) return { delivered: false, objectiveId: objective.id, reason: "not_steerable" };
+  // Work learning is a derivative of this accepted user correction, not a
+  // second authority for personal memory. Failure to index it cannot block
+  // immediate delivery of George's correction to an existing team.
+  try {
+    const [{ IntelligenceEventStore }, { recordProjectCorrection }] = await Promise.all([
+      import("../../intelligence/event-store.js"), import("./project-attempts.js"),
+    ]);
+    const store = new IntelligenceEventStore();
+    try {
+      const latest = saved.corrections?.at(-1);
+      if (latest) recordProjectCorrection(saved, latest, store);
+    } finally { store.close(); }
+  } catch { /* correction delivery is primary; projection is reconstructible */ }
   // Deliver from the durable outbox; failed sends remain pending for the next tick.
   const delivered = await flushPendingCorrections(objective.id, send);
   return { delivered, objectiveId: objective.id, ...(!delivered ? { reason: "delivery_failed" as const } : {}) };
