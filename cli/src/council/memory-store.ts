@@ -582,8 +582,15 @@ export function applyMemoryOps(ops: MemoryOp[], options: { now?: Date; paths?: M
         const id = entryId(text);
         if (byId().has(id)) { receipt.rejected.push(`add: duplicate of [${id}]`); break; }
         if (vetoes.has(memoryVetoHash(text))) {
-          receipt.rejected.push("add: user rejected this inferred memory; explicit user override required");
-          break;
+          if (!op.userConfirmed) {
+            receipt.rejected.push("add: user rejected this inferred memory; explicit user override required");
+            break;
+          }
+          // The caller has verified a new, explicit user confirmation.
+          // Remove only this exact veto as part of the successful addition,
+          // never in advance of writing the replacement memory.
+          vetoes.delete(memoryVetoHash(text));
+          vetoesChanged = true;
         }
         const section = (MEMORY_SECTIONS as readonly string[]).find((name) => name.toLowerCase() === String(op.section ?? "").toLowerCase()) ?? "Facts";
         entries.push({ id, section, text, tier: op.userConfirmed && op.tier === "pinned" ? "pinned" : op.tier === "perishable" ? "perishable" : "aging", date: today });
@@ -704,7 +711,6 @@ export function applyMemoryOps(ops: MemoryOp[], options: { now?: Date; paths?: M
     atomicWrite(memoryUndoPath(paths), JSON.stringify([...history, ...undoReceipts].slice(-200), null, 2) + "\n");
     receipt.undoTokens = undoReceipts.map(item => item.token);
   }
-  if (vetoesChanged) atomicWrite(vetoPath(paths), JSON.stringify([...vetoes].sort()) + "\n");
   if (heldPointers.length) {
     const existing = pendingMemoryReviews(paths);
     const merged = new Map(existing.map(item => [item.id, item]));
@@ -717,6 +723,8 @@ export function applyMemoryOps(ops: MemoryOp[], options: { now?: Date; paths?: M
   }
   atomicWrite(paths.memory, renderMemory(entries));
   atomicWrite(paths.sources, `${JSON.stringify(sources, null, 2)}\n`);
+  // The veto must never be cleared before the newly confirmed note is durable.
+  if (vetoesChanged) atomicWrite(vetoPath(paths), JSON.stringify([...vetoes].sort()) + "\n");
   // Usage statistics are diagnostic, not an authority boundary. A broken
   // telemetry sink must never make a successful memory write fail/retry.
   if (automatic) {
