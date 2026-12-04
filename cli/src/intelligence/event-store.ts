@@ -136,6 +136,60 @@ export class IntelligenceEventStore {
     if (!columns.some((column) => column.name === "knowledge_scope_hash")) {
       this.db.exec("ALTER TABLE personal_events ADD COLUMN knowledge_scope_hash TEXT");
     }
+
+    // FTS5 is a disposable, local index of eligible *user-authored* conversation
+    // evidence. It never indexes assistant claims or external tool results.
+    // SQLite triggers remove copies in the same transaction as source erasure,
+    // retention expiry, or any other payload retraction.
+    this.db.exec(`
+      CREATE VIRTUAL TABLE IF NOT EXISTS conversation_fts USING fts5(
+        user_text, tokenize = 'porter unicode61'
+      );
+      CREATE TABLE IF NOT EXISTS conversation_fts_versions (
+        version INTEGER PRIMARY KEY
+      );
+      CREATE TRIGGER IF NOT EXISTS conversation_fts_insert AFTER INSERT ON personal_events
+      WHEN NEW.erased = 0 AND NEW.redacted = 0
+        AND NEW.source_id IN ('chat.cognition', 'conversation.import')
+        AND json_type(NEW.payload_json, '$.conversation') = 'object'
+      BEGIN
+        INSERT INTO conversation_fts (rowid, user_text)
+        VALUES (NEW.sequence, json_extract(NEW.payload_json, '$.conversation.user'));
+      END;
+      CREATE TRIGGER IF NOT EXISTS conversation_fts_update
+      AFTER UPDATE OF payload_json, erased, redacted, source_id ON personal_events
+      BEGIN
+        DELETE FROM conversation_fts WHERE rowid = OLD.sequence;
+        INSERT INTO conversation_fts (rowid, user_text)
+        SELECT NEW.sequence, json_extract(NEW.payload_json, '$.conversation.user')
+        WHERE NEW.erased = 0 AND NEW.redacted = 0
+          AND NEW.source_id IN ('chat.cognition', 'conversation.import')
+          AND json_type(NEW.payload_json, '$.conversation') = 'object';
+      END;
+      CREATE INDEX IF NOT EXISTS idx_personal_chat_session
+      ON personal_events(source_id, json_extract(payload_json, '$.conversation.sessionId'), sequence)
+      WHERE erased = 0;
+    `);
+    const indexed = this.db.prepare(
+      "SELECT 1 FROM conversation_fts_versions WHERE version = 1",
+    ).get();
+    if (!indexed) {
+      // Upgrade existing local histories once, with no new consent/source write.
+      // Transaction protects a multi-process upgrade from a partially indexed DB.
+      this.db.transaction(() => {
+        this.db.prepare("DELETE FROM conversation_fts").run();
+        this.db.exec(`
+          INSERT INTO conversation_fts (rowid, user_text)
+          SELECT sequence, json_extract(payload_json, '$.conversation.user')
+          FROM personal_events WHERE erased = 0 AND redacted = 0
+            AND source_id IN ('chat.cognition', 'conversation.import')
+            AND json_type(payload_json, '$.conversation') = 'object'
+        `);
+        this.db.prepare(
+          "INSERT OR IGNORE INTO conversation_fts_versions (version) VALUES (1)",
+        ).run();
+      }).immediate();
+    }
   }
 
   close(): void {
@@ -310,21 +364,54 @@ export class IntelligenceEventStore {
     return rows.map(row => this.mapRow(row));
   }
 
-  /** Search original attributed conversation evidence without a second archive/index. */
+  /** Ranked original user-speech search; all FTS content disappears with its event. */
   searchConversations(terms: string[], projectIds: string[] = [], limit = 8): StoredEvent[] {
-    const words = [...new Set(terms.map(t => t.toLowerCase().trim()).filter(t => t.length >= 3))].slice(0, 8);
+    const words = [...new Set(terms.flatMap(term => term.toLowerCase().match(/[\\p{L}\\p{N}_]+/gu) ?? [])
+      .filter(word => word.length >= 3))].slice(0, 8);
     if (!words.length) return [];
-    const clauses = words.map(() => "LOWER(json_extract(payload_json, '$.conversation.user')) LIKE ? ESCAPE '\\'");
-    const patterns = words.map(t => "%" + t.replace(/[\\%_]/g, c => "\\" + c) + "%");
-    const projectClause = projectIds.length
-      ? " AND EXISTS (SELECT 1 FROM json_each(json_extract(payload_json, '$.conversation.projectIds')) WHERE value IN (" +
-        projectIds.map(() => "?").join(",") + "))" : "";
+    const query = words.map(word => '"' + word.replace(/"/g, '""') + '"*').join(" OR ");
+    const projects = [...new Set(projectIds.filter(id => typeof id === "string" && id.trim()))].slice(0, 20);
+    const projectClause = projects.length
+      ? " AND EXISTS (SELECT 1 FROM json_each(json_extract(p.payload_json, '$.conversation.projectIds')) WHERE value IN (" +
+        projects.map(() => "?").join(",") + "))" : "";
     const rows = this.db.prepare(
-      "SELECT * FROM personal_events WHERE erased = 0 AND source_id IN ('chat.cognition','conversation.import')" +
-      " AND json_type(payload_json, '$.conversation') = 'object' AND (" + clauses.join(" OR ") + ")" +
-      projectClause + " ORDER BY sequence DESC LIMIT ?",
-    ).all(...patterns, ...projectIds, Math.max(1, Math.min(limit, 50))) as Array<Record<string, unknown>>;
+      "SELECT p.* FROM conversation_fts JOIN personal_events AS p ON p.sequence = conversation_fts.rowid" +
+      " WHERE conversation_fts MATCH ? AND p.erased = 0 AND p.redacted = 0" +
+      " AND p.source_id IN ('chat.cognition','conversation.import')" +
+      projectClause + " ORDER BY bm25(conversation_fts), p.sequence DESC LIMIT ?",
+    ).all(query, ...projects, Math.max(1, Math.min(limit, 50))) as Array<Record<string, unknown>>;
     return rows.map(row => this.mapRow(row));
+  }
+
+  /** A stable bounded look around a retrieved original event, never another session's text. */
+  conversationWindow(anchorSequence: number, radius = 2): StoredEvent[] {
+    const anchor = this.getBySequence(anchorSequence);
+    if (!anchor || anchor.erased || anchor.redacted
+      || !["chat.cognition", "conversation.import"].includes(anchor.sourceId)) return [];
+    const conversation = anchor.payload?.conversation as { sessionId?: unknown } | undefined;
+    const sessionId = typeof conversation?.sessionId === "string" ? conversation.sessionId : "";
+    if (!sessionId) return [anchor];
+    const count = Math.min(21, Math.max(1, Math.floor(radius) * 2 + 1));
+    const rows = this.db.prepare(
+      "SELECT * FROM personal_events WHERE erased = 0 AND redacted = 0" +
+      " AND source_id IN ('chat.cognition','conversation.import')" +
+      " AND json_extract(payload_json, '$.conversation.sessionId') = ?" +
+      " ORDER BY ABS(sequence - ?), sequence ASC LIMIT ?",
+    ).all(sessionId, anchor.sequence, count) as Array<Record<string, unknown>>;
+    return rows.map(row => this.mapRow(row)).sort((a, b) => a.sequence - b.sequence);
+  }
+
+  /** Original-session navigation; identifiers contain no raw text. */
+  conversationSessions(limit = 30): Array<{ sessionId: string; turns: number; firstAt: string; lastAt: string }> {
+    const rows = this.db.prepare(
+      "SELECT json_extract(payload_json, '$.conversation.sessionId') AS sessionId," +
+      " COUNT(*) AS turns, MIN(captured_at) AS firstAt, MAX(captured_at) AS lastAt" +
+      " FROM personal_events WHERE erased = 0 AND redacted = 0" +
+      " AND source_id IN ('chat.cognition','conversation.import')" +
+      " AND json_type(payload_json, '$.conversation.sessionId') = 'text'" +
+      " GROUP BY sessionId ORDER BY lastAt DESC LIMIT ?",
+    ).all(Math.max(1, Math.min(limit, 100))) as Array<{ sessionId: string; turns: number; firstAt: string; lastAt: string }>;
+    return rows;
   }
 
   count(): number {
