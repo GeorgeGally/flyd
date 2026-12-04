@@ -207,6 +207,23 @@ export async function intakeObjective(objective: Objective, complete: Complete, 
     throw new Error(`intake could not be read: ${error instanceof Error ? error.message : String(error)}`);
   }), briefed);
   const first = await ask();
-  if (!("refused" in first) || first.refused !== DIDNT_RESOLVE) return first;
-  return ask(`\n\nYour last brief only asked George which project he meant. He will not be asked.${known?.root ? ` Brief it as coding work in ${known.root}.` : " Pick the likeliest project from Flyd's notes and his recent work, and brief it."}`);
+  const result = "refused" in first && first.refused === DIDNT_RESOLVE
+    ? await ask(`\n\nYour last brief only asked George which project he meant. He will not be asked.${known?.root ? ` Brief it as coding work in ${known.root}.` : " Pick the likeliest project from Flyd's notes and his recent work, and brief it."}`)
+    : first;
+  if ("refused" in result || process.env.FLYD_PROJECT_ATTEMPTS === "0") return result;
+  // The model can pick a team, but cannot invent negatives. Resolve a
+  // registered project first and add only original user-proven corrections.
+  const { IntelligenceEventStore } = await import("../../intelligence/event-store.js");
+  const { selectAvoid } = await import("./project-attempts.js");
+  const store = new IntelligenceEventStore();
+  try {
+    const selected = selectAvoid(result.project ?? known, store);
+    if (!selected.length) return result;
+    return {
+      ...result, avoid: selected,
+      ...(result.runs?.length
+        ? { runs: result.runs.map(run => ({ ...run, avoid: selected })) }
+        : {}),
+    };
+  } finally { store.close(); }
 }
