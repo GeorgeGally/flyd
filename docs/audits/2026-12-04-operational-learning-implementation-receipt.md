@@ -49,6 +49,21 @@
 - Installed Mac build, mobile/LIVE and local consented source cutoffs are inaccessible via current GitHub connector, and have not been tested. No provider costs paid from this chat.
 - Flags: FLYD_PROJECT_ATTEMPTS=0 disables project attempt selection; FLYD_SKILL_PROMOTION=1 requires explicit local enablement before skill writes; FLYD_DREAM_PROPOSALS=1 enables only the new Dream proposal path. The default guard must stay closed for automatic skill promotion until the real-case gate passes.
 
+## Code-review remediation — 2026-12-04
+
+**Disposition:** P0 and P1 source/replay/promotion defects addressed in code, with new adversarial regressions. Production rollout remains separately gated by real local verification.
+
+- **COS nested project routing:** trust a registered or real git repository root over model output, but accept a more specific existing nested project directory when an objective merely points at its parent. This fixes the `cos-chase` full-suite regression. No learning selected from an unresolved project.
+- **Sealed dispatch/replay:** validate original chat request, corrections, canonical event refs and learned negative constraints before first handoff and on every replay. If only an avoid was revoked before handoff, rebuild under a **new** attempt ID; if request authority itself was erased, park rather than repeatedly queue it. An unknown prior handoff is never resent with stale data merely to reconcile.
+- **Skill promotion transaction:** explicit local enablement remains required. A per-skill lock with owner record prevents simultaneous promoters and erasure sweeps. Recheck original evidence after evaluation and before publication; back up/restore active skill and lineage conservatively, verify the actual runtime loader, and clean up private candidate/backup files on success and failure. Existing maintenance can remove dead-process locks and orphan generated copies.
+- **Source erasure:** physically delete source-invalid Skillify proposal JSON (not just hide it), sweep written/rejected lesson proposals during Librarian maintenance; Dream rereads the actual objective correction behind its evidence ref.
+- **Held memory:** the model can no longer mark a fact confirmed or dismissed just by supplying a tool payload. Settlement requires a recent question actually sent to George and an affirmative, corrective or dismissive current **user** message; novel note terms must occur in that reply. A confirmed, exact previously rejected fact can clear its veto only after a successful durable memory write.
+- **Learning consumption:** repeated Dream correction proposals now become scoped COS `doneWhen` checks rather than unprocessed morning-approval cards, and are withheld when their originals are revoked.
+- **Independent design:** final project-build path now supports real built-project screenshots and an approved different-family checker, distinct from Claude's Creative Director. Without actual built screenshots/provider it is explicitly `unverified`, not passed, and no new metered route starts silently.
+- **Tests added/strengthened:** nested projects; invalid first/replay sources, erasure no-repeat parking; source-invalid Skillify JSON removal, mid-eval erasure, concurrent promoter and no leftover private backups; dead-lock/orphan cleanup; held-memory bogus assistant confirmation; Dream feedback into actual COS acceptance criteria.
+
+**Remaining external acceptance blockers:** no authorized on-device provider-side frozen real historical research-job corpus or independent checker receipt has been run; no actual installed Mac/LIVE user session verification; full Core CI status must be checked on the final code SHA. Keep `FLYD_SKILL_PROMOTION` unset and do not claim statistical or real-user improvement from the synthetic CI fixtures. Use the existing local-pull instructions below and in `AGENTS.md`.
+
 ## Mandatory next local pull / release process for Claude / FirstMate
 
 1. Pull main without overwriting dirty working copy; test combined HEAD. **As previously required by AGENTS.md, run flyd council memory-audit and flyd council status on the installed Mac**, retain the aggregate receipt locally.
