@@ -13,6 +13,7 @@ import { createHash } from "node:crypto";
 import { dirname, join } from "node:path";
 import { FLYD_DIR } from "../../lib/config.js";
 import { IntelligenceEventStore } from "../event-store.js";
+import { proposeDreamWorkLearning } from "./work-proposals.js";
 import { EXPERIENCE_RUNTIME_CONTRACT, SourceContractRegistry } from "../sensors/source-contracts.js";
 import {
   DREAM_EXPERIENCE_CHECKPOINT,
@@ -37,6 +38,8 @@ export interface DreamCycleResult {
   toSequence?: number;
   processed?: number;
   insights?: number;
+  /** Quiet COS proposal count, never a user approval queue. */
+  proposals?: number;
 }
 
 export interface DreamCycleOptions {
@@ -128,6 +131,9 @@ export async function runDreamCycle(options: DreamCycleOptions = {}): Promise<Dr
       return { status: "source_disabled" };
     }
 
+    // This is a sourced proposal, not a second Librarian/memory writer. It
+    // runs inside the existing night lock and does not notify the user.
+    const proposals = proposeDreamWorkLearning(store, now);
     const fromSequence = store.getCheckpoint(DREAM_EXPERIENCE_CHECKPOINT);
     const all = store.readSource(EXPERIENCE_RUNTIME_CONTRACT.sourceId);
     const toSequence = all.at(-1)?.sequence ?? fromSequence;
@@ -144,7 +150,7 @@ export async function runDreamCycle(options: DreamCycleOptions = {}): Promise<Dr
         lastSequence: toSequence,
         lastInsights: 0,
       });
-      return { status: "no_new_experience", fromSequence, toSequence, processed: 0, insights: 0 };
+      return { status: "no_new_experience", fromSequence, toSequence, processed: 0, insights: 0, proposals };
     }
 
     const eligible = all.filter((event) => event.sequence <= toSequence && !event.erased);
@@ -168,6 +174,7 @@ export async function runDreamCycle(options: DreamCycleOptions = {}): Promise<Dr
       toSequence,
       processed: fresh.length,
       insights: written,
+      proposals,
     };
   } finally {
     if (owned) store.close();
