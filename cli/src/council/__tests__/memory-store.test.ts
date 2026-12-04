@@ -83,6 +83,23 @@ describe("tiered memory store", () => {
     store.close();
   });
 
+  it("pins only explicitly requested memories through restarts, decay and ordinary budget pressure", () => {
+    const text = "The first exhibition opening in spring was a personally significant moment.";
+    const now = day("2026-06-01");
+    expect(applyMemoryOps([{
+      op: "add", section: "Facts", tier: "pinned", text, sources: ["user:explicit-remember"], userConfirmed: true,
+    }], { now, paths }).added).toBe(1);
+    expect(readFileSync(paths.memory, "utf8")).toContain("<!--u:2026-06-01-->");
+    expect(readMemoryEntries(paths, false)[0].tier).toBe("pinned");
+    const monthsLater = day("2026-12-01");
+    expect(staleEntries(readMemoryEntries(paths), monthsLater)).toEqual([]);
+    expect(applyMemoryOps([], { now: monthsLater, paths }).archived).toBe(0);
+    expect(memoryPromptText(paths, monthsLater)).toContain(text);
+    // A model cannot pin an inferred fact merely by requesting the tier.
+    applyMemoryOps([{ op: "add", section: "Facts", tier: "pinned", text: "Ordinary observation." }], { now, paths });
+    expect(readMemoryEntries(paths, false).find(x => x.text === "Ordinary observation.")?.tier).toBe("aging");
+  });
+
   it("preserves rare, enduring people and identity context without needing monthly repetition", () => {
     applyMemoryOps([
       { op: "add", section: "People", text: "Sam is an important person in George's life." },
