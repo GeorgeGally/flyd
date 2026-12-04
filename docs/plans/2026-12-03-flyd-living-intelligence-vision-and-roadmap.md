@@ -5,6 +5,11 @@ Status: Strategic north star and staged delivery plan; **not a claim of implemen
 Relationship: Supersedes the *ambition and end-state* of [Flyd Bare](2026-12-03-flyd-bare-chat-first-living-organisation.md), but **does not replace its R1 technical implementation contract**.
 Product authority: [personal-intelligence PRD](../product/flyd-personal-intelligence-prd.md) and `AGENTS.md` take precedence on safety, privacy, architecture and permissions.
 
+
+## Memory foundation — required full delivery
+
+The unified personal, relational, investigative and behavioural memory implementation is specified in [Flyd Memory 2.0](2026-12-04-flyd-memory-v2-full-implementation.md). It is a **production dependency** of anticipatory, context-aware, trustworthy living intelligence, not an optional benchmark or a separate experimental stack. The implementation must converge existing source and prompt authorities, serve the real conversation/voice/mobile/CoS paths, and reach final product acceptance; the memory plan remains subordinate to the personal-intelligence PRD and AGENTS.md.
+
 ## Executive decision
 
 **Flyd has a primary presence, not a primary interface.** Build the experience of a trusted, intelligent organisation working for George, with Flyd as its one human-facing voice. The default surface is a quiet conversation and, when useful, a glimpse into the organisation's actual coordination. The right-hand surface is **not** an agent dashboard or a permanent diagram; it is an adaptive window into what Flyd understands, is doing, and has achieved.
