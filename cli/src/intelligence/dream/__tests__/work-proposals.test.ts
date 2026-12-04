@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { IntelligenceEventStore } from "../../event-store.js";
 import { openObjective, mutateObjective } from "../../../command/cos/objectives.js";
 import { recordProjectCorrection } from "../../../command/cos/project-attempts.js";
+import { intakeObjective } from "../../../command/cos/intake.js";
 import { pendingDreamWorkProposals, proposeDreamWorkLearning } from "../work-proposals.js";
 import type { Project } from "../../../council/projects.js";
 
@@ -12,7 +13,7 @@ const roots: string[] = [];
 afterEach(() => { vi.unstubAllEnvs(); for (const dir of roots.splice(0)) rmSync(dir, { recursive: true, force: true }); });
 
 describe("Dream operational learning", () => {
-  it("proposes quietly after three distinct original project corrections, dedupes and retracts with source erasure", () => {
+  it("proposes quietly after three distinct original project corrections, feeds COS acceptance and retracts with source erasure", async () => {
     const root = mkdtempSync(join(tmpdir(), "flyd-dream-work-")); roots.push(root);
     vi.stubEnv("FLYD_DIR", root); vi.stubEnv("FLYD_COMMAND_DIR", join(root, "command"));
     vi.stubEnv("FLYD_PROJECTS_PATH", join(root, "projects.json"));
@@ -39,6 +40,18 @@ describe("Dream operational learning", () => {
       expect(proposeDreamWorkLearning(store)).toBe(0);
       expect(pendingDreamWorkProposals(store)).toHaveLength(1);
       expect(pendingDreamWorkProposals(store)[0]).toMatchObject({ consumer: "cos", supportCount: 3, projectId: "project-a" });
+      const next = openObjective({ words: "Design the next screen", flydNotes: "",
+        origin: { surface: "chat", sessionId: "dream-next" }, project: { name: "Project A", root: repo } });
+      const intake = await intakeObjective(next, async () => JSON.stringify({
+        team: "creative", outcome: "Design next screen", done_when: ["Has screenshots"],
+        project: { name: "Project A", root: repo },
+        decisions: { comes_back: [], settled_by_policy: [] },
+      }), {});
+      expect("refused" in intake).toBe(false);
+      if (!("refused" in intake)) {
+        expect(intake.avoid?.[0]?.text).toContain("Don't add blue glows");
+        expect(intake.doneWhen.some(item => item.includes("Verify this earlier user-rejected approach"))).toBe(true);
+      }
       const proposalEvent = store.readSource("dream.work_proposals")[0]!;
       expect(JSON.stringify(proposalEvent.payload)).not.toContain("blue glows");
       store.eraseSource("cos.work_learning");
