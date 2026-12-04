@@ -50,7 +50,8 @@ describe("tiered memory store", () => {
     const seq = new CognitiveCurator(store).recordConversationTurn({
       sessionId: "old", user: "I used to prefer orange interfaces.", assistant: "",
     });
-    applyMemoryOps([{ op: "add", section: "Who he is", text: "George prefers orange interfaces.", sources: [`event:${seq}`] }], { paths });
+    const originalId = store.getBySequence(seq)!.id;
+    applyMemoryOps([{ op: "add", section: "Who he is", text: "George prefers orange interfaces.", sources: [`j:${originalId}`] }], { paths });
     expect(readMemoryEntries(paths).some(entry => entry.text.includes("orange"))).toBe(true);
     store.eraseSource("chat.cognition");
     expect(readMemoryEntries(paths).some(entry => entry.text.includes("orange"))).toBe(false);
