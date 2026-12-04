@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  applyMemoryOps, entryId, memoryPaths, memoryPromptText, purgeRevokedCuratedMemory, readMemoryEntries, searchDailyNotes, staleEntries, type MemoryPaths,
+  applyMemoryOps, entryId, memoryPaths, memoryPromptText, purgeRevokedArchivedMemory, purgeRevokedCuratedMemory, readMemoryEntries, searchDailyNotes, staleEntries, type MemoryPaths,
 } from "../memory-store.js";
 
 describe("tiered memory store", () => {
@@ -40,6 +40,33 @@ describe("tiered memory store", () => {
     applyMemoryOps([], { now: day("2026-09-20"), paths });
     expect(readMemoryEntries(paths).map((entry) => entry.text)).toEqual(["Studio is in Canggu"]);
     expect(readFileSync(paths.archive, "utf8")).toContain("unconfirmed for 14+ days");
+  });
+
+  it("scrubs retired evidence-only copies after revoked conversation without deleting independently sourced archive", async () => {
+    vi.stubEnv("FLYD_DIR", dir);
+    const { IntelligenceEventStore } = await import("../../intelligence/event-store.js");
+    const { CognitiveCurator } = await import("../../cognition/curator/curator.js");
+    const store = new IntelligenceEventStore();
+    const seq = new CognitiveCurator(store).recordConversationTurn({
+      sessionId: "archive", user: "We considered a violet prototype.", assistant: "",
+    });
+    const erasedText = "This violet prototype came from the original chat.";
+    const independentText = "An independently sourced studio note.";
+    applyMemoryOps([
+      { op: "add", section: "Facts", text: erasedText, sources: [`event:${seq}`] },
+      { op: "add", section: "Facts", text: independentText, sources: ["cap:independent"] },
+    ], { paths });
+    applyMemoryOps([
+      { op: "archive", id: entryId(erasedText), reason: "archive old note" },
+      { op: "archive", id: entryId(independentText), reason: "archive independent note" },
+    ], { paths });
+    store.eraseSource("chat.cognition");
+    expect(purgeRevokedArchivedMemory(store, paths)).toBe(1);
+    expect(purgeRevokedArchivedMemory(store, paths)).toBe(0);
+    const archive = readFileSync(paths.archive, "utf8");
+    expect(archive).not.toContain(erasedText);
+    expect(archive).toContain(independentText);
+    store.close();
   });
 
   it("revocation removes legacy short journal-sourced machine memories without deleting independent authored notes", async () => {
