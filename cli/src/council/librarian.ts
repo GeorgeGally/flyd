@@ -347,6 +347,27 @@ export async function runLibrarian(deps: LibrarianDependencies): Promise<Librari
       purgeLegacyJournalBefore(erasedChat.erasedAt, deps.journalDir ?? journalDir());
       const { purgeLegacyTerminalConversationCopies } = await import("../runtime/conversation-memory.js");
       await purgeLegacyTerminalConversationCopies(erasedChat.erasedAt);
+      // Deleted generated files must also disappear from QMD's indexed
+      // content/vectors. Run once per erasure generation, retry on failure.
+      if (!process.env.VITEST) {
+        const receiptPath = join(FLYD_DIR, "council", "memory-index-erasure.json");
+        let synced = "";
+        try { synced = String((JSON.parse(readFileSync(receiptPath, "utf8")) as { erasedAt?: unknown }).erasedAt ?? ""); }
+        catch { /* first reconciliation */ }
+        if (synced !== erasedChat.erasedAt) {
+          try {
+            const { reconcileErasedMemoryIndexes } = await import("../lib/qmd.js");
+            const result = await reconcileErasedMemoryIndexes();
+            mkdirSync(dirname(receiptPath), { recursive: true, mode: 0o700 });
+            writeFileSync(receiptPath, JSON.stringify({
+              erasedAt: erasedChat.erasedAt, removed: result.removed, updatedAt: new Date().toISOString(),
+            }) + "\n", { encoding: "utf8", mode: 0o600 });
+          } catch {
+            // This is a privacy failure to retry, not a successful sweep:
+            // canonical/legacy readers already fail closed in the meantime.
+          }
+        }
+      }
     }
     pendingKnowledge = knowledgeIssuePrompt(knowledgeStore);
   } finally { knowledgeStore.close(); }
