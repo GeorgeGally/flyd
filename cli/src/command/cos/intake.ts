@@ -43,12 +43,12 @@ const NAMES_ANOTHER = /\b(?:for|in|on|to|of)\s+(?:the\s+|my\s+)?[\w.-]+\s+(?:sit
 
 /** The project of his latest work in this chat (or just before, anywhere) when his words only point back at it. Pure given the objectives. */
 export function projectFromRecentWork(words: string, origin: Objective["origin"], objectives: Objective[], now = Date.now()): { name?: string; root?: string } | undefined {
-  if (!REFERS_BACK.test(words) || NAMES_ANOTHER.test(words)) return undefined;
+  if (!origin.sessionId || !REFERS_BACK.test(words) || NAMES_ANOTHER.test(words)) return undefined;
   const recent = objectives
     .filter((other) => other.status !== "cancelled" && (other.brief?.project?.root || other.project?.root) && now - Date.parse(other.createdAt) < RECENT_MS)
     .sort((a, b) => Number(b.origin.sessionId === origin.sessionId) - Number(a.origin.sessionId === origin.sessionId) || Date.parse(b.createdAt) - Date.parse(a.createdAt));
   const latest = recent[0];
-  if (!latest || (origin.sessionId && latest.origin.sessionId !== origin.sessionId)) return undefined;
+  if (!latest || latest.origin.sessionId !== origin.sessionId) return undefined;
   return latest.brief?.project?.root ? latest.brief.project : latest.project;
 }
 

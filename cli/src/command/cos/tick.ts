@@ -957,8 +957,8 @@ async function chase(objective: Objective, deps: CosTickDeps, store: Intelligenc
   const finals = sinks(objective);
   const key = `chase:${chases.length + 1}`;
   const say = (outcome: string, detail = ""): CosReport => ({ ...plainReport(objective, "blocked", outcome, key), detail });
-  const note = (action: string) => mutateObjective(objective.id, (current) => current && ({
-    ...current, progressAt: at, triage: [...(current.triage ?? []), { at, choice: "chase" as const, reason: action }],
+  const note = (action: string, settled = false) => mutateObjective(objective.id, (current) => current && ({
+    ...current, ...(settled ? { parked: undefined } : {}), progressAt: at, triage: [...(current.triage ?? []), { at, choice: "chase" as const, reason: action }],
   }));
 
   // The result is in and only the check held it back: it is his, as it stands.
@@ -966,7 +966,7 @@ async function chase(objective: Objective, deps: CosTickDeps, store: Intelligenc
     const said = await heldResult(finals);
     const made = say(said ? `${said}\n\nI held this back because ${why}; it is the result as it stands.` : `${work} finished, but I held it back because ${why}. It is in Jobs as it stands.`, said);
     await report(objective, made, deps, store, async () => (deps.say ?? defaultSay)(made), "done");
-    note("told the held result");
+    note("told the held result", true);
     return true;
   }
   // A team failed on its own and nothing it did reached outside: briefed again, once, from what Flyd already knew.

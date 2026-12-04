@@ -57,6 +57,7 @@ describe("a follow-up resolves from what Flyd knew and his recent work, never in
     const sweep = { ...SWEEP, id: "obj-1" } as Objective;
     expect(projectFromRecentWork(WORDS, { surface: "chat", sessionId: "view:window:45467b" }, [sweep])?.root).toBe(CAP5);
     expect(projectFromRecentWork(WORDS, { surface: "chat", sessionId: "view:window:other" }, [sweep])).toBeUndefined();
+    expect(projectFromRecentWork(WORDS, { surface: "agenda" }, [{ ...sweep, origin: { surface: "agenda" } }])).toBeUndefined();
     expect(projectFromRecentWork("do that for the logan site", { surface: "chat", sessionId: "view:window:45467b" }, [sweep])).toBeUndefined();
     expect(projectFromRecentWork("compare two banks", { surface: "chat", sessionId: "view:window:45467b" }, [sweep])).toBeUndefined();
   });
@@ -155,6 +156,10 @@ describe("Flyd's own tick chases parked work", () => {
     expect(run.said[0]!.outcome).toMatch(/held (?:this|it) back because F2–F4 lack their descriptions, evidence, impacts, and fixes/);
     expect(run.said[0]!.outcome).not.toContain("…");
     expect(readObjective(objective.id)?.status).toBe("done");
+    expect(readObjective(objective.id)?.parked).toBeUndefined();
+    run.later(CHASE_MS + 60_000);
+    await cosTick(run.deps);
+    expect(run.said).toHaveLength(1);
   });
 
   it("never chases work he parked himself", async () => {
