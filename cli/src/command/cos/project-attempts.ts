@@ -71,9 +71,10 @@ export function recordProjectCorrection(
     provenance: SCHEMA, idempotencyKey: [objective.id, correction.revision, correction.run].join(":"),
     correlationId: objective.id,
     evidenceRefs: ["objective:" + objective.id + ":correction:" + correction.revision],
+    // Only pointers in the derivative event. The original correction stays
+    // in the user-authored objective and is revalidated on every read.
     payload: { recordType: "project_attempt", objectiveId: objective.id, projectId, runKey: correction.run,
-      revision: correction.revision, attempted: objective.brief?.outcome ?? objective.words,
-      rejection, at: correction.at },
+      revision: correction.revision, at: correction.at },
   };
   if (!validateEnvelope(envelope, { consentLookup: store }).ok) return false;
   return !!store.append(envelope);
@@ -84,25 +85,29 @@ export function recentProjectAttempts(
   projects: readonly Project[] = readProjects(),
 ): ProjectAttempt[] {
   if (process.env.FLYD_PROJECT_ATTEMPTS === "0") return [];
-  return store.readSource(SOURCE).filter(event => !event.erased && !event.redacted && !!event.payload)
+  const revokedBefore = store.latestTombstone("chat.cognition")?.erasedAt ?? "";
+  return store.readSource(SOURCE).filter(event =>
+    !event.erased && !event.redacted && !!event.payload &&
+    (!revokedBefore || event.capturedAt > revokedBefore))
     .flatMap(event => {
       const p = event.payload as Partial<ProjectAttempt> & { recordType?: string };
       if (p.recordType !== "project_attempt" || p.projectId !== projectId ||
           typeof p.objectiveId !== "string" || typeof p.revision !== "number" ||
-          typeof p.rejection !== "string" || typeof p.runKey !== "string" ||
-          typeof p.at !== "string" || typeof p.attempted !== "string") return [];
+          typeof p.runKey !== "string" || typeof p.at !== "string") return [];
       const original = readObjective(p.objectiveId);
       if (!original) return [];
       const revision = p.revision;
       const correction = original.corrections?.find(c => c.revision === revision && c.run === p.runKey);
-      if (!correction || explicitAvoid(correction.text) !== p.rejection) return [];
+      if (!correction) return [];
+      const rejection = explicitAvoid(correction.text);
+      if (!rejection) return [];
       if (projectIdentity(original.brief?.project ?? original.project, projects) !== projectId) return [];
       const newer = original.corrections?.some(c => c.revision > revision &&
         /\b(?:actually|instead|you can|it's fine|use it|allow|go back to|changed my mind)\b/i.test(c.text) &&
         c.run === p.runKey);
       if (newer) return [];
       return [{ objectiveId: p.objectiveId, projectId, runKey: p.runKey,
-        revision: p.revision, attempted: p.attempted, rejection: p.rejection, at: p.at }];
+        revision, attempted: original.brief?.outcome ?? original.words, rejection, at: p.at }];
     }).sort((a,b)=>b.at.localeCompare(a.at)).slice(0, Math.max(1, Math.min(limit, 20)));
 }
 
