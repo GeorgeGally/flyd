@@ -159,6 +159,22 @@ export function recentProjectFailureLines(
     .slice(0, Math.max(1, Math.min(5, limit))).map(item=>item.text);
 }
 
+/** A persisted outbound brief is immutable for idempotent replay, but must
+ * never be re-sent after the evidence behind one of its negative lessons
+ * disappears. Missing original, revoked evidence and changed user direction
+ * all fail closed; we do not silently mutate an already claimed request. */
+export function sealedAvoidStillValid(
+  run: { project?: { name?: string; root?: string }; avoid?: AvoidConstraint[] },
+  store: IntelligenceEventStore,
+): boolean {
+  if (!run.avoid?.length) return true;
+  if (!run.project || process.env.FLYD_PROJECT_ATTEMPTS === "0") return false;
+  const current = selectAvoid(run.project, store);
+  return run.avoid.every(old => current.some(item =>
+    item.sourceRef === old.sourceRef && item.text === old.text &&
+    item.projectId === old.projectId && item.scope === old.scope));
+}
+
 export function avoidDigest(avoid: readonly AvoidConstraint[]): string {
   return createHash("sha256").update(JSON.stringify(avoid)).digest("hex");
 }
