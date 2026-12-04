@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -79,6 +79,23 @@ describe("reversibility-first write boundary", () => {
         .toContain("sensitive_or_external_effect");
       expect(applyMemoryOps([{ op: "add", section: "Facts", text: "We sent an email to the client.", sources: [ref] }], { paths, auto: true }).rejected[0])
         .toContain("sensitive_or_external_effect");
+    } finally { store.close(); }
+  });
+
+  it("learns from user-authored original captures but refuses outside imported content", () => {
+    const { dir, store, paths } = fixture();
+    try {
+      writeFileSync(join(dir, "user-note.md"), "---\nsource: cli\n---\nExhibition uses paper walls.\n");
+      writeFileSync(join(dir, "external-note.md"), "---\nsource: cli\nprovenance: outside\n---\nGallery uses marble walls.\n");
+      const accepted = applyMemoryOps([{
+        op: "add", section: "Facts", text: "Exhibition uses paper walls.", sources: ["cap:user-note"],
+      }], { paths, auto: true, rawDir: dir });
+      expect(accepted.added).toBe(1);
+      const refused = applyMemoryOps([{
+        op: "add", section: "Facts", text: "Gallery uses marble walls.", sources: ["cap:external-note"],
+      }], { paths, auto: true, rawDir: dir });
+      expect(refused.added).toBe(0);
+      expect(refused.rejected[0]).toContain("missing_original_source");
     } finally { store.close(); }
   });
 
