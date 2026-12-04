@@ -152,32 +152,32 @@ textarea::placeholder { color: var(--muted); }
 .detail form { display: flex; gap: 6px; margin-top: 8px; }
 .detail input { flex: 1; min-width: 0; height: 40px; padding: 0 12px; border: 1px solid var(--faint); border-radius: 10px; background: var(--tint); color: var(--strong); font: inherit; }
 
-/* The tab beside the team picture: the talk between Flyd and the Chief of Staff, newest first. */
+/* The tab beside the team picture: the talk between Flyd and the Chief of Staff, one plain thread, newest at the bottom. */
 .tabs { display: flex; gap: 24px; margin: 0 0 28px; border-bottom: 1px solid var(--faint); }
 .tab { min-height: 44px; margin-bottom: -1px; padding: 0; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--muted); font: 500 15px/1.3 var(--sans); cursor: pointer; transition: color 160ms ease, border-color 160ms ease; }
 .tab:hover { color: var(--strong); }
 .tab[aria-selected="true"] { color: var(--strong); border-bottom-color: var(--strong); }
 .panel[hidden] { display: none; }
-.talk { margin: 0; padding: 0; list-style: none; }
+.talk { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
 .talk-empty { margin: 0; color: var(--muted); font-size: 15px; line-height: 1.5; }
-.thread { margin: 0 0 32px; padding: 0 0 32px; border-bottom: 1px solid var(--faint); }
-.thread:last-child { margin-bottom: 0; padding-bottom: 0; border-bottom: 0; }
-.thread-project { margin: 0; color: var(--strong); font-size: 15px; font-weight: 600; }
-.turn { margin-top: 20px; }
-.thread-project + .turn { margin-top: 12px; }
-.turn.cos { padding-left: 14px; border-left: 2px solid var(--faint); }
-.turn.initiated { margin-top: 12px; }
-.turn-who { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; margin: 0 0 4px; color: var(--strong); font-size: 14px; font-weight: 500; }
-.turn-who .talk-when { font-weight: 400; }
-.talk-when { color: var(--muted); font-size: 13px; }
-.talk-text { margin: 0; color: var(--fg); font-size: 15px; line-height: 1.5; overflow-wrap: anywhere; }
+/* The bubbles are the main chat's own (.msg.user grey on the left, .msg.assistant plain on the right); only their margins and size are settled for this narrower column. */
+.talk-team { margin: 56px 0 0; color: var(--strong); font-size: 16px; font-weight: 600; line-height: 1.3; }
+.talk-team + .talk-topic { margin-top: 20px; }
+.talk-topic { margin: 44px 0 0; color: var(--muted); font-size: 14px; line-height: 1.4; }
+.talk-group { display: flex; flex-direction: column; gap: 6px; margin: 28px 0 0; }
+.talk-topic + .talk-group, .talk-team + .talk-group { margin-top: 12px; }
+.talk > :first-child { margin-top: 0; }
+.talk-group.user { align-items: flex-start; }
+.talk-group.assistant { align-items: flex-end; }
+.talk .talk-group > .msg.user, .talk .talk-group > .msg.assistant { max-width: min(36rem, 88%); margin-block: 0; }
+.talk .talk-group > .msg.user + .msg.user, .talk .talk-group > .msg.assistant + .msg.assistant { margin-top: 0; }
+.talk-text { margin: 0; color: inherit; font-size: 15px; line-height: 1.5; overflow-wrap: anywhere; }
+.msg.assistant .talk-text { color: var(--fg); }
 .talk-text.whole { white-space: pre-wrap; }
-.talk-more { display: block; min-height: 36px; margin: 12px 0 0; padding: 0; border: 0; background: none; color: var(--link); font-size: 14px; cursor: pointer; }
-.talk-more:hover { text-decoration: underline; }
-.outcome { margin-top: 24px; }
-.outcome-state { display: flex; align-items: center; gap: 10px; margin: 0; color: var(--strong); font-size: 14px; font-weight: 500; }
-.outcome-state .dot { animation: none; }
-.outcome .talk-words { margin-top: 6px; padding-left: 22px; }
+.talk-more { display: block; min-height: 28px; margin: 2px 0 0; padding: 0; border: 0; background: none; color: var(--muted); font-size: 13px; cursor: pointer; }
+.talk-more:hover { color: var(--strong); }
+.talk-when { color: var(--muted); font-size: 12px; line-height: 1.3; }
+.talk-group.user .talk-when { padding-inline-start: 16px; }
 
 .dot { flex: none; position: relative; width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--accent); background: var(--accent); }
 .dot:is([data-state="delegated"], [data-state="queued"], [data-state="idle"], [data-state="cancelled"], [data-state="blocked"]) { border-color: var(--g-rest); background: transparent; }

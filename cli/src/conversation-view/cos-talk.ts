@@ -130,7 +130,7 @@ interface Seen {
   noteId: string;
   /** The run this note is on: its own request id, or the one a follow-up names before its kind. */
   run: string;
-  kind: "request" | "question" | "decision" | "cancel" | "other";
+  kind: "request" | "question" | "decision" | "cancel" | "note" | "other";
   at: string;
   body: string;
   taken: boolean;
@@ -141,6 +141,16 @@ function kindOf(requestId: string, body: string): Seen["kind"] {
   if (suffix === "question" || suffix === "decision" || suffix === "cancel") return suffix;
   if (suffix) return "other";
   return /^FLYD DOMAIN REQUEST\b/.test(body) ? "request" : "other";
+}
+
+/** Flyd's own note about a worker task or a decision of George's: no request of its own, but the Chief of Staff answered it. */
+const OWN_NOTE = /^flyd-(?:task|decision)-/;
+
+/** What such a note says, without its header, return contract or the repeat of George's own words. */
+function ownNoteWords(body: string): string {
+  const lines = body.split("\n").slice(1).join("\n");
+  const cut = /^(?:DONE WHEN:|RETURN CONTRACT:|GEORGE'S OWN WORDS)/m.exec(lines);
+  return (cut ? lines.slice(0, cut.index) : lines).trim();
 }
 
 /** Flyd's own words on a follow-up note, in a sentence: what it asked or passed on. */
@@ -208,6 +218,8 @@ export class CosTalkReader {
     const tasks = this.backlog();
     const covered = new Set<string>();
     for (const [runId, notes] of byRun) {
+      const own = notes.find((note) => note.kind === "note");
+      if (own) { entries.push(this.noteEntry(own)); continue; }
       const request = notes.find((note) => note.kind === "request");
       if (!request) continue;
       const objective = objectives.find((candidate) => runId === candidate.id || runId.startsWith(`${candidate.id}-`));
@@ -228,7 +240,9 @@ export class CosTalkReader {
     const id = record?.header.get("id");
     const at = record?.header.get("at");
     const requestId = record?.header.get("request_id");
-    if (!record || !id || !at || !requestId || !/^(?:domain|obj)-/.test(requestId)) return null;
+    if (!record || !id || !at || !requestId) return null;
+    if (OWN_NOTE.test(requestId) && /^FLYD NOTE\b/.test(record.body)) return { noteId: id, run: requestId, kind: "note", at, body: record.body, taken };
+    if (!/^(?:domain|obj)-/.test(requestId)) return null;
     const kind = kindOf(requestId, record.body);
     if (kind === "other") return null;
     return { noteId: id, run: requestId.split(":")[0]!, kind, at, body: record.body, taken };
@@ -254,6 +268,16 @@ export class CosTalkReader {
     const lastAt = turns.reduce((latest, turn) => (Date.parse(turn.at) > Date.parse(latest) ? turn.at : latest), request.at);
     const project = projectOf(request.body, run);
     return { at: request.at, lastAt, ...(project ? { project } : {}), turns, outcome };
+  }
+
+  /** Flyd's own note to the Chief of Staff's side and the answer it got. */
+  private noteEntry(note: Seen): TalkEntry {
+    const turns: TalkTurn[] = [{ who: "flyd", at: note.at, words: collapsed(ownNoteWords(note.body) || "Flyd passed something on.") }];
+    const reply = this.replies.get(note.noteId);
+    const read = reply ? readCosReply(reply.body) : undefined;
+    if (reply && read?.words) turns.push({ who: "cos", at: reply.at, words: collapsed(read.words) });
+    const outcome = read?.status ? stateWords(read.status) : reply ? { state: "working" as const, label: "Answered, nothing final yet" } : { state: "waiting" as const, label: note.taken ? "Waiting to start" : "Not picked up yet" };
+    return { at: note.at, lastAt: turns.at(-1)!.at, turns, outcome };
   }
 
   /** One work item with nothing in the inbox for it: what Flyd handed over, then what the Chief of Staff told it. */

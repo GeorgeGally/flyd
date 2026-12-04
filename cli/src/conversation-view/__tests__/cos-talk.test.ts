@@ -93,6 +93,26 @@ describe("CosTalkReader", () => {
     expect(JSON.stringify(entries)).not.toMatch(/obj-mx|domain-1111|1796337013|status=/);
   });
 
+  it("shows Flyd's own notes about a worker task or a decision, and the Chief of Staff's answer to each", () => {
+    note("handled", "1796350000-tttttt", "2026-12-04T03:00:00Z", "flyd-task-imogen-run-b0c04f81c0f005aa",
+      "FLYD NOTE (request flyd-task-imogen-run-b0c04f81c0f005aa; Flyd's own note, not George's wording)\nTask imogen-run stopped. Find out where it stands.\n\nDONE WHEN:\n1. acted on\n\nRETURN CONTRACT: reply to this note");
+    reply("1796350000-tttttt", "2026-12-04T03:01:00Z", "Verified: imogen-run is fine and still running.");
+    note("handled", "1796350100-uuuuuu", "2026-12-04T04:00:00Z", "flyd-decision-209c7af3dd6cd00dd9fa93a3ccba8dfb",
+      "FLYD NOTE (request flyd-decision-209c7af3dd6cd00dd9fa93a3ccba8dfb; Flyd's own note, not George's wording)\nGeorge's answer to the recorded decision.\n\nGEORGE'S OWN WORDS — preserve this wording as authority:\nrepeat of it\n\nDONE WHEN:\n1. done");
+
+    const entries = new CosTalkReader({ home, commandDir: commands, now: () => NOW }).entries();
+
+    expect(entries).toHaveLength(2);
+    const decision = entries[0]!;
+    expect(decision.turns.map((turn) => [turn.who, turn.words.text])).toEqual([["flyd", "George's answer to the recorded decision."]]);
+    const task = entries[1]!;
+    expect(task.turns.map((turn) => [turn.who, turn.words.text])).toEqual([
+      ["flyd", "Task imogen-run stopped. Find out where it stands."],
+      ["cos", "Verified: imogen-run is fine and still running."],
+    ]);
+    expect(JSON.stringify(entries)).not.toMatch(/RETURN CONTRACT|flyd-task-|OWN WORDS/);
+  });
+
   it("is read-only: a second read of unchanged records gives the same answer and leaves them as they were", () => {
     note("handled", "1796337013-1baW5z", "2026-12-03T22:30:13Z", "domain-aaaaaaaa-bbbb", REQUEST);
     const reader = new CosTalkReader({ home, commandDir: commands, now: () => NOW });

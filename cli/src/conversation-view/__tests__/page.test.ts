@@ -32,6 +32,7 @@ let sendResponse: { status: number; body: Record<string, unknown> };
 let sent: Array<Record<string, unknown>>;
 let cleared: Array<Record<string, unknown>>;
 let talkEntries: unknown[] = [];
+let teamTalk: unknown[] = [];
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -98,6 +99,7 @@ beforeEach(() => {
     }
     if (url === "/api/commands") return json({ commands: [{ name: "claude-api", description: "Claude API reference" }, { name: "design-review", description: "Designer QA" }] });
     if (String(url).startsWith("/api/cos-talk")) return json({ entries: talkEntries });
+    if (String(url).startsWith("/api/cos-teams")) return json({ teams: teamTalk });
     return json({ token: "a".repeat(48) });
   }));
   window.scrollTo = () => {};
@@ -171,12 +173,20 @@ describe("typing / in the main message box", () => {
 });
 
 describe("the Chief of Staff tab", () => {
-  it("shows the talk beside the picture, newest first, with a long reply collapsed until asked for", async () => {
+  const stamp = (minutesAgo: number): string => new Date(Date.now() - minutesAgo * 60_000).toISOString();
+
+  it("shows the talk as one plain two-sided thread, oldest first, with a long reply collapsed until asked for", async () => {
     const whole = "The deal list leaks contact emails. ".repeat(20).trim();
     talkEntries = [{
-      at: new Date().toISOString(), lastAt: new Date().toISOString(), project: "CapFive",
-      turns: [{ who: "flyd", at: new Date().toISOString(), words: { text: "Check the site is safe." } },
-        { who: "cos", at: new Date().toISOString(), words: { text: "The deal list leaks…", more: whole } }],
+      // The reader hands entries newest first; the thread reads oldest to newest.
+      at: stamp(5), lastAt: stamp(1), project: "Logan",
+      turns: [{ who: "flyd", at: stamp(5), words: { text: "Fix the footer." } },
+        { who: "cos", at: stamp(1), words: { text: "Footer fixed.", more: undefined }, initiated: true }],
+      outcome: { state: "done", label: "Done" },
+    }, {
+      at: stamp(30), lastAt: stamp(20), project: "CapFive",
+      turns: [{ who: "flyd", at: stamp(30), words: { text: "Check the site is safe." } },
+        { who: "cos", at: stamp(20), words: { text: "The deal list leaks…", more: whole } }],
       outcome: { state: "done", label: "Done" },
     }];
     load();
@@ -187,16 +197,72 @@ describe("the Chief of Staff tab", () => {
     expect(mounted("panel-talk").hidden).toBe(false);
     expect(mounted("panel-graph").hidden).toBe(true);
     expect(mounted("tab-talk").getAttribute("aria-selected")).toBe("true");
-    expect(texts(".thread-project")).toEqual(["CapFive"]);
-    expect(texts(".turn .talk-text")).toEqual(["Check the site is safe.", "The deal list leaks…"]);
-    expect(texts(".outcome-state")).toEqual(["Done"]);
+    // Time order, the newest at the bottom; the project and request named once per change of topic.
+    expect(texts(".talk-topic")).toEqual(["CapFive — Check the site is safe", "Logan — Fix the footer"]);
+    expect(texts(".talk .talk-text")).toEqual(["Check the site is safe.", "The deal list leaks…", "Fix the footer.", "Footer fixed."]);
+    // Flyd's words are the main chat's grey bubble, the Chief of Staff's its plain right-hand text.
+    expect(texts(".talk-group.user .msg.user .talk-text")).toEqual(["Check the site is safe.", "Fix the footer."]);
+    expect(texts(".talk-group.assistant .msg.assistant .talk-text")).toEqual(["The deal list leaks…", "Footer fixed."]);
+    // One small time under each group, and none of the old cards, states or badges.
+    expect(document.querySelectorAll(".talk-group").length).toBe(4);
+    expect(document.querySelectorAll(".talk-group > .talk-when").length).toBe(4);
+    for (const old of [".thread", ".turn", ".outcome", ".outcome-state", ".turn-who", ".dot"]) expect(document.querySelector(`#talk ${old}`)).toBeNull();
     const more = document.querySelector(".talk-more") as HTMLButtonElement;
+    expect(more.textContent).toBe("more");
     more.click();
     expect(more.getAttribute("aria-expanded")).toBe("true");
-    expect(texts(".turn.cos .talk-text")).toEqual([whole]);
+    expect(more.textContent).toBe("less");
+    expect(texts(".talk-group.assistant .talk-text")[0]).toBe(whole);
     (mounted("tab-graph") as HTMLElement).click();
     expect(mounted("panel-graph").hidden).toBe(false);
     talkEntries = [];
+  });
+
+  it("says the Chief of Staff's closing words as its own message and names a topic only when it changes", async () => {
+    talkEntries = [{
+      at: stamp(10), lastAt: stamp(2),
+      turns: [{ who: "flyd", at: stamp(10), words: { text: "Look into the slow deploy. It takes minutes." } }],
+      outcome: { state: "done", label: "Done", words: { text: "It was the image build." } },
+    }];
+    load();
+    await settle();
+    (mounted("tab-talk") as HTMLElement).click();
+    await settle();
+    expect(texts(".talk-topic")).toEqual(["Look into the slow deploy"]);
+    expect(texts(".talk .talk-text")).toEqual(["Look into the slow deploy. It takes minutes.", "It was the image build."]);
+    expect(texts(".talk-group.assistant .talk-text")).toEqual(["It was the image build."]);
+    talkEntries = [];
+  });
+});
+
+describe("the Teams tab", () => {
+  const stamp = (minutesAgo: number): string => new Date(Date.now() - minutesAgo * 60_000).toISOString();
+
+  it("shows each team's talk with the Chief of Staff in the same bubbles, grouped by team", async () => {
+    teamTalk = [{
+      team: "coding", name: "FirstMate",
+      turns: [{ who: "cos", at: stamp(30), work: "a", project: "Logan", words: { text: "Fix the footer." } },
+        { who: "team", at: stamp(20), work: "a", project: "Logan", words: { text: "Footer fixed." } }],
+    }, {
+      team: "life", name: "Life",
+      turns: [{ who: "cos", at: stamp(10), work: "b", words: { text: "Look into the slow deploy. Report back." } }],
+    }];
+    load();
+    await settle();
+    (mounted("tab-teams") as HTMLElement).click();
+    await settle();
+    expect(mounted("panel-teams").hidden).toBe(false);
+    expect(mounted("panel-talk").hidden).toBe(true);
+    expect(mounted("tab-teams").getAttribute("aria-selected")).toBe("true");
+    expect(texts("#teams .talk-team")).toEqual(["FirstMate", "Life"]);
+    expect(texts("#teams .talk-topic")).toEqual(["Logan — Fix the footer", "Look into the slow deploy"]);
+    // The team is the grey bubble, the Chief of Staff the plain text, as in the Chief of Staff tab.
+    expect(texts("#teams .msg.user .talk-text")).toEqual(["Footer fixed."]);
+    expect(texts("#teams .msg.assistant .talk-text")).toEqual(["Fix the footer.", "Look into the slow deploy. Report back."]);
+    (mounted("tab-graph") as HTMLElement).click();
+    expect(mounted("panel-teams").hidden).toBe(true);
+    expect(mounted("panel-graph").hidden).toBe(false);
+    teamTalk = [];
   });
 });
 

@@ -73,6 +73,7 @@ import { answerNote, artefactAsk, PASSAGE_CHARS, passageNote, replyNote, undoNot
 import { matchCommand } from "./commands.js";
 import { FirstmateInbox, withCommandMarker } from "./firstmate-inbox.js";
 import { CosTalkReader } from "./cos-talk.js";
+import { CosTeamsReader } from "./cos-teams.js";
 import { answered, answeredForHim, choiceOf, choiceTarget, labelOf, openChoice, withoutClosingAsk, type ReplyChoice } from "./choices.js";
 import { PreviewProbe } from "./preview-probe.js";
 import type { MachinesBoard } from "./machines.js";
@@ -888,6 +889,7 @@ export class ConversationViewServer {
   private readonly token = randomBytes(24).toString("hex");
   /** What Flyd and the Chief of Staff have said to each other, read back from their records for the chat screen's tab. */
   private cosTalk?: { home: string; reader: CosTalkReader };
+  private readonly cosTeams = new CosTeamsReader({});
   /** Review boards and finished deliverables the fleet left in firstmate's data tree. */
   private readonly workshop = new Workshop(() => join(firstmateHome(), "data"));
   private canvasCache?: WorkCanvasProjection;
@@ -1114,6 +1116,13 @@ export class ConversationViewServer {
       const home = firstmateHome();
       if (this.cosTalk?.home !== home) this.cosTalk = { home, reader: new CosTalkReader({ home }) };
       sendJson(res, 200, { entries: this.cosTalk.reader.entries() });
+      return;
+    }
+    if (req.method === "GET" && url.pathname === "/api/cos-teams") {
+      if (!sameToken(url.searchParams.get("token") ?? undefined, this.token)) {
+        sendJson(res, 403, { error: "missing or wrong token" }); return;
+      }
+      sendJson(res, 200, { teams: this.cosTeams.teams() });
       return;
     }
     if (req.method === "GET" && url.pathname === "/api/weather") {
