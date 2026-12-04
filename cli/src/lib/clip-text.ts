@@ -14,7 +14,7 @@ function endsOfSentences(text: string): number[] {
  * longer than that is kept whole up to `hardLimit`; a longer run-on is cut at its last clause break (or word) and closed
  * with a full stop. Never adds an ellipsis. Pure.
  */
-export function clipAtThought(text: string, limit: number, hardLimit = limit * 2): string {
+export function clipAtThought(text: string, limit: number, hardLimit = Math.ceil(limit * 1.25)): string {
   const flat = text.replace(/\s+/g, " ").trim();
   if (flat.length <= limit) return flat;
   const ends = endsOfSentences(flat);
@@ -24,7 +24,7 @@ export function clipAtThought(text: string, limit: number, hardLimit = limit * 2
   if (whole) return flat.slice(0, whole).trim();
   const head = flat.slice(0, limit);
   const clause = Math.max(head.lastIndexOf(", "), head.lastIndexOf("; "), head.lastIndexOf(": "), head.lastIndexOf(" — "), head.lastIndexOf(" – "));
-  let cut = clause > limit / 2 ? head.slice(0, clause) : head.slice(0, Math.max(head.lastIndexOf(" "), 1));
+  let cut = clause > limit / 2 ? head.slice(0, clause) : head.lastIndexOf(" ") > limit / 2 ? head.slice(0, head.lastIndexOf(" ")) : head;
   cut = cut.replace(/[\s,;:–—-]+$/, "");
   while (HANGING.test(cut)) cut = cut.replace(HANGING, "");
   return `${cut.replace(/[.…]+$/, "")}.`;
