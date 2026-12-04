@@ -11,6 +11,7 @@ import { BoardWatcher, putLabOnBoard, type BoardFeedback, type BoardInput, type 
 import { completeWithClaude, DesignModelError, makeWithClaude } from "./design-claude.js";
 import { DESIGN_LAB_DONE_WHEN, designLabSkill, designTeamSkills } from "./design.js";
 import { dueReport } from "./report.js";
+import { assessIndependentDesign, type IndependentDesignInput, type IndependentDesignReceipt, type IndependentDesignVerdict } from "./design-independent-acceptance.js";
 import { createDomainRun, isDomainRunId, listDomainRuns, mutateDomainRun, readDomainRun } from "./store.js";
 import { cameBack, isSettled } from "./run-state.js";
 import type { DomainRequest, DomainResult, DomainRun } from "./types.js";
@@ -134,6 +135,7 @@ export interface Lab {
   board?: LabBoard;
   /** The version George marked final on the board, when there was no project to build it into. */
   picked?: number;
+  independentAcceptance?: IndependentDesignReceipt;
 }
 
 /** Times Flyd may send work back before it goes to George with the gap named. */
@@ -183,6 +185,9 @@ export interface DesignMateDeps {
   measure?(page: string, viewport: { width: number; height: number }): Promise<SpacingMetrics | null>;
   /** Puts a finished lab on a Liesel board; injectable for tests. */
   board?(input: BoardInput): Promise<LabBoard>;
+  /** Explicitly approved, read-only different-model-family screenshot checker.
+   * No default API path: preserve the Claude subscription billing boundary. */
+  independentAccept?(input: IndependentDesignInput): Promise<IndependentDesignVerdict>;
   now?: () => Date;
   root?: string;
 }
@@ -931,6 +936,29 @@ export async function advanceDesignRun(run: DomainRun, deps: DesignMateDeps): Pr
     const review = await flydReview(run, deps, lab.presentation ?? "", taste, what, order.map((version) => shotPaths(run.id, version, root).desktop));
     if (review.verdict === "accept" || (lab.sendbacks ?? 0) >= MAX_SENDBACKS) {
       if (review.verdict !== "accept") lab.log.push(`Flyd still had notes after ${MAX_SENDBACKS} send-backs: ${review.notes.join(" ")}`);
+      if (review.verdict === "accept") {
+        const shots = [shotPaths(run.id, picked, root).desktop, shotPaths(run.id, picked, root).phone].filter(path => existsSync(path));
+        const result = await assessIndependentDesign({
+          brief: run.request.intendedOutcome, doneWhen: run.request.doneWhen,
+          avoid: run.request.intendedOutcome.split("\n").filter(line => /^- (?:don't|do not|never|avoid)\b/i.test(line.trim())),
+          originalEvidence: run.request.contextRefs ?? [],
+          screenshots: shots, creatorFamily: "claude",
+        }, deps.independentAccept);
+        lab.independentAcceptance = result;
+        lab.log.push("Independent design acceptance: " + result.status + " — " + result.reason);
+        if (result.status === "rejected") {
+          if ((lab.sendbacks ?? 0) >= MAX_SENDBACKS) {
+            writeLab(run.id, lab, root);
+            return save(run, { status: "failed", phase: "done", failure: "Independent design checker rejected the finished candidate: " + result.reason });
+          }
+          lab.sendbacks = (lab.sendbacks ?? 0) + 1;
+          lab.flydNotes = [...(lab.flydNotes ?? []), result.reason];
+          picked.built = false;
+          lab.round += 1;
+          writeLab(run.id, lab, root);
+          return save(run, { phase: "building" });
+        }
+      }
       writeLab(run.id, lab, root);
       return handOver(run, lab, root, deps);
     }
