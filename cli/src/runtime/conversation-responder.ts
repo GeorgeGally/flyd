@@ -1429,6 +1429,9 @@ export async function respondToConversation(
   const knownRepos = input.crossRepo?.map((r) => r.root) ?? [];
   const personalToolDeps = {
     ...unattendedPersonalTools(input.sessionId, input.background),
+    // Independent of any language-model tool payload. A model cannot forge a
+    // confirming user response by filling in remember(text=...).
+    userMessage: input.message,
     ...(dependencies.capture ? { capture: dependencies.capture } : {}),
   };
   const handler = createToolHandler(defaultRoot, knownRepos, input.onToken, input.askUser, dependencies.fetchFn, dependencies.readOnly, {
