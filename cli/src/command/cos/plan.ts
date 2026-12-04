@@ -66,7 +66,8 @@ export function planOf(objective: Objective): PlannedRun[] {
 export function planFromBrief(objective: Pick<Objective, "brief" | "briefRevision">): { plan: PlannedRun[]; after: Record<string, string[]> } {
   const brief = objective.brief!;
   const runs: RunBrief[] = brief.runs?.length ? brief.runs : [{
-    key: "r1", team: brief.team, outcome: brief.outcome, doneWhen: brief.doneWhen, ...(brief.project ? { project: brief.project } : {}), after: [],
+    key: "r1", team: brief.team, outcome: brief.outcome, doneWhen: brief.doneWhen, ...(brief.project ? { project: brief.project } : {}),
+    ...(brief.avoid?.length ? { avoid: brief.avoid } : {}), after: [],
   }];
   return {
     plan: runs.map(({ after: _after, ...run }) => ({ ...run, state: "queued", attempt: 0, validFor: objective.briefRevision ?? 0 })),
