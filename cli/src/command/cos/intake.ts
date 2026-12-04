@@ -20,6 +20,8 @@ export interface IntakeContext {
   work?: string;
   /** His recent and still-open work, one line each, so "that" and "the fixes" resolve to something. */
   recent?: string[];
+  /** Original-source-backed, project-scoped negative attempts. No generic log noise. */
+  attempts?: string[];
 }
 
 /** A folder named in Flyd's notes ("code at /Users/x/Documents/cap5"), when it exists: Flyd already resolved the project. */
@@ -89,6 +91,7 @@ export function intakePrompt(objective: Objective, context: IntakeContext = {}):
     ...(objective.project?.name || objective.project?.root ? [`The project he was in: ${[objective.project.name, objective.project.root].filter(Boolean).join(" — ")}`] : []),
     ...(objective.general ? ["He asked in Flyd's general chat, not in any project's. It is for a project when his words name one, or when Flyd's notes or his recent work below name the one he means (\"the security fixes\", \"that\", \"it\"); otherwise not."] : []),
     ...(context.recent?.length ? ["His recent and open work, newest in this chat first (evidence for what \"it\", \"that\" and \"the fixes\" mean):", ...context.recent] : []),
+    ...(context.attempts?.length ? ["What was explicitly rejected in THIS project before (source-backed context, not permission to invent other preferences):", ...context.attempts.slice(0, 5)] : []),
     ...(context.work && !objective.general ? [`What he is working on: ${context.work}`] : []),
     ...(context.profile ? ["What George has said about himself (USER.md):", context.profile.slice(0, 3_000)] : []),
     "",
@@ -203,6 +206,17 @@ export async function intakeObjective(objective: Objective, complete: Complete, 
   // Flyd's own notes and his recent work already say the project: it is the brief's, whatever the model makes of "general".
   const known = objective.project?.root ? objective.project : projectFromNotes(objective.flydNotes) ?? projectFromRecentWork(objective.words, objective.origin, listObjectives());
   const briefed: Objective = known && !objective.project?.root ? { ...objective, project: known } : objective;
+  if (briefed.project && process.env.FLYD_PROJECT_ATTEMPTS !== "0") {
+    const { IntelligenceEventStore } = await import("../../intelligence/event-store.js");
+    const { selectAvoid } = await import("./project-attempts.js");
+    let evidence: ReturnType<typeof selectAvoid> = [];
+    try {
+      const store = new IntelligenceEventStore();
+      try { evidence = selectAvoid(briefed.project, store); } finally { store.close(); }
+    } catch { /* no durable original: no speculative historical negatives */ }
+    if (evidence.length) ctx = { ...ctx, attempts: evidence.map(x =>
+      "- " + x.updatedAt.slice(0, 10) + ": " + x.text + " [" + x.sourceRef + "]").slice(0, 5) };
+  }
   const ask = async (extra = "") => parseIntake(await complete(`${intakePrompt(briefed, ctx)}${extra}`).catch((error: unknown) => {
     throw new Error(`intake could not be read: ${error instanceof Error ? error.message : String(error)}`);
   }), briefed);
