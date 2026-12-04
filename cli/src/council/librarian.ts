@@ -10,7 +10,7 @@ import { parse } from "../lib/frontmatter.js";
 import { readUserProfile } from "../lib/user-profile.js";
 import { newsInterestsPath, readNewsInterests, writeNewsInterests } from "./news-interests.js";
 import { readTaste as readScoutTaste, readFeedback as readScoutFeedback } from "./scout.js";
-import { readJournalSince, type JournalTurn } from "./journal.js";
+import { journalDir, purgeLegacyJournalBefore, readJournalSince, type JournalTurn } from "./journal.js";
 import { applyTasteOps, normalizeTasteOps, readTaste, tasteChanged, tastePath, tasteRuleLines, TASTE_CURATION_RULES, TASTE_OPS_FORMAT, writeTaste, type TasteApplyReceipt, type TasteOp } from "./taste.js";
 import { applyProjectOps, describeProject, PROJECT_KINDS, PROJECT_STATUSES, readProjects, type Project, type ProjectApplyReceipt, type ProjectOp } from "./projects.js";
 import {
@@ -342,6 +342,8 @@ export async function runLibrarian(deps: LibrarianDependencies): Promise<Librari
     // Complete the scoped, provenance-safe legacy cleanup before reading
     // candidates, so erased originals cannot be relearned from MEMORY.md.
     purgeRevokedCuratedMemory(knowledgeStore, deps.memoryPaths ?? memoryPaths());
+    const erasedChat = knowledgeStore.latestTombstone("chat.cognition");
+    if (erasedChat) purgeLegacyJournalBefore(erasedChat.erasedAt, deps.journalDir ?? journalDir());
     pendingKnowledge = knowledgeIssuePrompt(knowledgeStore);
   } finally { knowledgeStore.close(); }
   const now = (deps.now ?? (() => new Date()))();
