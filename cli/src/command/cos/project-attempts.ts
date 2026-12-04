@@ -92,10 +92,12 @@ export function recentProjectAttempts(
           typeof p.rejection !== "string" || typeof p.runKey !== "string" ||
           typeof p.at !== "string" || typeof p.attempted !== "string") return [];
       const original = readObjective(p.objectiveId);
-      const correction = original?.corrections?.find(c => c.revision === p.revision && c.run === p.runKey);
+      if (!original) return [];
+      const revision = p.revision;
+      const correction = original.corrections?.find(c => c.revision === revision && c.run === p.runKey);
       if (!correction || explicitAvoid(correction.text) !== p.rejection) return [];
       if (projectIdentity(original.brief?.project ?? original.project, projects) !== projectId) return [];
-      const newer = original.corrections?.some(c => c.revision > p.revision &&
+      const newer = original.corrections?.some(c => c.revision > revision &&
         /\b(?:actually|instead|you can|it's fine|use it|allow|go back to|changed my mind)\b/i.test(c.text) &&
         c.run === p.runKey);
       if (newer) return [];
