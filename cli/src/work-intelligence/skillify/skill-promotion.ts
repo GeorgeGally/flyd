@@ -66,8 +66,14 @@ export async function evaluateAndPromoteSkillLesson(input: {
   // leaves the lock as a manual-recovery signal rather than risking a
   // concurrent overwrite of user-authored skill instructions.
   const lock = path + ".flyd-promoting.lock";
-  try { mkdirSync(lock, { mode: 0o700 }); }
-  catch { return { status: "blocked", reason: "skill promotion or erasure already owns this skill; inspect stale lock before retry" }; }
+  try {
+    mkdirSync(lock, { mode: 0o700 });
+    writeFileSync(join(lock, "owner.json"), JSON.stringify({
+      pid: process.pid, startedAt: new Date().toISOString(),
+    }), { mode: 0o600, flag: "wx" });
+  } catch {
+    return { status: "blocked", reason: "skill promotion or erasure already owns this skill; inspect stale lock before retry" };
+  }
   try {
     return await promoteLocked(input, proposal, path);
   } finally {
