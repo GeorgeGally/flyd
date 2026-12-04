@@ -42,13 +42,16 @@ export const personalTools: AgentTool[] = [
   },
   {
     name: "recall",
-    description: "Search George's Flyd memory (captures, notes, past decisions, conversation history) for anything beyond the memory already in the prompt.",
+    description: "Investigate George's original Flyd memory. Default action=search searches facts, original conversations and notes. action=window reads the original turns around a returned event:sequence reference (never a different session). action=sessions lists eligible historical sessions. Assistant responses are evidence of what Flyd said, not independently verified outcomes.",
     input_schema: {
       type: "object",
       properties: {
-        query: { type: "string", description: "What to look for" },
+        action: { type: "string", enum: ["search", "window", "sessions"], description: "Search, inspect original context, or navigate sessions (default search)" },
+        query: { type: "string", description: "For search: what to look for" },
+        source: { type: "string", description: "For window: event:sequence returned by a previous memory search" },
+        radius: { type: "number", description: "For window: nearby turns in the same session on either side, 0 to 5 (default 2)" },
       },
-      required: ["query"],
+      required: [],
     },
   },
   {
@@ -569,9 +572,36 @@ export async function runPersonalTool(
       }
     }
     case "recall": {
-      const query = String(input.query ?? "").trim();
-      if (!query) return "Error: recall needs a query";
+      const action = String(input.action ?? "search");
       try {
+        if (action === "window" || action === "sessions") {
+          // Only original source events are returned. No generated summary is
+          // elevated to current truth by inspecting a historical conversation.
+          const { IntelligenceEventStore } = await import("../intelligence/event-store.js");
+          const store = new IntelligenceEventStore();
+          try {
+            if (action === "sessions") {
+              const sessions = store.conversationSessions(30);
+              return sessions.length
+                ? sessions.map(s => `- [session:${s.sessionId}] ${s.turns} turns; ${s.firstAt} to ${s.lastAt}`).join("\n")
+                : "No retained conversation sessions are available.";
+            }
+            const source = String(input.source ?? "").trim();
+            const match = source.match(/^event:(\d+)$/);
+            if (!match) return "Error: recall window needs a source like event:123 from search results.";
+            const radius = Math.min(5, Math.max(0, Number.isFinite(Number(input.radius)) ? Math.floor(Number(input.radius)) : 2));
+            const events = store.conversationWindow(Number(match[1]), radius);
+            return events.length
+              ? events.map(event => {
+                  const turn = event.payload?.conversation as { user?: string; assistant?: string } | undefined;
+                  return `[event:${event.sequence}; ${event.capturedAt}; source: ${event.sourceId}]\nUser: ${String(turn?.user ?? "").slice(0, 1800)}\nFlyd (what it said; completion unverified): ${String(turn?.assistant ?? "").slice(0, 900)}`;
+                }).join("\n\n")
+              : "That original conversation event is unavailable, erased or outside the permitted source.";
+          } finally { store.close(); }
+        }
+        if (action !== "search") return "Error: recall action must be search, window, or sessions.";
+        const query = String(input.query ?? "").trim();
+        if (!query) return "Error: recall search needs a query";
         return await (deps.recall ?? defaultRecall)(query);
       } catch (error) {
         return `Error searching memory: ${error instanceof Error ? error.message : String(error)}`;
