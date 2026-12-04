@@ -14,6 +14,10 @@ export interface SkillifyOutcomeContext {
   outcomeStatus: string;
   correction?: string | null;
   domain?: string;
+  /** Actual runtime skill matched during the corrected turn, not a guess from domain. */
+  matchedSkillName?: string;
+  /** Canonical, retained original evidence of George's correction. */
+  sourceRefs?: string[];
   artifactKind?: string;
   projectName?: string;
   intent?: string;
@@ -51,7 +55,9 @@ function propose(input: SkillifyProposeInput & {
   workSessionId?: string;
   interactionId?: string;
 }): SkillifyProposal | null {
-  if (!canonicalizeSkillifyTargetPath(input.targetPath)) return null;
+  if (input.kind !== "skill_lesson" && !canonicalizeSkillifyTargetPath(input.targetPath)) return null;
+  if (input.kind === "skill_lesson" &&
+      (!input.skillName || input.targetPath !== "skills/" + input.skillName + "/SKILL.md" || !input.sourceRefs?.length)) return null;
   const proposal = createProposal(input);
   if (proposal) recordProposed(proposal);
   return proposal;
@@ -97,6 +103,23 @@ ${content}`;
 
 export function proposeFromOutcome(ctx: SkillifyOutcomeContext): SkillifyProposal[] {
   const proposals: SkillifyProposal[] = [];
+  // A runtime skill lesson is a proposal only, never an immediate file write.
+  // The actual turn must have selected the named skill AND an original event
+  // must support the correction. A keyword-matched skill is not sufficient.
+  if (ctx.outcomeStatus === "rejected" && ctx.correction?.trim() &&
+      ctx.matchedSkillName && ctx.sourceRefs?.length) {
+    const skillName = ctx.matchedSkillName;
+    const targetPath = "skills/" + skillName + "/SKILL.md";
+    const body = ctx.correction.trim().replace(/\s+/g, " ").slice(0, 280);
+    const candidate = propose({
+      kind: "skill_lesson", targetPath, skillName, sourceRefs: ctx.sourceRefs,
+      body, provenance: "outcome:" + ctx.interactionId,
+      sourceOutcome: "rejected", domain: resolveDomain(ctx),
+      dedupeKey: dedupeKey("skill_lesson", targetPath, body),
+      workSessionId: ctx.workSessionId, interactionId: ctx.interactionId,
+    });
+    if (candidate) proposals.push(candidate);
+  }
 
   if (ctx.outcomeStatus === 'rejected') {
     if (!ctx.correction?.trim()) return proposals;
