@@ -569,9 +569,12 @@ var __name = function (f) { return f; };
     event.preventDefault();
     voiceSending = false;
     var text = input.value.trim();
-    if (text && replyContext) { text = "> " + replyContext + "\\n\\n" + text; setReplyContext(""); }
     var sending = attachments.slice();
     if ((!text && !sending.length) || !current) return;
+    if (text && replyContext) {
+      if (text.charAt(0) !== "/") text = "> " + replyContext + "\\n\\n" + text;
+      setReplyContext("");
+    }
     var clearing = !sending.length && /^\\/clear$/i.test(text) && current.indexOf("project:") !== 0;
     var pending = el("article", clearing ? "msg user" : "msg user pending");
     pending.appendChild(el("div", "body", text));
