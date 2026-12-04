@@ -88,6 +88,23 @@ export async function evaluateAndPromoteSkillLesson(input: {
   try {
     writeFileSync(backup, original, { mode: 0o600, flag: "wx" });
     writeFileSync(temp, candidate, { mode: 0o600, flag: "wx" });
+    const sourceLineage = join(dirname(path), ".flyd-lessons.json");
+    let lineage: Array<{ proposalId: string; sourceRefs: string[]; blockHash: string }> = [];
+    if (existsSync(sourceLineage)) {
+      const existing: unknown = JSON.parse(readFileSync(sourceLineage, "utf8"));
+      if (!Array.isArray(existing)) return { status: "blocked", reason: "malformed skill lineage sidecar", receipt };
+      lineage = existing as typeof lineage;
+    }
+    const begin = candidate.indexOf(lessonStart(proposal.id));
+    const finish = candidate.indexOf(lessonEnd(proposal.id), begin);
+    if (begin < 0 || finish < 0) return { status: "blocked", reason: "candidate lesson block missing", receipt };
+    const block = candidate.slice(begin, finish + lessonEnd(proposal.id).length);
+    const newLineage = [...lineage.filter(entry => entry.proposalId !== proposal.id), {
+      proposalId: proposal.id, sourceRefs: proposal.sourceRefs, blockHash: sha(block),
+    }];
+    const lineageTemp = sourceLineage + ".flyd-temp-" + randomUUID();
+    writeFileSync(lineageTemp, JSON.stringify(newLineage, null, 2) + "\n", { mode: 0o600, flag: "wx" });
+    renameSync(lineageTemp, sourceLineage);
     // Recheck after writing but before the atomic swap. Never overwrite edits.
     if (sha(readFileSync(path, "utf8")) !== sha(original)) return { status: "blocked", reason: "skill changed during write", receipt };
     renameSync(temp, path);
