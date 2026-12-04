@@ -141,9 +141,9 @@ describe("typing / in the main message box", () => {
     open("s1", []);
     await settle();
     await typeSlash("/clear");
-    expect(key("Enter")).toBe(false);
-    mounted("input").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", cancelable: true }));
+    key("Enter");
     await settle();
+    expect((mounted("input") as HTMLTextAreaElement).value).not.toBe("/clear ");
     expect(cleared).toEqual([{ session: "s1" }]);
   });
 
