@@ -36,6 +36,7 @@ export function assessCurationWrite(
   op: MemoryOp,
   existing: readonly MemoryEntry[],
   lookup: (ref: string) => StoredEvent | null,
+  readCapture?: (ref: string) => string | null,
 ): CurationWriteDecision {
   if (op.op !== "add") return { decision: "hold", reason: "not_additive" };
   if (!SAFE_SECTIONS.has(op.section)) return { decision: "hold", reason: "protected_personal_or_people_page" };
@@ -52,18 +53,24 @@ export function assessCurationWrite(
   let hadOriginal = false;
   for (const source of sources.slice(0, 12)) {
     const ref = typeof source === "string" ? canonicalRef(source) : null;
-    if (!ref) continue;
-    const event = lookup(ref);
-    if (!event || event.erased || event.redacted ||
-        !["chat.cognition", "conversation.import"].includes(event.sourceId)) continue;
-    const user = (event.payload?.conversation as { user?: unknown } | undefined)?.user;
+    let user: unknown;
+    if (ref) {
+      const event = lookup(ref);
+      if (!event || event.erased || event.redacted ||
+          !["chat.cognition", "conversation.import"].includes(event.sourceId)) continue;
+      user = (event.payload?.conversation as { user?: unknown } | undefined)?.user;
+    } else if (typeof source === "string" && /^cap:[a-zA-Z0-9_-]{3,150}$/.test(source)) {
+      // Captures are separately user-authored originals, not assistant claims.
+      // The caller verifies the file provenance is not "outside".
+      user = readCapture?.(source);
+    }
     if (typeof user !== "string" || !user.trim()) continue;
     hadOriginal = true;
     const originalWords = new Set(words(user));
     const candidateWords = words(text);
     const shared = candidateWords.filter(word => originalWords.has(word)).length;
     if (candidateWords.length && shared >= Math.min(2, candidateWords.length)) {
-      return { decision: "safe_add", reason: "new_grounded_reversible_fact", evidenceRef: ref };
+      return { decision: "safe_add", reason: "new_grounded_reversible_fact", evidenceRef: ref ?? source };
     }
   }
   return { decision: "hold", reason: hadOriginal ? "insufficient_original_support" : "missing_original_source" };
