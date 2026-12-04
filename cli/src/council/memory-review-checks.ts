@@ -7,7 +7,7 @@
 // when a later conversation touches it: one short line, never stated as fact.
 // His answer saves it (as user-confirmed) or drops it. Unanswered items are
 // not asked again for a cooldown period and still expire on their own.
-import type { IntelligenceEventStore } from "../intelligence/event-store.js";
+import { IntelligenceEventStore } from "../intelligence/event-store.js";
 import {
   applyMemoryOps, clearMemoryVeto, memoryPaths, pendingMemoryReviews, readMemoryEntries, writePendingMemoryReviews,
   type MemoryPaths, type PendingMemoryReview,
@@ -140,19 +140,54 @@ export function markReviewAsked(id: string, now = new Date(), paths: MemoryPaths
  * conflict, and drop the pointer. Nothing is archived unless his version is
  * in memory first, so a refused save can never leave memory with neither.
  */
-export function confirmReview(id: string, text: string, paths: MemoryPaths = memoryPaths(), now = new Date()): { status: "saved" | "missing" | "rejected"; detail?: string } {
+/** A model's proposed memory text is not proof George confirmed it.
+ * Confirmation must follow a question Flyd actually emitted and a direct
+ * user reply this turn. Novel details must be in that reply, not invented
+ * by the model. No userMessage means no confirmation authority. */
+function reviewReplyAuthorized(
+  review: PendingMemoryReview, userMessage: string | undefined, action: "confirm" | "dismiss",
+  now: Date, originalText: string,
+  proposed?: string,
+): boolean {
+  if (!userMessage?.trim() || !review.askedAt) return false;
+  const age = now.getTime() - Date.parse(review.askedAt);
+  if (!Number.isFinite(age) || age < 0 || age > REVIEW_AWAITING_HOURS * 3_600_000) return false;
+  const words = userMessage.trim();
+  const yes = /^(?:yes|yeah|yep|yup|correct|exactly|right|indeed|that's right|that is right|sure|affirmative)\b/i;
+  const correction = /^(?:no[, ]|nope\b|actually\b|not quite\b|it(?:'s| is) (?:now|actually)\b|yes,? but\b)/i;
+  const dismiss = /^(?:no\b|nope\b|not true\b|incorrect\b|wrong\b|forget (?:that|it)\b|dismiss\b|drop (?:that|it)\b)/i;
+  if (action === "dismiss") return dismiss.test(words);
+  if (!(yes.test(words) || correction.test(words))) return false;
+  const note = proposed?.trim() ?? "";
+  if (!note) return false;
+  const oldTerms = terms(originalText), replyTerms = terms(words);
+  const novel = [...terms(note)].filter(term => !oldTerms.has(term));
+  return novel.every(term => replyTerms.has(term));
+}
+
+export function confirmReview(id: string, text: string, paths: MemoryPaths = memoryPaths(), now = new Date(), userMessage?: string): { status: "saved" | "missing" | "rejected"; detail?: string } {
   const items = pendingMemoryReviews(paths);
   const review = items.find(item => item.id === id);
   if (!review) return { status: "missing" };
+  const originalStore = new IntelligenceEventStore();
+  let excerpt = "";
+  try {
+    const source = original(review, originalStore);
+    if (!source) return { status: "rejected", detail: "original user message was erased or unavailable" };
+    excerpt = heldExcerpt(review, source.text);
+  } finally { originalStore.close(); }
+  if (!reviewReplyAuthorized(review, userMessage, "confirm", now, excerpt, text))
+    return { status: "rejected", detail: "no verified recent affirmative/corrective reply supports this memory" };
   const note = text.replace(/\s+/g, " ").trim();
   if (!note) return { status: "rejected", detail: "a confirmed memory needs its text" };
-  // His direct confirmation overrides an earlier rejection of the same text, as an explicit "remember this" does.
-  clearMemoryVeto(note, paths);
   const already = readMemoryEntries(paths, false).some(entry => entry.text.toLowerCase() === note.toLowerCase());
   if (!already) {
     const added = applyMemoryOps([{ op: "add", section: review.section, text: note, userConfirmed: true, sources: [review.sourceRef, "user:confirmed-held-review"] }], { paths, now });
     if (!added.added) return { status: "rejected", detail: added.rejected.join("; ") || "not added" };
   }
+  // A failed save MUST NOT remove an earlier veto. Direct, verified user
+  // confirmation is independent authority only after the save succeeds.
+  clearMemoryVeto(note, paths);
   if (review.reason === "possible_conflict") {
     const key = factKey(note);
     const superseded = (key ? readMemoryEntries(paths, false) : []).filter(entry =>
@@ -166,9 +201,18 @@ export function confirmReview(id: string, text: string, paths: MemoryPaths = mem
 }
 
 /** George said it's wrong or no longer true: drop the pointer. His original message is untouched. */
-export function dismissReview(id: string, paths: MemoryPaths = memoryPaths()): boolean {
+export function dismissReview(id: string, paths: MemoryPaths = memoryPaths(), now = new Date(), userMessage?: string): boolean {
   const items = pendingMemoryReviews(paths);
-  if (!items.some(item => item.id === id)) return false;
+  const review = items.find(item => item.id === id);
+  if (!review) return false;
+  const store = new IntelligenceEventStore();
+  let excerpt = "";
+  try {
+    const source = original(review, store);
+    if (!source) return false;
+    excerpt = heldExcerpt(review, source.text);
+  } finally { store.close(); }
+  if (!reviewReplyAuthorized(review, userMessage, "dismiss", now, excerpt)) return false;
   writePendingMemoryReviews(items.filter(item => item.id !== id), paths);
   return true;
 }
