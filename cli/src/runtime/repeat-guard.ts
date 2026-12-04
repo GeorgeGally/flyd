@@ -37,6 +37,9 @@ function errorShape(error: string): string {
   return error.replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi, "#").replace(/\d+/g, "#").replace(/\s+/g, " ").trim().slice(0, 240);
 }
 
+/** A bash call that never ran: skipped by the harness, not executed, or denied/declined. Retrying it unchanged cannot succeed. */
+const NOT_EXECUTED = /\b(skipped|not executed|not run|not approved|not allowed|denied|declined|didn't run|wasn't run|already said no|you don't change files)\b/i;
+
 export interface RepeatGuard {
   /** A reason to skip the call, or null to run it. */
   blocked(name: string, input: Record<string, unknown>): string | null;
@@ -48,10 +51,13 @@ export interface RepeatGuard {
 }
 
 export function createRepeatGuard(limit = MAX_IDENTICAL_FAILURES): RepeatGuard {
-  const failures = new Map<string, { shape: string; count: number; error: string }>();
+  const failures = new Map<string, { shape: string; count: number; error: string; unexecuted?: boolean }>();
   return {
     blocked(name, input) {
       const seen = failures.get(`${name}:${stable(input)}`);
+      if (seen?.unexecuted) {
+        return `Skipped: this exact bash command was not executed last time (${seen.error.slice(0, 200)}) and nothing about it has changed, so retrying it will be refused the same way. Use another available method, change the command or its conditions, or tell George what access is missing.`;
+      }
       if (!seen || seen.count < limit) return null;
       return `Skipped: this exact ${name} call already failed ${seen.count} times the same way (${seen.error.slice(0, 200)}). Running it again won't change that. Try a different approach, or stop and tell George what's blocking.`;
     },
@@ -60,7 +66,8 @@ export function createRepeatGuard(limit = MAX_IDENTICAL_FAILURES): RepeatGuard {
       if (failure === null) { failures.delete(key); return; }
       const shape = errorShape(failure);
       const seen = failures.get(key);
-      failures.set(key, { shape, error: failure, count: seen?.shape === shape ? seen.count + 1 : 1 });
+      const unexecuted = name === "bash" && NOT_EXECUTED.test(failure);
+      failures.set(key, { shape, error: failure, count: seen?.shape === shape ? seen.count + 1 : 1, ...(unexecuted ? { unexecuted } : {}) });
     },
     attempts(name, input) {
       return failures.get(`${name}:${stable(input)}`)?.count ?? 0;

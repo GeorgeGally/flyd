@@ -13,6 +13,20 @@ describe("repeat guard", () => {
     expect(guard.blocked("bash", { command: "npm run build -- --verbose", repo: "dir" })).toBeNull();
   });
 
+  it("blocks an unchanged bash retry after a denied or skipped attempt, but not a changed command", () => {
+    const guard = createRepeatGuard();
+    const call = { command: "cat ~/secret.txt" };
+    expect(guard.blocked("bash", call)).toBeNull();
+    guard.record("bash", call, "Not approved.");
+    const reason = guard.blocked("bash", call);
+    expect(reason).toMatch(/not executed last time/);
+    expect(reason).toMatch(/another available method/);
+    expect(reason).toMatch(/what access is missing/);
+    expect(guard.blocked("bash", { command: "ls ~" })).toBeNull();
+    guard.changed();
+    expect(guard.blocked("bash", call)).toBeNull();
+  });
+
   it("treats a different failure as new information", () => {
     const guard = createRepeatGuard();
     guard.record("read_url", { url: "https://x" }, "Error: timeout");

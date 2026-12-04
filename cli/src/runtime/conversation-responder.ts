@@ -1488,6 +1488,7 @@ export async function respondToConversation(
       // With the Chief of Staff on, Flyd never changes code or files from the shell on his turn: that is handed off.
       ?? (name === "bash" && !flydMayRun(String(toolInput.command ?? ""), owner) ? "Error: you don't change files or code from the shell; hand the change off with hand_off" : null);
     if (skip) {
+      if (name === "bash") repeats.record(name, toolInput, skip);
       toolCalls.push({ name, input: toolInput, succeeded: false, error: skip });
       return skip;
     }
