@@ -38,7 +38,7 @@ function fixture() {
     }),
     checker: async ({ variant }) => ({
       family: "checker-b", abstained: false,
-      verdicts: { dated: true, cited: true, useful: variant === "candidate" },
+      verdicts: { dated: true, cited: true, useful: true },
     }),
   };
   return { jobs, deps, store };
