@@ -67,6 +67,7 @@ export function purgeLegacyJournalBefore(cutoffIso: string, dir = journalDir()):
       if (!lstatSync(path).isFile()) continue;
       const lines = readFileSync(path, "utf8").split("\n");
       const kept: string[] = [];
+      let removedFromFile = 0;
       for (const line of lines) {
         if (!line.trim()) continue;
         let row: Record<string, unknown>;
@@ -75,10 +76,10 @@ export function purgeLegacyJournalBefore(cutoffIso: string, dir = journalDir()):
         const isChat = typeof row.user === "string" && typeof row.assistant === "string";
         // An unknown timestamp on an attributable legacy chat is unsafe:
         // don't let it survive an explicit full-source erasure.
-        if (isChat && (typeof row.at !== "string" || row.at <= cutoffIso)) { removed++; continue; }
+        if (isChat && (typeof row.at !== "string" || row.at <= cutoffIso)) { removed++; removedFromFile++; continue; }
         kept.push(line);
       }
-      if (!removed) continue;
+      if (!removedFromFile) continue;
       if (!kept.length) { unlinkSync(path); continue; }
       const temp = path + "." + process.pid + ".erase.tmp";
       writeFileSync(temp, kept.join("\n") + "\n", { encoding: "utf8", mode: 0o600 });
