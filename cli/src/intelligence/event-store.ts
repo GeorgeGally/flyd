@@ -366,7 +366,7 @@ export class IntelligenceEventStore {
 
   /** Ranked original user-speech search; all FTS content disappears with its event. */
   searchConversations(terms: string[], projectIds: string[] = [], limit = 8): StoredEvent[] {
-    const words = [...new Set(terms.flatMap(term => term.toLowerCase().match(/[\\p{L}\\p{N}_]+/gu) ?? [])
+    const words = [...new Set(terms.flatMap(term => term.toLowerCase().match(/[\p{L}\p{N}_]+/gu) ?? [])
       .filter(word => word.length >= 3))].slice(0, 8);
     if (!words.length) return [];
     const query = words.map(word => '"' + word.replace(/"/g, '""') + '"*').join(" OR ");
