@@ -180,12 +180,10 @@ export function sealedAvoidStillValid(
  * consented before the worker may see them. Revocation is a hard stop for
  * future handoff/replay, not a reason to change an already issued request ID.
  */
-export function sealedBriefStillAuthorized(
+export function originalBriefSourcesAuthorized(
   objective: Pick<Objective, "origin" | "createdAt" | "contextRefs" | "corrections">,
-  run: { project?: { name?: string; root?: string }; avoid?: AvoidConstraint[] },
   store: IntelligenceEventStore,
 ): boolean {
-  if (!sealedAvoidStillValid(run, store)) return false;
   const erasedBefore = store.latestTombstone("chat.cognition")?.erasedAt;
   if (erasedBefore && ["chat", "view", "live"].includes(objective.origin.surface) &&
       objective.createdAt <= erasedBefore) return false;
@@ -201,6 +199,16 @@ export function sealedBriefStillAuthorized(
       return false;
   }
   return true;
+}
+
+/** A changed negative rule can be rebuilt; a revoked original request cannot
+ * be autonomously dispatched with or without its learned constraints. */
+export function sealedBriefStillAuthorized(
+  objective: Pick<Objective, "origin" | "createdAt" | "contextRefs" | "corrections">,
+  run: { project?: { name?: string; root?: string }; avoid?: AvoidConstraint[] },
+  store: IntelligenceEventStore,
+): boolean {
+  return originalBriefSourcesAuthorized(objective, store) && sealedAvoidStillValid(run, store);
 }
 
 export function avoidDigest(avoid: readonly AvoidConstraint[]): string {
