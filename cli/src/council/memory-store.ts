@@ -19,7 +19,7 @@ import { parse as parseFrontmatter } from "../lib/frontmatter.js";
 //   memory/YYYY-MM-DD.md  daily notes — searched on demand, never injected
 //   memory-archive.md     cold tier — retired entries with provenance, never deleted
 
-export type Tier = "aging" | "perishable";
+export type Tier = "aging" | "perishable" | "pinned";
 
 /** "Shipped" holds dated notes of fixes and finished work: what got done, not a lesson and not how he is ("Lately"). */
 export const MEMORY_SECTIONS = ["Who he is", "Lately", "Shipped", "Commitments", "Decisions", "Projects", "People", "Facts"] as const;
@@ -76,7 +76,7 @@ export function entryId(text: string): string {
   return createHash("sha1").update(text.toLowerCase().replace(/\s+/g, " ").trim()).digest("hex").slice(0, 6);
 }
 
-const ENTRY = /^- (.+?)\s*<!--([ap]):(\d{4}-\d{2}-\d{2})-->\s*$/;
+const ENTRY = /^- (.+?)\s*<!--([apu]):(\d{4}-\d{2}-\d{2})-->\s*$/;
 
 export function parseMemory(text: string): MemoryEntry[] {
   const entries: MemoryEntry[] = [];
@@ -89,7 +89,7 @@ export function parseMemory(text: string): MemoryEntry[] {
     }
     const entry = line.match(ENTRY);
     if (entry) {
-      entries.push({ id: entryId(entry[1]), section, text: entry[1], tier: entry[2] === "p" ? "perishable" : "aging", date: entry[3] });
+      entries.push({ id: entryId(entry[1]), section, text: entry[1], tier: entry[2] === "p" ? "perishable" : entry[2] === "u" ? "pinned" : "aging", date: entry[3] });
     }
   }
   return entries;
@@ -100,7 +100,7 @@ export function renderMemory(entries: MemoryEntry[]): string {
   const body = sections.flatMap((section) => {
     const inSection = entries.filter((entry) => entry.section === section);
     if (inSection.length === 0) return [];
-    return [`## ${section}`, ...inSection.map((entry) => `- ${entry.text} <!--${entry.tier === "perishable" ? "p" : "a"}:${entry.date}-->`), ""];
+    return [`## ${section}`, ...inSection.map((entry) => `- ${entry.text} <!--${entry.tier === "perishable" ? "p" : entry.tier === "pinned" ? "u" : "a"}:${entry.date}-->`), ""];
   });
   return [
     "# Flyd memory",
@@ -337,13 +337,13 @@ export function staleEntries(entries: MemoryEntry[], now: Date): MemoryEntry[] {
 }
 
 export function memoryEntryIsStale(entry: { date?: string; tier?: Tier; section?: string }, now: Date): boolean {
-  if (entry.tier !== "perishable" && ENDURING_MEMORY_SECTIONS.has(entry.section ?? "")) return false;
+  if (entry.tier === "pinned" || entry.tier !== "perishable" && ENDURING_MEMORY_SECTIONS.has(entry.section ?? "")) return false;
   return !entry.date || !Number.isFinite(Date.parse(entry.date))
     || daysBetween(entry.date, localDay(now)) >= (entry.tier === "perishable" ? PERISHABLE_DAYS : AGING_DAYS);
 }
 
 export type MemoryOp =
-  | { op: "add"; section: string; text: string; tier?: Tier; sources?: string[] }
+  | { op: "add"; section: string; text: string; tier?: Tier; sources?: string[]; userConfirmed?: boolean }
   | { op: "update"; id: string; text: string; sources?: string[]; userConfirmed?: boolean }
   | { op: "reinforce"; id: string; sources?: string[] }
   | { op: "archive"; id: string; reason: string; userConfirmed?: boolean }
@@ -424,7 +424,7 @@ export function applyMemoryOps(ops: MemoryOp[], options: { now?: Date; paths?: M
           break;
         }
         const section = (MEMORY_SECTIONS as readonly string[]).find((name) => name.toLowerCase() === String(op.section ?? "").toLowerCase()) ?? "Facts";
-        entries.push({ id, section, text, tier: op.tier === "perishable" ? "perishable" : "aging", date: today });
+        entries.push({ id, section, text, tier: op.userConfirmed && op.tier === "pinned" ? "pinned" : op.tier === "perishable" ? "perishable" : "aging", date: today });
         addSources(id, op.sources);
         if (automatic) undoReceipts.push({
           token: randomUUID(), entryId: id, textDigest: memoryVetoHash(text),
@@ -501,7 +501,7 @@ export function applyMemoryOps(ops: MemoryOp[], options: { now?: Date; paths?: M
     const entry = entries[index];
     // A relationship or stable identity is not disproved by 60 days of silence.
     // Explicit archive/update operations and the global memory budget still apply.
-    if (entry.tier === "aging" && ENDURING_MEMORY_SECTIONS.has(entry.section)) continue;
+    if (entry.tier === "pinned" || entry.tier === "aging" && ENDURING_MEMORY_SECTIONS.has(entry.section)) continue;
     const limit = (entry.tier === "perishable" ? PERISHABLE_DAYS : AGING_DAYS) * 2;
     if (daysBetween(entry.date, today) >= limit) {
       archived.push({ entry, reason: `unconfirmed for ${limit}+ days` });
@@ -514,7 +514,7 @@ export function applyMemoryOps(ops: MemoryOp[], options: { now?: Date; paths?: M
   // What this pass just wrote or confirmed is evicted last, so a full file
   // cannot archive a new entry (say, a fresh "Shipped" note) the moment it lands.
   const touched = new Set(entries.filter((entry) => entry.date === today).map((entry) => entry.id));
-  const rank = (entry: MemoryEntry) => { const index = EVICTION_ORDER.indexOf(entry.section); return (index === -1 ? 0 : index) + (touched.has(entry.id) ? EVICTION_ORDER.length : 0); };
+  const rank = (entry: MemoryEntry) => { const index = EVICTION_ORDER.indexOf(entry.section); return (index === -1 ? 0 : index) + (touched.has(entry.id) ? EVICTION_ORDER.length : 0) + (entry.tier === "pinned" ? EVICTION_ORDER.length * 2 : 0); };
   const shippedChars = () => entries.filter((entry) => entry.section === "Shipped").reduce((sum, entry) => sum + entry.text.length + 20, 0);
   while (shippedChars() > SHIPPED_BUDGET_CHARS) {
     const shipped = entries.filter((entry) => entry.section === "Shipped");
@@ -524,7 +524,11 @@ export function applyMemoryOps(ops: MemoryOp[], options: { now?: Date; paths?: M
     receipt.archived += 1;
   }
   while (renderMemory(entries).length > MEMORY_BUDGET_CHARS && entries.length > 0) {
-    const oldest = entries.reduce((a, b) => (rank(b) < rank(a) || (rank(b) === rank(a) && b.date < a.date) ? b : a));
+    // User-requested memory cannot be silently discarded to fit a prompt.
+    // It stays stored, while bounded context selection decides what to show.
+    const eligible = entries.filter(entry => entry.tier !== "pinned");
+    if (!eligible.length) break;
+    const oldest = eligible.reduce((a, b) => (rank(b) < rank(a) || (rank(b) === rank(a) && b.date < a.date) ? b : a));
     entries.splice(entries.indexOf(oldest), 1);
     archived.push({ entry: oldest, reason: "over memory budget (oldest confirmation)" });
     receipt.archived += 1;
