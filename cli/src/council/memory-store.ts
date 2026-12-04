@@ -310,7 +310,8 @@ export function undoCuratedAddition(token: string | "latest" = "latest", paths =
   atomicWrite(paths.memory, renderMemory(remaining));
   atomicWrite(paths.sources, JSON.stringify(sources, null, 2) + "\n");
   atomicWrite(memoryUndoPath(paths), JSON.stringify(history.filter(item => item.token !== selected.token), null, 2) + "\n");
-  logMemoryUsage(paths, { action: "undo", at: new Date().toISOString() });
+  try { logMemoryUsage(paths, { action: "undo", at: new Date().toISOString() }); }
+  catch { /* local metric best-effort */ }
   return { status: "undone", entryId: selected.entryId };
 }
 
@@ -556,15 +557,23 @@ export function applyMemoryOps(ops: MemoryOp[], options: { now?: Date; paths?: M
     receipt.archived += 1;
   }
 
-  atomicWrite(paths.memory, renderMemory(entries));
-  atomicWrite(paths.sources, `${JSON.stringify(sources, null, 2)}\n`);
+  // Write-ahead receipt: a local automatic addition may never become visible
+  // before its exact, durable undo identity exists. A crash leaving only the
+  // receipt is harmless; the undo API checks the current entry and text hash.
   if (undoReceipts.length) {
     const history = readMemoryUndoReceipts(paths);
     atomicWrite(memoryUndoPath(paths), JSON.stringify([...history, ...undoReceipts].slice(-200), null, 2) + "\n");
     receipt.undoTokens = undoReceipts.map(item => item.token);
   }
   if (vetoesChanged) atomicWrite(vetoPath(paths), JSON.stringify([...vetoes].sort()) + "\n");
-  if (automatic) logMemoryUsage(paths, { action: "curation", at: now.toISOString(), added: undoReceipts.length, held: gateHolds });
+  atomicWrite(paths.memory, renderMemory(entries));
+  atomicWrite(paths.sources, `${JSON.stringify(sources, null, 2)}\n`);
+  // Usage statistics are diagnostic, not an authority boundary. A broken
+  // telemetry sink must never make a successful memory write fail/retry.
+  if (automatic) {
+    try { logMemoryUsage(paths, { action: "curation", at: now.toISOString(), added: undoReceipts.length, held: gateHolds }); }
+    catch { /* local metric best-effort */ }
+  }
   if (archived.length) {
     mkdirSync(dirname(paths.archive), { recursive: true, mode: 0o700 });
     appendFileSync(paths.archive, [
