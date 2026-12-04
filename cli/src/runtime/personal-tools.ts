@@ -579,8 +579,8 @@ export async function runPersonalTool(
           }
           const target = candidates[0];
           const result = applyMemoryOps([action === "reject"
-            ? { op: "archive", id: target.id, reason: "rejected by user" }
-            : { op: "update", id: target.id, text: String(input.text).trim() }]);
+            ? { op: "archive", id: target.id, reason: "rejected by user", userConfirmed: true }
+            : { op: "update", id: target.id, text: String(input.text).trim(), userConfirmed: true }]);
           if (result.rejected.length) return "Memory correction not applied: " + result.rejected.join("; ");
           if (action === "reject" && result.archived === 1) {
             return `Retracted current curated memory: ${target.text}. Original source history is not erased by rejecting an inference.`;
@@ -601,6 +601,12 @@ export async function runPersonalTool(
       try {
         const capture = deps.capture ?? defaultCapture;
         await (outside ? capture(text, { outside: true }) : capture(text));
+        // A new explicit remembered fact can overrule an earlier exact veto;
+        // quoted outside content cannot do this.
+        if (!outside) {
+          const { clearMemoryVeto } = await import("../council/memory-store.js");
+          clearMemoryVeto(text);
+        }
         // Old tool payloads may contain about_george/section. Neither a model
         // flag nor a remembered note confers authority to edit his profile.
         return `Saved to Flyd memory: ${text.slice(0, 120)}`;
