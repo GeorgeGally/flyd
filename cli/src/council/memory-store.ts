@@ -167,6 +167,32 @@ function readSources(paths: MemoryPaths): Record<string, string[]> {
   }
 }
 
+/** Explicit user vetoes are opaque hashes, not another copy of private text.
+ * They stop the Librarian from re-adding a rejected inference after curation. */
+function memoryVetoHash(text: string): string {
+  return createHash("sha256").update(text.toLowerCase().replace(/\s+/g, " ").trim()).digest("hex");
+}
+
+function vetoPath(paths: MemoryPaths): string {
+  return join(dirname(paths.sources), "memory-vetoes.json");
+}
+
+function readMemoryVetoes(paths: MemoryPaths): Set<string> {
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(vetoPath(paths), "utf8"));
+    return new Set(Array.isArray(parsed)
+      ? parsed.filter((hash): hash is string => typeof hash === "string" && /^[a-f0-9]{64}$/.test(hash))
+      : []);
+  } catch { return new Set(); }
+}
+
+/** A later explicit "remember this" may override the exact previous veto. */
+export function clearMemoryVeto(text: string, paths = memoryPaths()): void {
+  const vetoes = readMemoryVetoes(paths);
+  if (!vetoes.delete(memoryVetoHash(text))) return;
+  atomicWrite(vetoPath(paths), JSON.stringify([...vetoes].sort()) + "\n");
+}
+
 function daysBetween(fromDay: string, toDay: string): number {
   return Math.round((Date.parse(`${toDay}T00:00:00Z`) - Date.parse(`${fromDay}T00:00:00Z`)) / 86_400_000);
 }
@@ -183,9 +209,9 @@ export function memoryEntryIsStale(entry: { date?: string; tier?: Tier; section?
 
 export type MemoryOp =
   | { op: "add"; section: string; text: string; tier?: Tier; sources?: string[] }
-  | { op: "update"; id: string; text: string; sources?: string[] }
+  | { op: "update"; id: string; text: string; sources?: string[]; userConfirmed?: boolean }
   | { op: "reinforce"; id: string; sources?: string[] }
-  | { op: "archive"; id: string; reason: string }
+  | { op: "archive"; id: string; reason: string; userConfirmed?: boolean }
   | { op: "daily_note"; text: string; sources?: string[] };
 
 export interface ApplyReceipt {
@@ -210,6 +236,8 @@ export function applyMemoryOps(ops: MemoryOp[], options: { now?: Date; paths?: M
   const entries = readMemoryEntries(paths,false);
   const knowledge = readEffectiveKnowledge();
   const sources = readSources(paths);
+  const vetoes = readMemoryVetoes(paths);
+  let vetoesChanged = false;
   const receipt: ApplyReceipt = { added: 0, updated: 0, reinforced: 0, archived: 0, notes: 0, rejected: [] };
   const archived: Array<{ entry: MemoryEntry; reason: string }> = [];
   const notes: string[] = [];
@@ -232,6 +260,10 @@ export function applyMemoryOps(ops: MemoryOp[], options: { now?: Date; paths?: M
         if (!text) { receipt.rejected.push("add: empty text"); break; }
         const id = entryId(text);
         if (byId().has(id)) { receipt.rejected.push(`add: duplicate of [${id}]`); break; }
+        if (vetoes.has(memoryVetoHash(text))) {
+          receipt.rejected.push("add: user rejected this inferred memory; explicit user override required");
+          break;
+        }
         const section = (MEMORY_SECTIONS as readonly string[]).find((name) => name.toLowerCase() === String(op.section ?? "").toLowerCase()) ?? "Facts";
         entries.push({ id, section, text, tier: op.tier === "perishable" ? "perishable" : "aging", date: today });
         addSources(id, op.sources);
@@ -244,7 +276,15 @@ export function applyMemoryOps(ops: MemoryOp[], options: { now?: Date; paths?: M
         const previous = entries[index];
         const next = { ...previous, id: entryId(text), text, date: today };
         entries[index] = next;
-        sources[next.id] = [...(sources[previous.id] ?? []), ...(op.sources ?? [])].slice(-12);
+        if (op.userConfirmed) {
+          // The user's correction is independent of a later-erased source,
+          // and the rejected earlier phrasing must not be relearned.
+          vetoes.add(memoryVetoHash(previous.text));
+          vetoesChanged = true;
+          sources[next.id] = ["user:explicit-correction", ...(op.sources ?? [])].slice(-12);
+        } else {
+          sources[next.id] = [...(sources[previous.id] ?? []), ...(op.sources ?? [])].slice(-12);
+        }
         if (next.id !== previous.id) delete sources[previous.id];
         archived.push({ entry: previous, reason: `superseded by [${next.id}]` });
         receipt.updated += 1;
@@ -260,6 +300,10 @@ export function applyMemoryOps(ops: MemoryOp[], options: { now?: Date; paths?: M
       case "archive": {
         if (index === undefined) { receipt.rejected.push(`archive: unknown [${op.id}]`); break; }
         const [entry] = entries.splice(index, 1);
+        if (op.userConfirmed) {
+          vetoes.add(memoryVetoHash(entry.text));
+          vetoesChanged = true;
+        }
         archived.push({ entry, reason: op.reason || "retired" });
         receipt.archived += 1;
         break;
@@ -312,6 +356,7 @@ export function applyMemoryOps(ops: MemoryOp[], options: { now?: Date; paths?: M
 
   atomicWrite(paths.memory, renderMemory(entries));
   atomicWrite(paths.sources, `${JSON.stringify(sources, null, 2)}\n`);
+  if (vetoesChanged) atomicWrite(vetoPath(paths), JSON.stringify([...vetoes].sort()) + "\n");
   if (archived.length) {
     mkdirSync(dirname(paths.archive), { recursive: true, mode: 0o700 });
     appendFileSync(paths.archive, [
