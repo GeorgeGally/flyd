@@ -53,8 +53,11 @@ describe('skillify propose + confirm', () => {
     expect(lesson.targetPath).toBe('skills/research-brief/SKILL.md');
     expect(confirmProposal(lesson.id, lesson.revision).ok).toBe(false);
     expect(existsSync(join(testRoot, 'skills', 'research-brief', 'SKILL.md'))).toBe(false);
+    const proposalFile = join(testRoot, 'overlay', 'skillify-proposals', lesson.id + '.json');
+    expect(existsSync(proposalFile)).toBe(true);
     store.eraseSource('chat.cognition');
     expect(getProposal(lesson.id)).toBeNull();
+    expect(existsSync(proposalFile)).toBe(false);
     store.close();
   });
 
