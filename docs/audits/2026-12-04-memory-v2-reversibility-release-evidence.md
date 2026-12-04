@@ -41,6 +41,6 @@ This is deliberately more conservative than the slogan “reversible means safe.
 
 ## Protected adversarial cases
 
-Regression fixtures include original-event consent/erasure; transcript+QMD nonresurrection; update/People/profile block; past-tense sends; sensitive fields; contradictory values; capture provenance; exact undo versus separately edited memory; explicit correction/pin; enduring memory versus unsolicited old-person detail; restart; and original answer/execution truth distinction.
+Regression fixtures include original-event consent/erasure; transcript+QMD nonresurrection; update/People/profile block; past-tense sends; sensitive fields; contradictory values; capture provenance; exact undo versus separately edited memory; explicit correction/pin; enduring memory versus unsolicited old-person detail; restart; and original answer/execution truth distinction; sensitive third-person facts phrased with suffixes (pregnant, political, therapist), named or pronoun-referenced people, and notes that reverse or only partly match the original (negation flips, confirmed→cancelled, words borrowed from two sentences). Before 2026-12-04 the gate auto-added all of these; it now requires every content word of a note in one original sentence with the same negation.
 
 **Owner:** Flyd COS/Librarian/FirstMate as delegated. The user should only receive a result or a genuinely consequential authority request.

@@ -94,6 +94,57 @@ describe("reversibility-first write boundary", () => {
     } finally { store.close(); }
   });
 
+  it("holds sensitive facts about other people that the user stated in their own words", () => {
+    const { store, source, paths } = fixture();
+    try {
+      const cases: Array<[string, string]> = [
+        ["Sam told me she is pregnant.", "Sam is pregnant."],
+        ["Sam gets political at the venue and the views clash.", "Sam's political views clash with the venue."],
+        ["Sam sees her therapist weekly.", "Sam sees a therapist weekly."],
+        ["Sam is going through a divorce.", "Sam is going through a divorce."],
+        ["Sam is anxious about the launch.", "Sam is anxious about the launch."],
+      ];
+      for (const [said, note] of cases) {
+        const result = applyMemoryOps([{ op: "add", section: "Facts", text: note, sources: [source(said)] }], { paths, auto: true });
+        expect(result.added, note).toBe(0);
+        expect(result.rejected[0], note).toContain("sensitive_or_external_effect");
+      }
+      expect(readMemoryEntries(paths, false)).toEqual([]);
+    } finally { store.close(); }
+  });
+
+  it("holds notes that flip the meaning of the original or only share a few words with it", () => {
+    const { store, source, paths } = fixture();
+    try {
+      const cases: Array<[string, string]> = [
+        ["I want Sam to join the market project.", "Sam should not join the market project."],
+        ["Block42 venue is confirmed for December.", "Block42 venue is cancelled for December."],
+        ["We are not using paper walls for the exhibition.", "Exhibition uses paper walls."],
+        ["The exhibition walls are paper. Steel arrives on Monday.", "Exhibition walls arrive on Monday."],
+      ];
+      for (const [said, note] of cases) {
+        const result = applyMemoryOps([{ op: "add", section: "Facts", text: note, sources: [source(said)] }], { paths, auto: true });
+        expect(result.added, note).toBe(0);
+        expect(result.rejected[0], note).toContain("insufficient_original_support");
+      }
+      const plural = applyMemoryOps([{ op: "add", section: "Facts", text: "Exhibition uses paper walls.", sources: [source("The exhibition will use paper wall panels.")] }], { paths, auto: true });
+      expect(plural.added).toBe(1);
+    } finally { store.close(); }
+  });
+
+  it("holds Facts about a person named on the People page or referred to by pronoun", () => {
+    const { store, source, paths } = fixture();
+    try {
+      applyMemoryOps([{ op: "add", section: "People", text: "Sam runs the market with George." }], { paths });
+      const named = applyMemoryOps([{ op: "add", section: "Facts", text: "Sam prefers morning market setups.", sources: [source("Sam prefers morning market setups.")] }], { paths, auto: true });
+      expect(named.added).toBe(0);
+      expect(named.rejected[0]).toContain("protected_personal_or_people_page");
+      const pronoun = applyMemoryOps([{ op: "add", section: "Facts", text: "Her studio uses paper walls.", sources: [source("Her studio uses paper walls.")] }], { paths, auto: true });
+      expect(pronoun.added).toBe(0);
+      expect(pronoun.rejected[0]).toContain("protected_personal_or_people_page");
+    } finally { store.close(); }
+  });
+
   it("learns from user-authored original captures but refuses outside imported content", () => {
     const { dir, store, paths } = fixture();
     try {
