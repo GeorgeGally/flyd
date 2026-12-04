@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -66,6 +66,42 @@ describe("evaluated runtime skill promotion", () => {
     } finally { x.store.close(); }
   });
 
+  it("never overwrites a skill while another promoter holds its lock", async () => {
+    const x = fixture();
+    try {
+      vi.stubEnv("FLYD_SKILL_PROMOTION", "1");
+      const path = join(x.skillDir, "SKILL.md");
+      const before = readFileSync(path, "utf8");
+      mkdirSync(path + ".flyd-promoting.lock");
+      const result = await evaluateAndPromoteSkillLesson({
+        proposalId: x.proposal.id, revision: x.proposal.revision,
+        jobs: x.jobs, evaluation: x.evaluation, skillsDirectory: join(x.root, "skills"),
+      });
+      expect(result.status).toBe("blocked");
+      expect(readFileSync(path, "utf8")).toBe(before);
+    } finally { x.store.close(); }
+  });
+
+  it("blocks changes if original evidence is revoked mid-evaluation", async () => {
+    const x = fixture();
+    try {
+      vi.stubEnv("FLYD_SKILL_PROMOTION", "1");
+      const before = readFileSync(join(x.skillDir, "SKILL.md"), "utf8");
+      let erased = false;
+      const result = await evaluateAndPromoteSkillLesson({
+        proposalId: x.proposal.id, revision: x.proposal.revision,
+        jobs: x.jobs, skillsDirectory: join(x.root, "skills"),
+        evaluation: { ...x.evaluation, execute: async (job) => {
+          if (!erased) { x.store.eraseSource("cos.job_history"); erased = true; }
+          return x.evaluation.execute(job);
+        } },
+      });
+      expect(result.status).toBe("blocked");
+      expect(readFileSync(join(x.skillDir, "SKILL.md"), "utf8")).toBe(before);
+      expect(readdirSync(x.skillDir).filter(name => /flyd-backup|flyd-temp|flyd-promoting/.test(name))).toEqual([]);
+    } finally { x.store.close(); }
+  });
+
   it("promotes only after 20 verified jobs then hides lesson immediately on source erasure", async () => {
     const x = fixture();
     try {
@@ -79,6 +115,7 @@ describe("evaluated runtime skill promotion", () => {
       expect(result.receipt?.actualUsd).toBeGreaterThan(0);
       expect(readFileSync(join(x.skillDir, "SKILL.md"), "utf8")).toContain("verify original publication dates");
       expect(existsSync(join(x.skillDir, ".flyd-lessons.json"))).toBe(true);
+      expect(readdirSync(x.skillDir).filter(name => /flyd-backup|flyd-temp|flyd-promoting/.test(name))).toEqual([]);
       expect(loadSkills(join(x.root, "skills"))[0]!.body).toContain("verify original publication dates");
       x.store.eraseSource("cos.job_history");
       expect(loadSkills(join(x.root, "skills"))[0]!.body).not.toContain("verify original publication dates");
