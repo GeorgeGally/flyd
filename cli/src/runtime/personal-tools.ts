@@ -133,6 +133,8 @@ export function isMutatingToolCall(name: string, input: Record<string, unknown>)
 }
 
 export interface PersonalToolDependencies {
+  /** Current ORIGINAL user turn, supplied by the conversation runtime, never by model tool arguments. */
+  userMessage?: string;
   connectors?: MailDependencies;
   fetchFn?: FetchLike;
   now?: () => Date;
@@ -582,11 +584,11 @@ export async function runPersonalTool(
         try {
           const { confirmReview, dismissReview } = await import("../council/memory-review-checks.js");
           if (action === "dismiss") {
-            return dismissReview(id)
+            return dismissReview(id, undefined, deps.now?.() ?? new Date(), deps.userMessage)
               ? "Dropped that held memory. His original message is unchanged."
-              : "No held memory with that id (it may have expired or been settled).";
+              : "Not dismissed: a recent explicit user reply is required, or the held memory expired.";
           }
-          const result = confirmReview(id, String(input.text ?? ""));
+          const result = confirmReview(id, String(input.text ?? ""), undefined, deps.now?.() ?? new Date(), deps.userMessage);
           return result.status === "saved"
             ? `Saved as confirmed by George: ${String(input.text).trim().slice(0, 120)}`
             : result.status === "missing"
