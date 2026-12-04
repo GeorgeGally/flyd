@@ -7,7 +7,7 @@ import { openObjective, mutateObjective, readObjective } from "../cos/objectives
 import { intakeObjective } from "../cos/intake.js";
 import { planFromBrief } from "../cos/plan.js";
 import { cosTick } from "../cos/tick.js";
-import { avoidDigest, explicitAvoid, projectIdentity, recentProjectAttempts, recentProjectFailureLines, recordProjectCorrection, selectAvoid } from "../cos/project-attempts.js";
+import { avoidDigest, explicitAvoid, projectIdentity, recentProjectAttempts, recentProjectFailureLines, recordProjectCorrection, sealedBriefStillAuthorized, selectAvoid } from "../cos/project-attempts.js";
 import type { Project } from "../../council/projects.js";
 
 const roots: string[] = [];
@@ -106,6 +106,53 @@ describe("COS project correction learning", () => {
           project: { name: "Project A", root: codeRoot }, decisions: { comes_back: [], settled_by_policy: [] } });
       }, {});
       expect(prompt).toContain("Technical shortfall: Browser renderer crashed");
+    } finally { store.close(); }
+  });
+
+  it("holds a previously sealed worker handoff after its learned source was erased", async () => {
+    const { codeRoot, projects, store } = fixture();
+    try {
+      const earlier = openObjective({ words: "Design the first screen", flydNotes: "",
+        origin: { surface: "chat", sessionId: "old" }, project: { name: "Project A", root: codeRoot } });
+      const correction = { revision: 1, run: "r1", text: "Don't use a blue glow.", at: new Date().toISOString() };
+      const changed = mutateObjective(earlier.id, x => x && ({ ...x,
+        status: "done", corrections: [correction], brief: {
+          team: "creative", outcome: "Old screen", doneWhen: ["Done"], project: earlier.project,
+          decisions: { comesBack: [], settledByPolicy: [] },
+        } }))!;
+      recordProjectCorrection(changed, correction, store, projects);
+      const avoid = selectAvoid(earlier.project, store, projects);
+      expect(avoid).toHaveLength(1);
+      const objective = openObjective({ words: "Design again", flydNotes: "",
+        origin: { surface: "chat", sessionId: "new" }, project: earlier.project });
+      mutateObjective(objective.id, x => x && ({ ...x, status: "working", brief: {
+        team: "creative", outcome: "New screen", doneWhen: ["Done"], project: earlier.project,
+        decisions: { comesBack: [], settledByPolicy: [] },
+      }, plan: [{ key: "r1", team: "creative", outcome: "New screen", doneWhen: ["Done"], project: earlier.project,
+        avoid, state: "dispatching", attempt: 1, validFor: 0,
+        sent: "New screen\\n\\n" + avoid[0]!.text, dispatching: { pid: process.pid, at: new Date().toISOString() } }] }));
+      const before = readObjective(objective.id)!;
+      expect(sealedBriefStillAuthorized(before, before.plan![0]!, store)).toBe(true);
+      store.eraseSource("cos.work_learning");
+      expect(sealedBriefStillAuthorized(before, before.plan![0]!, store)).toBe(false);
+      const invoked: string[] = [];
+      await cosTick({ store, dispatch: async (_obj, brief) => {
+        invoked.push(brief.outcome); return { ref: "dangerous-replay" };
+      }, now: () => new Date() });
+      expect(invoked).toEqual([]);
+      expect(readObjective(objective.id)?.plan?.[0]?.state).toBe("unknown");
+    } finally { store.close(); }
+  });
+
+  it("blocks an erased original chat request even without learned avoids", () => {
+    const { codeRoot, store } = fixture();
+    try {
+      const original = openObjective({ words: "Review a document", flydNotes: "",
+        origin: { surface: "chat", sessionId: "erased" },
+        project: { name: "Project A", root: codeRoot } });
+      expect(sealedBriefStillAuthorized(original, { project: original.project }, store)).toBe(true);
+      store.eraseSource("chat.cognition");
+      expect(sealedBriefStillAuthorized(original, { project: original.project }, store)).toBe(false);
     } finally { store.close(); }
   });
 
