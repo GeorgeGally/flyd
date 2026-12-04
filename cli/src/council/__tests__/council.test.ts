@@ -136,7 +136,11 @@ describe("librarian", () => {
     expect(prompts[0]).toContain("George: I moved the CleanX launch to 3 October");
     expect(prompts[0]).toContain("[cap:2026-09-27-note] Maya's birthday");
     expect(prompts[0]).not.toContain("worker finished");
-    expect(readMemoryEntries().map((entry) => entry.text)).toEqual(["CleanX launch moved to 3 October 2026", "Maya's birthday is 12 March; she loves orchids"]);
+    // Unverifiable legacy journal label and people-page mutation cannot create auto memory.
+    expect(readMemoryEntries().map((entry) => entry.text)).toEqual([]);
+    expect(result.memory?.rejected).toEqual(expect.arrayContaining([
+      expect.stringContaining("protected_personal_or_people_page"),
+    ]));
     expect(existsSync(process.env.FLYD_USER_PROFILE!)).toBe(false);
     // Nothing new → no second model call.
     expect(await runLibrarian({ complete, rawDir: raw, now: () => at("2026-09-27T11:00:00Z") })).toMatchObject({ skipped: "nothing_new" });
@@ -160,11 +164,12 @@ describe("librarian", () => {
       return JSON.stringify({ memory_ops: [{ op: "archive", id: purple.id, reason: "done: [done:flyd@5e2748b]" }], profile_ops: [], observations: [] });
     });
     const result = await runLibrarian({ complete, finishedWork, rawDir: join(home, "none"), now: () => now });
-    expect(result.memory).toMatchObject({ archived: 1 });
+    // A model-only assertion that a commit proves completion is not authority to erase a standing commitment.
+    expect(result.memory).toMatchObject({ archived: 0 });
     expect(prompts[0]).toContain("[done:flyd@5e2748b] 2026-09-28 flyd: feat(flyd): a PA's opening, one green voice");
     expect(prompts[0]).toContain("For every Commitments entry, stale or not");
-    expect(readMemoryEntries().map((entry) => entry.id)).toEqual([gnm.id]);
-    expect(readFileSync(join(home, "mem", "memory-archive.md"), "utf8")).toContain("done: [done:flyd@5e2748b]");
+    expect(readMemoryEntries().map((entry) => entry.id)).toEqual([purple.id, gnm.id]);
+    expect(existsSync(join(home, "mem", "memory-archive.md"))).toBe(false);
     // The next pass only looks at work finished after this one.
     await runLibrarian({ complete, finishedWork, rawDir: join(home, "none"), now: () => at("2026-09-28T12:00:00Z") });
     expect(finishedWork.mock.calls[1]).toEqual([now]);
