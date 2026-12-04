@@ -210,19 +210,27 @@ export async function intakeObjective(objective: Objective, complete: Complete, 
   const result = "refused" in first && first.refused === DIDNT_RESOLVE
     ? await ask(`\n\nYour last brief only asked George which project he meant. He will not be asked.${known?.root ? ` Brief it as coding work in ${known.root}.` : " Pick the likeliest project from Flyd's notes and his recent work, and brief it."}`)
     : first;
-  if ("refused" in result || process.env.FLYD_PROJECT_ATTEMPTS === "0") return result;
+  if ("refused" in result) return result;
+  // An explicitly linked objective repo outranks a model's invented or stale
+  // project field. This also prevents an A-project avoid from leaking into B.
+  const authoritativeProject = briefed.project?.root ? briefed.project : undefined;
+  const resolved = authoritativeProject
+    ? { ...result, project: authoritativeProject,
+        ...(result.runs?.length ? { runs: result.runs.map(run => ({ ...run, project: authoritativeProject })) } : {}) }
+    : result;
+  if (process.env.FLYD_PROJECT_ATTEMPTS === "0") return resolved;
   // The model can pick a team, but cannot invent negatives. Resolve a
   // registered project first and add only original user-proven corrections.
   const { IntelligenceEventStore } = await import("../../intelligence/event-store.js");
   const { selectAvoid } = await import("./project-attempts.js");
   const store = new IntelligenceEventStore();
   try {
-    const selected = selectAvoid(result.project ?? known, store);
-    if (!selected.length) return result;
+    const selected = selectAvoid(resolved.project ?? known, store);
+    if (!selected.length) return resolved;
     return {
-      ...result, avoid: selected,
-      ...(result.runs?.length
-        ? { runs: result.runs.map(run => ({ ...run, avoid: selected })) }
+      ...resolved, avoid: selected,
+      ...(resolved.runs?.length
+        ? { runs: resolved.runs.map(run => ({ ...run, avoid: selected })) }
         : {}),
     };
   } finally { store.close(); }
