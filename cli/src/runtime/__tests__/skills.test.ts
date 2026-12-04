@@ -1,12 +1,14 @@
+import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { bundledSkillsDir, importSkill, loadSkills, parseSkill, seedSkills, skillPromptBlock } from "../skills.js";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { IntelligenceEventStore } from "../../intelligence/event-store.js";
+import { bundledSkillsDir, filteredSkillLessonText, importSkill, loadSkills, parseSkill, seedSkills, skillPromptBlock } from "../skills.js";
 
 let home: string;
 beforeEach(() => { home = mkdtempSync(join(tmpdir(), "flyd-skills-")); });
-afterEach(() => rmSync(home, { recursive: true, force: true }));
+afterEach(() => { vi.unstubAllEnvs(); rmSync(home, { recursive: true, force: true }); });
 
 describe("skills", () => {
   it("seeds the bundled skills once, and one he deletes stays deleted", () => {
@@ -29,6 +31,32 @@ describe("skills", () => {
     expect(loadSkills(target).map((skill) => skill.name)).toEqual(["copywriting"]);
     expect(() => importSkill("bare", target, [claude])).toThrow(/no name\/description/);
     expect(() => importSkill("missing", target, [claude])).toThrow(/No skill named missing/);
+  });
+
+  it("loads evaluated lessons only while canonical original evidence is still consented", () => {
+    vi.stubEnv("FLYD_DIR", home);
+    const path = join(home, "skills", "research-brief");
+    mkdirSync(path, { recursive: true });
+    const store = new IntelligenceEventStore();
+    const source = store.append({
+      pathKind: "interface", kind: "observation", sourceId: "cos.job_history",
+      consent: { grantedAt: "2026-12-04T00:00:00Z", scopes: ["job-history"] },
+      retentionClass: "local_default", payloadClassification: "operational",
+      provenance: "test", idempotencyKey: "source", payload: { correction: "Need publication dates" },
+    })!;
+    const id = "00000000-0000-4000-8000-000000000001";
+    const block = "<!-- flyd-evaluated-lesson:" + id + " -->\\n- 2026-12-04: Check publication dates.\\n<!-- /flyd-evaluated-lesson:" + id + " -->";
+    const body = "---\\nname: research-brief\\ndescription: Research briefs\\n---\\n\\nUse original evidence.\\n\\n" + block;
+    writeFileSync(join(path, "SKILL.md"), body);
+    writeFileSync(join(path, ".flyd-lessons.json"), JSON.stringify([{
+      proposalId: id, sourceRefs: ["event:" + source.sequence],
+      blockHash: createHash("sha256").update(block).digest("hex"),
+    }]));
+    expect(loadSkills(join(home, "skills"))[0].body).toContain("Check publication dates.");
+    store.eraseSource("cos.job_history");
+    expect(loadSkills(join(home, "skills"))[0].body).not.toContain("Check publication dates.");
+    expect(filteredSkillLessonText(body, [], () => true)).not.toContain("Check publication dates.");
+    store.close();
   });
 
   it("parses the SKILL.md format and renders the know-how for one turn", () => {
