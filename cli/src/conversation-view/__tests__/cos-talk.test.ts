@@ -2,7 +2,9 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { CosTalkReader, collapsed, readCosReply } from "../cos-talk.js";
+import { openObjective, mutateObjective } from "../../command/cos/objectives.js";
+import type { ToldKind } from "../../command/cos/types.js";
+import { CosTalkReader, collapsed, readCosReply, statusTurns } from "../cos-talk.js";
 
 let dir: string;
 let home: string;
@@ -48,9 +50,11 @@ beforeEach(() => {
   home = join(dir, "firstmate");
   commands = join(dir, "command");
   mkdirSync(home);
+  process.env.FLYD_COMMAND_DIR = commands;
 });
 
 afterEach(() => {
+  delete process.env.FLYD_COMMAND_DIR;
   rmSync(dir, { recursive: true, force: true });
 });
 
@@ -93,6 +97,64 @@ describe("CosTalkReader", () => {
     note("handled", "1796337013-1baW5z", "2026-12-03T22:30:13Z", "domain-aaaaaaaa-bbbb", REQUEST);
     const reader = new CosTalkReader({ home, commandDir: commands, now: () => NOW });
     expect(reader.entries()).toEqual(reader.entries());
+  });
+});
+
+describe("what the Chief of Staff tells Flyd on its own", () => {
+  const told = (id: string, at: string, kind: ToldKind, line: string) => ({ id, at, kind, line });
+
+  it("shows milestones and Firstmate's own status in the thread, in time order, as turns it started itself", () => {
+    const objective = openObjective({ words: "do a security sweep of cap5", flydNotes: "", origin: { surface: "chat" } });
+    const id = objective.id;
+    mkdirSync(join(home, "state"), { recursive: true });
+    writeFileSync(join(home, "state", "cap5-sweep.status"), [
+      "working [at=1796337100]: setup done",
+      "done [at=1796340000]: PR https://github.com/o/r/pull/7 checks green",
+      "blocked [at=1796341000]: waiting on a login nobody has",
+    ].join("\n"));
+    mutateObjective(id, (current) => current && ({ ...current, told: [
+      told("started:r1:1", "2026-12-03T22:31:00Z", "started", "Started: security sweep of CapFive"),
+      told("ready:https://github.com/o/r/pull/7", "2026-12-04T00:00:00Z", "ready", "Ready: security sweep of CapFive, https://github.com/o/r/pull/7"),
+    ] }));
+    // The request and its run carry the objective's own id.
+    note("handled", "1796337013-1baW5z", "2026-12-03T22:30:13Z", `${id}-r1`, REQUEST);
+    reply("1796337013-1baW5z", "2026-12-03T22:36:29Z", "status=working. On it; first pass tomorrow.");
+    run(`${id}-r1`, "working", { request: { id: `${id}-r1`, domain: "coding", originalMessage: "x", intendedOutcome: "x", doneWhen: [], createdAt: "2026-12-04T09:00:00Z", project: { name: "CapFive client site", root: "/p/cap5" }, contextRefs: ["task:cap5-sweep"] } });
+
+    const entry = new CosTalkReader({ home, commandDir: commands, now: () => NOW }).entries().find((found) => found.turns[0]?.words.text.startsWith("Complete a read-only"))!;
+    const said = entry.turns.map((turn) => [turn.who, turn.initiated === true, turn.words.text]);
+    expect(said).toEqual([
+      ["flyd", false, "Complete a read-only security assessment of the CapFive project and give a verdict."],
+      ["cos", true, "Started: security sweep of CapFive"],
+      ["cos", false, "On it; first pass tomorrow."],
+      ["cos", true, "Stuck: waiting on a login nobody has"],
+      // Firstmate's pull request line is the same pull request the Chief of Staff already told, so it is said once.
+      ["cos", true, "Ready: security sweep of CapFive, https://github.com/o/r/pull/7"],
+    ]);
+    const times = entry.turns.map((turn) => Date.parse(turn.at));
+    expect(times).toEqual([...times].sort((a, b) => a - b));
+    expect(JSON.stringify(entry)).not.toMatch(/obj-|1796337013/);
+  });
+
+  it("keeps work with no inbox note, and says nothing for work the captain put on hold or an answer to a question", () => {
+    const loose = openObjective({ words: "look up the cheapest flight", flydNotes: "", origin: { surface: "chat" } });
+    mutateObjective(loose.id, (current) => current && ({ ...current, createdAt: "2026-12-04T08:00:00Z", told: [told("started:r1:1", "2026-12-04T08:05:00Z", "started", "Started: cheapest flight")] }));
+    const answer = openObjective({ words: "what is two plus two", flydNotes: "", origin: { surface: "chat" }, answerTurn: true });
+    mutateObjective(answer.id, (current) => current && ({ ...current, told: [told("report:x", "2026-12-04T08:06:00Z", "done", "Four.")] }));
+    const entries = new CosTalkReader({ home, commandDir: commands, now: () => NOW }).entries();
+    expect(entries).toHaveLength(1);
+    expect(entries[0]!.turns.map((turn) => turn.words.text)).toEqual(["look up the cheapest flight", "Started: cheapest flight"]);
+    expect(entries[0]!.turns[1]!.initiated).toBe(true);
+  });
+
+  it("reads only what a captain would be told from a status file", () => {
+    expect(statusTurns([
+      "working [at=1796337100]: setup done", "paused [at=1796337200]: waiting", "resolved [at=1796337300]: ok",
+      "done [at=1796340000]: PR https://github.com/o/r/pull/7 merged", "done [at=1796340000]: PR https://github.com/o/r/pull/7 merged",
+      "needs-decision [at=1796341000]: which host?", "done [at=1796342000]: all tidy",
+    ].join("\n")).map((turn) => turn.line)).toEqual([
+      "A pull request was merged: https://github.com/o/r/pull/7", "Needs a decision: which host?", "Done: all tidy",
+    ]);
   });
 });
 

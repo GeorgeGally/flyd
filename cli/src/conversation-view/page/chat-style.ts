@@ -156,6 +156,7 @@ textarea::placeholder { color: var(--muted); }
 .turn { margin-top: 20px; }
 .thread-project + .turn { margin-top: 12px; }
 .turn.cos { padding-left: 14px; border-left: 2px solid var(--faint); }
+.turn.initiated { margin-top: 12px; }
 .turn-who { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; margin: 0 0 4px; color: var(--strong); font-size: 14px; font-weight: 500; }
 .turn-who .talk-when { font-weight: 400; }
 .talk-when { color: var(--muted); font-size: 13px; }

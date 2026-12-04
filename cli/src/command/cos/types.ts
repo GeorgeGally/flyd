@@ -83,6 +83,10 @@ export type DecisionReceipt = { reportId: string; submissionId: string; digest: 
   | { state: "refused" }
 );
 
+/** What the Chief of Staff told Flyd on its own, in one plain line, kept on the objective: the Chief of Staff tab reads it back. */
+export type ToldKind = "started" | "ready" | "done" | "stuck" | "decision" | "review" | "again";
+export interface Told { id: string; at: string; kind: ToldKind; line: string }
+
 export interface Objective {
   id: string;
   revision: number;
@@ -136,6 +140,8 @@ export interface Objective {
   /** He took a result that fell short as it is (its finals' reviewed keys): delivered without another check. */
   takenAsIs?: string;
   reportIds: string[];
+  /** Each milestone and report the Chief of Staff told Flyd, once each (by id), oldest first. */
+  told?: Told[];
   /** Durable exclusive claim for one report delivery; lease allows recovery after process death. */
   pendingReport?: { id: string; token: string; at: string };
   /** Bounded delayed retry when the final reviewer cannot answer; never a false completed state. */
