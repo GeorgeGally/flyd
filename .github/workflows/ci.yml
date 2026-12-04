@@ -104,6 +104,25 @@ jobs:
             exit 1
           fi
 
+  cos-learning:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: cli/package-lock.json
+      - name: Install CLI dependencies
+        working-directory: cli
+        run: npm ci
+      - name: Verify first-dispatch project learning and full COS behavioural tests
+        working-directory: cli
+        run: npx vitest run src/command/__tests__/cos-project-learning.test.ts src/command/__tests__/cos.test.ts
+      - name: Compile Flyd Core
+        working-directory: cli
+        run: npm run build
+
   memory:
     runs-on: ubuntu-latest
     steps:
