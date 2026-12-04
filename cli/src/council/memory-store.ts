@@ -110,6 +110,14 @@ export function renderMemory(entries: MemoryEntry[]): string {
   ].join("\n").replace(/\n+$/, "\n");
 }
 
+/** Librarian j:<UUID> is the canonical chat event's original UUID, not a
+ * separate permission to retain content after chat.cognition erasure. */
+function canonicalOriginalReference(ref: string): string | null {
+  if (ref.startsWith("event:")) return ref;
+  if (/^j:[0-9a-f]{8}-[0-9a-f-]{27,}$/i.test(ref)) return "event:" + ref.slice(2);
+  return null;
+}
+
 /** A revoked original must not be reintroduced by machine-curated legacy prose. */
 function survivingSourcedEntries(
   entries: MemoryEntry[], sources: Record<string, string[]>, store: IntelligenceEventStore | null,
@@ -118,10 +126,10 @@ function survivingSourcedEntries(
     const refs = sources[entry.id] ?? [];
     // Unsourced, user-edited, and independently sourced authorial text is
     // retained; a machine claim backed *only* by events fails closed.
-    if (!refs.length || refs.some(ref => !ref.startsWith("event:"))) return true;
+    if (!refs.length || refs.some(ref => !canonicalOriginalReference(ref))) return true;
     if (!store) return false;
     return refs.some(ref => {
-      const original = store.getByEventReference(ref);
+      const original = store.getByEventReference(canonicalOriginalReference(ref)!);
       return !!original && !original.erased && !original.redacted && !!original.payload;
     });
   });
@@ -133,7 +141,7 @@ export function readMemoryEntries(paths = memoryPaths(), effective = true, snaps
   const sources = readSources(paths);
   const needsOriginals = entries.some(entry => {
     const refs = sources[entry.id] ?? [];
-    return refs.length > 0 && refs.every(ref => ref.startsWith("event:"));
+    return refs.length > 0 && refs.every(ref => canonicalOriginalReference(ref) !== null);
   });
   let store: IntelligenceEventStore | null = null;
   if (needsOriginals && existsSync(defaultIntelligenceDbPath())) {
