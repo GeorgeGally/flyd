@@ -136,7 +136,7 @@ function survivingSourcedEntries(
     // Unsourced, user-edited, and independently sourced authorial text is
     // retained; a machine claim backed *only* by events fails closed.
     if (!refs.length) return true;
-    const revoked = store?.latestTombstone("chat.cognition") !== null;
+    const revoked = store ? store.latestTombstone("chat.cognition") !== null : false;
     const originalOnly = refs.every(ref => canonicalOriginalReference(ref) ||
       (legacyJournalSource(ref) && revoked));
     if (!originalOnly) return true;
