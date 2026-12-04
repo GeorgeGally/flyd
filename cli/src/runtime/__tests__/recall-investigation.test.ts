@@ -36,7 +36,7 @@ describe("original-event recall tool", () => {
     expect(sessions).toContain("[session:other] 1 turns");
 
     const before = await runPersonalTool("recall", { action: "window", source: "event:invalid" });
-    expect(before).toContain("needs a source");
+    expect(before).toContain("needs an original source");
 
     const erase = new IntelligenceEventStore();
     erase.eraseSource("chat.cognition");
