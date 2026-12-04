@@ -31,13 +31,15 @@ export const personalTools: AgentTool[] = [
   },
   {
     name: "remember",
-    description: "Save a fact, preference, decision, or note to George's long-term Flyd memory when he asks you to remember/note/save it. This does not edit USER.md or turn an inferred fact into a confirmed preference.",
+    description: "Save an explicitly requested long-term note (action=save, default), or immediately correct/reject an existing inferred/curated MEMORY.md entry at George's direct instruction (action=correct/reject). Requires a unique memory id or matching phrase; never silently edits his authored USER.md or TASTE.md, and rejecting an inference does not erase the original conversation. Do not call for quoted outside content.",
     input_schema: {
       type: "object",
       properties: {
-        text: { type: "string", description: "Self-contained note, written so it makes sense on its own later" },
+        action: { type: "string", enum: ["save", "correct", "reject"], description: "Save an explicit note, correct a curated memory, or reject an incorrect inference" },
+        text: { type: "string", description: "Self-contained note (save), or replacement text (correct)" },
+        match: { type: "string", description: "Exact memory id or unique excerpt of the existing curated claim (correct/reject)" },
       },
-      required: ["text"],
+      required: [],
     },
   },
   {
@@ -557,6 +559,41 @@ export async function runPersonalTool(
       return webSearch(query, count, deps.fetchFn);
     }
     case "remember": {
+      const action = String(input.action ?? "save");
+      if (action === "correct" || action === "reject") {
+        if (input.from_outside === true) return "Error: outside content cannot rewrite George's own memories.";
+        const match = String(input.match ?? "").trim();
+        if (!match) return "Error: memory correction needs the exact entry id or unique phrase to change.";
+        if (action === "correct" && !String(input.text ?? "").trim()) return "Error: a corrected memory needs replacement text.";
+        try {
+          const { readMemoryEntries, applyMemoryOps } = await import("../council/memory-store.js");
+          const current = readMemoryEntries(undefined, false);
+          const byId = current.filter(entry => entry.id === match);
+          const candidates = byId.length ? byId : current.filter(entry =>
+            entry.text.toLowerCase().includes(match.toLowerCase()));
+          if (candidates.length !== 1) {
+            return candidates.length
+              ? "Several memories match; choose one exact entry: " +
+                candidates.slice(0, 5).map(entry => `[${entry.id}] ${entry.text}`).join("; ")
+              : "No curated memory matches. This did not edit USER.md, TASTE.md or conversation history.";
+          }
+          const target = candidates[0];
+          const result = applyMemoryOps([action === "reject"
+            ? { op: "archive", id: target.id, reason: "rejected by user" }
+            : { op: "update", id: target.id, text: String(input.text).trim() }]);
+          if (result.rejected.length) return "Memory correction not applied: " + result.rejected.join("; ");
+          if (action === "reject" && result.archived === 1) {
+            return `Retracted current curated memory: ${target.text}. Original source history is not erased by rejecting an inference.`;
+          }
+          if (action === "correct" && result.updated === 1) {
+            return `Corrected current curated memory: ${String(input.text).trim()}`;
+          }
+          return "Memory correction was not applied; original memory remains unchanged.";
+        } catch (error) {
+          return `Error correcting memory: ${error instanceof Error ? error.message : String(error)}`;
+        }
+      }
+      if (action !== "save") return "Error: remember action must be save, correct or reject.";
       const said = String(input.text ?? "").trim();
       if (!said) return "Error: remember needs text";
       const outside = input.from_outside === true;
