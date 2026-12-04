@@ -567,7 +567,7 @@ export const MEMORY_PROMPT_MAX_CHARS = Math.round(MEMORY_BUDGET_CHARS * 1.25);
 
 function promptLine(entry: MemoryEntry, now: Date): string {
   const ref = (entry as MemoryEntry & {canonicalRef?:string}).canonicalRef;
-  return `- [curated_memory; ${entry.date}; ${entry.tier}${memoryEntryIsStale(entry, now) ? "; possibly stale" : ""}; ${ref ?? `MEMORY.md:${entry.id}`}] ${entry.text}`;
+  return `- [${entry.tier === "pinned" ? "user_confirmed_memory" : "curated_memory"}; ${entry.date}; ${entry.tier}${memoryEntryIsStale(entry, now) ? "; possibly stale" : ""}; ${ref ?? `MEMORY.md:${entry.id}`}] ${entry.text}`;
 }
 
 /**
