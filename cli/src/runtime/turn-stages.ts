@@ -53,10 +53,21 @@ export async function gatherTurnKnowledge(now: Date, retrieved: MemoryEvidence["
   const notes = await privateNotes(now).catch(() => []);
   const { readUserProfile } = await import("../lib/user-profile.js");
   const { readMemoryEntries } = await import("../council/memory-store.js");
+  const { readEffectiveKnowledge, effectiveLegacyBlock } = await import("../cognition/effective-knowledge.js");
+  // Both the room reader and the canonical context compiler must see the
+  // *same kind* of corrected effective view, never raw USER/MEMORY copies.
+  // Read once for this room selection so corrections cannot disagree between
+  // profile and curated entries during the same turn.
+  const knowledge = (() => { try { return readEffectiveKnowledge(); } catch { return undefined; } })();
   const roomContext = buildRoomContext({
     now,
-    profile: (() => { try { return readUserProfile(undefined, Infinity); } catch { return null; } })(),
-    memory: (() => { try { return readMemoryEntries(); } catch { return []; } })(),
+    profile: (() => {
+      try {
+        const profile = readUserProfile(undefined, Infinity);
+        return knowledge && profile ? effectiveLegacyBlock(profile, knowledge) : profile;
+      } catch { return null; }
+    })(),
+    memory: (() => { try { return readMemoryEntries(undefined, true, knowledge); } catch { return []; } })(),
     retrieved: retrieved.filter((item) => item.authority !== "assistant_output" && item.outcome !== "rejected"),
   });
   return { notes, roomContext };
