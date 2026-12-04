@@ -517,6 +517,53 @@ var __name = function (f) { return f; };
     addFiles(event.dataTransfer.files);
   });
 
+  // ---- Replying to words he selected: right-click offers only Reply, which puts them in the strip over the box.
+  var replyingEl = document.getElementById("replying");
+  var replyingTitle = document.getElementById("replying-title");
+  var replyContext = "";
+  function setReplyContext(text) {
+    replyContext = String(text || "").replace(/\\s+/g, " ").trim().slice(0, 600);
+    replyingEl.hidden = !replyContext;
+    replyingTitle.textContent = replyContext;
+    input.placeholder = replyContext ? "Reply..." : "Write a message...";
+  }
+  document.getElementById("replying-clear").addEventListener("click", function () { setReplyContext(""); input.focus(); });
+  var replyMenu = el("div", "reply-menu");
+  replyMenu.hidden = true;
+  replyMenu.setAttribute("role", "menu");
+  var replyItem = el("button", "", "Reply");
+  replyItem.type = "button";
+  replyItem.setAttribute("role", "menuitem");
+  replyMenu.appendChild(replyItem);
+  document.body.appendChild(replyMenu);
+  var menuText = "";
+  function closeReplyMenu() { replyMenu.hidden = true; menuText = ""; }
+  document.addEventListener("contextmenu", function (event) {
+    var selection = window.getSelection();
+    var at = event.target && event.target.nodeType === 1 ? event.target : event.target && event.target.parentElement;
+    var msg = at && at.closest && at.closest(".msg");
+    var text = selection && !selection.isCollapsed ? selection.toString().trim() : "";
+    if (!msg || !stream.contains(msg) || !text || (at.closest("textarea, input"))) { closeReplyMenu(); return; }
+    event.preventDefault();
+    menuText = text;
+    replyMenu.hidden = false;
+    replyMenu.style.left = Math.max(8, Math.min(event.clientX, window.innerWidth - replyMenu.offsetWidth - 8)) + "px";
+    replyMenu.style.top = Math.max(8, Math.min(event.clientY, window.innerHeight - replyMenu.offsetHeight - 8)) + "px";
+    replyItem.focus();
+  });
+  replyItem.addEventListener("mousedown", function (event) { event.preventDefault(); });
+  replyItem.addEventListener("click", function () {
+    var text = menuText;
+    closeReplyMenu();
+    if (!text) return;
+    setReplyContext(text);
+    window.getSelection().removeAllRanges();
+    input.focus();
+  });
+  document.addEventListener("pointerdown", function (event) { if (!replyMenu.contains(event.target)) closeReplyMenu(); });
+  document.addEventListener("keydown", function (event) { if (event.key === "Escape" && !replyMenu.hidden) { event.preventDefault(); closeReplyMenu(); } });
+  window.addEventListener("blur", closeReplyMenu);
+
   var voiceSending = false;
   composer.addEventListener("submit", function (event) {
     event.preventDefault();
@@ -524,6 +571,10 @@ var __name = function (f) { return f; };
     var text = input.value.trim();
     var sending = attachments.slice();
     if ((!text && !sending.length) || !current) return;
+    if (text && replyContext) {
+      if (text.charAt(0) !== "/") text = "> " + replyContext + "\\n\\n" + text;
+      setReplyContext("");
+    }
     var clearing = !sending.length && /^\\/clear$/i.test(text) && current.indexOf("project:") !== 0;
     var pending = el("article", clearing ? "msg user" : "msg user pending");
     pending.appendChild(el("div", "body", text));
@@ -889,8 +940,8 @@ var __name = function (f) { return f; };
     var flyd = svg("g", { class: "row", "data-id": "flyd" });
     var flydX = wide ? tx : tx + 18;
     var flydAnchor = wide ? "middle" : "start";
-    var flydName = orgLines(flyd, [assistant], flydX, wide ? y + 40 : y + 13, 20, "t-flyd", flydAnchor);
-    var flydSaid = orgLines(flyd, [summary], flydX, flydName + 21, 17, "t-sub", flydAnchor);
+    // The hub dot stands for Flyd; no name is written beside it (the dot keeps its accessible label).
+    var flydSaid = orgLines(flyd, [summary], flydX, wide ? y + 40 : y + 13, 17, "t-sub", flydAnchor);
     orgHit(flyd, wide ? tx - 150 : flydX - 4, y, wide ? 300 : width - flydX, flydSaid + 8 - y);
     marks.appendChild(flyd);
     var hub = orgMark(marks, tx, y + 8, 8, root ? root.state : "idle", { id: "flyd" }, assistant + ": " + summary);

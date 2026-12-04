@@ -30,6 +30,16 @@ button { font: inherit; color: inherit; }
 .commands li.selected { background: color-mix(in srgb, var(--accent) 16%, transparent); }
 .commands .name { font: 500 14px/1.3 var(--mono); color: var(--strong); white-space: nowrap; }
 .commands .about { font: 400 13px/1.3 var(--sans); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.composer .replying { display: flex; align-items: center; gap: 6px; min-width: 0; margin: 0 0 6px; padding: 5px 8px; border-radius: 7px; background: color-mix(in srgb, var(--strong) 6%, transparent); }
+.composer .replying[hidden] { display: none; }
+.composer .replying-quote { flex: none; color: var(--muted); font: 500 18px/1 var(--sans); }
+.composer .replying-to { flex: 1; min-width: 0; margin: 0; font: 400 13px/1.4 var(--sans); color: var(--strong); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.composer .replying-clear { flex: none; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 5px; background: none; cursor: pointer; font: 400 12px/22px var(--sans); color: var(--muted); }
+.composer .replying-clear:hover { color: var(--strong); background: var(--faint); }
+.reply-menu { position: fixed; z-index: 40; min-width: 110px; padding: 4px; border: 1px solid color-mix(in srgb, var(--strong) 14%, transparent); border-radius: 10px; background: var(--tint); box-shadow: 0 8px 28px rgba(0, 0, 0, 0.22); }
+.reply-menu[hidden] { display: none; }
+.reply-menu button { display: block; width: 100%; text-align: left; padding: 8px 12px; border: 0; border-radius: 7px; background: none; color: var(--strong); font: 500 14px/1 var(--sans); cursor: pointer; }
+.reply-menu button:hover, .reply-menu button:focus-visible { background: var(--faint); outline: none; }
 .composer .clear { display: block; margin: 2px auto 6px; padding: 2px 8px; border: 0; background: none; color: var(--muted); font: 400 12px/1.4 var(--sans); cursor: pointer; }
 .composer .clear:hover { color: var(--strong); text-decoration: underline; }
 .msg.routine { color: var(--muted); font-size: 15px; }

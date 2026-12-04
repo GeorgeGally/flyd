@@ -33,6 +33,7 @@ export function pageMarkup(options: PageOptions, style: string, script: string):
     </div>
     <p class="problem" id="problem" role="status"></p>
     <form class="composer" id="composer" hidden autocomplete="off">
+      <div class="replying" id="replying" hidden><span class="replying-quote" aria-hidden="true">“</span><p class="replying-to" id="replying-title"></p><button class="replying-clear" type="button" id="replying-clear" aria-label="Clear reply">✕</button></div>
       <div class="attachments" id="attachments" hidden></div>
       <ul class="commands" id="commands" role="listbox" aria-label="Commands" hidden></ul>
       <div class="field">
