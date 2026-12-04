@@ -76,7 +76,7 @@ export function investigatorPrompt(area: string, known: string, evidence: string
     ...evidence.map((item, index) => `[e${index + 1}] ${item}`),
     "",
     "Write down only what the evidence clearly supports and a close friend would genuinely know about the focus area — or core facts about who he is (where he lives, his timezone, how his mind works, what he loves).",
-    "- Facts about George himself only. Nothing about Flyd, its features, or how George talks to Flyd.",
+    "- Facts about George and source-backed, context-specific observations about how he prefers Flyd to work with him are eligible. Do not infer personality or emotions from one interaction.",
     "- One plain sentence per fact, under 25 words, with the evidence ids it rests on.",
     "- No guesses about health, money, or relationships beyond what is stated. No work tasks or project status — that is tracked elsewhere.",
     "- Skip anything Flyd already knows. Zero facts is a fine answer.",
@@ -86,17 +86,30 @@ export function investigatorPrompt(area: string, known: string, evidence: string
   ].join("\n");
 }
 
-export function parseFindings(text: string, evidenceCount: number): MemoryOp[] {
+/** Evidence references resolve to retained originals, never ephemeral prompt e1 labels. */
+export interface InvestigatorEvidence {
+  text: string;
+  sourceRef?: string;
+}
+
+export function parseFindings(text: string, evidence: ReadonlyArray<Pick<InvestigatorEvidence, "sourceRef">>): MemoryOp[] {
   const match = text.match(/\{[\s\S]*\}/);
   if (!match) return [];
   try {
     const parsed = JSON.parse(match[0]) as { facts?: Array<Record<string, unknown>> };
     return (parsed.facts ?? []).slice(0, 8).flatMap((fact) => {
       const text = String(fact.text ?? "").replace(/\s+/g, " ").trim();
-      const sources = Array.isArray(fact.sources) ? fact.sources.map(String).filter((id) => /^e\d+$/.test(id) && Number(id.slice(1)) <= evidenceCount) : [];
-      if (!text || text.length > 220 || sources.length === 0) return [];
+      const refs = Array.isArray(fact.sources)
+        ? fact.sources.map(String).flatMap(id => {
+            const label = id.match(/^e(\d+)$/);
+            if (!label) return [];
+            const ref = evidence[Number(label[1]) - 1]?.sourceRef;
+            return ref && /^(?:event:(?:\d+|[a-f0-9-]{32,})|cap:[a-zA-Z0-9._-]+)$/.test(ref) ? [ref] : [];
+          })
+        : [];
+      if (!text || text.length > 220 || refs.length === 0) return [];
       const section = fact.section === "People" || fact.section === "Who he is" ? fact.section : "Facts";
-      return [{ op: "add" as const, section, text, tier: "aging" as const, sources: sources.map((id) => `investigator:${id}`) }];
+      return [{ op: "add" as const, section, text, tier: "aging" as const, sources: [...new Set(refs)].slice(0, 6) }];
     });
   } catch {
     return [];
@@ -125,9 +138,16 @@ export async function investigate(deps: InvestigatorDependencies): Promise<Inves
   const index = nextArea(profile, memory.map((entry) => entry.text), state.lastArea ?? -1);
   const area = LIFE_AREAS[index];
 
-  const evidence: string[] = [];
+  const evidence: InvestigatorEvidence[] = [];
+  // Recall can provide original canonical event references. Calendar, reminders,
+  // and imported assistant summaries do not expose durable source IDs through
+  // this adapter, so they may guide investigation but cannot author a
+  // permanent personal claim by themselves.
   const add = (label: string, text: string | undefined) => {
-    for (const line of (text ?? "").split("\n").map((item) => item.trim()).filter(Boolean).slice(0, 25)) evidence.push(`${label}: ${line.slice(0, 200)}`);
+    for (const line of (text ?? "").split("\n").map((item) => item.trim()).filter(Boolean).slice(0, 25)) {
+      const original = label.startsWith("his notes") ? line.match(/event:(?:\d+|[a-f0-9-]{32,})\b/)?.[0] : undefined;
+      evidence.push({ text: `${label}: ${line.slice(0, 200)}`, ...(original ? { sourceRef: original } : {}) });
+    }
   };
   const back = new Date(now.getTime() - 30 * 86_400_000);
   await Promise.all([
@@ -137,20 +157,41 @@ export async function investigate(deps: InvestigatorDependencies): Promise<Inves
     ...area.probes.slice(0, 3).map((probe) => deps.recall?.(probe).then((text) => add(`his notes on "${probe}"`, text)).catch(() => undefined)),
     deps.otherAssistants?.().then((text) => {
       for (const note of text.split(/\n\s*§\s*\n|\n{2,}/).map((item) => item.replace(/\s+/g, " ").trim()).filter((item) => item.length > 20).slice(0, 40)) {
-        evidence.push(`what his other assistant learned: ${note.slice(0, 400)}`);
+        evidence.push({ text: `what his other assistant learned: ${note.slice(0, 400)}` });
       }
     }).catch(() => undefined),
   ]);
-  const useful = evidence.filter((line) => !/No calendar events|No open reminders|Error/i.test(line));
-  writeState({ lastRunAt: now.toISOString(), lastArea: index }, dir);
-  if (useful.length === 0) return { status: "no_evidence", area: area.area };
+  const useful = evidence.filter((line) => !/No calendar events|No open reminders|Error/i.test(line.text));
+  if (useful.length === 0) {
+    writeState({ lastRunAt: now.toISOString(), lastArea: index }, dir);
+    return { status: "no_evidence", area: area.area };
+  }
+  // A source string must actually resolve to a surviving permitted original.
+  // Never persist a fact against text that only *looks* like event:123.
+  const { IntelligenceEventStore } = await import("../intelligence/event-store.js");
+  try {
+    const store = new IntelligenceEventStore();
+    try {
+      for (const item of useful) {
+        if (!item.sourceRef) continue;
+        const original = store.getByEventReference(item.sourceRef);
+        if (!original || original.erased || original.redacted) delete item.sourceRef;
+      }
+    } finally { store.close(); }
+  } catch {
+    // No access to canonical originals: evidence may inform a transient
+    // response, but it cannot produce durable memory claims.
+    for (const item of useful) delete item.sourceRef;
+  }
 
   const known = [
     ...(profile ? [...profileSections(profile).values()].flat() : []),
     ...memory.map((entry) => entry.text),
   ].slice(0, 120).map((line) => `- ${line}`).join("\n");
-  const ops = parseFindings(await deps.complete(investigatorPrompt(area.area, known, useful.slice(0, 80), localDay(now))), useful.length);
+  const window = useful.slice(0, 80);
+  const ops = parseFindings(await deps.complete(investigatorPrompt(area.area, known, window.map(item => item.text), localDay(now))), window);
   const receipt = ops.length ? applyMemoryOps(ops, { now }) : null;
+  writeState({ lastRunAt: now.toISOString(), lastArea: index }, dir);
   return { status: "done", area: area.area, added: receipt ? receipt.added : 0 };
 }
 
@@ -209,7 +250,8 @@ export async function backfillArchive(deps: Pick<InvestigatorDependencies, "comp
     save({ ...state, finishedAt: now.toISOString() });
     return { status: "finished", read: 0, added: 0 };
   }
-  const evidence = batch.filter((item) => item.text.length >= 20).map((item) => `from ${item.id}: ${item.text}`);
+  const evidence: InvestigatorEvidence[] = batch.filter((item) => item.text.length >= 20)
+    .map((item) => ({ text: `from ${item.id}: ${item.text}`, sourceRef: `cap:${item.id}` }));
   let added = 0;
   if (evidence.length) {
     let profile: string | null = null;
@@ -220,8 +262,8 @@ export async function backfillArchive(deps: Pick<InvestigatorDependencies, "comp
     ].slice(0, 150).map((line) => `- ${line}`).join("\n");
     const ops = parseFindings(await deps.complete(investigatorPrompt(
       "anything these notes reveal about who George is, the people in his life, what he loves, how his mind works, and how he likes to be spoken to and helped",
-      known, evidence, localDay(now),
-    )), evidence.length);
+      known, evidence.map(item => item.text), localDay(now),
+    )), evidence);
     if (ops.length) added = applyMemoryOps(ops, { now }).added;
   }
   save({ done: [...state.done, ...batch.map((item) => item.id)] });
