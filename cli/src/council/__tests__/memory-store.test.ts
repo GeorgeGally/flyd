@@ -42,6 +42,22 @@ describe("tiered memory store", () => {
     expect(readFileSync(paths.archive, "utf8")).toContain("unconfirmed for 14+ days");
   });
 
+  it("revocation removes legacy short journal-sourced machine memories without deleting independent authored notes", async () => {
+    vi.stubEnv("FLYD_DIR", dir);
+    const { IntelligenceEventStore } = await import("../../intelligence/event-store.js");
+    const store = new IntelligenceEventStore();
+    applyMemoryOps([
+      { op: "add", section: "People", text: "An old machine summary copied from legacy chat.", sources: ["j:abc123"] },
+      { op: "add", section: "Who he is", text: "An independent authored and unsourced note." },
+    ], { paths });
+    expect(readMemoryEntries(paths).map(x => x.text)).toContain("An old machine summary copied from legacy chat.");
+    store.eraseSource("chat.cognition");
+    expect(readMemoryEntries(paths).map(x => x.text)).not.toContain("An old machine summary copied from legacy chat.");
+    expect(purgeRevokedCuratedMemory(store, paths)).toBe(1);
+    expect(readMemoryEntries(paths, false).map(x => x.text)).toEqual(["An independent authored and unsourced note."]);
+    store.close();
+  });
+
   it("physically purges only erased original-only curated claims while preserving authored notes and mixed-source facts", async () => {
     vi.stubEnv("FLYD_DIR", dir);
     const { IntelligenceEventStore } = await import("../../intelligence/event-store.js");
