@@ -1482,12 +1482,14 @@ export async function respondToConversation(
     // The harness's gate, before anything runs: the turn's route, the tool's
     // contract, then the retry limit. An article chat skips the route gate so
     // "remember this" is not refused as off an answer turn; confirmation still holds.
+    let repeatBlock: string | null = null;
     const skip = (input.article ? null : (mobile && (!MOBILE_TOOLS.has(name) || (!input.mobileAccounts && CONNECTOR_TOOL_NAMES.has(name))) ? "Error: this capability requires a connected Mac; no desktop work was dispatched." : null) ?? offRoute(plan, name, toolInput) ?? offCode(codeTurn, name, toolInput, repoRoots))
       ?? (!flydMayCall(name, owner) || !flydMayAsk(name, toolInput, owner) ? (owner === "worker" ? "Error: new team work goes through the chief of staff; report what this job needs instead" : "Error: hand delegated work to the chief of staff with hand_off") : null)
-      ?? dependencies.toolProfile?.refuse?.(name, toolInput) ?? contractError(name, toolInput) ?? repeats.blocked(name, toolInput)
+      ?? dependencies.toolProfile?.refuse?.(name, toolInput) ?? contractError(name, toolInput) ?? (repeatBlock = repeats.blocked(name, toolInput))
       // With the Chief of Staff on, Flyd never changes code or files from the shell on his turn: that is handed off.
       ?? (name === "bash" && !flydMayRun(String(toolInput.command ?? ""), owner) ? "Error: you don't change files or code from the shell; hand the change off with hand_off" : null);
     if (skip) {
+      if (name === "bash" && skip !== repeatBlock) repeats.record(name, toolInput, skip, true);
       toolCalls.push({ name, input: toolInput, succeeded: false, error: skip });
       return skip;
     }
