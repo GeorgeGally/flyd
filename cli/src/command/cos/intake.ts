@@ -240,8 +240,12 @@ export async function intakeObjective(objective: Objective, complete: Complete, 
   const modelRoot = result.project?.root;
   const child = candidateRoot && modelRoot
     ? relative(resolve(candidateRoot), resolve(modelRoot)) : "";
+  // An inferred parent folder is not an explicit repository authority.
+  // The model's more specific, existing nested folder can be a valid
+  // project even before .git is initialized (new or copied projects).
   const nestedRepo = !!child && child !== "." && !child.startsWith("..")
-    && !isAbsolute(child) && !!modelRoot && existsSync(join(modelRoot, ".git"));
+    && !isAbsolute(child) && !!modelRoot && existsSync(modelRoot) &&
+    statSync(modelRoot).isDirectory();
   let authoritativeProject: typeof original;
   if (candidateRoot) {
     const { projectIdentity } = await import("./project-attempts.js");
