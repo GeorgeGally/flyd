@@ -16,7 +16,7 @@ import { cameBack, isAtWork } from "../run-state.js";
 import { shownLine } from "../report.js";
 import type { DomainRun } from "../types.js";
 import { dispatchBrief, type Dispatch, type Dispatched, type SentBrief } from "./dispatch.js";
-import { avoidDigest, avoidLines } from "./project-attempts.js";
+import { avoidDigest, avoidLines, selectAvoid } from "./project-attempts.js";
 import { askedAboutFlyd, intakeObjective, readRun, type Complete } from "./intake.js";
 import { cosEnabled, listObjectives, mutateObjective, readObjective } from "./objectives.js";
 import { decisionSourceVersion, flushPendingCorrections, flushPendingDecision } from "./steer.js";
@@ -707,7 +707,12 @@ async function release(id: string, deps: CosTickDeps, store: IntelligenceEventSt
           parent.dependencyAcceptance.status === "accepted");
       })) return null;
       const attempt = run.attempt + 1;
-      Object.assign(run, { state: "dispatching", attempt, dispatching: { pid: process.pid, at: now.toISOString() }, validFor: current.briefRevision ?? 0 });
+      // Revalidate at the actual outbound boundary. An erasure or changed
+      // instruction between intake and release cannot leak a stale avoid.
+      const effectiveAvoid = run.project && process.env.FLYD_PROJECT_ATTEMPTS !== "0"
+        ? selectAvoid(run.project, store) : [];
+      Object.assign(run, { state: "dispatching", attempt, avoid: effectiveAvoid,
+        dispatching: { pid: process.pid, at: now.toISOString() }, validFor: current.briefRevision ?? 0 });
       run.sent = sentBrief(current, { ...run, sent: undefined }, join).outcome;
       run.avoidDigest = avoidDigest(run.avoid ?? []);
       const adaptations = [...(current.adaptations ?? [])];
