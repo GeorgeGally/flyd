@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { effectiveLegacyClaim, effectiveLegacyText, isGovernedLegacyFact, readEffectiveKnowledge } from "../cognition/effective-knowledge.js";
+import { IntelligenceEventStore, defaultIntelligenceDbPath } from "../intelligence/event-store.js";
 import type { EffectiveKnowledge } from "../cognition/effective-knowledge.js";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -109,11 +110,33 @@ export function renderMemory(entries: MemoryEntry[]): string {
   ].join("\n").replace(/\n+$/, "\n");
 }
 
+/** A revoked original must not be reintroduced by machine-curated legacy prose. */
+function survivingSourcedEntries(entries: MemoryEntry[], paths: MemoryPaths): MemoryEntry[] {
+  const sources = readSources(paths);
+  const linked = entries.filter(entry => (sources[entry.id] ?? []).some(ref => ref.startsWith("event:")));
+  if (!linked.length) return entries;
+  // An inaccessible canonical store must fail closed for claims derived solely
+  // from its events. Directly edited/unsourced authored lines remain intact.
+  const path = defaultIntelligenceDbPath();
+  const store = existsSync(path) ? (() => { try { return new IntelligenceEventStore({ path }); } catch { return null; } })() : null;
+  try {
+    return entries.filter(entry => {
+      const refs = sources[entry.id] ?? [];
+      if (!refs.length || refs.some(ref => !ref.startsWith("event:"))) return true;
+      if (!store) return false;
+      return refs.some(ref => {
+        const original = store.getByEventReference(ref);
+        return !!original && !original.erased && !original.redacted && !!original.payload;
+      });
+    });
+  } finally { store?.close(); }
+}
+
 export function readMemoryEntries(paths = memoryPaths(), effective = true, snapshot?: EffectiveKnowledge): MemoryEntry[] {
   const entries = existsSync(paths.memory) ? parseMemory(readFileSync(paths.memory, "utf8")) : [];
   if (!effective || !entries.length) return entries;
   const view = snapshot ?? readEffectiveKnowledge();
-  return entries.filter((entry) => !isGovernedLegacyFact(entry.text, view) || effectiveLegacyClaim(entry.text, view)).map((entry) => {
+  return survivingSourcedEntries(entries, paths).filter((entry) => !isGovernedLegacyFact(entry.text, view) || effectiveLegacyClaim(entry.text, view)).map((entry) => {
     const claim=effectiveLegacyClaim(entry.text,view);
     return claim ? { ...entry, text: effectiveLegacyText(entry.text,view), canonicalRef: `event:${claim.claimId}` } : entry;
   });
