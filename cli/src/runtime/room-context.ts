@@ -56,7 +56,7 @@ export function buildRoomContext(sources: RoomSources): { core: string; facts: s
   const now = sources.now ?? new Date();
   const curated = sources.memory.map((entry) => {
     const stale = memoryEntryIsStale(entry, now);
-    return { ...entry, authority: "curated_memory", sourceRef: entry.canonicalRef ?? `MEMORY.md:${entry.id}`, observedAt: entry.date, stale };
+    return { ...entry, authority: entry.tier === "pinned" ? "user_confirmed" : "curated_memory", sourceRef: entry.canonicalRef ?? `MEMORY.md:${entry.id}`, observedAt: entry.date, stale };
   });
   // Who he is, his people, and how he's been lately are what a friend always carries.
   const whoHeIs = curated.filter((entry) => entry.section === "Who he is" && !entry.stale).map(entry => roomItemText(entry));
