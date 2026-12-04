@@ -101,7 +101,7 @@ async function promoteLocked(
     candidate.length > original.length + 500)
     return { status: "blocked", reason: "lesson is truncated by active runtime skill cap" };
   // Sources must survive up to the promotion boundary, not just proposal time.
-  if (!proposal.sourceRefs.every(ref => {
+  if (!(proposal.sourceRefs ?? []).every(ref => {
     const ev = input.evaluation.store.getByEventReference(ref);
     return !!ev?.payload && !ev.erased && !ev.redacted &&
       !input.evaluation.store.isRevoked(ev.sourceId);
@@ -136,13 +136,13 @@ async function promoteLocked(
     if (begin < 0 || finish < 0) return { status: "blocked", reason: "candidate lesson block missing", receipt };
     const block = candidate.slice(begin, finish + lessonEnd(proposal.id).length);
     const newLineage = [...lineage.filter(entry => entry.proposalId !== proposal.id), {
-      proposalId: proposal.id, sourceRefs: proposal.sourceRefs, blockHash: sha(block),
+      proposalId: proposal.id, sourceRefs: proposal.sourceRefs ?? [], blockHash: sha(block),
     }];
     appliedLineage = JSON.stringify(newLineage, null, 2) + "\n";
     writeFileSync(lineageTemp, appliedLineage, { mode: 0o600, flag: "wx" });
     // Do not create a new generated copy after its original was erased
     // while a long-running real-job evaluation was underway.
-    if (!proposal.sourceRefs.every(ref => {
+    if (!(proposal.sourceRefs ?? []).every(ref => {
       const ev = input.evaluation.store.getByEventReference(ref);
       return !!ev?.payload && !ev.erased && !ev.redacted && !input.evaluation.store.isRevoked(ev.sourceId);
     })) return { status: "blocked", reason: "source revoked during skill evaluation", receipt };
@@ -159,7 +159,7 @@ async function promoteLocked(
       if (sha(readFileSync(path, "utf8")) === sha(candidate)) renameSync(backup, path);
       return { status: "failed", reason: "actual runtime skill loader did not consume the evaluated lesson", receipt };
     }
-    if (!proposal.sourceRefs.every(ref => {
+    if (!(proposal.sourceRefs ?? []).every(ref => {
       const ev = input.evaluation.store.getByEventReference(ref);
       return !!ev?.payload && !ev.erased && !ev.redacted && !input.evaluation.store.isRevoked(ev.sourceId);
     })) return { status: "blocked", reason: "source revoked before skill promotion finalization", receipt };
