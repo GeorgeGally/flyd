@@ -273,6 +273,10 @@ export function applyMemoryOps(ops: MemoryOp[], options: { now?: Date; paths?: M
       case "update": {
         const text = op.text?.replace(/\s+/g, " ").trim();
         if (index === undefined || !text) { receipt.rejected.push(`update: unknown [${op.id}] or empty text`); break; }
+        if (!op.userConfirmed && vetoes.has(memoryVetoHash(text))) {
+          receipt.rejected.push("update: user rejected this inferred memory; explicit user override required");
+          break;
+        }
         const previous = entries[index];
         const next = { ...previous, id: entryId(text), text, date: today };
         entries[index] = next;
