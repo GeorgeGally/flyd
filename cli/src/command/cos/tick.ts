@@ -742,7 +742,7 @@ async function release(id: string, deps: CosTickDeps, store: IntelligenceEventSt
     });
     const run = claimed && planOf(claimed).find((found) => found.key === candidate.key);
     if (!claimed || !run || run.state !== "dispatching" || run.dispatching?.pid !== process.pid) continue;
-    if (!sealedBriefStillAuthorized(objective, run, store)) {
+    if (!sealedBriefStillAuthorized(claimed, run, store)) {
       // Still in the claiming process: the request has NOT been handed off,
       // so rebuild using a NEW attempt/request ID rather than sending a
       // revoked instruction or replaying the same id with different bytes.
