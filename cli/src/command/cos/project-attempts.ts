@@ -181,7 +181,7 @@ export function sealedAvoidStillValid(
  * future handoff/replay, not a reason to change an already issued request ID.
  */
 export function sealedBriefStillAuthorized(
-  objective: Pick<Objective, "origin" | "createdAt" | "contextRefs">,
+  objective: Pick<Objective, "origin" | "createdAt" | "contextRefs" | "corrections">,
   run: { project?: { name?: string; root?: string }; avoid?: AvoidConstraint[] },
   store: IntelligenceEventStore,
 ): boolean {
@@ -189,6 +189,10 @@ export function sealedBriefStillAuthorized(
   const erasedBefore = store.latestTombstone("chat.cognition")?.erasedAt;
   if (erasedBefore && ["chat", "view", "live"].includes(objective.origin.surface) &&
       objective.createdAt <= erasedBefore) return false;
+  // A later user correction to an agenda/initiated objective is still user
+  // speech; an old correction cannot survive a chat-erasure boundary just
+  // because the objective itself was not created from chat.
+  if (erasedBefore && objective.corrections?.some(item => item.at <= erasedBefore)) return false;
   for (const source of objective.contextRefs ?? []) {
     const ref = /^j:[0-9a-f-]{36}$/i.test(source) ? "event:" + source.slice(2) : source;
     if (!/^event:(?:\d+|[0-9a-f-]{36})$/i.test(ref)) continue;
