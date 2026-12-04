@@ -175,6 +175,30 @@ export function sealedAvoidStillValid(
     item.projectId === old.projectId && item.scope === old.scope));
 }
 
+/** All source-dependent bytes in a sealed brief (original chat request,
+ * corrections, learned negatives, and canonical event evidence) must remain
+ * consented before the worker may see them. Revocation is a hard stop for
+ * future handoff/replay, not a reason to change an already issued request ID.
+ */
+export function sealedBriefStillAuthorized(
+  objective: Pick<Objective, "origin" | "createdAt" | "contextRefs">,
+  run: { project?: { name?: string; root?: string }; avoid?: AvoidConstraint[] },
+  store: IntelligenceEventStore,
+): boolean {
+  if (!sealedAvoidStillValid(run, store)) return false;
+  const erasedBefore = store.latestTombstone("chat.cognition")?.erasedAt;
+  if (erasedBefore && ["chat", "view", "live"].includes(objective.origin.surface) &&
+      objective.createdAt <= erasedBefore) return false;
+  for (const source of objective.contextRefs ?? []) {
+    const ref = /^j:[0-9a-f-]{36}$/i.test(source) ? "event:" + source.slice(2) : source;
+    if (!/^event:(?:\d+|[0-9a-f-]{36})$/i.test(ref)) continue;
+    const original = store.getByEventReference(ref);
+    if (!original?.payload || original.erased || original.redacted || store.isRevoked(original.sourceId))
+      return false;
+  }
+  return true;
+}
+
 export function avoidDigest(avoid: readonly AvoidConstraint[]): string {
   return createHash("sha256").update(JSON.stringify(avoid)).digest("hex");
 }
