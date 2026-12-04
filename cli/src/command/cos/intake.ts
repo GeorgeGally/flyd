@@ -208,14 +208,20 @@ export async function intakeObjective(objective: Objective, complete: Complete, 
   const briefed: Objective = known && !objective.project?.root ? { ...objective, project: known } : objective;
   if (briefed.project && process.env.FLYD_PROJECT_ATTEMPTS !== "0") {
     const { IntelligenceEventStore } = await import("../../intelligence/event-store.js");
-    const { selectAvoid } = await import("./project-attempts.js");
+    const { selectAvoid, recentProjectFailureLines } = await import("./project-attempts.js");
     let evidence: ReturnType<typeof selectAvoid> = [];
+    let failures: string[] = [];
     try {
       const store = new IntelligenceEventStore();
-      try { evidence = selectAvoid(briefed.project, store); } finally { store.close(); }
+      try {
+        evidence = selectAvoid(briefed.project, store);
+        failures = recentProjectFailureLines(briefed.project, store);
+      } finally { store.close(); }
     } catch { /* no durable original: no speculative historical negatives */ }
-    if (evidence.length) ctx = { ...ctx, attempts: evidence.map(x =>
-      "- " + x.updatedAt.slice(0, 10) + ": " + x.text + " [" + x.sourceRef + "]").slice(0, 5) };
+    if (evidence.length || failures.length) ctx = { ...ctx, attempts: [
+      ...evidence.map(x => "- " + x.updatedAt.slice(0, 10) + ": " + x.text + " [" + x.sourceRef + "]"),
+      ...failures,
+    ].slice(0, 5) };
   }
   const ask = async (extra = "") => parseIntake(await complete(`${intakePrompt(briefed, ctx)}${extra}`).catch((error: unknown) => {
     throw new Error(`intake could not be read: ${error instanceof Error ? error.message : String(error)}`);
