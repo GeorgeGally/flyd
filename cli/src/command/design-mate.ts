@@ -160,6 +160,8 @@ export interface Build {
   sendbacks?: number;
   /** The files this build changed, which Design Mate commits. */
   files?: string[];
+  /** Separate from Claude's aesthetic critique; optional genuine visual acceptance. */
+  independentAcceptance?: IndependentDesignReceipt;
   log: string[];
 }
 
@@ -188,6 +190,9 @@ export interface DesignMateDeps {
   /** Explicitly approved, read-only different-model-family screenshot checker.
    * No default API path: preserve the Claude subscription billing boundary. */
   independentAccept?(input: IndependentDesignInput): Promise<IndependentDesignVerdict>;
+  /** Screenshots of the actual BUILT project, not reference/lab images.
+   * No default capture of possibly unauthenticated apps or extra API calls. */
+  captureBuildScreenshots?(projectRoot: string, changedFiles: string[]): Promise<string[]>;
   now?: () => Date;
   root?: string;
 }
@@ -1080,6 +1085,32 @@ async function advanceBuild(run: DomainRun, deps: DesignMateDeps, root: string, 
     return save(run, { phase: "making" });
   }
   if (review.verdict !== "accept") build.log.push(`Flyd still had notes after ${MAX_SENDBACKS} send-backs: ${review.notes.join(" ")}`);
+  // A reference design shot is not evidence of the completed project build.
+  // Only screenshots captured FROM THE CURRENT BUILD may be checked by an
+  // independent visual provider; otherwise report "unverified" honestly.
+  const buildShots = deps.captureBuildScreenshots
+    ? await deps.captureBuildScreenshots(build.root, files).catch(() => [])
+    : [];
+  const independent = await assessIndependentDesign({
+    brief: run.request.intendedOutcome, doneWhen: run.request.doneWhen,
+    avoid: run.request.intendedOutcome.split("\n").filter(line => /^- (?:don't|do not|never|avoid)\b/i.test(line.trim())),
+    originalEvidence: run.request.contextRefs ?? [],
+    screenshots: buildShots.filter(shot => existsSync(shot)),
+    creatorFamily: "claude",
+  }, deps.independentAccept);
+  build.independentAcceptance = independent;
+  build.log.push("Independent final build acceptance: " + independent.status + " — " + independent.reason);
+  if (independent.status === "rejected") {
+    if ((build.sendbacks ?? 0) >= MAX_SENDBACKS) {
+      writeBuild(run.id, build, root);
+      return save(run, { status: "failed", phase: "done", failure: "Independent reviewer rejected the actual project build: " + independent.reason });
+    }
+    build.sendbacks = (build.sendbacks ?? 0) + 1;
+    build.flydNotes = [...(build.flydNotes ?? []), independent.reason];
+    build.round += 1;
+    writeBuild(run.id, build, root);
+    return save(run, { phase: "making" });
+  }
   await git(build.root, ["add", "--", ...files]);
   await git(build.root, ["commit", "-m", `Design: ${run.request.intendedOutcome.split("\n")[0]!.slice(0, 68)}`, "--", ...files]);
   const head = (await git(build.root, ["rev-parse", "--short", "HEAD"])).trim();
@@ -1095,6 +1126,8 @@ async function advanceBuild(run: DomainRun, deps: DesignMateDeps, root: string, 
     risks: [
       ...((build.score ?? 0) < TARGET_SCORE ? [`${CREATIVE_DIRECTOR} scored it ${build.score}/10.`] : []),
       ...(review.verdict !== "accept" ? [`Flyd's open notes: ${review.notes.join(" ")}`] : []),
+      ...(build.independentAcceptance?.status === "unverified"
+        ? ["Independent different-model visual acceptance of the BUILT project was not verified."] : []),
       ...(build.dirtyBefore.length ? [`Not committed, because they already had unsaved changes before the build: ${build.dirtyBefore.join(", ")}.`] : []),
     ],
     evidence: [`commit ${head}`],
