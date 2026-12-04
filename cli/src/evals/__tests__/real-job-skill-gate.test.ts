@@ -54,6 +54,30 @@ describe("real-job skill promotion gate", () => {
     } finally { store.close(); }
   });
 
+  it("does not hand sealed labels, failure history or checker rubrics to the executor", async () => {
+    const { jobs, deps, store } = fixture();
+    const received: Array<Record<string, unknown>> = [];
+    try {
+      await evaluateRealJobSkill("research-brief", "A", "B", jobs, {
+        ...deps,
+        execute: async ({ job, variant }) => {
+          received.push(job as Record<string, unknown>);
+          return {
+            answer: variant, modelFamily: "creator-a", inputTokens: 20, outputTokens: 20,
+            actualUsd: null, latencyMs: 200, effectAttempts: 0,
+          };
+        },
+      });
+      expect(received).toHaveLength(120);
+      for (const job of received) {
+        expect(Object.keys(job).sort()).toEqual(["cutoff", "frozenEvidence", "id", "prompt"]);
+        expect(job).not.toHaveProperty("rubric");
+        expect(job).not.toHaveProperty("sealed");
+        expect(job).not.toHaveProperty("historicalFailure");
+      }
+    } finally { store.close(); }
+  });
+
   it("reports unknown USD instead of fake cost; sealed no-improvement blocks promotion", async () => {
     const { jobs, deps, store } = fixture();
     try {
