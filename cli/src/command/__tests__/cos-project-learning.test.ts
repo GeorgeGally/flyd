@@ -90,15 +90,21 @@ describe("COS project correction learning", () => {
         words: "Make a new Project A screen", flydNotes: "", origin: { surface: "chat", sessionId: "two" }, project: { name: "Project A", root: codeRoot },
       });
       const requests: Array<{ requestId: string; text: string }> = [];
-      const model = async () => JSON.stringify({
+      const intakePrompts: string[] = [];
+      const model = async (prompt: string) => {
+        intakePrompts.push(prompt);
+        return JSON.stringify({
         team: "creative", outcome: "Create another Project A screen", done_when: ["Has screenshots"],
         project: { name: "Project A", root: codeRoot }, decisions: { comes_back: [], settled_by_policy: [] },
-      });
+        });
+      };
       await cosTick({ store, complete: model, dispatch: async (_objective, brief, requestId) => {
         requests.push({ requestId, text: brief.outcome });
         return { ref: "mock-creative-run" };
       }, now: () => new Date("2026-12-04T08:00:00.000Z") });
       expect(requests).toHaveLength(1);
+      expect(intakePrompts.some(prompt => prompt.includes("What was explicitly rejected in THIS project before"))).toBe(true);
+      expect(intakePrompts.some(prompt => prompt.includes("Don't add a blue glow"))).toBe(true);
       expect(requests[0]!.text).toContain("Don't add a blue glow");
       expect(requests[0]!.text).toContain("Previous explicit, project-scoped corrections");
       const saved = readObjective(next.id)!;
