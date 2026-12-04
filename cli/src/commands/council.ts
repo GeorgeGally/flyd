@@ -34,6 +34,18 @@ export function historicalSources(stage: string, home = homedir()): BackfillSour
 
 export async function runCouncilCommand(action = "status", options: { all?: boolean; stage?: string } = {}): Promise<void> {
   switch (action) {
+    case "memory-audit": {
+      const { auditMemoryWrites } = await import("../council/memory-write-audit.js");
+      const { memoryWriteUsage } = await import("../council/memory-store.js");
+      const historical = auditMemoryWrites();
+      const sinceRollout = memoryWriteUsage();
+      process.stdout.write(JSON.stringify({
+        type: "local_memory_write_gate_audit",
+        historical, sinceRollout,
+        note: "Local retrospective source coverage and intake gate only; not a blinded outcome evaluation or production experience signoff.",
+      }, null, 2) + "\n");
+      return;
+    }
     case "reprocess": {
       // Old material run through the Librarian again (resumable: council/reprocess.json).
       const { query } = await import("../lib/llm.js");
@@ -112,6 +124,6 @@ export async function runCouncilCommand(action = "status", options: { all?: bool
       return;
     }
     default:
-      throw new Error(`Unknown council action: ${action} (status|run|advisories|investigate|backfill)`);
+      throw new Error(`Unknown council action: ${action} (status|memory-audit|run|advisories|investigate|backfill)`);
   }
 }
