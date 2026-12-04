@@ -349,6 +349,10 @@ export async function runLibrarian(deps: LibrarianDependencies): Promise<Librari
     // Skillify owns promotion; the Librarian only performs this source cleanup.
     const { purgeRevokedSkillLessons } = await import("../runtime/skills.js");
     purgeRevokedSkillLessons(undefined, knowledgeStore);
+    // A rejected Skillify proposal is itself a generated copy of the
+    // correction. Hide-on-read alone is not enough after consent erasure.
+    const { purgeRevokedSkillLessonProposals } = await import("../work-intelligence/skillify/proposal-store.js");
+    purgeRevokedSkillLessonProposals();
     const erasedChat = knowledgeStore.latestTombstone("chat.cognition");
     if (erasedChat) {
       purgeLegacyJournalBefore(erasedChat.erasedAt, deps.journalDir ?? journalDir());
