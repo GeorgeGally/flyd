@@ -100,7 +100,7 @@ function writeProposal(proposal: SkillifyProposal): void {
 export function purgeRevokedSkillLessonProposals(): number {
   ensureDir();
   let removed = 0;
-  for (const file of readdirSync(proposalDir()).filter(f => /^[0-9a-f-]{36}\\.json$/i.test(f))) {
+  for (const file of readdirSync(proposalDir()).filter(f => /^[0-9a-f-]{36}\.json$/i.test(f))) {
     const path = join(proposalDir(), file);
     const was = existsSync(path);
     readProposalFile(file.slice(0, -5));
