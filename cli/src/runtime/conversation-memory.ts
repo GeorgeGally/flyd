@@ -1,10 +1,10 @@
 import { randomUUID } from "crypto";
 import { existsSync } from "fs";
-import { mkdir, readFile, readdir, rename, stat, writeFile } from "fs/promises";
+import { lstat, mkdir, readFile, readdir, rename, stat, unlink, writeFile } from "fs/promises";
 import { dirname, join, resolve } from "path";
 import { IntelligenceEventStore } from "../intelligence/event-store.js";
 import { FLYD_DIR, PROJECT } from "../lib/config.js";
-import { serialize } from "../lib/frontmatter.js";
+import { parse as parseFrontmatter, serialize } from "../lib/frontmatter.js";
 import { extractKeywords } from "../lib/retrieval.js";
 import { interpretAgentInput } from "./input-interpreter.js";
 import type { MemoryEvidence, MemoryMatchSummary } from "./types.js";
@@ -226,6 +226,61 @@ function legacyConversationReadable(flydDir: string): boolean {
     return store.latestTombstone("chat.cognition") === null;
   } catch { return false; }
   finally { store?.close(); }
+}
+
+/**
+ * Erase only verified Flyd-generated terminal copies older than the source
+ * tombstone. User documents, unknown formats, symlinks, and post-erasure
+ * sessions are preserved. A separate QMD refresh is still required to
+ * physically discard search embeddings from the former files.
+ */
+export async function purgeLegacyTerminalConversationCopies(
+  cutoffIso: string,
+  flydDir = FLYD_DIR,
+): Promise<{ sessions: number; files: number; held: number }> {
+  const receipt = { sessions: 0, files: 0, held: 0 };
+  if (!Number.isFinite(Date.parse(cutoffIso))) return receipt;
+  const root = stateDirectory(flydDir);
+  const names = await readdir(root).catch(() => [] as string[]);
+  const generated = async (path: string, type: string, id: string): Promise<boolean> => {
+    try {
+      if (!(await lstat(path)).isFile()) return false;
+      const entry = parseFrontmatter(await readFile(path, "utf8"));
+      return entry.metadata.type === type && entry.metadata.session_id === id;
+    } catch { return false; }
+  };
+  for (const name of names) {
+    if (!/^[A-Za-z0-9._-]+\.json$/.test(name)) continue;
+    const path = join(root, name);
+    try {
+      if (!(await lstat(path)).isFile()) { receipt.held++; continue; }
+      const record = JSON.parse(await readFile(path, "utf8")) as ConversationRecord;
+      const id = name.slice(0, -5);
+      if (record.version !== 1 || record.id !== id || !Array.isArray(record.exchanges)
+        || !Number.isFinite(Date.parse(record.updatedAt))
+        || record.updatedAt > cutoffIso
+        || record.exchanges.some(turn => !turn || !Number.isFinite(Date.parse(turn.recordedAt)) || turn.recordedAt > cutoffIso)) {
+        receipt.held++; continue;
+      }
+      // Only explicitly tagged generated mirrors may be removed.
+      const raw = transcriptPath(flydDir, id);
+      const wiki = wikiIndexPath(flydDir, id);
+      const remove: string[] = [path];
+      if (await generated(raw, "flyd-conversation-transcript", id)) remove.push(raw);
+      else if (await lstat(raw).then(() => true).catch(() => false)) receipt.held++;
+      if (await generated(wiki, "conversation-index", id)) remove.push(wiki);
+      else if (await lstat(wiki).then(() => true).catch(() => false)) receipt.held++;
+      for (const file of remove) {
+        await unlink(file);
+        receipt.files++;
+      }
+      receipt.sessions++;
+    } catch {
+      receipt.held++;
+    }
+  }
+  recordCache.delete(root);
+  return receipt;
 }
 
 // Only the terminal chat writes these records (none since late September),
