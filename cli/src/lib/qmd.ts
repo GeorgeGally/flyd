@@ -174,6 +174,16 @@ export async function searchLexical(
   }
 }
 
+/** Re-scan BOTH local memory collections after a source erasure. QMD's
+ * update() removes absent documents and associated indexed vectors; do not
+ * embed newly available contents while completing a deletion-only sweep.
+ */
+export async function reconcileErasedMemoryIndexes(): Promise<{ removed: number }> {
+  const store = await getStore();
+  const result = await store.update({ collections: ["flyd-raw", "flyd-wiki"] });
+  return { removed: result.removed ?? 0 };
+}
+
 export async function updateRaw(): Promise<void> {
   try {
     await updateRawStrict();
