@@ -615,7 +615,17 @@ export async function runPersonalTool(
       const text = outside ? outsideNote(said) : said;
       try {
         const capture = deps.capture ?? defaultCapture;
-        await (outside ? capture(text, { outside: true }) : capture(text));
+        const capturedPath = await (outside ? capture(text, { outside: true }) : capture(text));
+        if (!outside && !deps.capture) {
+          // The user's explicit "remember this" is authority to pin the note,
+          // not to infer a personality label or rewrite their authored profile.
+          const { applyMemoryOps } = await import("../council/memory-store.js");
+          const file = String(capturedPath).split(/[/\\]/).at(-1) ?? "";
+          const refs = /^[-a-zA-Z0-9_]+\.md$/.test(file)
+            ? ["user:explicit-remember", "cap:" + file.slice(0, -3)]
+            : ["user:explicit-remember"];
+          applyMemoryOps([{ op: "add", section: "Facts", text, tier: "pinned", userConfirmed: true, sources: refs }]);
+        }
         // A new explicit remembered fact can overrule an earlier exact veto;
         // quoted outside content cannot do this.
         if (!outside) {
