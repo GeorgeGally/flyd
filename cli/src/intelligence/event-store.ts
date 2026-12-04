@@ -567,7 +567,7 @@ export class IntelligenceEventStore {
     for (const sequence of sequences) update.run(sequence);
   }
 
-  /** Retract copied knowledge transitively for either canonical event-ref representation. */
+  /** Retract ALL source-linked derived evidence transitively, not merely `knowledge-*` provenance. */
   private retractKnowledgeDependents(sequences: number[]): number[] {
     const removed = new Set<string>([
       ...sequences.map(sequence => `event:${sequence}`), ...this.eventReferences(sequences),
@@ -576,7 +576,7 @@ export class IntelligenceEventStore {
     let changed = true;
     while (changed && removed.size) {
       changed = false;
-      const rows = this.db.prepare("SELECT sequence, evidence_refs FROM personal_events WHERE erased = 0 AND provenance LIKE 'knowledge-%'").all() as Array<{sequence:number;evidence_refs:string}>;
+      const rows = this.db.prepare("SELECT sequence, evidence_refs FROM personal_events WHERE erased = 0 AND evidence_refs != '[]'").all() as Array<{sequence:number;evidence_refs:string}>;
       for (const row of rows) {
         if (!(JSON.parse(row.evidence_refs) as string[]).some(ref => removed.has(ref))) continue;
         this.retractSequences([row.sequence]);
