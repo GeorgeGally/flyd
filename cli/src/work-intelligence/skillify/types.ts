@@ -2,7 +2,8 @@ export type SkillifyProposalKind =
   | 'domain_standard'
   | 'constraint'
   | 'decision'
-  | 'project_page';
+  | 'project_page'
+  | 'skill_lesson';
 
 export type SkillifyProposalStatus =
   | 'proposed'
@@ -16,6 +17,10 @@ export interface SkillifyProposal {
   id: string;
   kind: SkillifyProposalKind;
   targetPath: string;
+  /** Only verified matched runtime skills can receive lessons. */
+  skillName?: string;
+  /** Original consent-governed event references; not copied personal prose. */
+  sourceRefs?: string[];
   body: string;
   provenance: string;
   sourceOutcome: string;
@@ -35,6 +40,10 @@ export interface SkillifyProposeInput {
   knowledgeEvidence?: number[];
   kind: SkillifyProposalKind;
   targetPath: string;
+  /** Only verified matched runtime skills can receive lessons. */
+  skillName?: string;
+  /** Original consent-governed event references; not copied personal prose. */
+  sourceRefs?: string[];
   body: string;
   provenance: string;
   sourceOutcome: string;
