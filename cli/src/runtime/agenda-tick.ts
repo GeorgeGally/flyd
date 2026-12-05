@@ -231,8 +231,18 @@ export async function defaultTickJobs(options: { now?: () => Date; backoffPath?:
           const scrubbed = reconcileInitiativeObjectives({
             store, ...(options.now ? { now: options.now } : {}),
           });
-          return expired || scrubbed
-            ? `Expired ${expired} old initiative records; scrubbed ${scrubbed} invalid CoS objective copies`
+          const erasedChatAt = store.latestTombstone("chat.cognition")?.erasedAt;
+          let erasedEntourage = 0;
+          if (erasedChatAt) {
+            const [{ purgeChatErasedResponsibilities }, { purgeChatErasedEntourageMessages }] = await Promise.all([
+              import("../command/entourage/responsibilities.js"),
+              import("../conversation-view/entourage-chat.js"),
+            ]);
+            erasedEntourage = purgeChatErasedResponsibilities()
+              + purgeChatErasedEntourageMessages(erasedChatAt);
+          }
+          return expired || scrubbed || erasedEntourage
+            ? `Expired ${expired} old initiative records; scrubbed ${scrubbed} invalid CoS objective copies and ${erasedEntourage} erased entourage copies`
             : undefined;
         } finally { store.close(); }
       },
