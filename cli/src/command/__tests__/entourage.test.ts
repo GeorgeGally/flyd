@@ -118,13 +118,15 @@ describe("durable George-only decision handover", () => {
   it("groups repeated same-scope questions, but keeps another authorization separate", () => {
     const remit = owner();
     const a = openObjective({ words: "Choose the art direction", flydNotes: "", origin: { surface: "chat" }, responsibilityId: remit.id });
-    const b = openObjective({ words: "Choose colour and layout", flydNotes: "", origin: { surface: "chat" }, responsibilityId: remit.id });
+    const b = openObjective({ words: "Choose the art direction", flydNotes: "", origin: { surface: "chat" }, responsibilityId: remit.id });
     const question = { kind: "question" as const, question: "Which visual direction?", options: ["A", "B"] };
     const first = claimDecisionHandover(a, question);
     const second = claimDecisionHandover(b, question);
     expect(first.notify).toBe(true);
     expect(second.notify).toBe(false);
     expect(first.key).toBe(second.key);
+    const different = openObjective({ words: "Choose the site navigation", flydNotes: "", origin: { surface: "chat" }, responsibilityId: remit.id });
+    expect(decisionHandoverKey(different, question)).not.toBe(first.key);
     expect(acknowledgeHandover(first.key, first.token!)).toBe(true);
     expect(claimDecisionHandover(b, question).notify).toBe(false);
     expect(decisionHandoverKey(a, { ...question, question: "Send the proposal to client A?" }))
