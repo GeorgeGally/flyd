@@ -154,7 +154,8 @@ async function report(objective: Objective, made: CosReport, deps: CosTickDeps, 
     if (chatOnly) {
       // Leaders never speak through Mac notifications or Activity cards. Flyd's
       // conversation owns the result/decision; unrelated worker chatter is silent.
-      const relevant = (status === "done" || status === "needs_george") && (!handover || handover.notify);
+      const relevant = (status === "done" || status === "needs_george") && (!handover || handover.notify)
+        && originalBriefSourcesAuthorized(objective, store);
       if (relevant) {
         const sessionId = objective.origin.sessionId?.replace(/^view:/, "") ?? "";
         const text = finalOutcome === "accepted_as_is" ? made.outcome + " (accepted as is; not independently verified)"
