@@ -349,6 +349,28 @@ describe("the entourage speaks through Flyd chat and not through a second notifi
 });
 
 
+describe("decision privacy across unrelated project conversations", () => {
+  it("carries an unresolved decision into general Flyd chat but never into a different project", () => {
+    const accepted = owner();
+    const objective = openObjective({
+      words: accepted.desiredOutcome, flydNotes: "",
+      origin: { surface: "chat", sessionId: "view:window:12345678" },
+      responsibilityId: accepted.id, lead: "mentor",
+    });
+    mutateObjective(objective.id, (o) => o && ({
+      ...o, status: "needs_george", reportIds: ["decision:project-scope"],
+      waitingOn: { reportId: "decision:project-scope", kind: "question",
+        question: "Which commercial model should Art & Tech use?", at: new Date().toISOString() },
+    }));
+    expect(readEntourageChat("window:other000", undefined, "Grafix")).toEqual([]);
+    expect(readEntourageChat("window:other000", undefined, "Art & Tech").map(m => m.text))
+      .toEqual(["Still needs your decision: Which commercial model should Art & Tech use?"]);
+    expect(readEntourageChat("window:other000", undefined, undefined)).toHaveLength(1);
+    mutateObjective(objective.id, (o) => o && ({ ...o, status: "working", waitingOn: undefined }));
+    expect(readEntourageChat("window:other000", undefined, "Art & Tech")).toEqual([]);
+  });
+});
+
 describe("consent erasure retracts derived leadership authority and chat", () => {
   it("removes accepted goals and chat copies as soon as original chat is erased", () => {
     const remit = owner();
