@@ -26,6 +26,7 @@ import { WAIT_ANSWERS, type Adaptation, type CosReport, type CosReportKind, type
 import type { VerifiedOutcome } from "./outcome.js";
 import { LEADS, leadForWork, leaderReviewPrompt, type LeadId } from "../entourage/leads.js";
 import { activeResponsibility, recordLeaderDecision } from "../entourage/responsibilities.js";
+import { claimDecisionHandover, acknowledgeHandover, releaseHandoverClaim } from "../entourage/decisions.js";
 
 // The Chief of Staff's tick (on by default; FLYD_COS=0 rolls it back). Called from the command tick, and
 // kicked at once by hand_off. For each objective it:
@@ -136,6 +137,8 @@ async function report(objective: Objective, made: CosReport, deps: CosTickDeps, 
   // Record the report before any external delivery, so a crash cannot erase
   // the fact that this outcome was selected.
   recordCosReport(made, store, now);
+  const handover = status === "needs_george" && wait
+    ? claimDecisionHandover(objective, { kind: wait.kind, question: wait.question ?? made.outcome, options }) : null;
   try {
     const answering = objective.answerTurn && objective.origin.turnId && objective.origin.sessionId && (status === "done" || status === "working");
     if (answering) {
@@ -146,8 +149,10 @@ async function report(objective: Objective, made: CosReport, deps: CosTickDeps, 
       const { deliverDeferredAnswer } = await import("../../conversation-view/deferred-answer.js");
       deliverDeferredAnswer({ runId: finished ? refs.at(-1) ?? objective.id : `${objective.id}:${made.id}`, sessionId: objective.origin.sessionId!.replace(/^view:/, ""), turnId: objective.origin.turnId!, text: finished && answerNote ? `${said}\n\n${answerNote}` : said, at: now.toISOString() }, deps.answerDir);
     }
-    if (!answering || status !== "done") await tell();
+    if ((!answering || status !== "done") && (!handover || handover.notify)) await tell();
+    if (handover?.token) acknowledgeHandover(handover.key, handover.token, now);
   } catch (error) {
+    if (handover?.token) releaseHandoverClaim(handover.key, handover.token);
     // Keep the durable claim until its lease expires; then the same keyed
     // delivery is retried. Never mark a failed send as reported.
     throw error;
