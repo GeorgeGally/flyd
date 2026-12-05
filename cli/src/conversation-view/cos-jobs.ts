@@ -3,7 +3,7 @@ import type { CosReport, Objective } from "../command/cos/types.js";
 import { outcomeOf } from "../command/cos/outcome.js";
 import { planRequestId } from "../command/cos/plan.js";
 import { firstmateTasksOfRun, runNames, type TaskRecord } from "../command/run-closure.js";
-import { listObjectives } from "../command/cos/objectives.js";
+import { listObjectives, readObjective } from "../command/cos/objectives.js";
 import { listDomainRuns } from "../command/store.js";
 import { firstmateHome } from "../lib/firstmate-home.js";
 import { parseBacklog } from "./artefact.js";
@@ -17,9 +17,18 @@ export function readCosReports(path: string): CosReport[] {
   let store: IntelligenceEventStore | undefined;
   try {
     store = new IntelligenceEventStore({ path });
+    const erasedAt = store.latestTombstone("chat.cognition")?.erasedAt;
     return store.readSource("cos.report").flatMap((event) => {
       const report = event.payload?.report;
-      return report && typeof report === "object" && typeof (report as CosReport).id === "string" ? [report as CosReport] : [];
+      if (!report || typeof report !== "object" || typeof (report as CosReport).id !== "string") return [];
+      if (erasedAt) {
+        const objective = readObjective((report as CosReport).objectiveId);
+        // Hide any old chat-derived copy immediately, before the physical
+        // erasure sweep; unknown provenance fails closed rather than leaking.
+        if (!objective || (["chat", "view", "live"].includes(objective.origin.surface)
+          && objective.createdAt <= erasedAt)) return [];
+      }
+      return [report as CosReport];
     });
   } catch { return []; } finally { store?.close(); }
 }
