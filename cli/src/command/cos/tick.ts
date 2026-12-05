@@ -845,7 +845,7 @@ async function reviewWithLead(objective: Objective, finals: PlannedRun[], report
   Promise<NonNullable<Objective["leaderReview"]> | null> {
   if (!objective.responsibilityId || !objective.lead) return null;
   const previous = objective.leaderReview;
-  if (previous?.reportId === reportId && previous.briefRevision === (objective.briefRevision ?? 0) && previous.lead === objective.lead) return previous;
+  if (previous?.checked && previous.reportId === reportId && previous.briefRevision === (objective.briefRevision ?? 0) && previous.lead === objective.lead) return previous;
   const jobs = finals.some((run) => run.ref?.startsWith("job:")) ? (await import("../../runtime/background-jobs.js")).listJobs() : [];
   const crew = await crewTasks(finals);
   const prompt = leaderReviewPrompt(objective.lead, objective.brief?.outcome ?? objective.words,
