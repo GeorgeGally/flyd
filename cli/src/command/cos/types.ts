@@ -130,6 +130,8 @@ export interface Objective {
   responsibilityId?: string;
   /** A one-shot, explicitly scheduled user checkpoint. Not an autonomous authority. */
   checkpointId?: string;
+  /** The explicit user acceptance whose initial work is authorized; later reassignments supersede it. */
+  standingAcceptanceId?: string;
   /** Professional review before the independent final checker, tied to this exact result and brief revision. */
   leaderReview?: { reportId: string; briefRevision: number; lead: LeadId; met: boolean; checked: boolean; missing: string; decision: string; at: string };
   /** Set once intake has decided; a restart dispatches it again by the same request id instead of asking again. */
