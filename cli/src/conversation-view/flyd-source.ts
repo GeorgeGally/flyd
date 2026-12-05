@@ -48,7 +48,7 @@ export class FlydConversationSource implements ConversationSource {
     if (!this.isConversationSession(sessionId)) throw new Error(`No such Flyd conversation: ${sessionId}`);
     const exchanges = this.options.desk.exchanges(sessionId);
     // Only real, accepted, same-session entourage outcomes and George-only decisions.
-    const messages = [...messagesForFlyd(exchanges), ...readEntourageChat(sessionId)].sort((a, b) =>
+    const messages = [...messagesForFlyd(exchanges), ...readEntourageChat(sessionId, undefined, this.options.desk.project(sessionId))].sort((a, b) =>
       (a.timestamp ?? "").localeCompare(b.timestamp ?? ""));
     const replyStatus = replyStatusFor(exchanges);
     const active = exchanges.filter((exchange) => !exchange.answer && !exchange.waitingFailed).at(-1);
