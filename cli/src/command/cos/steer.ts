@@ -8,6 +8,7 @@ import { awaitsDecision, backTo, crewReadyReportId, downstreamOf, isGone, planOf
 import { WAIT_ANSWERS, type Adaptation, type DecisionReceipt, type Objective, type PlannedRun, type Waiting } from "./types.js";
 import { outcomeOf, outcomeWords } from "./outcome.js";
 import { decisionHandoverKey, pendingDecisionHandovers, settleHandover, waitingPeers } from "../entourage/decisions.js";
+import { LEADS } from "../entourage/leads.js";
 
 // Steering and status (split plan Phase 4; on unless FLYD_COS=0). `tell_work` replaces the in-turn fast path: the Chief
 // of Staff resolves which objective and run George's message is for and delivers it through `sendRunMessage`; when
@@ -677,6 +678,8 @@ export function workStatus(objectiveId?: string, now = new Date()): string {
     if (objective.status === "working" || objective.status === "needs_george") {
       lines.push("Status source: retained CoS and domain records; not a live boss check.");
     }
+    if (objective.lead) lines.push(`Accountable lead: ${LEADS[objective.lead].name}${objective.responsibilityId ? " (standing remit: " + objective.responsibilityId + ")" : ""}`);
+    if (objective.leaderReview?.checked) lines.push(`Lead judgment: ${objective.leaderReview.met ? "accepted for independent check" : "rejected"} — ${objective.leaderReview.decision || objective.leaderReview.missing}`);
     if (objective.brief) lines.push(`Brief: ${objective.brief.outcome}`, `Done when: ${objective.brief.doneWhen.join("; ")}`);
     const plan = planOf(objective);
     if (plan.length > 1) {
@@ -726,7 +729,8 @@ export function workStatus(objectiveId?: string, now = new Date()): string {
   const shown = listObjectives().filter((objective) => OPEN.has(objective.status) || now.getTime() - Date.parse(objective.updatedAt) < RECENT_MS);
   if (!shown.length) return "No work handed off lately.";
   return ["Last-known CoS snapshot (not a live domain-boss check).", ...shown.map((objective) => {
-    const stage = objective.snooze ? `snoozed until ${objective.snooze.until}` : objective.parked ? "parked" : STAGE[objective.status];
+    const stage = objective.snooze ? `snoozed until ${objective.snooze.until}` : objective.parked ? "parked"
+      : objective.status === "done" ? outcomeWords(outcomeOf(objective)) : STAGE[objective.status];
     return `- ${objective.id}: “${short(objective.words)}” — ${stage}`;
-  })].join("\n");
+  }), ...(pendingDecisionHandovers().length ? ["Waiting on your judgment:", ...pendingDecisionHandovers().map((group) => "- " + group.question + " (" + group.objectiveIds.length + " related objectives)") ] : [])].join("\n");
 }
