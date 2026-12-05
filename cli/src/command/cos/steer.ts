@@ -583,14 +583,18 @@ export async function tellWork(
   if (words && kind === "decision" && input.objectiveId) {
     const objective = readObjective(input.objectiveId);
     const reportId = input.expectedReportId ?? objective?.waitingOn?.reportId;
-    if (reportId) return answerHandover(input.objectiveId, reportId, message, send, now, input);
+    // Only a domain run with a source-versioned answer uses the grouped handover.
+    // Intake, review and generic waiting questions keep the existing resume path.
+    if (reportId && objective?.waitingOn?.kind === "run")
+      return answerHandover(input.objectiveId, reportId, message, send, now, input);
   }
   if (words && kind === "decision" && !input.objectiveId) {
     const groups = pendingDecisionHandovers();
     if (groups.length === 1) {
       const objectiveId = groups[0]!.objectiveIds[0]!;
       const reportId = readObjective(objectiveId)?.waitingOn?.reportId;
-      if (reportId) return answerHandover(objectiveId, reportId, message, send, now, input);
+      if (reportId && readObjective(objectiveId)?.waitingOn?.kind === "run")
+        return answerHandover(objectiveId, reportId, message, send, now, input);
     }
     if (groups.length > 1) return { delivered: false, reason: "ambiguous", ask: "Which decision is this for: " + groups.map((group) => group.question).join(" or ") + "?" };
   }
