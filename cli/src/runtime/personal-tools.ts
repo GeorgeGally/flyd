@@ -124,6 +124,7 @@ export function isMutatingToolCall(name: string, input: Record<string, unknown>)
   if (name === "schedule" || name === "todos") return input.action !== "list";
   if (name === "work_model") return workModelAction(input) === "correct";
   if (name === "retire_card") return true;
+  if (name === "responsibility") return input.action !== "list" && input.action !== "status";
   if (name === "speaking_style" || name === "start_coding_task" || name === "start_knowledge_task" || name === "start_design_task" || name === "background_task" || name === "pass_on_question" || name === "hand_off" || name === "tell_work") return true;
   if (name === "domain_work" && input.action === "ask") return true;
   if (name === "crew") return input.action === "land" || input.action === "discard";
