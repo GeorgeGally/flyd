@@ -6,6 +6,7 @@ import type { DomainId, DomainRun } from "../types.js";
 import { listObjectives, mutateObjective, readObjective } from "./objectives.js";
 import { awaitsDecision, backTo, crewReadyReportId, downstreamOf, isGone, planOf, requeue, sinks } from "./plan.js";
 import { WAIT_ANSWERS, type Adaptation, type DecisionReceipt, type Objective, type PlannedRun, type Waiting } from "./types.js";
+import { outcomeOf, outcomeWords } from "./outcome.js";
 
 // Steering and status (split plan Phase 4; on unless FLYD_COS=0). `tell_work` replaces the in-turn fast path: the Chief
 // of Staff resolves which objective and run George's message is for and delivers it through `sendRunMessage`; when
@@ -637,7 +638,7 @@ export function workStatus(objectiveId?: string, now = new Date()): string {
   if (objectiveId) {
     const objective = readObjective(objectiveId);
     if (!objective) return `Error: no objective ${objectiveId}`;
-    const lines = [`He asked: ${objective.words}`, `Stage: ${STAGE[objective.status]}`];
+    const lines = [`He asked: ${objective.words}`, `Stage: ${objective.status === "done" ? outcomeWords(outcomeOf(objective)) : STAGE[objective.status]}`];
     // FirstMate's distinction: a stored event is not a live status check.
     if (objective.status === "working" || objective.status === "needs_george") {
       lines.push("Status source: retained CoS and domain records; not a live boss check.");
