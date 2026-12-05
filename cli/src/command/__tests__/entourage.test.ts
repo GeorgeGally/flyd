@@ -432,6 +432,26 @@ describe("one accepted future checkpoint, not an always-on monitor", () => {
     expect(runDueEntourageCheckpoints(new Date(when.getTime() + 2_000))).toMatchObject({ launched: 0 });
   });
 
+  it("revoking an owned area permanently cancels its already enqueued check, even after a later reassignment", async () => {
+    const remit = owner();
+    const now = new Date();
+    const due = new Date(now.getTime() + 86_400_000);
+    const checkpoint = acceptCheckpoint({ responsibilityId: remit.id,
+      userWords: "Review Art & Tech next week", scheduledAt: due.toISOString() }, now);
+    runDueEntourageCheckpoints(new Date(due.getTime() + 1_000));
+    expect(readObjective(checkpoint.objectiveId)?.status).toBe("intake");
+    updateResponsibilityState(remit.id, "revoked");
+    const reaccepted = owner();
+    expect(reaccepted.checkpoints?.find((item) => item.id === checkpoint.id)?.state).toBe("cancelled");
+    const store = new IntelligenceEventStore({ path: join(home, "post-revoke.sqlite") });
+    let dispatched = 0;
+    try {
+      await cosTick({ store, dispatch: async () => { dispatched++; return { ref: "wrong" }; } });
+      expect(dispatched).toBe(0);
+      expect(readObjective(checkpoint.objectiveId)?.status).toBe("intake");
+    } finally { store.close(); }
+  });
+
   it("CoS still owns current work: a due check waits for the active objective to finish", () => {
     const remit = owner();
     const now = new Date();
