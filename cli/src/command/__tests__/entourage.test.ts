@@ -294,6 +294,8 @@ describe("durable George-only decision handover", () => {
     expect(first.notify).toBe(true);
     expect(second.notify).toBe(false);
     expect(first.key).toBe(second.key);
+    expect(decisionHandoverKey(a, { ...question, reportId: "report-a" }))
+      .toBe(decisionHandoverKey(b, { ...question, reportId: "report-b" }));
     const different = openObjective({ words: "Choose the site navigation", flydNotes: "", origin: { surface: "chat" }, responsibilityId: remit.id });
     expect(decisionHandoverKey(different, question)).not.toBe(first.key);
     expect(acknowledgeHandover(first.key, first.token!)).toBe(true);
@@ -315,6 +317,12 @@ describe("durable George-only decision handover", () => {
     const emailB = openObjective({ words: "Email the client with the final design", flydNotes: "",
       origin: { surface: "chat" }, responsibilityId: remit.id });
     expect(decisionHandoverKey(emailA, generic)).not.toBe(decisionHandoverKey(emailB, generic));
+    const firstApproval = claimDecisionHandover(emailA, { ...generic, reportId: "email-approval-1" });
+    const secondApproval = claimDecisionHandover(emailA, { ...generic, reportId: "email-approval-2" });
+    expect(firstApproval.notify && secondApproval.notify).toBe(true);
+    expect(firstApproval.key).not.toBe(secondApproval.key);
+    expect(decisionHandoverKey(emailA, { ...generic, reportId: "email-approval-1", sourceVersion: "v1" }))
+      .not.toBe(decisionHandoverKey(emailA, { ...generic, reportId: "email-approval-1", sourceVersion: "v2" }));
     expect(decisionHandoverKey(a, { ...question, options: ["Publish the choice", "Hold"] }))
       .not.toBe(decisionHandoverKey(b, { ...question, options: ["Publish the choice", "Hold"] }));
     // Even a new effect verb absent from a blacklist cannot turn an unknown
