@@ -50,7 +50,12 @@ export function acceptCheckpoint(input: {
   mutateResponsibility(responsibility.id, (current) => {
     if (!current || current.state !== "active") return null;
     const prior = (current.checkpoints ?? []).find((entry) => entry.id === id);
-    if (prior) { saved = prior; return null; }
+    if (prior) {
+      saved = prior.state === "cancelled" ? { ...prior, state: "pending", acceptedAt: now.toISOString() } : prior;
+      return prior.state === "cancelled"
+        ? { ...current, checkpoints: (current.checkpoints ?? []).map((item) => item.id === id ? saved! : item), nextCheckpoint: scheduledAt }
+        : null;
+    }
     if ((current.checkpoints ?? []).filter((entry) => entry.state === "pending").length >= MAX_PENDING)
       throw new Error("Too many outstanding checkpoints for this subject");
     saved = { id, objectiveId, sourceWords: words, scheduledAt, acceptedAt: now.toISOString(), state: "pending" };
