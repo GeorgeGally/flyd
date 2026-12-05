@@ -892,7 +892,7 @@ async function reviewWithLead(objective: Objective, finals: PlannedRun[], report
   mutateObjective(objective.id, (record) => record && record.briefRevision === current.briefRevision
     && ["working", "needs_george"].includes(record.status) ? { ...record, leaderReview: current } : null);
   if (checked && objective.responsibilityId) recordLeaderDecision(objective.responsibilityId, objective.id,
-    decision || (met ? "Accepted the specialist result for independent verification." : "Rejected the specialist result: " + missing));
+    decision || (met ? "Accepted the specialist result for independent verification." : "Rejected the specialist result: " + missing), { reportId });
   return current;
 }
 
