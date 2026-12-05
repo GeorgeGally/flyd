@@ -137,6 +137,19 @@ describe("standing entourage", () => {
   });
 });
 
+describe("entourage rollback", () => {
+  it("disables new standing remits and checkpoint objectives without disabling ordinary CoS", () => {
+    process.env.FLYD_ENTOURAGE = "0";
+    try {
+      expect(() => owner()).toThrow(/Entourage is disabled/);
+      expect(runDueEntourageCheckpoints(new Date())).toEqual({ launched: 0, existing: 0, due: 0 });
+      const ordinary = openObjective({ words: "Fix this ordinary task", flydNotes: "",
+        origin: { surface: "chat" } });
+      expect(readObjective(ordinary.id)?.status).toBe("intake");
+    } finally { delete process.env.FLYD_ENTOURAGE; }
+  });
+});
+
 describe("terminal acceptance truth", () => {
   it("never equates administrative closure with verification", () => {
     const objective = openObjective({ words: "A", flydNotes: "", origin: { surface: "chat" } });
