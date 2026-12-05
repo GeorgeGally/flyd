@@ -159,6 +159,8 @@ export interface Objective {
   told?: Told[];
   /** Durable exclusive claim for one report delivery; lease allows recovery after process death. */
   pendingReport?: { id: string; token: string; at: string };
+  /** Independent acceptance recorded with the terminal report at the current brief revision. */
+  finalOutcome?: { state: "verified" | "short" | "unverified" | "accepted_as_is"; reportId: string; briefRevision: number; at: string; evidenceRefs: string[] };
   /** Bounded delayed retry when the final reviewer cannot answer; never a false completed state. */
   verificationRetry?: { reportId: string; after: string; attempts: number };
   /** Intake taken by a process, so two ticks never brief it twice; a claim older than the lease is taken over. */
