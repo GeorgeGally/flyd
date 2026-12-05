@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { commandDir, withFileLock, writeJsonFile } from "../store.js";
 import { listObjectives, readObjective } from "../cos/objectives.js";
 import type { Objective, Waiting } from "../cos/types.js";
+import { standingAcceptanceCurrent } from "./responsibilities.js";
 
 /**
  * Only a durable delivery claim for George-only decisions. CoS objectives remain
@@ -125,14 +126,14 @@ export function settleHandover(key: string, dir = commandDir()): void {
 export function waitingPeers(objective: Objective, wait: Waiting, objects = listObjectives()): Objective[] {
   const key = decisionHandoverKey(objective, wait);
   return objects.filter((other) => other.id !== objective.id && other.status === "needs_george" && other.waitingOn
-    && decisionHandoverKey(other, other.waitingOn) === key);
+    && standingAcceptanceCurrent(other) && decisionHandoverKey(other, other.waitingOn) === key);
 }
 
 /** Read-only projection: no idle card, no notification lane. One current question per actual approval scope. */
 export function pendingDecisionHandovers(objects = listObjectives()): Array<{ key: string; question: string; objectiveIds: string[] }> {
   const grouped = new Map<string, { key: string; question: string; objectiveIds: string[] }>();
   for (const objective of objects) {
-    if (objective.status !== "needs_george" || !objective.waitingOn) continue;
+    if (objective.status !== "needs_george" || !objective.waitingOn || !standingAcceptanceCurrent(objective)) continue;
     const key = decisionHandoverKey(objective, objective.waitingOn);
     const previous = grouped.get(key);
     if (previous) previous.objectiveIds.push(objective.id);
