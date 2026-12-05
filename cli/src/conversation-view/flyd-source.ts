@@ -1,6 +1,7 @@
 import { discoverCommands, type SlashCommand } from "./commands.js";
 import { articleChat, listArticleChats } from "./article-chat.js";
 import type { FlydDesk } from "./flyd-desk.js";
+import { readEntourageChat } from "./entourage-chat.js";
 import type { ChatScope, ConversationFollower, ReplyStatus, ConversationMessage, ConversationSnapshot, ConversationSource, Exchange, FileUpload, ImageData, ImageUpload, Recipient, SentMessage, SessionSummary } from "./types.js";
 
 export const FLYD_CONVERSATION_ID = "conversation";
@@ -46,7 +47,9 @@ export class FlydConversationSource implements ConversationSource {
   async read(sessionId: string): Promise<ConversationSnapshot> {
     if (!this.isConversationSession(sessionId)) throw new Error(`No such Flyd conversation: ${sessionId}`);
     const exchanges = this.options.desk.exchanges(sessionId);
-    const messages = messagesForFlyd(exchanges);
+    // Only real, accepted, same-session entourage outcomes and George-only decisions.
+    const messages = [...messagesForFlyd(exchanges), ...readEntourageChat(sessionId)].sort((a, b) =>
+      (a.timestamp ?? "").localeCompare(b.timestamp ?? ""));
     const replyStatus = replyStatusFor(exchanges);
     const active = exchanges.filter((exchange) => !exchange.answer && !exchange.waitingFailed).at(-1);
     const project = this.options.desk.project(sessionId);
