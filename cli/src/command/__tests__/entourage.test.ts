@@ -18,6 +18,7 @@ import { createDomainRun, updateDomainRun, readDomainRun } from "../store.js";
 import { IntelligenceEventStore } from "../../intelligence/event-store.js";
 import type { ExecutiveDecisionRecord } from "../../intelligence/executive/decision-step.js";
 import { cosTick } from "../cos/tick.js";
+import { recordEntourageChat, readEntourageChat } from "../../conversation-view/entourage-chat.js";
 import type { Dispatch } from "../cos/dispatch.js";
 import { tellWork, decisionSourceVersion } from "../cos/steer.js";
 import type { sendRunMessage } from "../messages.js";
@@ -241,5 +242,46 @@ describe("full CoS → accountable lead → existing executor → independent ch
       // The leader survives closure; the executor did not become a persistent model session.
       expect(readResponsibility(accepted.id)?.state).toBe("active");
     } finally { store.close(); }
+  });
+});
+
+
+describe("the entourage speaks through Flyd chat and not through a second notification surface", () => {
+  it("retains a verified outcome in its original chat and hides stale revisions", () => {
+    const accepted = owner();
+    const objective = openObjective({
+      words: accepted.desiredOutcome, flydNotes: "", origin: { surface: "chat", sessionId: "view:window:12345678", turnId: "ask:test" },
+      responsibilityId: accepted.id, lead: "mentor",
+    });
+    mutateObjective(objective.id, (o) => o && ({ ...o, status: "done", reportIds: ["report:1"],
+      finalOutcome: { state: "verified", reportId: "report:1", briefRevision: 0, at: o.updatedAt, evidenceRefs: ["domain-run:test"] } }));
+    expect(recordEntourageChat({
+      objectiveId: objective.id, reportId: "report:1", sessionId: "window:12345678",
+      briefRevision: 0, kind: "outcome", text: "The positioning is verified.", at: new Date().toISOString(),
+    })).toBe(true);
+    expect(readEntourageChat("window:12345678").map((message) => message.text)).toEqual(["The positioning is verified."]);
+    expect(readEntourageChat("window:87654321")).toEqual([]);
+    expect(recordEntourageChat({
+      objectiveId: objective.id, reportId: "report:1", sessionId: "window:12345678",
+      briefRevision: 0, kind: "outcome", text: "Duplicate report", at: new Date().toISOString(),
+    })).toBe(false);
+    mutateObjective(objective.id, (o) => o && ({ ...o, briefRevision: 1 }));
+    expect(readEntourageChat("window:12345678")).toEqual([]);
+  });
+  it("withdraws a George-only decision when CoS has answered it", () => {
+    const accepted = owner();
+    const objective = openObjective({
+      words: accepted.desiredOutcome, flydNotes: "", origin: { surface: "chat", sessionId: "view:window:12345678" },
+      responsibilityId: accepted.id, lead: "mentor",
+    });
+    mutateObjective(objective.id, (o) => o && ({ ...o, status: "needs_george", reportIds: ["decision:1"],
+      waitingOn: { kind: "question", reportId: "decision:1", question: "Choose the commercial direction?", at: new Date().toISOString() } }));
+    expect(recordEntourageChat({
+      objectiveId: objective.id, reportId: "decision:1", sessionId: "window:12345678",
+      briefRevision: 0, kind: "decision", text: "Choose the commercial direction?", at: new Date().toISOString(),
+    })).toBe(true);
+    expect(readEntourageChat("window:12345678")).toHaveLength(1);
+    mutateObjective(objective.id, (o) => o && ({ ...o, status: "working", waitingOn: undefined }));
+    expect(readEntourageChat("window:12345678")).toEqual([]);
   });
 });
