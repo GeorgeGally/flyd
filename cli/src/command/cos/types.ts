@@ -1,5 +1,6 @@
 import type { DeliveryShape } from "../../runtime/delivery.js";
 import type { BriefDecisions, DomainId } from "../types.js";
+import type { LeadId } from "../entourage/leads.js";
 
 // The Chief of Staff's own records (split plan "Contracts"; on unless FLYD_COS=0).
 
@@ -123,6 +124,12 @@ export interface Objective {
   /** He asked in Flyd's general chat, not a project's: the work is for a project only if his words name one. */
   general?: boolean;
   status: ObjectiveStatus;
+  /** One accountable leader; not a new dispatch team or capability grant. */
+  lead?: LeadId;
+  /** Accepted standing remit that outlives this one objective. */
+  responsibilityId?: string;
+  /** Professional review before the independent final checker, tied to this exact result and brief revision. */
+  leaderReview?: { reportId: string; briefRevision: number; lead: LeadId; met: boolean; checked: boolean; missing: string; decision: string; at: string };
   /** Set once intake has decided; a restart dispatches it again by the same request id instead of asking again. */
   brief?: CosBrief;
   /** DomainRun ids, or "job:<id>" / "crew:<id>" for background jobs and the compatibility crew, as dispatched. */
