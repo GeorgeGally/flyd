@@ -427,7 +427,7 @@ export async function runAssistantTool(
           acceptResponsibility, listResponsibilities, findResponsibilityBySubject,
           responsibilityStatus, updateResponsibilityState, linkResponsibilityObjective,
         } = await import("../command/entourage/responsibilities.js");
-        const { LEAD_IDS, LEADS, leadForWork } = await import("../command/entourage/leads.js");
+        const { LEAD_IDS, LEADS, leadForWork, entourageEnabled } = await import("../command/entourage/leads.js");
         const action = String(input.action ?? "");
         if (action === "list") {
           const owned = listResponsibilities();
@@ -507,9 +507,9 @@ export async function runAssistantTool(
         const flyd = aboutFlyd ? flydRepository() : undefined;
         const project = flyd ?? handOffProject(context);
         const { listResponsibilities, linkResponsibilityObjective } = await import("../command/entourage/responsibilities.js");
-        const relevant = listResponsibilities().filter((item) => item.state === "active" &&
+        const relevant = entourageEnabled() ? listResponsibilities().filter((item) => item.state === "active" &&
           (item.subject.label.toLowerCase() === context.chatScope?.project?.toLowerCase()
-            || words.toLowerCase().includes(item.subject.label.toLowerCase())));
+            || words.toLowerCase().includes(item.subject.label.toLowerCase()))) : [];
         const owned = relevant.length === 1 ? relevant[0] : undefined;
         const objective = openObjective({
           words, flydNotes: [aboutFlyd ? `George is asking about Flyd itself (its replies, cards or behaviour), not about a project of his. Investigate in Flyd's own repository${flyd ? ` (${flyd.root})` : ""} and its logs, and answer him plainly: what happened, why, and what is still open. Do not ask him anything.` : "", redactSensitiveText(String(input.notes ?? "").trim()).slice(0, 2_500)].filter(Boolean).join("\n"),
