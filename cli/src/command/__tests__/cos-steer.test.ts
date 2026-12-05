@@ -479,9 +479,9 @@ describe("Flyd with the Chief of Staff on", () => {
     expect(chatToolSet(null, true, "scheduled").map((tool) => tool.name)).not.toContain("hand_off");
     process.env.FLYD_COS = "1";
     const answer = planTurn({ route: "answer", source: "jev", domain: null })!;
-    expect([[...answer.handoffs], answer.instruction.includes("hand it off in this turn with hand_off")]).toEqual([["hand_off", "tell_work"], true]);
-    expect([...planTurn({ route: "delegate", source: "jev", domain: "coding" })!.handoffs]).toEqual(["hand_off", "tell_work"]);
-    expect([...planTurn({ route: "clarify", source: "jev", domain: null })!.handoffs]).toEqual(["tell_work"]);
+    expect([[...answer.handoffs], answer.instruction.includes("hand it off in this turn with hand_off")]).toEqual([["hand_off", "tell_work", "responsibility"], true]);
+    expect([...planTurn({ route: "delegate", source: "jev", domain: "coding" })!.handoffs]).toEqual(["hand_off", "tell_work", "responsibility"]);
+    expect([...planTurn({ route: "clarify", source: "jev", domain: null })!.handoffs]).toEqual(["tell_work", "responsibility"]);
   });
 
   it("hands a LIVE task off as an objective, not a separate task", async () => {
