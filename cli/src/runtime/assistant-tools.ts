@@ -430,6 +430,7 @@ export async function runAssistantTool(
         } = await import("../command/entourage/responsibilities.js");
         const { LEAD_IDS, LEADS, leadForWork, entourageEnabled } = await import("../command/entourage/leads.js");
         const action = String(input.action ?? "");
+        if (context.background || context.jobComment) return "Only George in Flyd chat can inspect or change his standing responsibilities.";
         if (action === "list") {
           const owned = listResponsibilities();
           return owned.length ? owned.map((item) => LEADS[item.leadId].name + " — " + item.subject.label + " (" + item.state + ")").join("\n")
