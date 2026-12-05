@@ -90,6 +90,20 @@ export const assistantTools: AgentTool[] = [
     },
   },
   {
+    name: "responsibility",
+    description: "Flyd's permanent entourage: assign an explicitly requested ongoing area to an accountable leader, or show/pause/resume/stop what the leaders are looking after. Use assign only when George's own words explicitly entrust ongoing ownership; a model recommendation is not consent. Assigning it opens the first normal CoS objective; it does not authorize new sources or outside effects.",
+    input_schema: {
+      type: "object",
+      properties: {
+        action: { type: "string", enum: ["assign", "list", "status", "pause", "resume", "stop"], description: "Manage an accepted standing responsibility or read its status" },
+        lead: { type: "string", enum: ["firstmate", "creative-director", "librarian", "guru", "mentor"], description: "The one accountable leader when assigning an area" },
+        subject: { type: "string", description: "Exact existing project name, area name, or responsibility id" },
+        subject_kind: { type: "string", enum: ["project", "area"], description: "Registered project, or a user-named area that is not a project" },
+      },
+      required: ["action"],
+    },
+  },
+  {
     name: "tell_work",
     description: "Pass George's correction, decision, change of priority or cancel to work he already handed off, or his answer to something it is waiting on him for (that resumes the same work; never hand it off again), or set a wait aside until later (snooze). The Chief of Staff finds which piece of work it is for and delivers it; if it could be for more than one, it returns the one question to ask him. Use it only when his message is about work under way.",
     input_schema: {
@@ -405,6 +419,78 @@ export async function runAssistantTool(
           situation: context.situation ?? null,
         });
         return reply ?? `${specialist.name} had nothing to add.`;
+      }
+      case "responsibility": {
+        const { cosEnabled, openObjective, readObjective } = await import("../command/cos/objectives.js");
+        if (!cosEnabled()) return "Error: the entourage requires the Chief of Staff";
+        const {
+          acceptResponsibility, listResponsibilities, findResponsibilityBySubject,
+          responsibilityStatus, updateResponsibilityState, linkResponsibilityObjective,
+        } = await import("../command/entourage/responsibilities.js");
+        const { LEAD_IDS, LEADS, leadForWork } = await import("../command/entourage/leads.js");
+        const action = String(input.action ?? "");
+        if (action === "list") {
+          const owned = listResponsibilities();
+          return owned.length ? owned.map((item) => LEADS[item.leadId].name + " — " + item.subject.label + " (" + item.state + ")").join("\n")
+            : "No standing responsibilities are accepted yet.";
+        }
+        const subject = String(input.subject ?? "").trim();
+        if (!subject) return "Name the particular project or area.";
+        if (action === "assign") {
+          if (context.background || context.jobComment) return "A background agent cannot create user-approved standing responsibility.";
+          const words = (context.userMessage ?? "").trim();
+          if (!words) return "Only George can assign an ongoing responsibility in chat.";
+          if (!words.toLowerCase().includes(subject.toLowerCase())
+            && context.chatScope?.project?.toLowerCase() !== subject.toLowerCase()) {
+            return "The subject wasn't explicitly named in his request or active project conversation. Ask which area he wants entrusted.";
+          }
+          const kind = input.subject_kind === "project" ? "project" : "area";
+          const assigned = LEAD_IDS.includes(input.lead as typeof LEAD_IDS[number])
+            ? input.lead as typeof LEAD_IDS[number]
+            : leadForWork(words, { team: "knowledge" });
+          let owned;
+          try {
+            owned = acceptResponsibility({
+              leadId: assigned, subjectKind: kind, subject, userWords: words,
+              sessionId: context.sessionId, turnId: context.turnId,
+            });
+          } catch (error) { return "No standing ownership recorded: " + (error instanceof Error ? error.message : String(error)); }
+          const existing = owned.objectiveIds.map((id) => readObjective(id)).filter(Boolean);
+          if (!existing.length) {
+            const objective = openObjective({
+              words, flydNotes: "This is the initial delivery under an accepted standing responsibility. " +
+                LEADS[owned.leadId].name + " is accountable for the result, with the Chief of Staff coordinating specialist teams. No new source or effect authorization is implied.",
+              origin: { surface: "chat", ...(context.sessionId ? { sessionId: context.sessionId } : {}), ...(context.turnId ? { turnId: context.turnId } : {}) },
+              lead: owned.leadId, responsibilityId: owned.id,
+              ...(context.attachmentRefs?.length ? { contextRefs: context.attachmentRefs } : {}),
+              ...(context.chatScope?.project ? { project: { name: context.chatScope.project } } : {}),
+            });
+            linkResponsibilityObjective(owned.id, objective.id);
+            if (!process.env.VITEST) void import("../command/cos/tick.js").then(({ cosTick }) => cosTick()).catch(() => undefined);
+            return LEADS[owned.leadId].name + " now owns " + owned.subject.label + ". The first piece of work is recorded (" + objective.id + "). This is not proof of a completed result.";
+          }
+          return LEADS[owned.leadId].name + " already owns " + owned.subject.label + "; the remit is preserved, not duplicated.\n" + responsibilityStatus(owned);
+        }
+        const matched = findResponsibilityBySubject(subject);
+        if (matched.length !== 1) return matched.length
+          ? "More than one leader owns that subject. Specify which responsibility."
+          : "No accepted standing responsibility matches that subject.";
+        const owned = matched[0]!;
+        if (action === "status") return responsibilityStatus(owned);
+        if (context.background || context.jobComment) return "Only George can change a standing responsibility.";
+        const words = (context.userMessage ?? "").toLowerCase();
+        if (!words || (!words.includes(owned.subject.label.toLowerCase()) && !words.includes(owned.id.toLowerCase())
+          && context.chatScope?.project?.toLowerCase() !== owned.subject.label.toLowerCase())) {
+          return "No change. Ask which exact responsibility he wants to change.";
+        }
+        const explicit = action === "pause" ? /\b(?:pause|hold|stop for now|put on hold)\b/i
+          : action === "resume" ? /\b(?:resume|restart|continue|start again|pick up)\b/i
+            : action === "stop" ? /\b(?:stop|revoke|cancel|no longer|don't|do not)\b/i : null;
+        if (!explicit || !explicit.test(words)) return "No change. George must explicitly ask to " + action + " this responsibility.";
+        const state = action === "pause" ? "paused" : action === "resume" ? "active" : "revoked";
+        updateResponsibilityState(owned.id, state);
+        return LEADS[owned.leadId].name + "'s responsibility for " + owned.subject.label + " is " + state +
+          ". New work under the remit is " + (state === "active" ? "eligible under existing authorization" : "not dispatched") + ".";
       }
       case "hand_off": {
         if (context.jobComment) return "This is a comment on existing work. Keep it with that job or answer the question from evidence.";
