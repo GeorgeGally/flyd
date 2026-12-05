@@ -362,12 +362,15 @@ export class FlydDesk {
   }
 
   private summary(id: string, thread: AskRecord[]): SessionSummary {
-    const first = thread[0]!;
+    // Asynchronous replies and filesystem enumeration do not define the order
+    // of user turns. A later completed answer must never rename the session.
+    const ordered = [...thread].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+    const first = ordered[0]!;
     // A card's own note is named by his words in it, never by the window's plumbing about which card it was.
     const opening = shortConversationTitle(plainNote(first.text).words);
     const title = id.startsWith(DAY_PREFIX) ? `${opening} · ${dayLabel(first.at)}` : opening;
-    const latest = thread.reduce((newest, record) => Date.parse(record.answeredAt ?? record.at) > Date.parse(newest.answeredAt ?? newest.at) ? record : newest, first);
-    const project = [...thread].reverse().map((record) => record.understanding?.project).find((name): name is string => Boolean(name));
+    const latest = ordered.reduce((newest, record) => Date.parse(record.answeredAt ?? record.at) > Date.parse(newest.answeredAt ?? newest.at) ? record : newest, first);
+    const project = [...ordered].reverse().map((record) => record.understanding?.project).find((name): name is string => Boolean(name));
     return { id, title, updatedAt: latest.answeredAt ?? latest.at, ...(project ? { project } : {}) };
   }
 
