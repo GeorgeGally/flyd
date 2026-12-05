@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { commandDir, withFileLock, writeJsonFile } from "../store.js";
-import { listObjectives } from "../cos/objectives.js";
+import { listObjectives, readObjective } from "../cos/objectives.js";
 import type { Objective, Waiting } from "../cos/types.js";
 
 /**
@@ -53,12 +53,21 @@ export function claimDecisionHandover(objective: Objective, wait: Pick<Waiting, 
   withFileLock(path, () => {
     const existing = read(path);
     const active = existing.find((item) => item.key === key && item.state === "open");
-    const expired = active?.claim && now.getTime() - Date.parse(active.claim.at) >= CLAIM_MS;
-    const mayClaim = !active?.notifiedAt && (!active?.claim || expired);
+    const stillWaiting = active?.objectiveIds.some((id) => {
+      const previous = readObjective(id, dir);
+      return previous?.status === "needs_george" && previous.waitingOn
+        && decisionHandoverKey(previous, previous.waitingOn) === key;
+    }) ?? false;
+    // A prior unanswered question is not lost. But once nobody is waiting any
+    // longer, the same wording on a later genuine new issue may be raised again.
+    const recent = active && now.getTime() - Date.parse(active.updatedAt) < CLAIM_MS;
+    const retained = active && (recent || stillWaiting) ? active : undefined;
+    const expired = retained?.claim && now.getTime() - Date.parse(retained.claim.at) >= CLAIM_MS;
+    const mayClaim = !retained?.notifiedAt && (!retained?.claim || expired);
     if (mayClaim) token = randomUUID();
     const updated: DecisionHandover = {
-      ...(active ?? { key, state: "open", objectiveIds: [] }), updatedAt: now.toISOString(),
-      objectiveIds: [...new Set([...(active?.objectiveIds ?? []), objective.id])],
+      ...(retained ?? { key, state: "open", objectiveIds: [] }), updatedAt: now.toISOString(),
+      objectiveIds: [...new Set([...(retained?.objectiveIds ?? []), objective.id])],
       ...(token ? { claim: { token, at: now.toISOString() } } : {}),
     };
     writeJsonFile(path, [...existing.filter((item) => item.key !== key), updated].slice(-500));
