@@ -1,6 +1,9 @@
 import type { CosBrief } from "../cos/types.js";
 import type { DomainId } from "../types.js";
 
+/** Rollback disables new leadership, never ordinary CoS work or retained truth. */
+export function entourageEnabled(): boolean { return process.env.FLYD_ENTOURAGE !== "0"; }
+
 export const LEAD_IDS = ["firstmate", "creative-director", "librarian", "guru", "mentor"] as const;
 export type LeadId = typeof LEAD_IDS[number];
 
