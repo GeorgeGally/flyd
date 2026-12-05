@@ -78,6 +78,26 @@ describe("standing entourage", () => {
     expect(listObjectives()).toHaveLength(2);
   });
 
+  it("a revised accepted remit cannot dispatch its superseded initial objective", async () => {
+    const first = owner();
+    const original = openStandingResponsibilityObjective({
+      words: first.desiredOutcome, flydNotes: "", origin: { surface: "chat" },
+      lead: first.leadId, responsibilityId: first.id, acceptanceId: first.acceptanceId!,
+    });
+    const revised = acceptResponsibility({
+      leadId: "mentor", subjectKind: "area", subject: "Art & Tech",
+      userWords: "Look after Art & Tech's revised positioning and updated website.",
+    });
+    expect(revised.acceptanceId).not.toBe(first.acceptanceId);
+    const store = new IntelligenceEventStore({ path: join(home, "reassigned.sqlite") });
+    let dispatched = 0;
+    try {
+      await cosTick({ store, dispatch: async () => { dispatched++; return { ref: "wrong" }; } });
+      expect(dispatched).toBe(0);
+      expect(readObjective(original.id)?.status).toBe("intake");
+    } finally { store.close(); }
+  });
+
   it("keeps five professional leaders but no extra executor domains", () => {
     expect(Object.keys(LEADS)).toHaveLength(5);
     expect(LEADS.mentor.domains).toEqual(["knowledge", "creative", "coding", "life"]);
