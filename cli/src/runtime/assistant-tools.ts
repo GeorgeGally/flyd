@@ -507,6 +507,7 @@ export async function runAssistantTool(
         const flyd = aboutFlyd ? flydRepository() : undefined;
         const project = flyd ?? handOffProject(context);
         const { listResponsibilities, linkResponsibilityObjective } = await import("../command/entourage/responsibilities.js");
+        const { entourageEnabled } = await import("../command/entourage/leads.js");
         const relevant = entourageEnabled() ? listResponsibilities().filter((item) => item.state === "active" &&
           (item.subject.label.toLowerCase() === context.chatScope?.project?.toLowerCase()
             || words.toLowerCase().includes(item.subject.label.toLowerCase()))) : [];
