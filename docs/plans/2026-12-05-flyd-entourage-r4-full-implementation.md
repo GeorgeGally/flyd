@@ -1,7 +1,9 @@
 # Flyd — Entourage R4: full implementation
 
+> **SUPERSEDED BY R5 (2026-12-05):** This R4 monitoring-first plan is historical, not implementation authority. Build [Entourage R5 — permanent leadership, elastic army](2026-12-05-flyd-entourage-r5-leadership-first-implementation.md) instead. R5 makes durable leaders and outcome ownership the product, not watching three signal feeds.
+
 **Date:** 2026-12-05
-**Status:** Implementation plan of record. Not built. Supersedes the build order in [R3](2026-12-05-flyd-entourage-army-r3-behaviour-first.md) and [R2](2026-12-05-flyd-entourage-army-implementation.md); both stay as audit records.
+**Status:** Superseded historical proposal. Not built. Supersedes the build order in [R3](2026-12-05-flyd-entourage-army-r3-behaviour-first.md) and [R2](2026-12-05-flyd-entourage-army-implementation.md); both stay as audit records.
 **Authority:** [AGENTS.md](../../AGENTS.md), [Personal Intelligence PRD](../product/flyd-personal-intelligence-prd.md), [command architecture PRD](../product/flyd-command-architecture-prd.md), [Memory 2.0](2026-12-04-flyd-memory-v2-full-implementation.md).
 **Code basis:** `main` at `a55db17`, read 2026-12-05. Claims about code below were checked against that tree; nothing here has been run on the Mac.
 
