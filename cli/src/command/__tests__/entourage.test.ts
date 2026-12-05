@@ -112,6 +112,10 @@ describe("terminal acceptance truth", () => {
     mutateObjective(objective.id, (o) => o && { ...o, briefRevision: 1 });
     expect(outcomeOf(readObjective(objective.id)!)).toBe("unknown");
     mutateObjective(objective.id, (o) => o && { ...o, parked: { at: o.updatedAt, reason: "Acceptance shortfall: screenshots missing", failure: true } });
+    // Stale positive proof must not be overwritten by a later old shortfall.
+    expect(outcomeOf(readObjective(objective.id)!)).toBe("unknown");
+    mutateObjective(objective.id, (o) => o && { ...o, finalOutcome: undefined });
+    // Legacy record with an explicit acceptance shortfall remains provably short.
     expect(outcomeOf(readObjective(objective.id)!)).toBe("short");
   });
 });
@@ -137,7 +141,10 @@ describe("durable George-only decision handover", () => {
     for (const [obj, reportId] of [[a, "report-a"], [b, "report-b"]] as const) {
       mutateObjective(obj.id, (o) => o && ({ ...o, status: "needs_george", waitingOn: { ...question, reportId, at: time } }));
     }
-    expect(pendingDecisionHandovers()).toMatchObject([{ key: first.key, objectiveIds: [a.id, b.id] }]);
+    const pending = pendingDecisionHandovers();
+    expect(pending).toHaveLength(1);
+    expect(pending[0]!.key).toBe(first.key);
+    expect(new Set(pending[0]!.objectiveIds)).toEqual(new Set([a.id, b.id]));
     settleHandover(first.key);
   });
 
