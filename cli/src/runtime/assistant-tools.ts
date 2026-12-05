@@ -422,7 +422,7 @@ export async function runAssistantTool(
         return reply ?? `${specialist.name} had nothing to add.`;
       }
       case "responsibility": {
-        const { cosEnabled, openObjective, readObjective } = await import("../command/cos/objectives.js");
+        const { cosEnabled, openStandingResponsibilityObjective } = await import("../command/cos/objectives.js");
         if (!cosEnabled()) return "Error: the entourage requires the Chief of Staff";
         const {
           acceptResponsibility, listResponsibilities, findResponsibilityBySubject,
@@ -461,18 +461,22 @@ export async function runAssistantTool(
               sessionId: context.sessionId, turnId: context.turnId,
             });
           } catch (error) { return "No standing ownership recorded: " + (error instanceof Error ? error.message : String(error)); }
-          const existing = owned.objectiveIds.map((id) => readObjective(id)).filter(Boolean);
-          if (!existing.length) {
-            const objective = openObjective({
-              words, flydNotes: "This is the initial delivery under an accepted standing responsibility. " +
-                LEADS[owned.leadId].name + " is accountable for the result, with the Chief of Staff coordinating specialist teams. No new source or effect authorization is implied.",
-              origin: { surface: "chat", ...(context.sessionId ? { sessionId: context.sessionId } : {}), ...(context.turnId ? { turnId: context.turnId } : {}) },
-              lead: owned.leadId, responsibilityId: owned.id,
-              ...(context.attachmentRefs?.length ? { contextRefs: context.attachmentRefs } : {}),
-              ...(owned.subject.kind === "project" ? { project: { name: owned.subject.label } }
-                : context.chatScope?.project ? { project: { name: context.chatScope.project } } : {}),
-            });
-            linkResponsibilityObjective(owned.id, objective.id);
+          // The initial objective is keyed by the *accepted remit*, not a random
+          // UUID. A crash between writing it and linking it cannot launch a
+          // second worker, and a genuinely revised remit gets a new objective.
+          const objective = openStandingResponsibilityObjective({
+            acceptanceId: owned.acceptanceId ?? owned.id + ":" + owned.createdAt,
+            words, flydNotes: "This is the initial delivery under an accepted standing responsibility. " +
+              LEADS[owned.leadId].name + " is accountable for the result, with the Chief of Staff coordinating specialist teams. No new source or effect authorization is implied.",
+            origin: { surface: "chat", ...(context.sessionId ? { sessionId: context.sessionId } : {}), ...(context.turnId ? { turnId: context.turnId } : {}) },
+            lead: owned.leadId, responsibilityId: owned.id,
+            ...(context.attachmentRefs?.length ? { contextRefs: context.attachmentRefs } : {}),
+            ...(owned.subject.kind === "project" ? { project: { name: owned.subject.label } }
+              : context.chatScope?.project ? { project: { name: context.chatScope.project } } : {}),
+          });
+          const alreadyLinked = owned.objectiveIds.includes(objective.id);
+          linkResponsibilityObjective(owned.id, objective.id);
+          if (!alreadyLinked) {
             if (!process.env.VITEST) void import("../command/cos/tick.js").then(({ cosTick }) => cosTick()).catch(() => undefined);
             return LEADS[owned.leadId].name + " now owns " + owned.subject.label + ". The first piece of work is recorded (" + objective.id + "). This is not proof of a completed result.";
           }
