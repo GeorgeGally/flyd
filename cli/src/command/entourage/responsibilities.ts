@@ -111,10 +111,10 @@ export function purgeChatErasedEntourageObjectives(erasedAt: string, dir = comma
   if (!Number.isFinite(Date.parse(erasedAt))) return 0;
   let count = 0;
   for (const snapshot of listObjectives(dir)) {
-    if (!snapshot.responsibilityId || !["chat", "view", "live"].includes(snapshot.origin.surface)
+    if (!snapshot.responsibilityId || !snapshot.origin || !["chat", "view", "live"].includes(snapshot.origin.surface)
       || snapshot.createdAt > erasedAt || snapshot.words === "(source erased)") continue;
     mutateObjective(snapshot.id, (current) => {
-      if (!current?.responsibilityId || current.createdAt > erasedAt || current.words === "(source erased)") return null;
+      if (!current?.responsibilityId || !current.origin || current.createdAt > erasedAt || current.words === "(source erased)") return null;
       count += 1;
       return {
         id: current.id, revision: current.revision, createdAt: current.createdAt,
