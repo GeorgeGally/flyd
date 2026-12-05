@@ -24,6 +24,8 @@ import { decisionSourceVersion, flushPendingCorrections, flushPendingDecision } 
 import { awaitsDecision, backTo, crewReadyReportId, isActive, isGone, isValid, maxActive, planFromBrief, planOf, planRequestId, releasable, requeue, sinks } from "./plan.js";
 import { WAIT_ANSWERS, type Adaptation, type CosReport, type CosReportKind, type Objective, type PlannedRun, type RunBrief, type WaitKind } from "./types.js";
 import type { VerifiedOutcome } from "./outcome.js";
+import { LEADS, leadForWork, leaderReviewPrompt, type LeadId } from "../entourage/leads.js";
+import { activeResponsibility, recordLeaderDecision } from "../entourage/responsibilities.js";
 
 // The Chief of Staff's tick (on by default; FLYD_COS=0 rolls it back). Called from the command tick, and
 // kicked at once by hand_off. For each objective it:
@@ -48,6 +50,8 @@ export interface CosTickDeps {
   complete?: Complete;
   /** The acceptance check, given the models that built the result: by default another family than theirs. */
   check?: (prompt: string, builtBy: string[]) => Promise<string>;
+  /** An existing lead reviews qualitative fit before independent acceptance; injectable for tests. */
+  leadReview?: (prompt: string, lead: LeadId) => Promise<string>;
   dispatch?: Dispatch;
   /** Fast, authority-vetted operational judgment, injectable for offline tests. */
   operationalJudge?: (question: OperationalQuestion) => Promise<OperationalDisposition>;
@@ -255,18 +259,21 @@ async function intake(objective: Objective, deps: CosTickDeps, store: Intelligen
     return { ...current, claim: { pid: process.pid, at: now.toISOString() } };
   });
   if (!claimed || claimed.claim?.pid !== process.pid || claimed.status !== "intake") return;
+  if (claimed.responsibilityId && !activeResponsibility(claimed.responsibilityId)) return;
   let brief = claimed.brief;
   if (!brief) {
     const read = await intakeObjective(claimed, deps.complete ?? defaultComplete).catch((error: unknown) => ({ refused: error instanceof Error ? error.message : String(error) }));
     if ("refused" in read) return intakeFailed(claimed.id, read.refused, now);
     brief = read;
   }
-  // The plan is kept with the brief, every run queued under its own request id; release dispatches them.
+  // The plan is kept with the brief; the accountable lead is not an execution transport.
   const made = brief;
+  const owner = claimed.responsibilityId ? activeResponsibility(claimed.responsibilityId)?.leadId : undefined;
+  const lead = owner ?? claimed.lead ?? leadForWork(claimed.words, made);
   mutateObjective(claimed.id, (current) => {
     if (!current || current.status !== "intake") return null;
     const { claim: _claim, ...rest } = current;
-    return { ...rest, brief: made, ...planFromBrief({ brief: made, briefRevision: rest.briefRevision ?? 0 }), status: "working" };
+    return { ...rest, lead, brief: made, ...planFromBrief({ brief: made, briefRevision: rest.briefRevision ?? 0 }), status: "working" };
   });
 }
 
@@ -709,7 +716,9 @@ async function verifiedDependencies(objective: Objective, candidate: PlannedRun,
 
 /** Dispatches queued runs whose dependencies are done, while fewer than the limit are active. Each by its own request id. */
 async function release(id: string, deps: CosTickDeps, store: IntelligenceEventStore, now: Date): Promise<void> {
-  for (const candidate of releasable(readObjective(id)!)) {
+  const initial = readObjective(id);
+  if (!initial || (initial.responsibilityId && !activeResponsibility(initial.responsibilityId))) return;
+  for (const candidate of releasable(initial)) {
     const objective = readObjective(id);
     if (!objective || !["working", "needs_george"].includes(objective.status)) return;
     if (activeNow() >= maxActive()) return;
@@ -754,6 +763,11 @@ async function release(id: string, deps: CosTickDeps, store: IntelligenceEventSt
     });
     const run = claimed && planOf(claimed).find((found) => found.key === candidate.key);
     if (!claimed || !run || run.state !== "dispatching" || run.dispatching?.pid !== process.pid) continue;
+    if (claimed.responsibilityId && !activeResponsibility(claimed.responsibilityId)) {
+      changeRun(id, run.key, (current) => current.state === "dispatching" && current.dispatching?.pid === process.pid
+        ? { state: "queued", dispatching: undefined } : null);
+      continue;
+    }
     if (!sealedBriefStillAuthorized(claimed, run, store)) {
       if (!originalBriefSourcesAuthorized(claimed, store)) {
         // Chat/request consent was erased. Never loop this request through
@@ -790,6 +804,7 @@ export function acceptancePrompt(objective: Objective, finals: Array<{ run: Plan
     `George's exact words: ${objective.words}`,
     `The outcome: ${objective.brief?.outcome ?? objective.words}`,
     `Done when: ${(objective.brief?.doneWhen ?? []).join("; ")}`,
+    ...(objective.lead ? [`Accountable leader: ${LEADS[objective.lead].name}. Their standards: ${LEADS[objective.lead].standards.join("; ")}. Leader judgment is not independent proof.`] : []),
     ...(objective.corrections?.length ? [`His corrections since: ${objective.corrections.map((item) => item.text).join("; ")}`] : []),
     "",
     "A worker saying done, a plausible summary, or an unverified reference is not independent proof. Judge each criterion against the concrete result and supporting evidence; if missing or contradictory, return met:false.",
@@ -820,6 +835,39 @@ async function accept(objective: Objective, finals: PlannedRun[], deps: CosTickD
   return { met: false, missing: "", checked: false };
 }
 
+/** Existing domain leader's own professional judgment, retained with the source revision. */
+async function reviewWithLead(objective: Objective, finals: PlannedRun[], reportId: string, deps: CosTickDeps, now: Date):
+  Promise<NonNullable<Objective["leaderReview"]> | null> {
+  if (!objective.responsibilityId || !objective.lead) return null;
+  const previous = objective.leaderReview;
+  if (previous?.reportId === reportId && previous.briefRevision === (objective.briefRevision ?? 0) && previous.lead === objective.lead) return previous;
+  const jobs = finals.some((run) => run.ref?.startsWith("job:")) ? (await import("../../runtime/background-jobs.js")).listJobs() : [];
+  const crew = await crewTasks(finals);
+  const prompt = leaderReviewPrompt(objective.lead, objective.brief?.outcome ?? objective.words,
+    objective.brief?.doneWhen ?? [], finals.map((run) => resultText(run.ref!, jobs, crew)));
+  let checked = false;
+  let met = false;
+  let missing = "";
+  let decision = "";
+  try {
+    const raw = await (deps.leadReview ? deps.leadReview(prompt, objective.lead) : (deps.complete ?? defaultComplete)(prompt));
+    const parsed = JSON.parse(raw.replace(/^`{3}(?:json)?\s*|\s*`{3}$/g, "")) as Record<string, unknown>;
+    if (typeof parsed.met === "boolean") {
+      checked = true; met = parsed.met; missing = plainLine(String(parsed.missing ?? "")).slice(0, 400);
+      decision = plainLine(String(parsed.decision ?? "")).slice(0, 500);
+    }
+  } catch { /* Unavailable judgment never becomes an invented approval. */ }
+  const current: NonNullable<Objective["leaderReview"]> = {
+    reportId, briefRevision: objective.briefRevision ?? 0, lead: objective.lead, met, checked,
+    missing, decision, at: now.toISOString(),
+  };
+  mutateObjective(objective.id, (record) => record && record.briefRevision === current.briefRevision
+    && ["working", "needs_george"].includes(record.status) ? { ...record, leaderReview: current } : null);
+  if (checked && objective.responsibilityId) recordLeaderDecision(objective.responsibilityId, objective.id,
+    decision || (met ? "Accepted the specialist result for independent verification." : "Rejected the specialist result: " + missing));
+  return current;
+}
+
 /**
  * The one delivery: only once every run holds for the latest revision (the delivery rule, in code), and the result
  * meets done_when. Short of it, the final run gets its one alternative; after that, George gets one decision.
@@ -842,7 +890,11 @@ async function finish(id: string, deps: CosTickDeps, store: IntelligenceEventSto
   // He took a result that fell short as it is: delivered without asking the check again.
   const taken = objective.takenAsIs === finalsKey;
   if (!taken && objective.reportIds.includes(`${id}:${shortKey}`)) return;
-  const verdict = taken ? { met: true, missing: "", checked: true } : await accept(objective, finals, deps);
+  const leader = taken ? null : await reviewWithLead(objective, finals, reportId, deps, now);
+  const verdict = taken ? { met: true, missing: "", checked: true }
+    : leader && !leader.checked ? { met: false, missing: "", checked: false }
+    : leader && !leader.met ? { met: false, missing: leader.missing || "The accountable leader rejected the quality of the result", checked: true }
+    : await accept(objective, finals, deps);
   if (!verdict.checked) {
     // The model checker itself may be temporarily down. Give it one later
     // chance, without hammering it on every 15-second CoS tick or bothering
