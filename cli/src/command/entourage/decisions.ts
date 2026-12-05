@@ -18,7 +18,7 @@ interface DecisionHandover {
   state: "open" | "resolved" | "withdrawn";
 }
 const CLAIM_MS = 2 * 60_000;
-const EXTERNAL = /\b(?:send|publish|post|deploy|pay|transfer|contact|negotiate|delete|destroy|grant|approve access|sign)\b/i;
+const EXTERNAL = /\b(?:send|publish|post|deploy|release|ship to production|merge|push|pay|purchase|buy|invoice|transfer|contact|negotiate|outreach|delete|destroy|erase|grant|authorize|approve|permission|credential|password|secret|access token|contract|sign|legal|liability|production|live site|data export)\b/i;
 
 function file(dir = commandDir()): string {
   return join(dir, "entourage", "decision-handover.json");
