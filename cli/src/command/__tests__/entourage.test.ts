@@ -20,6 +20,7 @@ import type { ExecutiveDecisionRecord } from "../../intelligence/executive/decis
 import { cosTick, recordCosReport } from "../cos/tick.js";
 import { intakePrompt } from "../cos/intake.js";
 import { recordEntourageChat, readEntourageChat, purgeChatErasedEntourageMessages } from "../../conversation-view/entourage-chat.js";
+import { readCosReports } from "../../conversation-view/cos-jobs.js";
 import { acceptCheckpoint, runDueEntourageCheckpoints } from "../entourage/checkpoints.js";
 import type { Dispatch } from "../cos/dispatch.js";
 import { tellWork, decisionSourceVersion } from "../cos/steer.js";
@@ -561,6 +562,9 @@ describe("consent erasure retracts derived leadership authority and chat", () =>
     expect(recordCosReport(mkReport("report:erasure", objective.id, "Art & Tech commercial analysis"), store)).toBe(true);
     expect(recordCosReport(mkReport("report:other", unrelated.id, "Unrelated CoS result"), store)).toBe(true);
     const erasedAt = store.eraseSource("chat.cognition").tombstone.erasedAt;
+    // The source erasure takes effect on every read immediately; the later
+    // durable sweep must also destroy the independent report payload.
+    expect(readCosReports(defaultIntelligenceDbPath()).map(item => item.id)).toEqual(["report:other"]);
     store.close();
     expect(readResponsibility(remit.id)).toBeNull();
     expect(listResponsibilities()).toHaveLength(0);
