@@ -463,7 +463,8 @@ export async function runAssistantTool(
               origin: { surface: "chat", ...(context.sessionId ? { sessionId: context.sessionId } : {}), ...(context.turnId ? { turnId: context.turnId } : {}) },
               lead: owned.leadId, responsibilityId: owned.id,
               ...(context.attachmentRefs?.length ? { contextRefs: context.attachmentRefs } : {}),
-              ...(context.chatScope?.project ? { project: { name: context.chatScope.project } } : {}),
+              ...(owned.subject.kind === "project" ? { project: { name: owned.subject.label } }
+                : context.chatScope?.project ? { project: { name: context.chatScope.project } } : {}),
             });
             linkResponsibilityObjective(owned.id, objective.id);
             if (!process.env.VITEST) void import("../command/cos/tick.js").then(({ cosTick }) => cosTick()).catch(() => undefined);
