@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { IntelligenceEventStore, defaultIntelligenceDbPath } from "../../intelligence/event-store.js";
 import { join } from "node:path";
@@ -12,6 +12,8 @@ import type { AcceptedCheckpoint } from "./checkpoints.js";
 
 export interface StandingResponsibility {
   id: string;
+  /** A new explicit accepted remit gets a new ID; replays of one acceptance keep it. */
+  acceptanceId?: string;
   revision: number;
   leadId: LeadId;
   subject: { kind: "project" | "area"; id: string; label: string };
@@ -157,12 +159,12 @@ export function acceptResponsibility(input: {
   const saved = mutateResponsibility(id, (current) => {
     if (current?.state === "revoked") {
       // A new explicit assignment can reopen the responsibility; a stale background tick cannot.
-      return { ...current, state: "active", desiredOutcome: words, standards: input.standards?.slice(0, 8) ?? [], acceptedFrom: { surface: "chat", ...(input.sessionId ? { sessionId: input.sessionId } : {}), ...(input.turnId ? { turnId: input.turnId } : {}) }, nextCheckpoint: undefined };
+      return { ...current, acceptanceId: randomUUID(), state: "active", desiredOutcome: words, standards: input.standards?.slice(0, 8) ?? [], acceptedFrom: { surface: "chat", ...(input.sessionId ? { sessionId: input.sessionId } : {}), ...(input.turnId ? { turnId: input.turnId } : {}) }, nextCheckpoint: undefined };
     }
     if (current && current.state === "active" && current.desiredOutcome === words) return null;
     return {
       ...(current ?? { id, leadId: input.leadId, subject, createdAt: now, objectiveIds: [], decisions: [], revision: 0 }),
-      state: "active" as const, desiredOutcome: words, standards: input.standards?.slice(0, 8) ?? [],
+      acceptanceId: randomUUID(), state: "active" as const, desiredOutcome: words, standards: input.standards?.slice(0, 8) ?? [],
       acceptedFrom: { surface: "chat" as const, ...(input.sessionId ? { sessionId: input.sessionId } : {}), ...(input.turnId ? { turnId: input.turnId } : {}) },
       updatedAt: now,
     };
