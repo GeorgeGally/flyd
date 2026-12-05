@@ -269,6 +269,8 @@ function standingAuthorized(objective: Objective): boolean {
   const remit = activeResponsibility(objective.responsibilityId);
   if (!remit) return false;
   if (objective.standingAcceptanceId && remit.acceptanceId !== objective.standingAcceptanceId) return false;
+  // A rollout rollback also blocks queued, not-yet-dispatched autonomous checks.
+  if (objective.checkpointId && !entourageEnabled()) return false;
   if (!objective.checkpointId) return true;
   return Boolean(remit.checkpoints?.some((item) => item.id === objective.checkpointId && item.state === "queued"));
 }
