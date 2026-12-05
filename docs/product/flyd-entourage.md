@@ -24,8 +24,10 @@ One accountable, stable leader owns each accepted outcome, with specialist work 
 - “Look after [named area]” / “Take responsibility for [named project]” can create **one** standing responsibility, only when the user actually asks. Ambiguous one-off or hypothetical wording must not silently create a permanent remit.
 - “What are you looking after?” / “Where are we on [project]?” reads the retained scope, owner, objective receipts, decisions and truthful outcome.
 - “Pause [subject]”, “Resume [subject]”, “Stop looking after [subject]” change the standing remit; no new work may dispatch after it is paused or revoked.
+- “Review [already owned subject] next week” creates **one explicitly scheduled read-only checkpoint** if the user actually accepted the subject and schedule. It is not recurring; the existing agenda starts one deterministic CoS Knowledge review when due. Pending checks are canceled on pause; revocation also invalidates already queued autonomous checkpoints. No new tool/source/effect permissions are created.
 - An ordinary one-off task continues to use `hand_off`; owning a subject does not transform every mention of it into an action.
 - The only delivery surface is **Flyd chat**; significant verified results and genuine decisions come through the existing conversation. No Activity feed, notification spam or permanent staff roster. The graph represents *real* CoS work and is empty when idle.
+- Still-open decisions follow the **accepted responsibility**, not the chat window where they originated. New conversations show the current user-only decision from live CoS `waitingOn` and verified source revision; answered or stale decisions retract themselves. This is a read-only projection, not a duplicate notification.
 
 ## The main-session / CoS noise barrier
 
