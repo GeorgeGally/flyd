@@ -3,7 +3,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { commandDir, withFileLock, writeJsonFile } from "../store.js";
 import type { LeadId } from "./leads.js";
-import { LEADS } from "./leads.js";
+import { LEADS, entourageEnabled } from "./leads.js";
 import { readProjects } from "../../council/projects.js";
 import { listObjectives, readObjective } from "../cos/objectives.js";
 import { outcomeOf, outcomeWords } from "../cos/outcome.js";
@@ -92,6 +92,7 @@ export function acceptResponsibility(input: {
   turnId?: string;
   standards?: string[];
 }, dir = commandDir()): StandingResponsibility {
+  if (!entourageEnabled()) throw new Error("Entourage is disabled; existing CoS work continues");
   if (!LEADS[input.leadId]) throw new Error("Unknown entourage leader");
   const words = input.userWords.trim();
   if (!STANDING.test(words)) throw new Error("This does not explicitly assign standing responsibility; use an ordinary hand_off instead");
