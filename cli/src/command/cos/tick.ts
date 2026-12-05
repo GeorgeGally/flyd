@@ -27,6 +27,7 @@ import type { VerifiedOutcome } from "./outcome.js";
 import { LEADS, leadForWork, leaderReviewPrompt, type LeadId } from "../entourage/leads.js";
 import { activeResponsibility, recordLeaderDecision } from "../entourage/responsibilities.js";
 import { claimDecisionHandover, acknowledgeHandover, releaseHandoverClaim } from "../entourage/decisions.js";
+import { recordEntourageChat } from "../../conversation-view/entourage-chat.js";
 
 // The Chief of Staff's tick (on by default; FLYD_COS=0 rolls it back). Called from the command tick, and
 // kicked at once by hand_off. For each objective it:
@@ -149,7 +150,29 @@ async function report(objective: Objective, made: CosReport, deps: CosTickDeps, 
       const { deliverDeferredAnswer } = await import("../../conversation-view/deferred-answer.js");
       deliverDeferredAnswer({ runId: finished ? refs.at(-1) ?? objective.id : `${objective.id}:${made.id}`, sessionId: objective.origin.sessionId!.replace(/^view:/, ""), turnId: objective.origin.turnId!, text: finished && answerNote ? `${said}\n\n${answerNote}` : said, at: now.toISOString() }, deps.answerDir);
     }
-    if ((!answering || status !== "done") && (!handover || handover.notify)) await tell();
+    const chatOnly = Boolean(objective.responsibilityId && !objective.answerTurn);
+    if (chatOnly) {
+      // Leaders never speak through Mac notifications or Activity cards. Flyd's
+      // conversation owns the result/decision; unrelated worker chatter is silent.
+      const relevant = (status === "done" || status === "needs_george") && (!handover || handover.notify);
+      if (relevant) {
+        const sessionId = objective.origin.sessionId?.replace(/^view:/, "") ?? "";
+        const text = finalOutcome === "accepted_as_is" ? made.outcome + " (accepted as is; not independently verified)"
+          : made.outcome;
+        const saved = recordEntourageChat({
+          reportId: made.id, objectiveId: objective.id, sessionId,
+          briefRevision: objective.briefRevision ?? 0, kind: status === "needs_george" ? "decision" : "outcome",
+          text, at: now.toISOString(),
+        });
+        // With no attached chat session, CoS keeps the report and Flyd can
+        // retrieve it in work_status. Never fall back to an unrelated channel.
+        if (!saved && !sessionId) {
+          // Deliberately no notification and no UI projection.
+        }
+      }
+    } else if ((!answering || status !== "done") && (!handover || handover.notify)) {
+      await tell();
+    }
     if (handover?.token) acknowledgeHandover(handover.key, handover.token, now);
   } catch (error) {
     if (handover?.token) releaseHandoverClaim(handover.key, handover.token);
