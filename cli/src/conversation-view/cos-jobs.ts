@@ -1,5 +1,6 @@
 import type { DomainRun } from "../command/types.js";
 import type { CosReport, Objective } from "../command/cos/types.js";
+import { outcomeOf } from "../command/cos/outcome.js";
 import { planRequestId } from "../command/cos/plan.js";
 import { firstmateTasksOfRun, runNames, type TaskRecord } from "../command/run-closure.js";
 import { listObjectives } from "../command/cos/objectives.js";
@@ -46,7 +47,9 @@ export function cosJobRuns(runs: DomainRun[], objectives: Objective[], reports: 
       || (objective.status === "needs_george" && !waiting));
     const snoozed = Boolean(waiting && objective.snooze && Date.parse(objective.snooze.until) > now);
     const shownWait = snoozed || unverified ? undefined : waiting;
-    const status = unverified ? "incomplete" : shownWait ? "needs_decision" : objective.status === "done" ? "completed" : enabled ? "working" : "incomplete";
+    const verifiedResult = outcomeOf(objective) === "verified";
+    const status = unverified ? "incomplete" : shownWait ? "needs_decision" : objective.status === "done"
+      ? verifiedResult ? "completed" : "incomplete" : enabled ? "working" : "incomplete";
     projected.set(objective.id, {
       id: objective.id,
       cosObjective: true,
