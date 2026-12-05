@@ -505,14 +505,21 @@ export async function runAssistantTool(
         const urgency = ["now", "today", "whenever"].includes(String(input.urgency)) ? input.urgency as "now" | "today" | "whenever" : undefined;
         const flyd = aboutFlyd ? flydRepository() : undefined;
         const project = flyd ?? handOffProject(context);
+        const { listResponsibilities, linkResponsibilityObjective } = await import("../command/entourage/responsibilities.js");
+        const relevant = listResponsibilities().filter((item) => item.state === "active" &&
+          (item.subject.label.toLowerCase() === context.chatScope?.project?.toLowerCase()
+            || words.toLowerCase().includes(item.subject.label.toLowerCase())));
+        const owned = relevant.length === 1 ? relevant[0] : undefined;
         const objective = openObjective({
           words, flydNotes: [aboutFlyd ? `George is asking about Flyd itself (its replies, cards or behaviour), not about a project of his. Investigate in Flyd's own repository${flyd ? ` (${flyd.root})` : ""} and its logs, and answer him plainly: what happened, why, and what is still open. Do not ask him anything.` : "", redactSensitiveText(String(input.notes ?? "").trim()).slice(0, 2_500)].filter(Boolean).join("\n"),
           ...(context.attachmentRefs?.length ? { contextRefs: context.attachmentRefs } : {}),
           origin: { surface: "chat", ...(context.sessionId ? { sessionId: context.sessionId } : {}), ...(context.turnId ? { turnId: context.turnId } : {}) },
           ...(context.answerTurn && context.turnId && context.sessionId ? { answerTurn: true } : {}),
           ...(urgency ? { urgency } : {}), ...(project ? { project } : {}),
+          ...(owned ? { lead: owned.leadId, responsibilityId: owned.id } : {}),
           ...(context.chatScope && !context.chatScope.project ? { general: true } : {}),
         });
+        if (owned) linkResponsibilityObjective(owned.id, objective.id);
         // Intake starts now rather than on the next command tick (never from a test: intake asks a model).
         if (!process.env.VITEST) void import("../command/cos/tick.js").then(({ cosTick }) => cosTick()).catch(() => undefined);
         return `Work recorded (${objective.id}). Say in one plain sentence that you have asked for this and will report back here. Do not narrate delegation; do not claim it is finished or fixed.`;
