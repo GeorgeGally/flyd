@@ -106,6 +106,7 @@ External provider output is evidence supplied to Flyd, never direct UI instructi
 11 falsifiable constraints live in `mac-adapter/Sources/Privacy/PrivacyInvariants.swift`: no screenshots in PRESENT, no environment persistence after invocation, no raw audio storage, mic only during explicit user action, among others.
 
 ### Guardrails
+- **Entourage R5 leadership and decision handover** (`docs/product/flyd-entourage.md`): CoS remains the single orchestrator; five fixed accountable leaders own user-accepted standing outcomes and supervise existing workers through CoS, without new execution domains, resident model sessions, memory authorities or silent effect grants. Flyd alone speaks through chat; the graph shows actual work, not an idle staff roster. Repeated George-only decisions coalesce only within their exact authorization scope. Treat terminal `done` as administrative closure unless a same-revision independent receipt verifies success. `FLYD_ENTOURAGE=0` disables new leadership; keep existing normal CoS. Following any merge/pull, test the resulting main tree and perform installed Mac plus memory audit acceptance before claiming the feature is live.
 
 - Do not introduce project-first or conversation-first primary navigation.
 - Do not make stored records visible merely because they exist.

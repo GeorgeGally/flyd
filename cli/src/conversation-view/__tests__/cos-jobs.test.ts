@@ -77,10 +77,13 @@ describe("chief-of-staff jobs", () => {
   });
 
   it("keeps a reviewed completion visible even when no project was named", () => {
-    const done = { ...objective, status: "done" as const, waitingOn: undefined, updatedAt: new Date(now).toISOString() };
+    const done: Objective = { ...objective, status: "done", waitingOn: undefined, updatedAt: new Date(now).toISOString(),
+      finalOutcome: { state: "verified", reportId: "report-one", briefRevision: 0, at: new Date(now).toISOString(), evidenceRefs: ["domain-run:run-one"] } };
     const finished = { ...report, kind: "done" as const, outcome: "The page is ready", detail: "Completed the page." };
     const board = jobsFrom({ runs: cosJobRuns([run], [done], [finished], now), now });
     expect(board.jobs[0]).toMatchObject({ group: "done", next: "The page is ready" });
+    const withoutProof = { ...done, finalOutcome: undefined };
+    expect(cosJobRuns([run], [withoutProof], [finished], now)[0]?.status).toBe("incomplete");
   });
 
   it("never shows a running card that cannot say what is under way", () => {

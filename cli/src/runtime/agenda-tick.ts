@@ -105,6 +105,16 @@ export async function defaultTickJobs(options: { now?: () => Date; backoffPath?:
       },
     },
     {
+      // Accepted user-scheduled responsibility review: no model at idle and
+      // no new scheduler. A deterministic objective is emitted once when due.
+      name: "entourage-checkpoints", usesModel: false,
+      run: async () => {
+        const { runDueEntourageCheckpoints } = await import("../command/entourage/checkpoints.js");
+        const result = runDueEntourageCheckpoints(options.now?.() ?? new Date());
+        return result.launched ? "Opened " + result.launched + " accepted read-only CoS checkpoints" : undefined;
+      },
+    },
+    {
       name: "council", usesModel: true,
       run: async () => {
         if (process.env.FLYD_COUNCIL === "0") return;
@@ -231,8 +241,18 @@ export async function defaultTickJobs(options: { now?: () => Date; backoffPath?:
           const scrubbed = reconcileInitiativeObjectives({
             store, ...(options.now ? { now: options.now } : {}),
           });
-          return expired || scrubbed
-            ? `Expired ${expired} old initiative records; scrubbed ${scrubbed} invalid CoS objective copies`
+          const erasedChatAt = store.latestTombstone("chat.cognition")?.erasedAt;
+          let erasedEntourage = 0;
+          if (erasedChatAt) {
+            const [{ purgeChatErasedResponsibilities }, { purgeChatErasedEntourageMessages }] = await Promise.all([
+              import("../command/entourage/responsibilities.js"),
+              import("../conversation-view/entourage-chat.js"),
+            ]);
+            erasedEntourage = purgeChatErasedResponsibilities()
+              + purgeChatErasedEntourageMessages(erasedChatAt);
+          }
+          return expired || scrubbed || erasedEntourage
+            ? `Expired ${expired} old initiative records; scrubbed ${scrubbed} invalid CoS objective copies and ${erasedEntourage} erased entourage copies`
             : undefined;
         } finally { store.close(); }
       },

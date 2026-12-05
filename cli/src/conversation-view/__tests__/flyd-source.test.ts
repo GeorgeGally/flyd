@@ -79,9 +79,9 @@ describe("Flyd's standalone conversation source", () => {
     await source.send("window:first-window", "First Flyd question");
     await vi.waitFor(async () => expect((await source.read("window:first-window")).messages.at(-1)?.role).toBe("assistant"));
     await source.send("window:second-window", "A general question");
-    await vi.waitFor(async () => expect((await source.read("window:second-window")).messages.at(-1)?.role).toBe("assistant"));
+    await vi.waitFor(async () => expect((await source.read("window:second-window")).messages.at(-1)?.text).toBe("Answer: A general question"));
     await source.send("window:second-window", "And the second part?");
-    await vi.waitFor(async () => expect((await source.read("window:second-window")).messages.at(-1)?.role).toBe("assistant"));
+    await vi.waitFor(async () => expect((await source.read("window:second-window")).messages.at(-1)?.text).toBe("Answer: And the second part?"));
 
     expect((await source.listSessions()).map((session) => [session.id, session.title, session.project])).toEqual([
       ["window:second-window", "A general question", undefined],

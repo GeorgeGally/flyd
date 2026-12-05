@@ -2,6 +2,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { listObjectives } from "../command/cos/objectives.js";
 import type { Objective, Told } from "../command/cos/types.js";
+import { outcomeOf, outcomeWords } from "../command/cos/outcome.js";
 import { firstmateTasksOfRun, type TaskRecord } from "../command/run-closure.js";
 import { readDomainRun } from "../command/store.js";
 import type { DomainRun } from "../command/types.js";
@@ -286,8 +287,11 @@ export class CosTalkReader {
       { who: "flyd", at: objective.createdAt, words: collapsed(objective.brief?.outcome ?? objective.words) },
       ...initiatedTurns(told, []).map(({ who, at, words, initiated }) => ({ who, at, words, ...(initiated ? { initiated } : {}) })),
     ];
-    const state: TalkState = objective.status === "done" ? "done" : objective.status === "cancelled" ? "stopped" : objective.status === "needs_george" ? "waiting" : "working";
-    const label = { done: "Done", stopped: "Stopped", waiting: "Needs your decision", working: "Under way", stuck: "Didn't work out" }[state];
+    const outcome = outcomeOf(objective);
+    const state: TalkState = objective.status === "done" ? outcome === "verified" ? "done" : "stuck"
+      : objective.status === "cancelled" ? "stopped" : objective.status === "needs_george" ? "waiting" : "working";
+    const label = objective.status === "done" && outcome !== "verified" ? outcomeWords(outcome)
+      : { done: "Done", stopped: "Stopped", waiting: "Needs your decision", working: "Under way", stuck: "Didn't work out" }[state];
     const project = objective.brief?.project?.name ?? objective.project?.name;
     return { at: objective.createdAt, lastAt: turns.reduce((latest, turn) => (Date.parse(turn.at) > Date.parse(latest) ? turn.at : latest), objective.createdAt), ...(project ? { project } : {}), turns, outcome: { state, label } };
   }

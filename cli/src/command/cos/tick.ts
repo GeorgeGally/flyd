@@ -23,6 +23,11 @@ import { noteTold, pullRequestOf, toldKindOf, toldWith } from "./told.js";
 import { decisionSourceVersion, flushPendingCorrections, flushPendingDecision } from "./steer.js";
 import { awaitsDecision, backTo, crewReadyReportId, isActive, isGone, isValid, maxActive, planFromBrief, planOf, planRequestId, releasable, requeue, sinks } from "./plan.js";
 import { WAIT_ANSWERS, type Adaptation, type CosReport, type CosReportKind, type Objective, type PlannedRun, type RunBrief, type WaitKind } from "./types.js";
+import type { VerifiedOutcome } from "./outcome.js";
+import { LEADS, leadForWork, leaderReviewPrompt, entourageEnabled, type LeadId } from "../entourage/leads.js";
+import { activeResponsibility, recordLeaderDecision } from "../entourage/responsibilities.js";
+import { claimDecisionHandover, acknowledgeHandover, releaseHandoverClaim } from "../entourage/decisions.js";
+import { recordEntourageChat } from "../../conversation-view/entourage-chat.js";
 
 // The Chief of Staff's tick (on by default; FLYD_COS=0 rolls it back). Called from the command tick, and
 // kicked at once by hand_off. For each objective it:
@@ -47,6 +52,8 @@ export interface CosTickDeps {
   complete?: Complete;
   /** The acceptance check, given the models that built the result: by default another family than theirs. */
   check?: (prompt: string, builtBy: string[]) => Promise<string>;
+  /** An existing lead reviews qualitative fit before independent acceptance; injectable for tests. */
+  leadReview?: (prompt: string, lead: LeadId) => Promise<string>;
   dispatch?: Dispatch;
   /** Fast, authority-vetted operational judgment, injectable for offline tests. */
   operationalJudge?: (question: OperationalQuestion) => Promise<OperationalDisposition>;
@@ -111,7 +118,7 @@ function workOf(objective: Objective): string {
  * One report, recorded on the objective and told; nothing when it was told already. A report that leaves the objective
  * waiting on George records what it waits on (`wait`), so his reply resumes it; any other ends the wait.
  */
-async function report(objective: Objective, made: CosReport, deps: CosTickDeps, store: IntelligenceEventStore, tell: () => Promise<unknown>, status: Objective["status"], wait?: { kind: WaitKind; question?: string; runId?: string; sourceVersion?: string }, answerNote?: string): Promise<void> {
+async function report(objective: Objective, made: CosReport, deps: CosTickDeps, store: IntelligenceEventStore, tell: () => Promise<unknown>, status: Objective["status"], wait?: { kind: WaitKind; question?: string; runId?: string; sourceVersion?: string }, answerNote?: string, finalOutcome?: VerifiedOutcome): Promise<void> {
   if (objective.reportIds.includes(made.id)) return;
   const options = made.options?.length ? made.options : wait ? [...WAIT_ANSWERS[wait.kind]] : [];
   // A durable claim prevents concurrent schedulers from sending the same report.
@@ -131,6 +138,8 @@ async function report(objective: Objective, made: CosReport, deps: CosTickDeps, 
   // Record the report before any external delivery, so a crash cannot erase
   // the fact that this outcome was selected.
   recordCosReport(made, store, now);
+  const handover = status === "needs_george" && wait
+    ? claimDecisionHandover(objective, { kind: wait.kind, question: wait.question ?? made.outcome, options }) : null;
   try {
     const answering = objective.answerTurn && objective.origin.turnId && objective.origin.sessionId && (status === "done" || status === "working");
     if (answering) {
@@ -141,8 +150,33 @@ async function report(objective: Objective, made: CosReport, deps: CosTickDeps, 
       const { deliverDeferredAnswer } = await import("../../conversation-view/deferred-answer.js");
       deliverDeferredAnswer({ runId: finished ? refs.at(-1) ?? objective.id : `${objective.id}:${made.id}`, sessionId: objective.origin.sessionId!.replace(/^view:/, ""), turnId: objective.origin.turnId!, text: finished && answerNote ? `${said}\n\n${answerNote}` : said, at: now.toISOString() }, deps.answerDir);
     }
-    if (!answering || status !== "done") await tell();
+    const chatOnly = Boolean(objective.responsibilityId && !objective.answerTurn);
+    if (chatOnly) {
+      // Leaders never speak through Mac notifications or Activity cards. Flyd's
+      // conversation owns the result/decision; unrelated worker chatter is silent.
+      const relevant = (status === "done" || status === "needs_george") && (!handover || handover.notify)
+        && originalBriefSourcesAuthorized(objective, store);
+      if (relevant) {
+        const sessionId = objective.origin.sessionId?.replace(/^view:/, "") ?? "";
+        const text = finalOutcome === "accepted_as_is" ? made.outcome + " (accepted as is; not independently verified)"
+          : made.outcome;
+        const saved = recordEntourageChat({
+          reportId: made.id, objectiveId: objective.id, sessionId,
+          briefRevision: objective.briefRevision ?? 0, kind: status === "needs_george" ? "decision" : "outcome",
+          text, at: now.toISOString(),
+        });
+        // With no attached chat session, CoS keeps the report and Flyd can
+        // retrieve it in work_status. Never fall back to an unrelated channel.
+        if (!saved && !sessionId) {
+          // Deliberately no notification and no UI projection.
+        }
+      }
+    } else if ((!answering || status !== "done") && (!handover || handover.notify)) {
+      await tell();
+    }
+    if (handover?.token) acknowledgeHandover(handover.key, handover.token, now);
   } catch (error) {
+    if (handover?.token) releaseHandoverClaim(handover.key, handover.token);
     // Keep the durable claim until its lease expires; then the same keyed
     // delivery is retried. Never mark a failed send as reported.
     throw error;
@@ -156,6 +190,8 @@ async function report(objective: Objective, made: CosReport, deps: CosTickDeps, 
     return {
       ...rest, ...waiting, pendingReport: undefined, status: current.status === "cancelled" ? current.status : status,
       reportIds: current.reportIds.includes(made.id) ? current.reportIds : [...current.reportIds, made.id],
+      ...(finalOutcome && status === "done" && (current.briefRevision ?? 0) === (objective.briefRevision ?? 0)
+        ? { finalOutcome: { state: finalOutcome, reportId: made.id, briefRevision: current.briefRevision ?? 0, at: now.toISOString(), evidenceRefs: made.evidenceRefs } } : {}),
       ...toldWith(current, `report:${made.id}`, toldKindOf(made, status), made.outcome, now),
     };
   });
@@ -227,6 +263,18 @@ function adaptation(run: string, action: Adaptation["action"], reason: string): 
   return { run, at: new Date().toISOString(), action, reason };
 }
 
+/** A durable role is not permission to reanimate a revoked or cancelled checkpoint. */
+function standingAuthorized(objective: Objective): boolean {
+  if (!objective.responsibilityId) return true;
+  const remit = activeResponsibility(objective.responsibilityId);
+  if (!remit) return false;
+  if (objective.standingAcceptanceId && remit.acceptanceId !== objective.standingAcceptanceId) return false;
+  // A rollout rollback also blocks queued, not-yet-dispatched autonomous checks.
+  if (objective.checkpointId && !entourageEnabled()) return false;
+  if (!objective.checkpointId) return true;
+  return Boolean(remit.checkpoints?.some((item) => item.id === objective.checkpointId && item.state === "queued"));
+}
+
 /** How long a wait for more words on work that never started stays open: after this it is closed, not asked again. */
 export const INTAKE_WAIT_MS = 24 * 60 * 60_000;
 
@@ -252,18 +300,21 @@ async function intake(objective: Objective, deps: CosTickDeps, store: Intelligen
     return { ...current, claim: { pid: process.pid, at: now.toISOString() } };
   });
   if (!claimed || claimed.claim?.pid !== process.pid || claimed.status !== "intake") return;
+  if (!standingAuthorized(claimed)) return;
   let brief = claimed.brief;
   if (!brief) {
     const read = await intakeObjective(claimed, deps.complete ?? defaultComplete).catch((error: unknown) => ({ refused: error instanceof Error ? error.message : String(error) }));
     if ("refused" in read) return intakeFailed(claimed.id, read.refused, now);
     brief = read;
   }
-  // The plan is kept with the brief, every run queued under its own request id; release dispatches them.
+  // The plan is kept with the brief; the accountable lead is not an execution transport.
   const made = brief;
+  const owner = claimed.responsibilityId ? activeResponsibility(claimed.responsibilityId)?.leadId : undefined;
+  const lead = owner ?? claimed.lead ?? (entourageEnabled() ? leadForWork(claimed.words, made) : undefined);
   mutateObjective(claimed.id, (current) => {
     if (!current || current.status !== "intake") return null;
     const { claim: _claim, ...rest } = current;
-    return { ...rest, brief: made, ...planFromBrief({ brief: made, briefRevision: rest.briefRevision ?? 0 }), status: "working" };
+    return { ...rest, lead, brief: made, ...planFromBrief({ brief: made, briefRevision: rest.briefRevision ?? 0 }), status: "working" };
   });
 }
 
@@ -706,7 +757,9 @@ async function verifiedDependencies(objective: Objective, candidate: PlannedRun,
 
 /** Dispatches queued runs whose dependencies are done, while fewer than the limit are active. Each by its own request id. */
 async function release(id: string, deps: CosTickDeps, store: IntelligenceEventStore, now: Date): Promise<void> {
-  for (const candidate of releasable(readObjective(id)!)) {
+  const initial = readObjective(id);
+  if (!initial || !standingAuthorized(initial)) return;
+  for (const candidate of releasable(initial)) {
     const objective = readObjective(id);
     if (!objective || !["working", "needs_george"].includes(objective.status)) return;
     if (activeNow() >= maxActive()) return;
@@ -751,6 +804,11 @@ async function release(id: string, deps: CosTickDeps, store: IntelligenceEventSt
     });
     const run = claimed && planOf(claimed).find((found) => found.key === candidate.key);
     if (!claimed || !run || run.state !== "dispatching" || run.dispatching?.pid !== process.pid) continue;
+    if (!standingAuthorized(claimed)) {
+      changeRun(id, run.key, (current) => current.state === "dispatching" && current.dispatching?.pid === process.pid
+        ? { state: "queued", dispatching: undefined } : null);
+      continue;
+    }
     if (!sealedBriefStillAuthorized(claimed, run, store)) {
       if (!originalBriefSourcesAuthorized(claimed, store)) {
         // Chat/request consent was erased. Never loop this request through
@@ -787,6 +845,7 @@ export function acceptancePrompt(objective: Objective, finals: Array<{ run: Plan
     `George's exact words: ${objective.words}`,
     `The outcome: ${objective.brief?.outcome ?? objective.words}`,
     `Done when: ${(objective.brief?.doneWhen ?? []).join("; ")}`,
+    ...(objective.lead ? [`Accountable leader: ${LEADS[objective.lead].name}. Their standards: ${LEADS[objective.lead].standards.join("; ")}. Leader judgment is not independent proof.`] : []),
     ...(objective.corrections?.length ? [`His corrections since: ${objective.corrections.map((item) => item.text).join("; ")}`] : []),
     "",
     "A worker saying done, a plausible summary, or an unverified reference is not independent proof. Judge each criterion against the concrete result and supporting evidence; if missing or contradictory, return met:false.",
@@ -817,6 +876,39 @@ async function accept(objective: Objective, finals: PlannedRun[], deps: CosTickD
   return { met: false, missing: "", checked: false };
 }
 
+/** Existing domain leader's own professional judgment, retained with the source revision. */
+async function reviewWithLead(objective: Objective, finals: PlannedRun[], reportId: string, deps: CosTickDeps, now: Date):
+  Promise<NonNullable<Objective["leaderReview"]> | null> {
+  if (!entourageEnabled() || !objective.responsibilityId || !objective.lead) return null;
+  const previous = objective.leaderReview;
+  if (previous?.checked && previous.reportId === reportId && previous.briefRevision === (objective.briefRevision ?? 0) && previous.lead === objective.lead) return previous;
+  const jobs = finals.some((run) => run.ref?.startsWith("job:")) ? (await import("../../runtime/background-jobs.js")).listJobs() : [];
+  const crew = await crewTasks(finals);
+  const prompt = leaderReviewPrompt(objective.lead, objective.brief?.outcome ?? objective.words,
+    objective.brief?.doneWhen ?? [], finals.map((run) => resultText(run.ref!, jobs, crew)));
+  let checked = false;
+  let met = false;
+  let missing = "";
+  let decision = "";
+  try {
+    const raw = await (deps.leadReview ? deps.leadReview(prompt, objective.lead) : (deps.complete ?? defaultComplete)(prompt));
+    const parsed = JSON.parse(raw.replace(/^`{3}(?:json)?\s*|\s*`{3}$/g, "")) as Record<string, unknown>;
+    if (typeof parsed.met === "boolean") {
+      checked = true; met = parsed.met; missing = plainLine(String(parsed.missing ?? "")).slice(0, 400);
+      decision = plainLine(String(parsed.decision ?? "")).slice(0, 500);
+    }
+  } catch { /* Unavailable judgment never becomes an invented approval. */ }
+  const current: NonNullable<Objective["leaderReview"]> = {
+    reportId, briefRevision: objective.briefRevision ?? 0, lead: objective.lead, met, checked,
+    missing, decision, at: now.toISOString(),
+  };
+  mutateObjective(objective.id, (record) => record && record.briefRevision === current.briefRevision
+    && ["working", "needs_george"].includes(record.status) ? { ...record, leaderReview: current } : null);
+  if (checked && objective.responsibilityId) recordLeaderDecision(objective.responsibilityId, objective.id,
+    decision || (met ? "Accepted the specialist result for independent verification." : "Rejected the specialist result: " + missing), { reportId });
+  return current;
+}
+
 /**
  * The one delivery: only once every run holds for the latest revision (the delivery rule, in code), and the result
  * meets done_when. Short of it, the final run gets its one alternative; after that, George gets one decision.
@@ -839,7 +931,11 @@ async function finish(id: string, deps: CosTickDeps, store: IntelligenceEventSto
   // He took a result that fell short as it is: delivered without asking the check again.
   const taken = objective.takenAsIs === finalsKey;
   if (!taken && objective.reportIds.includes(`${id}:${shortKey}`)) return;
-  const verdict = taken ? { met: true, missing: "", checked: true } : await accept(objective, finals, deps);
+  const leader = taken ? null : await reviewWithLead(objective, finals, reportId, deps, now);
+  const verdict = taken ? { met: true, missing: "", checked: true }
+    : leader && !leader.checked ? { met: false, missing: "", checked: false }
+    : leader && !leader.met ? { met: false, missing: leader.missing || "The accountable leader rejected the quality of the result", checked: true }
+    : await accept(objective, finals, deps);
   if (!verdict.checked) {
     // The model checker itself may be temporarily down. Give it one later
     // chance, without hammering it on every 15-second CoS tick or bothering
@@ -865,7 +961,7 @@ async function finish(id: string, deps: CosTickDeps, store: IntelligenceEventSto
       ...plainReport(objective, "blocked", said ? `${said}\n\n${note}` : note, "unchecked:" + reportId), id: reportId,
       detail: finals.map((run) => resultText(run.ref!, jobs, crew)).filter(Boolean).join("\n\n"), evidenceRefs: finals.map((run) => linkOf(run.ref!)),
     };
-    await report(objective, made, deps, store, async () => told ? undefined : (deps.say ?? defaultSay)(made), "done");
+    await report(objective, made, deps, store, async () => told ? undefined : (deps.say ?? defaultSay)(made), "done", undefined, undefined, "unverified");
     return;
   }
   if (retry) {
@@ -900,7 +996,7 @@ async function finish(id: string, deps: CosTickDeps, store: IntelligenceEventSto
     };
     // He is told, not asked: the result is his, the shortfall is stated in it, and the objective is closed with the
     // shortfall kept (`parked`) rather than left `working` for ever.
-    await report(objective, made, deps, store, async () => (deps.say ?? defaultSay)(made), "done");
+    await report(objective, made, deps, store, async () => (deps.say ?? defaultSay)(made), "done", undefined, undefined, "short");
     mutateObjective(id, (current) => current && ({
       ...current, parked: { at: new Date().toISOString(), reason: "Acceptance shortfall: " + missing, failure: true },
     }));
@@ -912,11 +1008,11 @@ async function finish(id: string, deps: CosTickDeps, store: IntelligenceEventSto
     const shown = shownLine(final);
     if (shown) {
       const made = { ...plainReport(objective, "done", shown, ""), id: reportId, evidenceRefs: [`domain-run:${final.id}`] };
-      return report(objective, made, deps, store, async () => undefined, "done");
+      return report(objective, made, deps, store, async () => undefined, "done", undefined, undefined, taken ? "accepted_as_is" : "verified");
     }
     const decision = decisions.get(final.id) ?? await (deps.decide ?? defaultDecide)(final);
     const made = runReport(objective, final, decision, reportId);
-    return report(objective, made, deps, store, async () => (deps.tell ?? defaultTell)(final, decision, `cos:${reportId}`), "done");
+    return report(objective, made, deps, store, async () => (deps.tell ?? defaultTell)(final, decision, `cos:${reportId}`), "done", undefined, undefined, taken ? "accepted_as_is" : "verified");
   }
   const { listJobs } = await import("../../runtime/background-jobs.js");
   const jobs = finals.some((run) => run.ref?.startsWith("job:")) ? listJobs() : [];
@@ -927,7 +1023,7 @@ async function finish(id: string, deps: CosTickDeps, store: IntelligenceEventSto
   };
   // Only a legacy crew task can have told him its work is ready itself.
   const toldItself = finals.every((run) => run.ref?.startsWith("crew:") && crew.some((task) => task.id === run.ref?.slice(5) && !task.objectiveId));
-  await report(objective, made, deps, store, async () => toldItself ? undefined : (deps.say ?? defaultSay)(made), "done");
+  await report(objective, made, deps, store, async () => toldItself ? undefined : (deps.say ?? defaultSay)(made), "done", undefined, undefined, taken ? "accepted_as_is" : "verified");
 }
 
 /** The crew tasks behind any of these runs, for their results. */
@@ -945,7 +1041,7 @@ function alive(pid: number): boolean {
 async function advance(id: string, deps: CosTickDeps, store: IntelligenceEventStore, now: Date, pendingRunId?: string): Promise<void> {
   const decisions = new Map<string, ExecutiveDecisionRecord>();
   const start = readObjective(id);
-  if (!start) return;
+  if (!start || !standingAuthorized(start)) return;
   for (const run of planOf(start)) {
     // Left `dispatching` by a pass that died (this process's own earlier pass, or a dead or long-silent one).
     const left = run.dispatching;

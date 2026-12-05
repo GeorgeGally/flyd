@@ -51,16 +51,41 @@ export function mutateObjective(id: string, change: (current: Objective | null) 
 }
 
 /** Opens an objective in intake, durably, and returns it. George's words are kept exactly as given. */
-export function openObjective(input: Pick<Objective, "words" | "flydNotes" | "origin"> & Partial<Pick<Objective, "contextRefs" | "urgency" | "project" | "general" | "answerTurn">>, dir = commandDir(), now = new Date()): Objective {
+export function openObjective(input: Pick<Objective, "words" | "flydNotes" | "origin"> & Partial<Pick<Objective, "contextRefs" | "urgency" | "project" | "general" | "answerTurn" | "lead" | "responsibilityId">>, dir = commandDir(), now = new Date()): Objective {
   const id = `obj-${now.getTime().toString(36)}-${randomUUID().slice(0, 8)}`;
   const at = now.toISOString();
   const objective: Objective = {
     id, revision: 0, createdAt: at, updatedAt: at, origin: input.origin, ...(input.answerTurn ? { answerTurn: true } : {}), words: input.words, flydNotes: input.flydNotes,
     contextRefs: input.contextRefs ?? [], ...(input.urgency ? { urgency: input.urgency } : {}), ...(input.project ? { project: input.project } : {}),
     ...(input.general ? { general: true } : {}),
+    ...(input.lead ? { lead: input.lead } : {}), ...(input.responsibilityId ? { responsibilityId: input.responsibilityId } : {}),
     status: "intake", runs: [], reportIds: [],
   };
   return mutateObjective(id, () => objective, dir)!;
+}
+
+/** The first piece of work for ONE explicitly accepted standing remit.
+ * Deterministic across retry/restart/two concurrent Flyd turns: never starts
+ * two workers if Core crashes between opening the objective and linking it.
+ */
+export function openStandingResponsibilityObjective(
+  input: Pick<Objective, "words" | "flydNotes" | "origin" | "lead" | "responsibilityId"> &
+    Partial<Pick<Objective, "contextRefs" | "urgency" | "project" | "general">> & { acceptanceId: string },
+  dir = commandDir(), now = new Date(),
+): Objective {
+  if (!input.responsibilityId || !input.lead || !input.acceptanceId) throw new Error("Standing acceptance must identify its owner and source");
+  const id = "obj-ent-first-" + createHash("sha256")
+    .update([input.responsibilityId, input.acceptanceId].join("\0")).digest("hex").slice(0, 24);
+  const at = now.toISOString();
+  return mutateObjective(id, (current) => current ? null : ({
+    id, revision: 0, createdAt: at, updatedAt: at, origin: input.origin,
+    words: input.words, flydNotes: input.flydNotes, contextRefs: input.contextRefs ?? [],
+    lead: input.lead!, responsibilityId: input.responsibilityId!, standingAcceptanceId: input.acceptanceId,
+    ...(input.urgency ? { urgency: input.urgency } : {}),
+    ...(input.project ? { project: input.project } : {}),
+    ...(input.general ? { general: true } : {}),
+    status: "intake", runs: [], reportIds: [],
+  }), dir)!;
 }
 
 /** The objective a team's own follow-up run is adopted into: one per follow-up request, so a replay finds it. */

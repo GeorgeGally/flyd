@@ -218,7 +218,8 @@ export function classifyToolCall(name: string, input: Record<string, unknown>): 
     case "pass_on_question":
     case "hand_off":
     case "tell_work":
-      return "local";
+    case "responsibility":
+      return input.action === "list" || input.action === "status" ? "read" : "local";
     // Merging into George's branch or deleting a crew branch is his call, every time.
     case "crew": return input.action === "land" || input.action === "discard" ? "destructive" : "read";
     case "flyd": return input.action === "run_briefing" || input.action === "skillify" || input.action === "improve" ? "local" : "read";

@@ -1,5 +1,6 @@
 import type { DeliveryShape } from "../../runtime/delivery.js";
 import type { BriefDecisions, DomainId } from "../types.js";
+import type { LeadId } from "../entourage/leads.js";
 
 // The Chief of Staff's own records (split plan "Contracts"; on unless FLYD_COS=0).
 
@@ -123,6 +124,16 @@ export interface Objective {
   /** He asked in Flyd's general chat, not a project's: the work is for a project only if his words name one. */
   general?: boolean;
   status: ObjectiveStatus;
+  /** One accountable leader; not a new dispatch team or capability grant. */
+  lead?: LeadId;
+  /** Accepted standing remit that outlives this one objective. */
+  responsibilityId?: string;
+  /** A one-shot, explicitly scheduled user checkpoint. Not an autonomous authority. */
+  checkpointId?: string;
+  /** The explicit user acceptance whose initial work is authorized; later reassignments supersede it. */
+  standingAcceptanceId?: string;
+  /** Professional review before the independent final checker, tied to this exact result and brief revision. */
+  leaderReview?: { reportId: string; briefRevision: number; lead: LeadId; met: boolean; checked: boolean; missing: string; decision: string; at: string };
   /** Set once intake has decided; a restart dispatches it again by the same request id instead of asking again. */
   brief?: CosBrief;
   /** DomainRun ids, or "job:<id>" / "crew:<id>" for background jobs and the compatibility crew, as dispatched. */
@@ -159,6 +170,8 @@ export interface Objective {
   told?: Told[];
   /** Durable exclusive claim for one report delivery; lease allows recovery after process death. */
   pendingReport?: { id: string; token: string; at: string };
+  /** Independent acceptance recorded with the terminal report at the current brief revision. */
+  finalOutcome?: { state: "verified" | "short" | "unverified" | "accepted_as_is"; reportId: string; briefRevision: number; at: string; evidenceRefs: string[] };
   /** Bounded delayed retry when the final reviewer cannot answer; never a false completed state. */
   verificationRetry?: { reportId: string; after: string; attempts: number };
   /** Intake taken by a process, so two ticks never brief it twice; a claim older than the lease is taken over. */

@@ -90,6 +90,21 @@ export const assistantTools: AgentTool[] = [
     },
   },
   {
+    name: "responsibility",
+    description: "Flyd's permanent entourage: assign an explicitly entrusted ongoing area, read status, pause/resume/stop it, or schedule one explicitly requested read-only review on a specific date (checkpoint). A standing remit never grants new source access or external effects. A checkpoint requires George's own words naming the subject, future time and review; it opens a single knowledge-domain CoS objective only when due.",
+    input_schema: {
+      type: "object",
+      properties: {
+        action: { type: "string", enum: ["assign", "list", "status", "pause", "resume", "stop", "checkpoint"], description: "Manage an accepted standing responsibility or read its status" },
+        lead: { type: "string", enum: ["firstmate", "creative-director", "librarian", "guru", "mentor"], description: "The one accountable leader when assigning an area" },
+        subject: { type: "string", description: "Exact existing project name, area name, or responsibility id" },
+        subject_kind: { type: "string", enum: ["project", "area"], description: "Registered project, or a user-named area that is not a project" },
+        due_at: { type: "string", description: "For checkpoint only: the exact future ISO-8601 date and time derived from George's explicit schedule in this message. No recurring checks or guessed times." },
+      },
+      required: ["action"],
+    },
+  },
+  {
     name: "tell_work",
     description: "Pass George's correction, decision, change of priority or cancel to work he already handed off, or his answer to something it is waiting on him for (that resumes the same work; never hand it off again), or set a wait aside until later (snooze). The Chief of Staff finds which piece of work it is for and delivers it; if it could be for more than one, it returns the one question to ask him. Use it only when his message is about work under way.",
     input_schema: {
@@ -406,6 +421,101 @@ export async function runAssistantTool(
         });
         return reply ?? `${specialist.name} had nothing to add.`;
       }
+      case "responsibility": {
+        const { cosEnabled, openStandingResponsibilityObjective } = await import("../command/cos/objectives.js");
+        if (!cosEnabled()) return "Error: the entourage requires the Chief of Staff";
+        const {
+          acceptResponsibility, listResponsibilities, findResponsibilityBySubject,
+          responsibilityStatus, updateResponsibilityState, linkResponsibilityObjective,
+        } = await import("../command/entourage/responsibilities.js");
+        const { LEAD_IDS, LEADS, leadForWork, entourageEnabled } = await import("../command/entourage/leads.js");
+        const action = String(input.action ?? "");
+        if (context.background || context.jobComment) return "Only George in Flyd chat can inspect or change his standing responsibilities.";
+        if (action === "list") {
+          const owned = listResponsibilities();
+          return owned.length ? owned.map((item) => LEADS[item.leadId].name + " — " + item.subject.label + " (" + item.state + ")").join("\n")
+            : "No standing responsibilities are accepted yet.";
+        }
+        const subject = String(input.subject ?? "").trim();
+        if (!subject) return "Name the particular project or area.";
+        if (action === "assign") {
+          if (context.background || context.jobComment) return "A background agent cannot create user-approved standing responsibility.";
+          const words = (context.userMessage ?? "").trim();
+          if (!words) return "Only George can assign an ongoing responsibility in chat.";
+          if (!words.toLowerCase().includes(subject.toLowerCase())
+            && context.chatScope?.project?.toLowerCase() !== subject.toLowerCase()) {
+            return "The subject wasn't explicitly named in his request or active project conversation. Ask which area he wants entrusted.";
+          }
+          const kind = input.subject_kind === "project" ? "project" : "area";
+          // Choosing an internal owner is a routine CoS decision, not another
+          // thing George must approve. The user-named lead wins; otherwise use
+          // the selected domain or a deterministic fallback, never an action grant.
+          const named = LEAD_IDS.find((candidate) => words.toLowerCase().includes(LEADS[candidate].name.toLowerCase()));
+          const suggested = LEAD_IDS.includes(input.lead as typeof LEAD_IDS[number])
+            ? input.lead as typeof LEAD_IDS[number] : undefined;
+          const assigned = named ?? suggested ?? leadForWork(words + " " + subject, { team: "knowledge" });
+          let owned;
+          try {
+            owned = acceptResponsibility({
+              leadId: assigned, subjectKind: kind, subject, userWords: words,
+              sessionId: context.sessionId, turnId: context.turnId,
+            });
+          } catch (error) { return "No standing ownership recorded: " + (error instanceof Error ? error.message : String(error)); }
+          // The initial objective is keyed by the *accepted remit*, not a random
+          // UUID. A crash between writing it and linking it cannot launch a
+          // second worker, and a genuinely revised remit gets a new objective.
+          const objective = openStandingResponsibilityObjective({
+            acceptanceId: owned.acceptanceId ?? owned.id + ":" + owned.createdAt,
+            words, flydNotes: "This is the initial delivery under an accepted standing responsibility. " +
+              LEADS[owned.leadId].name + " is accountable for the result, with the Chief of Staff coordinating specialist teams. No new source or effect authorization is implied.",
+            origin: { surface: "chat", ...(context.sessionId ? { sessionId: context.sessionId } : {}), ...(context.turnId ? { turnId: context.turnId } : {}) },
+            lead: owned.leadId, responsibilityId: owned.id,
+            ...(context.attachmentRefs?.length ? { contextRefs: context.attachmentRefs } : {}),
+            ...(owned.subject.kind === "project" ? { project: { name: owned.subject.label } }
+              : context.chatScope?.project ? { project: { name: context.chatScope.project } } : {}),
+          });
+          const alreadyLinked = owned.objectiveIds.includes(objective.id);
+          linkResponsibilityObjective(owned.id, objective.id);
+          if (!alreadyLinked) {
+            if (!process.env.VITEST) void import("../command/cos/tick.js").then(({ cosTick }) => cosTick()).catch(() => undefined);
+            return LEADS[owned.leadId].name + " now owns " + owned.subject.label + ". The first piece of work is recorded (" + objective.id + "). This is not proof of a completed result.";
+          }
+          return LEADS[owned.leadId].name + " already owns " + owned.subject.label + "; the remit is preserved, not duplicated.\n" + responsibilityStatus(owned);
+        }
+        const matched = findResponsibilityBySubject(subject);
+        if (matched.length !== 1) return matched.length
+          ? "More than one leader owns that subject. Specify which responsibility."
+          : "No accepted standing responsibility matches that subject.";
+        const owned = matched[0]!;
+        if (action === "status") return responsibilityStatus(owned);
+        if (context.background || context.jobComment) return "Only George can change a standing responsibility.";
+        if (action === "checkpoint") {
+          const words = (context.userMessage ?? "").trim();
+          try {
+            const { acceptCheckpoint } = await import("../command/entourage/checkpoints.js");
+            const accepted = acceptCheckpoint({
+              responsibilityId: owned.id, userWords: words, scheduledAt: String(input.due_at ?? ""),
+            });
+            return "One read-only checkpoint is accepted for " + owned.subject.label + " at " +
+              accepted.scheduledAt + ". It will use existing source permissions, not grant new actions.";
+          } catch (error) {
+            return "No checkpoint scheduled: " + (error instanceof Error ? error.message : String(error));
+          }
+        }
+        const words = (context.userMessage ?? "").toLowerCase();
+        if (!words || (!words.includes(owned.subject.label.toLowerCase()) && !words.includes(owned.id.toLowerCase())
+          && context.chatScope?.project?.toLowerCase() !== owned.subject.label.toLowerCase())) {
+          return "No change. Ask which exact responsibility he wants to change.";
+        }
+        const explicit = action === "pause" ? /\b(?:pause|hold|stop for now|put on hold)\b/i
+          : action === "resume" ? /\b(?:resume|restart|continue|start again|pick up)\b/i
+            : action === "stop" ? /\b(?:stop|revoke|cancel|no longer|don't|do not)\b/i : null;
+        if (!explicit || !explicit.test(words)) return "No change. George must explicitly ask to " + action + " this responsibility.";
+        const state = action === "pause" ? "paused" : action === "resume" ? "active" : "revoked";
+        updateResponsibilityState(owned.id, state);
+        return LEADS[owned.leadId].name + "'s responsibility for " + owned.subject.label + " is " + state +
+          ". New work under the remit is " + (state === "active" ? "eligible under existing authorization" : "not dispatched") + ".";
+      }
       case "hand_off": {
         if (context.jobComment) return "This is a comment on existing work. Keep it with that job or answer the question from evidence.";
         const { cosEnabled, openObjective } = await import("../command/cos/objectives.js");
@@ -419,14 +529,22 @@ export async function runAssistantTool(
         const urgency = ["now", "today", "whenever"].includes(String(input.urgency)) ? input.urgency as "now" | "today" | "whenever" : undefined;
         const flyd = aboutFlyd ? flydRepository() : undefined;
         const project = flyd ?? handOffProject(context);
+        const { listResponsibilities, linkResponsibilityObjective } = await import("../command/entourage/responsibilities.js");
+        const { entourageEnabled } = await import("../command/entourage/leads.js");
+        const relevant = entourageEnabled() ? listResponsibilities().filter((item) => item.state === "active" &&
+          (item.subject.label.toLowerCase() === context.chatScope?.project?.toLowerCase()
+            || words.toLowerCase().includes(item.subject.label.toLowerCase()))) : [];
+        const owned = relevant.length === 1 ? relevant[0] : undefined;
         const objective = openObjective({
           words, flydNotes: [aboutFlyd ? `George is asking about Flyd itself (its replies, cards or behaviour), not about a project of his. Investigate in Flyd's own repository${flyd ? ` (${flyd.root})` : ""} and its logs, and answer him plainly: what happened, why, and what is still open. Do not ask him anything.` : "", redactSensitiveText(String(input.notes ?? "").trim()).slice(0, 2_500)].filter(Boolean).join("\n"),
           ...(context.attachmentRefs?.length ? { contextRefs: context.attachmentRefs } : {}),
           origin: { surface: "chat", ...(context.sessionId ? { sessionId: context.sessionId } : {}), ...(context.turnId ? { turnId: context.turnId } : {}) },
           ...(context.answerTurn && context.turnId && context.sessionId ? { answerTurn: true } : {}),
           ...(urgency ? { urgency } : {}), ...(project ? { project } : {}),
+          ...(owned ? { lead: owned.leadId, responsibilityId: owned.id } : {}),
           ...(context.chatScope && !context.chatScope.project ? { general: true } : {}),
         });
+        if (owned) linkResponsibilityObjective(owned.id, objective.id);
         // Intake starts now rather than on the next command tick (never from a test: intake asks a model).
         if (!process.env.VITEST) void import("../command/cos/tick.js").then(({ cosTick }) => cosTick()).catch(() => undefined);
         return `Work recorded (${objective.id}). Say in one plain sentence that you have asked for this and will report back here. Do not narrate delegation; do not claim it is finished or fixed.`;

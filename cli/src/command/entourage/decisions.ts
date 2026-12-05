@@ -1,0 +1,126 @@
+import { createHash, randomUUID } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { commandDir, withFileLock, writeJsonFile } from "../store.js";
+import { listObjectives, readObjective } from "../cos/objectives.js";
+import type { Objective, Waiting } from "../cos/types.js";
+
+/**
+ * Only a durable delivery claim for George-only decisions. CoS objectives remain
+ * authoritative for the question and answer; this is not another work queue.
+ */
+interface DecisionHandover {
+  key: string;
+  notifiedAt?: string;
+  claim?: { token: string; at: string };
+  updatedAt: string;
+  objectiveIds: string[];
+  state: "open" | "resolved" | "withdrawn";
+}
+const CLAIM_MS = 2 * 60_000;
+const EXTERNAL = /\b(?:send|publish|post|deploy|release|ship to production|merge|push|pay|purchase|buy|invoice|transfer|contact|negotiate|outreach|delete|destroy|erase|grant|authorize|approve|permission|credential|password|secret|access token|contract|sign|legal|liability|production|live site|data export)\b/i;
+
+function file(dir = commandDir()): string {
+  return join(dir, "entourage", "decision-handover.json");
+}
+function normalized(s: string): string {
+  return s.trim().toLowerCase().replace(/\s+/g, " ");
+}
+function read(path: string): DecisionHandover[] {
+  if (!existsSync(path)) return [];
+  try {
+    const value = JSON.parse(readFileSync(path, "utf8")) as DecisionHandover[];
+    return Array.isArray(value) ? value : [];
+  } catch { return []; }
+}
+
+/** No coalescing unrelated/externally sensitive authorizations. Unknown scope always stays separate. */
+export function decisionHandoverKey(objective: Pick<Objective, "id" | "responsibilityId" | "project" | "words" | "brief">, wait: Pick<Waiting, "kind" | "question" | "options">): string {
+  const question = normalized(wait.question);
+  const scope = objective.responsibilityId && !EXTERNAL.test(question)
+    ? [objective.responsibilityId, objective.project?.root ?? objective.project?.name ?? "",
+        normalized(objective.brief?.outcome ?? objective.words)].join("|")
+    : objective.id;
+  return createHash("sha256").update(JSON.stringify([scope, wait.kind, question, (wait.options ?? []).map(normalized)])).digest("hex").slice(0, 32);
+}
+
+/** Claim the one user-facing ask before delivery, so a second objective/tick cannot double-ask. */
+export function claimDecisionHandover(objective: Objective, wait: Pick<Waiting, "kind" | "question" | "options">, now = new Date(), dir = commandDir()):
+  { key: string; token?: string; notify: boolean } {
+  const key = decisionHandoverKey(objective, wait);
+  const path = file(dir);
+  let token: string | undefined;
+  withFileLock(path, () => {
+    const existing = read(path);
+    const active = existing.find((item) => item.key === key && item.state === "open");
+    const stillWaiting = active?.objectiveIds.some((id) => {
+      const previous = readObjective(id, dir);
+      return previous?.status === "needs_george" && previous.waitingOn
+        && decisionHandoverKey(previous, previous.waitingOn) === key;
+    }) ?? false;
+    // A prior unanswered question is not lost. But once nobody is waiting any
+    // longer, the same wording on a later genuine new issue may be raised again.
+    const recent = active && now.getTime() - Date.parse(active.updatedAt) < CLAIM_MS;
+    const retained = active && (recent || stillWaiting) ? active : undefined;
+    const expired = retained?.claim && now.getTime() - Date.parse(retained.claim.at) >= CLAIM_MS;
+    const mayClaim = !retained?.notifiedAt && (!retained?.claim || expired);
+    if (mayClaim) token = randomUUID();
+    const updated: DecisionHandover = {
+      ...(retained ?? { key, state: "open", objectiveIds: [] }), updatedAt: now.toISOString(),
+      objectiveIds: [...new Set([...(retained?.objectiveIds ?? []), objective.id])],
+      ...(token ? { claim: { token, at: now.toISOString() } } : {}),
+    };
+    writeJsonFile(path, [...existing.filter((item) => item.key !== key), updated].slice(-500));
+  });
+  return { key, ...(token ? { token } : {}), notify: Boolean(token) };
+}
+
+export function acknowledgeHandover(key: string, token: string, now = new Date(), dir = commandDir()): boolean {
+  const path = file(dir);
+  return withFileLock(path, () => {
+    const rows = read(path);
+    const entry = rows.find((item) => item.key === key && item.state === "open" && item.claim?.token === token);
+    if (!entry) return false;
+    writeJsonFile(path, rows.map((item) => item === entry
+      ? { ...entry, claim: undefined, notifiedAt: now.toISOString(), updatedAt: now.toISOString() } : item));
+    return true;
+  });
+}
+
+export function releaseHandoverClaim(key: string, token: string, dir = commandDir()): void {
+  const path = file(dir);
+  withFileLock(path, () => {
+    const rows = read(path);
+    const entry = rows.find((item) => item.key === key && item.claim?.token === token);
+    if (entry) writeJsonFile(path, rows.map((item) => item === entry ? { ...entry, claim: undefined } : item));
+  });
+}
+
+export function settleHandover(key: string, dir = commandDir()): void {
+  const path = file(dir);
+  withFileLock(path, () => {
+    const rows = read(path);
+    const entry = rows.find((item) => item.key === key && item.state === "open");
+    if (entry) writeJsonFile(path, rows.map((item) => item === entry ? { ...entry, state: "resolved" as const, claim: undefined } : item));
+  });
+}
+
+/** Only exact, same-scope decisions share one user answer. The worker still revalidates its own source version. */
+export function waitingPeers(objective: Objective, wait: Waiting, objects = listObjectives()): Objective[] {
+  const key = decisionHandoverKey(objective, wait);
+  return objects.filter((other) => other.id !== objective.id && other.status === "needs_george" && other.waitingOn
+    && decisionHandoverKey(other, other.waitingOn) === key);
+}
+
+/** Read-only projection: no idle card, no notification lane. One current question per actual approval scope. */
+export function pendingDecisionHandovers(objects = listObjectives()): Array<{ key: string; question: string; objectiveIds: string[] }> {
+  const grouped = new Map<string, { key: string; question: string; objectiveIds: string[] }>();
+  for (const objective of objects) {
+    if (objective.status !== "needs_george" || !objective.waitingOn) continue;
+    const key = decisionHandoverKey(objective, objective.waitingOn);
+    const previous = grouped.get(key);
+    if (previous) previous.objectiveIds.push(objective.id);
+    else grouped.set(key, { key, question: objective.waitingOn.question, objectiveIds: [objective.id] });
+  }
+  return [...grouped.values()];
+}

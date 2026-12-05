@@ -6,6 +6,9 @@ import type { DomainId, DomainRun } from "../types.js";
 import { listObjectives, mutateObjective, readObjective } from "./objectives.js";
 import { awaitsDecision, backTo, crewReadyReportId, downstreamOf, isGone, planOf, requeue, sinks } from "./plan.js";
 import { WAIT_ANSWERS, type Adaptation, type DecisionReceipt, type Objective, type PlannedRun, type Waiting } from "./types.js";
+import { outcomeOf, outcomeWords } from "./outcome.js";
+import { decisionHandoverKey, pendingDecisionHandovers, settleHandover, waitingPeers } from "../entourage/decisions.js";
+import { LEADS } from "../entourage/leads.js";
 
 // Steering and status (split plan Phase 4; on unless FLYD_COS=0). `tell_work` replaces the in-turn fast path: the Chief
 // of Staff resolves which objective and run George's message is for and delivers it through `sendRunMessage`; when
@@ -546,6 +549,28 @@ export async function commentOnWork(input: { objectiveId: string; runId?: string
     : { delivered: false, objectiveId, reason: "delivery_failed" };
 }
 
+/** A single scoped user-only decision may unblock multiple related objectives. */
+async function answerHandover(objectiveId: string, reportId: string, message: string,
+  send: typeof sendRunMessage, now: Date, input: { choice?: string; runId?: string; team?: DomainId; submissionId?: string }): Promise<SteerOutcome> {
+  const original = readObjective(objectiveId);
+  const wait = original?.waitingOn;
+  if (!original || !wait || wait.reportId !== reportId) return staleDecision(objectiveId);
+  const peers = waitingPeers(original, wait);
+  const result = await answerDecision({ ...input, objectiveId, reportId, message }, send, now);
+  if (!result.delivered) return result;
+  let all = true;
+  for (const peer of peers) {
+    const current = readObjective(peer.id);
+    const awaiting = current?.waitingOn;
+    if (!current || !awaiting || decisionHandoverKey(current, awaiting) !== decisionHandoverKey(original, wait)) continue;
+    // The same *scope* and exact question, but each source version is checked independently.
+    const outcome = await answerDecision({ objectiveId: peer.id, reportId: awaiting.reportId, message }, send, now);
+    if (!outcome.delivered) all = false;
+  }
+  if (all) settleHandover(decisionHandoverKey(original, wait));
+  return all ? result : { ...result, note: "The answer reached this work; another related objective is still waiting on a current source check." };
+}
+
 /** Delivers George's message about work under way to the one objective it is for. */
 export async function tellWork(
   input: { message: string; objectiveId?: string; runId?: string; expectedReportId?: string; submissionId?: string; contextRefs?: string[]; kind?: SteerKind; team?: DomainId; until?: string; choice?: string },
@@ -556,7 +581,25 @@ export async function tellWork(
   const message = withEvidence(words, input.contextRefs);
   const kind = input.kind ?? "correction";
   if (words && kind === "decision" && input.objectiveId && input.expectedReportId) {
+    const objective = readObjective(input.objectiveId);
+    // Existing one-off CoS steering is unchanged. Group only an accepted
+    // entourage remit when George didn't name a specific run.
+    if (objective?.responsibilityId && !input.runId && objective.waitingOn?.kind === "run"
+      && !planOf(objective).some((run) => run.ref?.startsWith("crew:") && objective.waitingOn?.reportId === crewReadyReportId(objective.id, run.ref)))
+      return answerHandover(input.objectiveId, input.expectedReportId, message, send, now, input);
     return answerDecision({ ...input, objectiveId: input.objectiveId, reportId: input.expectedReportId, message }, send, now);
+  }
+  if (words && kind === "decision" && !input.objectiveId) {
+    const groups = pendingDecisionHandovers().filter((group) =>
+      group.objectiveIds.some((id) => Boolean(readObjective(id)?.responsibilityId)));
+    if (groups.length === 1 && !input.runId) {
+      const objectiveId = groups[0]!.objectiveIds.find((id) => Boolean(readObjective(id)?.responsibilityId))!;
+      const obj = readObjective(objectiveId);
+      const reportId = obj?.waitingOn?.reportId;
+      if (reportId && obj?.waitingOn?.kind === "run")
+        return answerHandover(objectiveId, reportId, message, send, now, input);
+    }
+    if (groups.length > 1) return { delivered: false, reason: "ambiguous", ask: "Which decision is this for: " + groups.map((group) => group.question).join(" or ") + "?" };
   }
   const open = listObjectives().filter((objective) => OPEN.has(objective.status));
   // A snooze is about something waiting on him.
@@ -587,6 +630,8 @@ export async function tellWork(
   const crewOffer = waiting?.kind === "run" && planOf(objective).some((entry) =>
     entry.ref?.startsWith("crew:") && !isGone(entry) && waiting.reportId === crewReadyReportId(objective.id, entry.ref));
   if (answersWait && waiting?.reportId && !(crewOffer && input.runId)) {
+    if (kind === "decision" && objective.responsibilityId && !input.runId && waiting.kind === "run" && !crewOffer)
+      return answerHandover(objective.id, waiting.reportId, message, send, now, input);
     return answerDecision({ ...input, objectiveId: objective.id, reportId: waiting.reportId, message }, send, now);
   }
   if (waiting && waiting.kind !== "run" && answersWait) {
@@ -637,11 +682,13 @@ export function workStatus(objectiveId?: string, now = new Date()): string {
   if (objectiveId) {
     const objective = readObjective(objectiveId);
     if (!objective) return `Error: no objective ${objectiveId}`;
-    const lines = [`He asked: ${objective.words}`, `Stage: ${STAGE[objective.status]}`];
+    const lines = [`He asked: ${objective.words}`, `Stage: ${objective.status === "done" ? outcomeWords(outcomeOf(objective)) : STAGE[objective.status]}`];
     // FirstMate's distinction: a stored event is not a live status check.
     if (objective.status === "working" || objective.status === "needs_george") {
       lines.push("Status source: retained CoS and domain records; not a live boss check.");
     }
+    if (objective.lead) lines.push(`Accountable lead: ${LEADS[objective.lead].name}${objective.responsibilityId ? " (standing remit: " + objective.responsibilityId + ")" : ""}`);
+    if (objective.leaderReview?.checked) lines.push(`Lead judgment: ${objective.leaderReview.met ? "accepted for independent check" : "rejected"} — ${objective.leaderReview.decision || objective.leaderReview.missing}`);
     if (objective.brief) lines.push(`Brief: ${objective.brief.outcome}`, `Done when: ${objective.brief.doneWhen.join("; ")}`);
     const plan = planOf(objective);
     if (plan.length > 1) {
@@ -691,7 +738,8 @@ export function workStatus(objectiveId?: string, now = new Date()): string {
   const shown = listObjectives().filter((objective) => OPEN.has(objective.status) || now.getTime() - Date.parse(objective.updatedAt) < RECENT_MS);
   if (!shown.length) return "No work handed off lately.";
   return ["Last-known CoS snapshot (not a live domain-boss check).", ...shown.map((objective) => {
-    const stage = objective.snooze ? `snoozed until ${objective.snooze.until}` : objective.parked ? "parked" : STAGE[objective.status];
+    const stage = objective.snooze ? `snoozed until ${objective.snooze.until}` : objective.parked ? "parked"
+      : objective.status === "done" ? outcomeWords(outcomeOf(objective)) : STAGE[objective.status];
     return `- ${objective.id}: “${short(objective.words)}” — ${stage}`;
-  })].join("\n");
+  }), ...(pendingDecisionHandovers().length ? ["Waiting on your judgment:", ...pendingDecisionHandovers().map((group) => "- " + group.question + " (" + group.objectiveIds.length + " related objectives)") ] : [])].join("\n");
 }
