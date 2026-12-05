@@ -1,10 +1,10 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, readFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, afterEach, describe, it, expect } from "vitest";
 import { LEADS, leadForWork } from "../entourage/leads.js";
 import {
-  acceptResponsibility, listResponsibilities, readResponsibility, updateResponsibilityState,
+  acceptResponsibility, listResponsibilities, readResponsibility, purgeChatErasedResponsibilities, updateResponsibilityState,
   linkResponsibilityObjective, recordLeaderDecision, responsibilityStatus,
 } from "../entourage/responsibilities.js";
 import {
@@ -15,24 +15,28 @@ import { openObjective, mutateObjective, readObjective } from "../cos/objectives
 import { outcomeOf } from "../cos/outcome.js";
 import { runAssistantTool } from "../../runtime/assistant-tools.js";
 import { createDomainRun, updateDomainRun, readDomainRun } from "../store.js";
-import { IntelligenceEventStore } from "../../intelligence/event-store.js";
+import { IntelligenceEventStore, defaultIntelligenceDbPath } from "../../intelligence/event-store.js";
 import type { ExecutiveDecisionRecord } from "../../intelligence/executive/decision-step.js";
 import { cosTick } from "../cos/tick.js";
-import { recordEntourageChat, readEntourageChat } from "../../conversation-view/entourage-chat.js";
+import { recordEntourageChat, readEntourageChat, purgeChatErasedEntourageMessages } from "../../conversation-view/entourage-chat.js";
 import type { Dispatch } from "../cos/dispatch.js";
 import { tellWork, decisionSourceVersion } from "../cos/steer.js";
 import type { sendRunMessage } from "../messages.js";
 import type { DomainRun } from "../types.js";
 
+const priorFlydDir = process.env.FLYD_DIR;
 let home: string;
 beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), "flyd-entourage-"));
+  process.env.FLYD_DIR = join(home, "flyd");
   process.env.FLYD_COMMAND_DIR = join(home, "command");
   process.env.FLYD_COS = "1";
 });
 afterEach(() => {
   delete process.env.FLYD_COMMAND_DIR;
   delete process.env.FLYD_COS;
+  if (priorFlydDir === undefined) delete process.env.FLYD_DIR;
+  else process.env.FLYD_DIR = priorFlydDir;
   rmSync(home, { recursive: true, force: true });
 });
 
@@ -292,5 +296,37 @@ describe("the entourage speaks through Flyd chat and not through a second notifi
     expect(readEntourageChat("window:12345678")).toHaveLength(1);
     mutateObjective(objective.id, (o) => o && ({ ...o, status: "working", waitingOn: undefined }));
     expect(readEntourageChat("window:12345678")).toEqual([]);
+  });
+});
+
+
+describe("consent erasure retracts derived leadership authority and chat", () => {
+  it("removes accepted goals and chat copies as soon as original chat is erased", () => {
+    const remit = owner();
+    const objective = openObjective({
+      words: remit.desiredOutcome, flydNotes: "",
+      origin: { surface: "chat", sessionId: "view:window:12345678" },
+      lead: "mentor", responsibilityId: remit.id,
+    });
+    mutateObjective(objective.id, (o) => o && {
+      ...o, status: "done", reportIds: ["report:erasure"],
+      finalOutcome: { state: "verified", briefRevision: 0, reportId: "report:erasure",
+        at: o.updatedAt, evidenceRefs: ["domain-run:sample"] },
+    });
+    recordEntourageChat({ objectiveId: objective.id, reportId: "report:erasure",
+      sessionId: "window:12345678", kind: "outcome", briefRevision: 0,
+      text: "Art & Tech commercial analysis", at: new Date().toISOString() });
+    expect(readEntourageChat("window:12345678")).toHaveLength(1);
+    const store = new IntelligenceEventStore({ path: defaultIntelligenceDbPath() });
+    const erasedAt = store.eraseSource("chat.cognition").tombstone.erasedAt;
+    store.close();
+    expect(readResponsibility(remit.id)).toBeNull();
+    expect(listResponsibilities()).toHaveLength(0);
+    expect(readEntourageChat("window:12345678")).toHaveLength(0);
+    expect(purgeChatErasedResponsibilities()).toBe(1);
+    expect(purgeChatErasedEntourageMessages(erasedAt)).toBe(1);
+    expect(readFileSync(join(home, "command", "entourage", remit.id + ".json"), "utf8"))
+      .not.toContain("Art & Tech");
+    expect(existsSync(join(home, "flyd", "intelligence.sqlite"))).toBe(true);
   });
 });
