@@ -11,6 +11,7 @@ interface ChatResult {
   sessionId: string;
   at: string;
   kind: "decision" | "outcome";
+  briefRevision: number;
   text: string;
 }
 
@@ -47,7 +48,9 @@ export function readEntourageChat(sessionId: string, dir = commandDir()): Conver
       if (item.sessionId !== sessionId || !item.reportId || !item.objectiveId || !item.text) continue;
       // Revocation/erasure of the accepted originating responsibility removes its derived chat content.
       const objective = readObjective(item.objectiveId, dir);
-      if (!objective?.responsibilityId || !objective.reportIds.includes(item.reportId)) continue;
+      if (!objective?.responsibilityId || !objective.reportIds.includes(item.reportId)
+        || (objective.briefRevision ?? 0) !== item.briefRevision) continue;
+      if (item.kind === "decision" && (objective.status !== "needs_george" || objective.waitingOn?.reportId !== item.reportId)) continue;
       messages.push({
         id: "entourage:" + name.slice(0, -5),
         role: "assistant",
