@@ -1,5 +1,6 @@
 import { readDomainRun } from "../store.js";
 import type { Objective, PlannedRun, PlannedRunState, RunBrief } from "./types.js";
+import { outcomeOf } from "./outcome.js";
 
 // The objective's plan (v8 Phase 6): runs that wait on runs of the same objective, released by reconciliation. No
 // graph engine and no new store: the plan lives on the objective and changes only through `mutateObjective`.
@@ -168,10 +169,13 @@ export function criticalPath(objective: Objective): string[] {
 export type Proof = "claimed" | "evidenced" | "reviewed" | "verified";
 
 /** The strongest proof behind a run's result, or undefined while nothing has been claimed. Pure. */
-export function proofOf(run: PlannedRun, objective: Pick<Objective, "status" | "briefRevision">, hasEvidence: boolean, teamSaysDone: boolean): Proof | undefined {
+export function proofOf(run: PlannedRun,
+  objective: Pick<Objective, "status" | "briefRevision"> & Partial<Pick<Objective, "finalOutcome" | "reportIds" | "verificationRetry" | "parked" | "takenAsIs">>,
+  hasEvidence: boolean, teamSaysDone: boolean): Proof | undefined {
   if (isGone(run) || run.state === "failed" || run.state === "unknown") return undefined;
   const settled = run.state === "completed";
-  if (settled && objective.status === "done" && run.validFor === (objective.briefRevision ?? 0)) return "verified";
+  if (settled && run.validFor === (objective.briefRevision ?? 0) &&
+      outcomeOf({ ...objective, reportIds: objective.reportIds ?? [] }) === "verified") return "verified";
   // Dependency acceptance only unblocks the next step; it is never the chief of staff verifying the result.
   if (run.reviewed || run.dependencyAcceptance?.status === "accepted") return "reviewed";
   if (!settled && !teamSaysDone) return undefined;
