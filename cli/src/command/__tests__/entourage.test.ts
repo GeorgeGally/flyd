@@ -205,6 +205,9 @@ describe("durable George-only decision handover", () => {
           runId: id, sourceVersion: decisionSourceVersion(domain), at },
       }));
     }
+    const openElsewhere = readEntourageChat("window:87654321");
+    expect(openElsewhere.filter((message) => message.id.startsWith("entourage:pending:"))).toHaveLength(1);
+    expect(openElsewhere.find((message) => message.id.startsWith("entourage:pending:"))?.text).toContain("navy design direction");
     const sent: string[] = [];
     const send = (async ({ run }) => { sent.push(run.id); return { delivered: true, run }; }) as typeof sendRunMessage;
     const one = objectives[0]!;
@@ -213,6 +216,7 @@ describe("durable George-only decision handover", () => {
     expect(sent).toEqual([one.id + "-r1", objectives[1]!.id + "-r1"]);
     expect(readObjective(one.id)?.status).toBe("working");
     expect(readObjective(objectives[1]!.id)?.status).toBe("working");
+    expect(readEntourageChat("window:87654321")).toEqual([]);
     const stale = await tellWork({ objectiveId: one.id, expectedReportId: "decision-0", message: "Yes, navy", kind: "decision" }, send);
     // Existing CoS steering acknowledges idempotent replay of the already
     // delivered same source decision; it must not send to either worker twice.
