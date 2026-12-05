@@ -9,6 +9,7 @@ import { WAIT_ANSWERS, type Adaptation, type DecisionReceipt, type Objective, ty
 import { outcomeOf, outcomeWords } from "./outcome.js";
 import { decisionHandoverKey, pendingDecisionHandovers, settleHandover, waitingPeers } from "../entourage/decisions.js";
 import { LEADS } from "../entourage/leads.js";
+import { standingAcceptanceCurrent } from "../entourage/responsibilities.js";
 
 // Steering and status (split plan Phase 4; on unless FLYD_COS=0). `tell_work` replaces the in-turn fast path: the Chief
 // of Staff resolves which objective and run George's message is for and delivers it through `sendRunMessage`; when
@@ -458,12 +459,13 @@ async function answerDecision(input: {
   const digest = createHash("sha256").update(JSON.stringify([message, input.runId, input.choice])).digest("hex");
   const submissionId = input.submissionId ?? `${reportId}:${digest}`;
   const stale = staleDecision(objectiveId);
-  if (!readObjective(objectiveId)) return stale;
+  const initial = readObjective(objectiveId);
+  if (!initial || !standingAcceptanceCurrent(initial)) return stale;
   let result = stale;
   let local: { objective: Objective; waiting: Waiting } | undefined;
   let delivery: { token?: string } | undefined;
   mutateObjective(objectiveId, (current) => {
-    if (!current) return null;
+    if (!current || !standingAcceptanceCurrent(current)) return null;
     const receipt = current.decisionReceipts?.find((item) => item.submissionId === submissionId);
     if (receipt) {
       if (receipt.reportId !== reportId || receipt.digest !== digest) return null;
