@@ -23,6 +23,7 @@ import { noteTold, pullRequestOf, toldKindOf, toldWith } from "./told.js";
 import { decisionSourceVersion, flushPendingCorrections, flushPendingDecision } from "./steer.js";
 import { awaitsDecision, backTo, crewReadyReportId, isActive, isGone, isValid, maxActive, planFromBrief, planOf, planRequestId, releasable, requeue, sinks } from "./plan.js";
 import { WAIT_ANSWERS, type Adaptation, type CosReport, type CosReportKind, type Objective, type PlannedRun, type RunBrief, type WaitKind } from "./types.js";
+import type { VerifiedOutcome } from "./outcome.js";
 
 // The Chief of Staff's tick (on by default; FLYD_COS=0 rolls it back). Called from the command tick, and
 // kicked at once by hand_off. For each objective it:
@@ -111,7 +112,7 @@ function workOf(objective: Objective): string {
  * One report, recorded on the objective and told; nothing when it was told already. A report that leaves the objective
  * waiting on George records what it waits on (`wait`), so his reply resumes it; any other ends the wait.
  */
-async function report(objective: Objective, made: CosReport, deps: CosTickDeps, store: IntelligenceEventStore, tell: () => Promise<unknown>, status: Objective["status"], wait?: { kind: WaitKind; question?: string; runId?: string; sourceVersion?: string }, answerNote?: string): Promise<void> {
+async function report(objective: Objective, made: CosReport, deps: CosTickDeps, store: IntelligenceEventStore, tell: () => Promise<unknown>, status: Objective["status"], wait?: { kind: WaitKind; question?: string; runId?: string; sourceVersion?: string }, answerNote?: string, finalOutcome?: VerifiedOutcome): Promise<void> {
   if (objective.reportIds.includes(made.id)) return;
   const options = made.options?.length ? made.options : wait ? [...WAIT_ANSWERS[wait.kind]] : [];
   // A durable claim prevents concurrent schedulers from sending the same report.
@@ -156,6 +157,8 @@ async function report(objective: Objective, made: CosReport, deps: CosTickDeps, 
     return {
       ...rest, ...waiting, pendingReport: undefined, status: current.status === "cancelled" ? current.status : status,
       reportIds: current.reportIds.includes(made.id) ? current.reportIds : [...current.reportIds, made.id],
+      ...(finalOutcome && status === "done" && (current.briefRevision ?? 0) === (objective.briefRevision ?? 0)
+        ? { finalOutcome: { state: finalOutcome, reportId: made.id, briefRevision: current.briefRevision ?? 0, at: now.toISOString(), evidenceRefs: made.evidenceRefs } } : {}),
       ...toldWith(current, `report:${made.id}`, toldKindOf(made, status), made.outcome, now),
     };
   });
@@ -865,7 +868,7 @@ async function finish(id: string, deps: CosTickDeps, store: IntelligenceEventSto
       ...plainReport(objective, "blocked", said ? `${said}\n\n${note}` : note, "unchecked:" + reportId), id: reportId,
       detail: finals.map((run) => resultText(run.ref!, jobs, crew)).filter(Boolean).join("\n\n"), evidenceRefs: finals.map((run) => linkOf(run.ref!)),
     };
-    await report(objective, made, deps, store, async () => told ? undefined : (deps.say ?? defaultSay)(made), "done");
+    await report(objective, made, deps, store, async () => told ? undefined : (deps.say ?? defaultSay)(made), "done", undefined, undefined, "unverified");
     return;
   }
   if (retry) {
@@ -900,7 +903,7 @@ async function finish(id: string, deps: CosTickDeps, store: IntelligenceEventSto
     };
     // He is told, not asked: the result is his, the shortfall is stated in it, and the objective is closed with the
     // shortfall kept (`parked`) rather than left `working` for ever.
-    await report(objective, made, deps, store, async () => (deps.say ?? defaultSay)(made), "done");
+    await report(objective, made, deps, store, async () => (deps.say ?? defaultSay)(made), "done", undefined, undefined, "short");
     mutateObjective(id, (current) => current && ({
       ...current, parked: { at: new Date().toISOString(), reason: "Acceptance shortfall: " + missing, failure: true },
     }));
@@ -912,11 +915,11 @@ async function finish(id: string, deps: CosTickDeps, store: IntelligenceEventSto
     const shown = shownLine(final);
     if (shown) {
       const made = { ...plainReport(objective, "done", shown, ""), id: reportId, evidenceRefs: [`domain-run:${final.id}`] };
-      return report(objective, made, deps, store, async () => undefined, "done");
+      return report(objective, made, deps, store, async () => undefined, "done", undefined, undefined, taken ? "accepted_as_is" : "verified");
     }
     const decision = decisions.get(final.id) ?? await (deps.decide ?? defaultDecide)(final);
     const made = runReport(objective, final, decision, reportId);
-    return report(objective, made, deps, store, async () => (deps.tell ?? defaultTell)(final, decision, `cos:${reportId}`), "done");
+    return report(objective, made, deps, store, async () => (deps.tell ?? defaultTell)(final, decision, `cos:${reportId}`), "done", undefined, undefined, taken ? "accepted_as_is" : "verified");
   }
   const { listJobs } = await import("../../runtime/background-jobs.js");
   const jobs = finals.some((run) => run.ref?.startsWith("job:")) ? listJobs() : [];
@@ -927,7 +930,7 @@ async function finish(id: string, deps: CosTickDeps, store: IntelligenceEventSto
   };
   // Only a legacy crew task can have told him its work is ready itself.
   const toldItself = finals.every((run) => run.ref?.startsWith("crew:") && crew.some((task) => task.id === run.ref?.slice(5) && !task.objectiveId));
-  await report(objective, made, deps, store, async () => toldItself ? undefined : (deps.say ?? defaultSay)(made), "done");
+  await report(objective, made, deps, store, async () => toldItself ? undefined : (deps.say ?? defaultSay)(made), "done", undefined, undefined, taken ? "accepted_as_is" : "verified");
 }
 
 /** The crew tasks behind any of these runs, for their results. */
