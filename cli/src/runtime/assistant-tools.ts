@@ -445,9 +445,15 @@ export async function runAssistantTool(
             return "The subject wasn't explicitly named in his request or active project conversation. Ask which area he wants entrusted.";
           }
           const kind = input.subject_kind === "project" ? "project" : "area";
-          const assigned = LEAD_IDS.includes(input.lead as typeof LEAD_IDS[number])
-            ? input.lead as typeof LEAD_IDS[number]
-            : leadForWork(words, { team: "knowledge" });
+          const suggested = leadForWork(words + " " + subject, { team: "knowledge" });
+          // A model-suggested role cannot silently override a clear direct user
+          // designation, and a mere model guess is not an additional authority.
+          const named = LEAD_IDS.find((candidate) => words.toLowerCase().includes(LEADS[candidate].name.toLowerCase()));
+          const assigned = named ?? suggested;
+          if (input.lead && LEAD_IDS.includes(input.lead as typeof LEAD_IDS[number])
+              && input.lead !== assigned && !named && !["mentor", "firstmate", "guru", "creative-director"].some((role) => words.toLowerCase().includes(role))) {
+            return "The accountable leader is ambiguous. Ask which area this belongs to rather than assuming a model-proposed staff member.";
+          }
           let owned;
           try {
             owned = acceptResponsibility({
