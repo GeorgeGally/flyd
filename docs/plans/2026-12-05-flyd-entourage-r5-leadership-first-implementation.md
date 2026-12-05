@@ -237,9 +237,49 @@ All leader-initiated CoS objectives require a durable link back to the accepted 
 - Cost: existing CoS concurrency, bounded retries and mode budgets. No idle model cost by design; don't start ten autonomous agent instances just to satisfy role labels.
 - The installed Flyd Mac Core is authoritative for real-world acceptance. A GitHub commit is not deployment.
 
+## 7A. Decision handover: the main-session / orchestrator separation
+
+**Product requirement from Ryan Vogel's main-session vs orchestrator example (2026-12-05):** CoS and the specialist army may generate many internal events; **Flyd must own one stable, actionable representation of each real user-only decision**, independently of that traffic. The five leaders must not each speak to George, and no worker should have to keep asking the same question. This strengthens the leadership model; it is not a separate inbox app.
+
+### What already exists, and what does not
+
+- `cli/src/lib/reaches-george.ts` has a pure, non-persistent eligibility filter (decisions, meaningful deliverables, blockers, credentials, irreversible actions). **Filtering a message is not retaining an outstanding decision.**
+- `cli/src/command/cos/types.ts` stores `Objective.waitingOn` (report ID, run ID, source version, question) and `pendingReport`. `cos/tick.ts` already suppresses per-objective repeat reports while a question is pending; `steer.ts` supports resolution/snooze/replay. **This is a good local mechanism to reuse, not a global cross-objective user-attention register.**
+- `cli/src/command/cos/steer.ts` reads individual objective state, and `work_status` is read-only. Two objectives from the same responsibility can still generate distinct asks about **the same underlying decision**, and a later worker result can make an earlier ask obsolete. **R5 needs explicit aggregation, replacement and accountability for those cases.**
+- `cos/tick.ts` may cancel an **unstarted intake** after 24 hours with no reply; that is not authority to silently discard an accepted, still-relevant decision that a standing responsibility needs. Define separate retention/expiration for decision handovers and preserve original objective semantics.
+
+### Thin implementation: Flyd's durable *decision handover*
+
+Before a leader or CoS asks for George's judgment:
+
+1. **Try to settle internally** with the existing operational-judgment/standing-authority rules. Do not classify routine implementation, testing or approved local Git work as a George-only call.
+2. **Identify the decision, not the message**: stable semantic key by responsibility/subject, decision category, protected action target, revision and options, plus the originating objective/report/run IDs. Two requests with *the same actual approval scope* fold into one; materially different permissions, recipients, costs or outcomes **must never be accidentally merged**.
+3. **Store or project one current open handover** from existing durable objective/report/decision receipts, or a minimal governed record if the current fields cannot safely express a cross-objective handover. State: `open | superseded | answered | withdrawn`, current recommended action/options, original evidence, dependent objectives, created/updated timestamps. **Do not create a second task engine or free-floating notification queue.**
+4. **CoS owns the underlying pending work** and can continue all unrelated authorized tasks. It can revise its recommendation or add evidence without sending a new ask. When a new worker finishes, **update the handover rather than re-asking**, unless the change genuinely requires a different decision.
+5. **Flyd owns presentation and follow-up** through the *existing chat only*: one concise ask with recommendation and consequences, visible when it matters. The user can answer later in the conversation; Flyd retrieves the same pending decision, routes the answer to all still-relevant dependent objectives, and marks the handover resolved exactly once. No card, dashboard, notification lane or periodic repeat.
+6. **Revalidate on answer**: each source revision, grant, target and dependent objective must still be current. If new evidence makes the question unnecessary, withdraw it quietly; if it changes the requested authorization, show the *updated* question, never apply an answer to a stale or broader effect.
+7. **Never bury a critical safety/user-only action.** Coalescing is not suppression: show the existing genuinely unresolved decision when George returns, do not mark it “delivered = resolved,” and never perform protected work without its required authorization. On crash/restart or failed delivery, the same current handover is recoverable without duplicated messages.
+8. **Respect attention priority.** An urgent credential/irreversible gate can surface promptly; nonurgent decisions wait for a natural chat opportunity. Multiple distinct choices are prioritized and bundled into one concise Flyd turn **without pretending one answer approves several actions**.
+
+### Minimal tests and behavioural acceptance
+
+- 30 workers generate progress and three repeat mentions of one approval need → **one** Flyd decision, still pending after the worker chatter.
+- Two CoS objectives require precisely the same scoped user judgment → one ask, two dependencies, one correctly scoped answer; different recipients or targets do **not** coalesce.
+- A worker fixes the problem while the user is away → the outdated ask is withdrawn, never presented as still required.
+- A crash/restart, send retry or second CoS tick → one current handover, no duplicate chat ask or accidental lost decision.
+- User answers late → check revision and grant, then resume only the work the answer actually authorizes.
+- Routine internal decisions → zero escalation; idle days → zero model polling and no fake graph nodes.
+- Sensitive/private source is revoked → no derived decision text leaks in chat; retain only what policy permits.
+
+**Acceptance:** George can be away while CoS coordinates many workers, return to chat, and see **at most one clear current version of each real George-only decision**. Work proceeds wherever it is already authorized; unresolved asks neither vanish nor multiply.
+
+**Implementation placement:** reuse `cos/types.ts` `waitingOn`, `decisionReceipts` and report delivery identities; extend `cos/steer.ts`/CoS leadership ownership reconciliation and the chat-facing work/decision retrieval path. If a new helper is necessary, make it a small **projection over authoritative decisions**, not a new background orchestrator. Add targeted tests beside `cos-waiting.test.ts`, `cos-steer.test.ts` and the chat delivery tests. Implement as **ENT-L3A**, alongside the core leader/army handoff, not as a late UI polish phase.
+
+---
+
 ## 8. Delivery and visualisation (locked user decisions)
 
-**Chat is the only speaking channel.** Flyd communicates a significant verified outcome, a substantive insight that changes an accepted decision, or a George-only decision. Quiet worker activity, start messages, generic “still working” pings, routine retries and leader-to-leader messages stay backstage. If a deliverable requires approval, include the actual reviewed artifact and a recommended choice.
+**Chat is the only speaking channel.** Flyd owns the durable decision handover (section 7A) so an unanswered user-only choice stays available, is not repeated per worker, and can be withdrawn when obsolete. Flyd communicates a significant verified outcome, a substantive insight that changes an accepted decision, or a George-only decision. Quiet worker activity, start messages, generic “still working” pings, routine retries and leader-to-leader messages stay backstage. If a deliverable requires approval, include the actual reviewed artifact and a recommended choice.
 
 **Graph window is evidence of coordination, not a staff directory.**
 
@@ -274,6 +314,12 @@ Persist accepted remit, subject/portfolio, owner and outcome standards in existi
 Alter CoS intake to select accountable leader and coordinating contributors alongside the existing executor domain plan. Add a leader review pass **only when results require subject/domain judgement**, using actual retained evidence and accepted standards; don't create model calls for trivial tasks. CoS retains coordination, dependency verification, recovery and final authority. All cross-domain subwork goes through the current DAG and existing dispatch transports.
 
 **Acceptance:** an entrusted outcome requiring at least **two different teams** completes from one request without George choosing teams, chasing handoffs, reviewing each worker or repairing obvious quality misses. The lead can reject weak work and CoS can rebrief under bounded limits. It is *not* a series of manually managed one-off tasks.
+
+### ENT-L3A — CoS noise isolation and durable decision handover
+
+Implement the section 7A contract while wiring CoS to accountable leaders: preserve one current user-only decision across worker updates, repeated requests and restart; CoS continues unaffected authorized work. **No standing cards and no additional user-facing channel.** This cannot be deferred to the graph/UI phase.
+
+**Acceptance:** one still-current user decision after 30 internal events and a restart, no duplicate escalation, and no lost/overbroad authorization.
 
 ### ENT-L4 — Continuous accountability after objectives close
 
