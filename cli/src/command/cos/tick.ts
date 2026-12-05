@@ -146,7 +146,11 @@ async function report(objective: Objective, made: CosReport, deps: CosTickDeps, 
   // the fact that this outcome was selected.
   recordCosReport(made, store, now);
   const handover = status === "needs_george" && wait
-    ? claimDecisionHandover(objective, { kind: wait.kind, question: wait.question ?? made.outcome, options }) : null;
+    ? claimDecisionHandover(objective, {
+      kind: wait.kind, question: wait.question ?? made.outcome, options,
+      reportId: made.id, ...(wait.runId ? { runId: wait.runId } : {}),
+      ...(wait.sourceVersion ? { sourceVersion: wait.sourceVersion } : {}),
+    }) : null;
   try {
     const answering = objective.answerTurn && objective.origin.turnId && objective.origin.sessionId && (status === "done" || status === "working");
     if (answering) {
