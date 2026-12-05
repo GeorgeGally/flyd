@@ -18,6 +18,7 @@ import { createDomainRun, updateDomainRun, readDomainRun } from "../store.js";
 import { IntelligenceEventStore, defaultIntelligenceDbPath } from "../../intelligence/event-store.js";
 import type { ExecutiveDecisionRecord } from "../../intelligence/executive/decision-step.js";
 import { cosTick } from "../cos/tick.js";
+import { intakePrompt } from "../cos/intake.js";
 import { recordEntourageChat, readEntourageChat, purgeChatErasedEntourageMessages } from "../../conversation-view/entourage-chat.js";
 import type { Dispatch } from "../cos/dispatch.js";
 import { tellWork, decisionSourceVersion } from "../cos/steer.js";
@@ -85,6 +86,30 @@ describe("standing entourage", () => {
     expect(readObjective(a.id)?.lead).toBe("mentor");
     expect(updateResponsibilityState(first.id, "paused")?.state).toBe("paused");
     expect(updateResponsibilityState(first.id, "revoked")?.state).toBe("revoked");
+  });
+
+  it("hands the same leader's verified history and decisions into later CoS objectives", () => {
+    const remit = owner();
+    const previous = openObjective({
+      words: remit.desiredOutcome, flydNotes: "", origin: { surface: "chat" },
+      lead: "mentor", responsibilityId: remit.id,
+    });
+    linkResponsibilityObjective(remit.id, previous.id);
+    mutateObjective(previous.id, (o) => o && ({
+      ...o, status: "done", reportIds: ["first:done"],
+      finalOutcome: { state: "verified", reportId: "first:done", briefRevision: 0, at: o.updatedAt, evidenceRefs: ["domain-run:one"] },
+    }));
+    recordLeaderDecision(remit.id, previous.id, "Use a direct invention-studio proposition, not agency production.", { reportId: "first:done" });
+    const next = openObjective({
+      words: "Continue the Art & Tech site after the positioning review",
+      flydNotes: "", origin: { surface: "chat" },
+      lead: "mentor", responsibilityId: remit.id,
+    });
+    linkResponsibilityObjective(remit.id, next.id);
+    const prompt = intakePrompt(readObjective(next.id)!);
+    expect(prompt).toContain("verified complete");
+    expect(prompt).toContain("Use a direct invention-studio proposition, not agency production.");
+    expect(prompt).toContain("Accountable lead: Mentor");
   });
 
   it("accepts the user's own assignment in chat and opens exactly one ordinary CoS objective", async () => {
