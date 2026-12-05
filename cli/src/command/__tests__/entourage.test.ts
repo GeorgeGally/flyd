@@ -325,6 +325,17 @@ describe("durable George-only decision handover", () => {
       origin: { surface: "chat" }, responsibilityId: remit.id });
     expect(decisionHandoverKey(unknownA, { kind: "run", question: "Proceed?" }))
       .not.toBe(decisionHandoverKey(unknownB, { kind: "run", question: "Proceed?" }));
+    const plannedA = openObjective({ words: "Choose the art direction", flydNotes: "",
+      origin: { surface: "chat" }, responsibilityId: remit.id, standingAcceptanceId: remit.acceptanceId });
+    const plannedB = openObjective({ words: "Choose the art direction", flydNotes: "",
+      origin: { surface: "chat" }, responsibilityId: remit.id, standingAcceptanceId: remit.acceptanceId });
+    for (const item of [plannedA, plannedB]) mutateObjective(item.id, current => current && ({
+      ...current, plan: [{ key: "r1", team: "creative",
+        outcome: "Email the selected visual direction to the customer", doneWhen: ["Sent to customer"],
+        state: "queued", attempt: 0, validFor: 0 }],
+    }));
+    expect(decisionHandoverKey(readObjective(plannedA.id)!, question))
+      .not.toBe(decisionHandoverKey(readObjective(plannedB.id)!, question));
     const time = new Date().toISOString();
     for (const [obj, reportId] of [[a, "report-a"], [b, "report-b"]] as const) {
       mutateObjective(obj.id, (o) => o && ({ ...o, status: "needs_george", waitingOn: { ...question, reportId, at: time } }));
