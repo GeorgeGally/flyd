@@ -1,8 +1,10 @@
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { commandDir, withFileLock, writeJsonFile } from "../command/store.js";
 import { readObjective } from "../command/cos/objectives.js";
+import { originalBriefSourcesAuthorized } from "../command/cos/project-attempts.js";
+import { IntelligenceEventStore, defaultIntelligenceDbPath } from "../intelligence/event-store.js";
 import type { ConversationMessage } from "./types.js";
 
 interface ChatResult {
@@ -42,6 +44,8 @@ export function readEntourageChat(sessionId: string, dir = commandDir()): Conver
   const folder = chatFolder(dir);
   if (!existsSync(folder)) return [];
   const messages: ConversationMessage[] = [];
+  const store = existsSync(defaultIntelligenceDbPath()) ? new IntelligenceEventStore() : null;
+  try {
   for (const name of readdirSync(folder).filter((name) => /^[a-f0-9]{40}\.json$/.test(name))) {
     try {
       const item = JSON.parse(readFileSync(join(folder, name), "utf8")) as ChatResult;
@@ -50,6 +54,7 @@ export function readEntourageChat(sessionId: string, dir = commandDir()): Conver
       const objective = readObjective(item.objectiveId, dir);
       if (!objective?.responsibilityId || !objective.reportIds.includes(item.reportId)
         || (objective.briefRevision ?? 0) !== item.briefRevision) continue;
+      if (store && !originalBriefSourcesAuthorized(objective, store)) continue;
       if (item.kind === "decision" && (objective.status !== "needs_george" || objective.waitingOn?.reportId !== item.reportId)) continue;
       messages.push({
         id: "entourage:" + name.slice(0, -5),
@@ -58,5 +63,22 @@ export function readEntourageChat(sessionId: string, dir = commandDir()): Conver
       });
     } catch { /* An incomplete file cannot claim that an outcome was told. */ }
   }
+  } finally { store?.close(); }
   return messages.sort((a, b) => (a.timestamp ?? "").localeCompare(b.timestamp ?? "") || a.id.localeCompare(b.id));
+}
+
+/** Remove derived chat outcomes whenever their original user source has been erased. */
+export function purgeChatErasedEntourageMessages(erasedAt: string, dir = commandDir()): number {
+  const folder = chatFolder(dir);
+  if (!existsSync(folder)) return 0;
+  let removed = 0;
+  for (const name of readdirSync(folder).filter((item) => /^[a-f0-9]{40}\.json$/.test(item))) {
+    const path = join(folder, name);
+    try {
+      const item = JSON.parse(readFileSync(path, "utf8")) as ChatResult;
+      const original = readObjective(item.objectiveId, dir);
+      if (original && original.createdAt <= erasedAt) { unlinkSync(path); removed += 1; }
+    } catch { /* Keep unreadable records out of projection; operator can audit. */ }
+  }
+  return removed;
 }
