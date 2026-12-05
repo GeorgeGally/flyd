@@ -1,7 +1,9 @@
 # Flyd — Entourage & Army, revised implementation plan (R2)
 
+> **SUPERSEDED 2026-12-05:** Do not implement the R2 ENT-00 or gate sequence. The implementation authority is [Entourage & Army R3 — behaviour-first responsibility experiment](2026-12-05-flyd-entourage-army-r3-behaviour-first.md). R2 is retained as historical source audit and architecture rationale.
+
 **Date:** 5 December 2026  
-**Status:** Code-audited **proposal**, committed for implementation planning; not implemented, tested, or installed. Replaces the implementation recommendations in the first 250-line entourage plan; preserves its product goal.  
+**Status:** **Superseded by R3**; historical code-audit proposal only, not implementation authority. No implementation or runtime tests are claimed. Replaces the implementation recommendations in the first 250-line entourage plan; preserves its product goal.  
 **Code basis:** `GeorgeGally/flyd` default-branch files fetched through the connected GitHub repository on 5 December 2026. This was a source/test-inventory review, **not** a local checkout or executed test run.  
 **Product authority:** [`docs/product/flyd-personal-intelligence-prd.md`](https://github.com/GeorgeGally/flyd/blob/main/docs/product/flyd-personal-intelligence-prd.md) + [`AGENTS.md`](https://github.com/GeorgeGally/flyd/blob/main/AGENTS.md); follow existing consent, egress, action grants, original user intent, CoS cutover, and Memory 2.0 authority.  
 **Adjacent plans:** [Living Intelligence roadmap](https://github.com/GeorgeGally/flyd/blob/main/docs/plans/2026-12-03-flyd-living-intelligence-vision-and-roadmap.md), [R2–R4 capability matrix](https://github.com/GeorgeGally/flyd/blob/main/docs/plans/2026-12-03-living-intelligence-capability-matrix.md), [Memory 2.0](https://github.com/GeorgeGally/flyd/blob/main/docs/plans/2026-12-04-flyd-memory-v2-full-implementation.md), [CoS reliability review](https://github.com/GeorgeGally/flyd/blob/main/docs/plans/2026-11-24-multica-inspired-cos-reliability-and-continuity.md).
