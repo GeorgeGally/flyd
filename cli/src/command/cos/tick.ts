@@ -268,7 +268,9 @@ function standingAuthorized(objective: Objective): boolean {
   if (!objective.responsibilityId) return true;
   const remit = activeResponsibility(objective.responsibilityId);
   if (!remit) return false;
-  if (objective.standingAcceptanceId && remit.acceptanceId !== objective.standingAcceptanceId) return false;
+  // Every remit-owned job must identify the exact user acceptance which
+  // authorized it; unversioned legacy jobs fail closed after reassignment.
+  if (!objective.standingAcceptanceId || remit.acceptanceId !== objective.standingAcceptanceId) return false;
   // A rollout rollback also blocks queued, not-yet-dispatched autonomous checks.
   if (objective.checkpointId && !entourageEnabled()) return false;
   if (!objective.checkpointId) return true;
