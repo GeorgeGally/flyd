@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { commandDir, withFileLock, writeJsonFile } from "../command/store.js";
 import { readObjective, listObjectives } from "../command/cos/objectives.js";
 import { pendingDecisionHandovers } from "../command/entourage/decisions.js";
-import { activeResponsibility } from "../command/entourage/responsibilities.js";
+import { activeResponsibility, readResponsibility, standingAcceptanceCurrent } from "../command/entourage/responsibilities.js";
 import { readDomainRun } from "../command/store.js";
 import { decisionSourceVersion } from "../command/cos/steer.js";
 import { originalBriefSourcesAuthorized } from "../command/cos/project-attempts.js";
@@ -59,7 +59,16 @@ export function readEntourageChat(sessionId: string, dir = commandDir(), activeP
       if (!objective?.responsibilityId || !objective.reportIds.includes(item.reportId)
         || (objective.briefRevision ?? 0) !== item.briefRevision) continue;
       if (store && !originalBriefSourcesAuthorized(objective, store)) continue;
-      if (item.kind === "decision" && (objective.status !== "needs_george" || objective.waitingOn?.reportId !== item.reportId)) continue;
+      // Saved results obey the same project boundary as outstanding decisions.
+      // A previous reply from project A must not appear in project B merely
+      // because the latest turn changed this conversation's project.
+      if (activeProject) {
+        const owned = readResponsibility(objective.responsibilityId, dir);
+        const subjects = [owned?.subject.label, objective.project?.name].filter((s): s is string => Boolean(s));
+        if (!subjects.some(subject => subject.toLowerCase() === activeProject.toLowerCase())) continue;
+      }
+      if (item.kind === "decision" && (!standingAcceptanceCurrent(objective, dir)
+        || objective.status !== "needs_george" || objective.waitingOn?.reportId !== item.reportId)) continue;
       if (item.kind === "decision") alreadyShown.add(item.reportId);
       messages.push({
         id: "entourage:" + name.slice(0, -5),
@@ -79,7 +88,7 @@ export function readEntourageChat(sessionId: string, dir = commandDir(), activeP
       return wait && alreadyShown.has(wait.reportId);
     })) continue;
     const valid = group.objectiveIds.map((id) => byId.get(id)).find((objective) => {
-      if (!objective?.responsibilityId || !activeResponsibility(objective.responsibilityId, dir)
+      if (!objective?.responsibilityId || !standingAcceptanceCurrent(objective, dir)
         || !objective.waitingOn || (store && !originalBriefSourcesAuthorized(objective, store))) return false;
       // A pending personal/business decision may follow George to a new
       // general chat, but must not intrude into an unrelated project thread.

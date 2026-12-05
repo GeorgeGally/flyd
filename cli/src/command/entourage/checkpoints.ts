@@ -82,6 +82,7 @@ function sourceObjective(record: StandingResponsibility, checkpoint: AcceptedChe
     id: checkpoint.objectiveId, revision: 0, createdAt: stamp, updatedAt: stamp,
     origin: { surface: "chat", ...(record.acceptedFrom.sessionId ? { sessionId: record.acceptedFrom.sessionId } : {}), ...(record.acceptedFrom.turnId ? { turnId: record.acceptedFrom.turnId } : {}) },
     lead: record.leadId, responsibilityId: record.id, checkpointId: checkpoint.id,
+    ...(record.acceptanceId ? { standingAcceptanceId: record.acceptanceId } : {}),
     words: checkpoint.sourceWords,
     flydNotes: [
       "This is the dated, user-accepted, read-only status review of an existing standing remit.",

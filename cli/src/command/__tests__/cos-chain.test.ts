@@ -223,7 +223,7 @@ describe("entourage owns a cross-domain outcome rather than just one task", () =
     const h = harness(crossTeamPlan());
     const { id } = openObjective({
       words: userWords, flydNotes: "", origin: { surface: "chat" },
-      lead: "mentor", responsibilityId: remit.id,
+      lead: "mentor", responsibilityId: remit.id, standingAcceptanceId: remit.acceptanceId,
     });
     linkResponsibilityObjective(remit.id, id);
     const reviewed: string[] = [];

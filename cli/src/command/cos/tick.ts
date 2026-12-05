@@ -95,6 +95,10 @@ export function recordCosReport(report: CosReport, store: IntelligenceEventStore
 
 /** The objective's reports, oldest first. */
 export function cosReports(objectiveId: string, store: IntelligenceEventStore): CosReport[] {
+  const erasedAt = store.latestTombstone("chat.cognition")?.erasedAt;
+  const objective = erasedAt ? readObjective(objectiveId) : null;
+  if (erasedAt && (!objective || (["chat", "view", "live"].includes(objective.origin.surface)
+    && objective.createdAt <= erasedAt))) return [];
   return store.readSource(COS_REPORT_SOURCE)
     .map((event) => event.payload?.report as CosReport | undefined)
     .filter((report): report is CosReport => report?.objectiveId === objectiveId);
@@ -120,6 +124,9 @@ function workOf(objective: Objective): string {
  */
 async function report(objective: Objective, made: CosReport, deps: CosTickDeps, store: IntelligenceEventStore, tell: () => Promise<unknown>, status: Objective["status"], wait?: { kind: WaitKind; question?: string; runId?: string; sourceVersion?: string }, answerNote?: string, finalOutcome?: VerifiedOutcome): Promise<void> {
   if (objective.reportIds.includes(made.id)) return;
+  // A derived report is itself a copy of user-authored intent. Do not append
+  // it to the separate event spine after the original chat was erased.
+  if (objective.responsibilityId && !originalBriefSourcesAuthorized(objective, store)) return;
   const options = made.options?.length ? made.options : wait ? [...WAIT_ANSWERS[wait.kind]] : [];
   // A durable claim prevents concurrent schedulers from sending the same report.
   // The claim expires after process loss; retrying uses the same delivery key,
@@ -139,7 +146,11 @@ async function report(objective: Objective, made: CosReport, deps: CosTickDeps, 
   // the fact that this outcome was selected.
   recordCosReport(made, store, now);
   const handover = status === "needs_george" && wait
-    ? claimDecisionHandover(objective, { kind: wait.kind, question: wait.question ?? made.outcome, options }) : null;
+    ? claimDecisionHandover(objective, {
+      kind: wait.kind, question: wait.question ?? made.outcome, options,
+      reportId: made.id, ...(wait.runId ? { runId: wait.runId } : {}),
+      ...(wait.sourceVersion ? { sourceVersion: wait.sourceVersion } : {}),
+    }) : null;
   try {
     const answering = objective.answerTurn && objective.origin.turnId && objective.origin.sessionId && (status === "done" || status === "working");
     if (answering) {
@@ -268,7 +279,9 @@ function standingAuthorized(objective: Objective): boolean {
   if (!objective.responsibilityId) return true;
   const remit = activeResponsibility(objective.responsibilityId);
   if (!remit) return false;
-  if (objective.standingAcceptanceId && remit.acceptanceId !== objective.standingAcceptanceId) return false;
+  // Every remit-owned job must identify the exact user acceptance which
+  // authorized it; unversioned legacy jobs fail closed after reassignment.
+  if (!objective.standingAcceptanceId || remit.acceptanceId !== objective.standingAcceptanceId) return false;
   // A rollout rollback also blocks queued, not-yet-dispatched autonomous checks.
   if (objective.checkpointId && !entourageEnabled()) return false;
   if (!objective.checkpointId) return true;

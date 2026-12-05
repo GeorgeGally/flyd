@@ -109,12 +109,24 @@ export function purgeChatErasedResponsibilities(dir = commandDir()): number {
  */
 export function purgeChatErasedEntourageObjectives(erasedAt: string, dir = commandDir()): number {
   if (!Number.isFinite(Date.parse(erasedAt))) return 0;
+  // Include already scrubbed shells so a crash between the objective write
+  // and the event-store sweep cannot strand a readable CoS report.
+  const affected = listObjectives(dir).filter(snapshot => snapshot?.id && snapshot.origin
+    && ["chat", "view", "live"].includes(snapshot.origin.surface)
+    && snapshot.createdAt <= erasedAt
+    && (snapshot.responsibilityId || snapshot.words === "(source erased)"));
+  if (affected.length && existsSync(defaultIntelligenceDbPath())) {
+    const store = new IntelligenceEventStore();
+    try { store.retractObjectiveDerivedEvidence(affected.map(item => item.id)); }
+    finally { store.close(); }
+  }
   let count = 0;
-  for (const snapshot of listObjectives(dir)) {
-    if (!snapshot.responsibilityId || !snapshot.origin || !["chat", "view", "live"].includes(snapshot.origin.surface)
-      || snapshot.createdAt > erasedAt || snapshot.words === "(source erased)") continue;
+  for (const snapshot of affected) {
+    if (snapshot.words === "(source erased)") continue;
     mutateObjective(snapshot.id, (current) => {
-      if (!current?.responsibilityId || !current.origin || current.createdAt > erasedAt || current.words === "(source erased)") return null;
+      if (!current?.responsibilityId || !current.origin
+        || !["chat", "view", "live"].includes(current.origin.surface)
+        || current.createdAt > erasedAt || current.words === "(source erased)") return null;
       count += 1;
       return {
         id: current.id, revision: current.revision, createdAt: current.createdAt,
@@ -244,4 +256,14 @@ export function responsibilityStatus(responsibility: StandingResponsibility, dir
 export function activeResponsibility(id: string, dir = commandDir()): StandingResponsibility | null {
   const current = readResponsibility(id, dir);
   return current?.state === "active" ? current : null;
+}
+
+/** Never steer or resurrect work from a superseded or unversioned remit. */
+export function standingAcceptanceCurrent(
+  objective: Pick<import("../cos/types.js").Objective, "responsibilityId" | "standingAcceptanceId">,
+  dir = commandDir(),
+): boolean {
+  if (!objective.responsibilityId) return true;
+  const accepted = activeResponsibility(objective.responsibilityId, dir);
+  return !!accepted?.acceptanceId && objective.standingAcceptanceId === accepted.acceptanceId;
 }
