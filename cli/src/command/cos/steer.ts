@@ -7,6 +7,7 @@ import { listObjectives, mutateObjective, readObjective } from "./objectives.js"
 import { awaitsDecision, backTo, crewReadyReportId, downstreamOf, isGone, planOf, requeue, sinks } from "./plan.js";
 import { WAIT_ANSWERS, type Adaptation, type DecisionReceipt, type Objective, type PlannedRun, type Waiting } from "./types.js";
 import { outcomeOf, outcomeWords } from "./outcome.js";
+import { decisionHandoverKey, pendingDecisionHandovers, settleHandover, waitingPeers } from "../entourage/decisions.js";
 
 // Steering and status (split plan Phase 4; on unless FLYD_COS=0). `tell_work` replaces the in-turn fast path: the Chief
 // of Staff resolves which objective and run George's message is for and delivers it through `sendRunMessage`; when
@@ -547,6 +548,28 @@ export async function commentOnWork(input: { objectiveId: string; runId?: string
     : { delivered: false, objectiveId, reason: "delivery_failed" };
 }
 
+/** A single scoped user-only decision may unblock multiple related objectives. */
+async function answerHandover(objectiveId: string, reportId: string, message: string,
+  send: typeof sendRunMessage, now: Date, input: { choice?: string; runId?: string; team?: DomainId; submissionId?: string }): Promise<SteerOutcome> {
+  const original = readObjective(objectiveId);
+  const wait = original?.waitingOn;
+  if (!original || !wait || wait.reportId !== reportId) return staleDecision(objectiveId);
+  const peers = waitingPeers(original, wait);
+  const result = await answerDecision({ ...input, objectiveId, reportId, message }, send, now);
+  if (!result.delivered) return result;
+  let all = true;
+  for (const peer of peers) {
+    const current = readObjective(peer.id);
+    const awaiting = current?.waitingOn;
+    if (!current || !awaiting || decisionHandoverKey(current, awaiting) !== decisionHandoverKey(original, wait)) continue;
+    // The same *scope* and exact question, but each source version is checked independently.
+    const outcome = await answerDecision({ objectiveId: peer.id, reportId: awaiting.reportId, message }, send, now);
+    if (!outcome.delivered) all = false;
+  }
+  if (all) settleHandover(decisionHandoverKey(original, wait));
+  return all ? result : { ...result, note: "The answer reached this work; another related objective is still waiting on a current source check." };
+}
+
 /** Delivers George's message about work under way to the one objective it is for. */
 export async function tellWork(
   input: { message: string; objectiveId?: string; runId?: string; expectedReportId?: string; submissionId?: string; contextRefs?: string[]; kind?: SteerKind; team?: DomainId; until?: string; choice?: string },
@@ -556,8 +579,19 @@ export async function tellWork(
   const words = input.message.trim();
   const message = withEvidence(words, input.contextRefs);
   const kind = input.kind ?? "correction";
-  if (words && kind === "decision" && input.objectiveId && input.expectedReportId) {
-    return answerDecision({ ...input, objectiveId: input.objectiveId, reportId: input.expectedReportId, message }, send, now);
+  if (words && kind === "decision" && input.objectiveId) {
+    const objective = readObjective(input.objectiveId);
+    const reportId = input.expectedReportId ?? objective?.waitingOn?.reportId;
+    if (reportId) return answerHandover(input.objectiveId, reportId, message, send, now, input);
+  }
+  if (words && kind === "decision" && !input.objectiveId) {
+    const groups = pendingDecisionHandovers();
+    if (groups.length === 1) {
+      const objectiveId = groups[0]!.objectiveIds[0]!;
+      const reportId = readObjective(objectiveId)?.waitingOn?.reportId;
+      if (reportId) return answerHandover(objectiveId, reportId, message, send, now, input);
+    }
+    if (groups.length > 1) return { delivered: false, reason: "ambiguous", ask: "Which decision is this for: " + groups.map((group) => group.question).join(" or ") + "?" };
   }
   const open = listObjectives().filter((objective) => OPEN.has(objective.status));
   // A snooze is about something waiting on him.
