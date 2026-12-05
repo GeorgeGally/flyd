@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { beforeEach, afterEach, describe, it, expect } from "vitest";
 import { LEADS, leadForWork } from "../entourage/leads.js";
 import {
-  acceptResponsibility, listResponsibilities, readResponsibility, purgeChatErasedResponsibilities, updateResponsibilityState,
+  acceptResponsibility, listResponsibilities, readResponsibility, purgeChatErasedResponsibilities, purgeChatErasedEntourageObjectives, updateResponsibilityState,
   linkResponsibilityObjective, recordLeaderDecision, responsibilityStatus,
 } from "../entourage/responsibilities.js";
 import {
@@ -263,6 +263,16 @@ describe("durable George-only decision handover", () => {
     expect(claimDecisionHandover(b, question).notify).toBe(false);
     expect(decisionHandoverKey(a, { ...question, question: "Send the proposal to client A?" }))
       .not.toBe(decisionHandoverKey(b, { ...question, question: "Send the proposal to client A?" }));
+    // Protected actions described in the original request or options are
+    // never approved in bulk by a generic "Proceed?" question.
+    const protectedA = openObjective({ words: "Release the Art & Tech website", flydNotes: "",
+      origin: { surface: "chat" }, responsibilityId: remit.id });
+    const protectedB = openObjective({ words: "Release the Art & Tech website", flydNotes: "",
+      origin: { surface: "chat" }, responsibilityId: remit.id });
+    const generic = { kind: "question" as const, question: "Proceed?", options: ["Yes", "No"] };
+    expect(decisionHandoverKey(protectedA, generic)).not.toBe(decisionHandoverKey(protectedB, generic));
+    const actionOptions = { kind: "question" as const, question: "Which action?", options: ["Publish", "Hold"] };
+    expect(decisionHandoverKey(a, actionOptions)).not.toBe(decisionHandoverKey(b, actionOptions));
     const time = new Date().toISOString();
     for (const [obj, reportId] of [[a, "report-a"], [b, "report-b"]] as const) {
       mutateObjective(obj.id, (o) => o && ({ ...o, status: "needs_george", waitingOn: { ...question, reportId, at: time } }));
@@ -473,6 +483,11 @@ describe("consent erasure retracts derived leadership authority and chat", () =>
     expect(readEntourageChat("window:12345678")).toHaveLength(0);
     expect(purgeChatErasedResponsibilities()).toBe(1);
     expect(purgeChatErasedEntourageMessages(erasedAt)).toBe(1);
+    expect(purgeChatErasedEntourageObjectives(erasedAt)).toBe(1);
+    const scrubbed = readObjective(objective.id)!;
+    expect(scrubbed).toMatchObject({ words: "(source erased)", status: "cancelled", runs: [], reportIds: [] });
+    expect(JSON.stringify(scrubbed)).not.toContain("Art & Tech");
+    expect(purgeChatErasedEntourageObjectives(erasedAt)).toBe(0);
     expect(readFileSync(join(home, "command", "entourage", remit.id + ".json"), "utf8"))
       .not.toContain("Art & Tech");
     expect(existsSync(join(home, "flyd", "intelligence.sqlite"))).toBe(true);

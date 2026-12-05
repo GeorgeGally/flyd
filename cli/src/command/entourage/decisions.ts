@@ -37,7 +37,10 @@ function read(path: string): DecisionHandover[] {
 /** No coalescing unrelated/externally sensitive authorizations. Unknown scope always stays separate. */
 export function decisionHandoverKey(objective: Pick<Objective, "id" | "responsibilityId" | "project" | "words" | "brief">, wait: Pick<Waiting, "kind" | "question" | "options">): string {
   const question = normalized(wait.question);
-  const scope = objective.responsibilityId && !EXTERNAL.test(question)
+  // A generic question such as "Proceed?" must not coalesce separate protected
+  // effects merely because the action appears in the originating brief/options.
+  const protectedScope = EXTERNAL.test([question, objective.words, objective.brief?.outcome ?? "", ...(wait.options ?? [])].join(" "));
+  const scope = objective.responsibilityId && !protectedScope
     ? [objective.responsibilityId, objective.project?.root ?? objective.project?.name ?? "",
         normalized(objective.brief?.outcome ?? objective.words)].join("|")
     : objective.id;
