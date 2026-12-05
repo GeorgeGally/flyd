@@ -105,6 +105,16 @@ export async function defaultTickJobs(options: { now?: () => Date; backoffPath?:
       },
     },
     {
+      // Accepted user-scheduled responsibility review: no model at idle and
+      // no new scheduler. A deterministic objective is emitted once when due.
+      name: "entourage-checkpoints", usesModel: false,
+      run: async () => {
+        const { runDueEntourageCheckpoints } = await import("../command/entourage/checkpoints.js");
+        const result = runDueEntourageCheckpoints(options.now?.() ?? new Date());
+        return result.launched ? "Opened " + result.launched + " accepted read-only CoS checkpoints" : undefined;
+      },
+    },
+    {
       name: "council", usesModel: true,
       run: async () => {
         if (process.env.FLYD_COUNCIL === "0") return;
