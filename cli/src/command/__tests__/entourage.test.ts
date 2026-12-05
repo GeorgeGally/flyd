@@ -208,6 +208,23 @@ describe("entourage rollback", () => {
       expect(readObjective(ordinary.id)?.status).toBe("intake");
     } finally { delete process.env.FLYD_ENTOURAGE; }
   });
+  it("does not dispatch a previously queued autonomous check when the feature is disabled", async () => {
+    const remit = owner();
+    const acceptedAt = new Date();
+    const dueAt = new Date(acceptedAt.getTime() + 86_400_000);
+    const checkpoint = acceptCheckpoint({ responsibilityId: remit.id,
+      userWords: "Review Art & Tech next week", scheduledAt: dueAt.toISOString() }, acceptedAt);
+    runDueEntourageCheckpoints(new Date(dueAt.getTime() + 1_000));
+    expect(readObjective(checkpoint.objectiveId)?.status).toBe("intake");
+    process.env.FLYD_ENTOURAGE = "0";
+    const store = new IntelligenceEventStore({ path: join(home, "rollback-queued.sqlite") });
+    let dispatched = 0;
+    try {
+      await cosTick({ store, dispatch: async () => { dispatched++; return { ref: "should-not-start" }; } });
+      expect(dispatched).toBe(0);
+      expect(readObjective(checkpoint.objectiveId)?.status).toBe("intake");
+    } finally { store.close(); delete process.env.FLYD_ENTOURAGE; }
+  });
 });
 
 describe("terminal acceptance truth", () => {
