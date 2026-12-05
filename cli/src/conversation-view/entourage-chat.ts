@@ -1,0 +1,59 @@
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+import { commandDir, withFileLock, writeJsonFile } from "../command/store.js";
+import { readObjective } from "../command/cos/objectives.js";
+import type { ConversationMessage } from "./types.js";
+
+interface ChatResult {
+  reportId: string;
+  objectiveId: string;
+  sessionId: string;
+  at: string;
+  kind: "decision" | "outcome";
+  text: string;
+}
+
+/** Reuse locked CoS operational state, not an independent activity / notification channel. */
+function chatFolder(dir = commandDir()): string {
+  return join(dir, "entourage", "chat");
+}
+
+function pathFor(reportId: string, dir = commandDir()): string {
+  return join(chatFolder(dir), createHash("sha256").update(reportId).digest("hex").slice(0, 40) + ".json");
+}
+
+const SAFE_SESSION = /^(?:conversation|window:[A-Za-z0-9-]{8,64})$/;
+
+export function recordEntourageChat(input: ChatResult, dir = commandDir()): boolean {
+  if (!SAFE_SESSION.test(input.sessionId) || !input.reportId || !input.objectiveId || !input.text.trim()) return false;
+  const path = pathFor(input.reportId, dir);
+  return withFileLock(path, () => {
+    if (existsSync(path)) return false;
+    writeJsonFile(path, { ...input, text: input.text.slice(0, 4000) });
+    return true;
+  });
+}
+
+/** Derived user-visible chat messages: no fake staff presence and never cross-session. */
+export function readEntourageChat(sessionId: string, dir = commandDir()): ConversationMessage[] {
+  if (!SAFE_SESSION.test(sessionId)) return [];
+  const folder = chatFolder(dir);
+  if (!existsSync(folder)) return [];
+  const messages: ConversationMessage[] = [];
+  for (const name of readdirSync(folder).filter((name) => /^[a-f0-9]{40}\.json$/.test(name))) {
+    try {
+      const item = JSON.parse(readFileSync(join(folder, name), "utf8")) as ChatResult;
+      if (item.sessionId !== sessionId || !item.reportId || !item.objectiveId || !item.text) continue;
+      // Revocation/erasure of the accepted originating responsibility removes its derived chat content.
+      const objective = readObjective(item.objectiveId, dir);
+      if (!objective?.responsibilityId || !objective.reportIds.includes(item.reportId)) continue;
+      messages.push({
+        id: "entourage:" + name.slice(0, -5),
+        role: "assistant",
+        text: item.text, timestamp: item.at, aside: true,
+      });
+    } catch { /* An incomplete file cannot claim that an outcome was told. */ }
+  }
+  return messages.sort((a, b) => (a.timestamp ?? "").localeCompare(b.timestamp ?? "") || a.id.localeCompare(b.id));
+}
