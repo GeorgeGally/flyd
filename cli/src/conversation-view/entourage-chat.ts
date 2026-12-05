@@ -2,7 +2,11 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { commandDir, withFileLock, writeJsonFile } from "../command/store.js";
-import { readObjective } from "../command/cos/objectives.js";
+import { readObjective, listObjectives } from "../command/cos/objectives.js";
+import { pendingDecisionHandovers } from "../command/entourage/decisions.js";
+import { activeResponsibility } from "../command/entourage/responsibilities.js";
+import { readDomainRun } from "../command/store.js";
+import { decisionSourceVersion } from "../command/cos/steer.js";
 import { originalBriefSourcesAuthorized } from "../command/cos/project-attempts.js";
 import { IntelligenceEventStore, defaultIntelligenceDbPath } from "../intelligence/event-store.js";
 import type { ConversationMessage } from "./types.js";
@@ -42,11 +46,11 @@ export function recordEntourageChat(input: ChatResult, dir = commandDir()): bool
 export function readEntourageChat(sessionId: string, dir = commandDir()): ConversationMessage[] {
   if (!SAFE_SESSION.test(sessionId)) return [];
   const folder = chatFolder(dir);
-  if (!existsSync(folder)) return [];
   const messages: ConversationMessage[] = [];
+  const alreadyShown = new Set<string>();
   const store = existsSync(defaultIntelligenceDbPath()) ? new IntelligenceEventStore() : null;
   try {
-  for (const name of readdirSync(folder).filter((name) => /^[a-f0-9]{40}\.json$/.test(name))) {
+  for (const name of (existsSync(folder) ? readdirSync(folder) : []).filter((name) => /^[a-f0-9]{40}\.json$/.test(name))) {
     try {
       const item = JSON.parse(readFileSync(join(folder, name), "utf8")) as ChatResult;
       if (item.sessionId !== sessionId || !item.reportId || !item.objectiveId || !item.text) continue;
@@ -56,12 +60,41 @@ export function readEntourageChat(sessionId: string, dir = commandDir()): Conver
         || (objective.briefRevision ?? 0) !== item.briefRevision) continue;
       if (store && !originalBriefSourcesAuthorized(objective, store)) continue;
       if (item.kind === "decision" && (objective.status !== "needs_george" || objective.waitingOn?.reportId !== item.reportId)) continue;
+      if (item.kind === "decision") alreadyShown.add(item.reportId);
       messages.push({
         id: "entourage:" + name.slice(0, -5),
         role: "assistant",
         text: item.text, timestamp: item.at, aside: true,
       });
     } catch { /* An incomplete file cannot claim that an outcome was told. */ }
+  }
+  // An unanswered decision belongs to the *accepted responsibility*, not
+  // the originating chat window. Its current CoS waitingOn state is
+  // authoritative. Reproject in a later conversation without another send.
+  const objectives = listObjectives(dir);
+  const byId = new Map(objectives.map((objective) => [objective.id, objective]));
+  for (const group of pendingDecisionHandovers(objectives)) {
+    if (group.objectiveIds.some((id) => {
+      const wait = byId.get(id)?.waitingOn;
+      return wait && alreadyShown.has(wait.reportId);
+    })) continue;
+    const valid = group.objectiveIds.map((id) => byId.get(id)).find((objective) => {
+      if (!objective?.responsibilityId || !activeResponsibility(objective.responsibilityId, dir)
+        || !objective.waitingOn || (store && !originalBriefSourcesAuthorized(objective, store))) return false;
+      const wait = objective.waitingOn;
+      if (wait.kind === "run" && wait.runId && wait.sourceVersion) {
+        const actual = readDomainRun(wait.runId, dir);
+        if (!actual || decisionSourceVersion(actual) !== wait.sourceVersion) return false;
+      }
+      return true;
+    });
+    if (!valid?.waitingOn) continue;
+    messages.push({
+      id: "entourage:pending:" + group.key,
+      role: "assistant",
+      text: "Still needs your decision: " + valid.waitingOn.question,
+      timestamp: valid.waitingOn.at, aside: true,
+    });
   }
   } finally { store?.close(); }
   return messages.sort((a, b) => (a.timestamp ?? "").localeCompare(b.timestamp ?? "") || a.id.localeCompare(b.id));
