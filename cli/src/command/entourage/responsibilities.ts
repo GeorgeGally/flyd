@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { IntelligenceEventStore, defaultIntelligenceDbPath } from "../../intelligence/event-store.js";
 import { join } from "node:path";
 import { commandDir, withFileLock, writeJsonFile } from "../store.js";
 import type { LeadId } from "./leads.js";
@@ -43,9 +44,52 @@ export function responsibilityId(lead: LeadId, kind: StandingResponsibility["sub
   return "ent-" + createHash("sha256").update([lead, kind, subjectId.trim().toLowerCase()].join("\0")).digest("hex").slice(0, 24);
 }
 
+/** A revoked user-chat source can never remain an active leadership authority. */
+function latestChatErasure(): string | undefined {
+  if (!existsSync(defaultIntelligenceDbPath())) return;
+  const store = new IntelligenceEventStore();
+  try { return store.latestTombstone("chat.cognition")?.erasedAt; }
+  finally { store.close(); }
+}
+
+function erasedByChat(record: StandingResponsibility, erasedAt?: string): boolean {
+  return Boolean(erasedAt && Date.parse(record.createdAt) <= Date.parse(erasedAt));
+}
+
 export function readResponsibility(id: string, dir = commandDir()): StandingResponsibility | null {
-  try { return JSON.parse(readFileSync(pathOf(id, dir), "utf8")) as StandingResponsibility; }
-  catch { return null; }
+  try {
+    const record = JSON.parse(readFileSync(pathOf(id, dir), "utf8")) as StandingResponsibility;
+    if (!record || !record.id || !record.desiredOutcome || erasedByChat(record, latestChatErasure())) return null;
+    return record;
+  } catch { return null; }
+}
+
+/** Scrub this derived CoS portfolio on source erasure, not merely hide it in the UI. */
+export function purgeChatErasedResponsibilities(dir = commandDir()): number {
+  const erasedAt = latestChatErasure();
+  if (!erasedAt) return 0;
+  const folder = join(dir, "entourage");
+  if (!existsSync(folder)) return 0;
+  let count = 0;
+  for (const name of readdirSync(folder).filter((entry) => /^ent-[a-f0-9]{24}\.json$/.test(entry))) {
+    const path = join(folder, name);
+    withFileLock(path, () => {
+      try {
+        const current = JSON.parse(readFileSync(path, "utf8")) as StandingResponsibility;
+        if (!current.desiredOutcome || !erasedByChat(current, erasedAt)) return;
+        const scrubbed: StandingResponsibility = {
+          id: current.id, leadId: current.leadId, revision: current.revision + 1,
+          subject: { kind: "area", id: "erased", label: "" },
+          desiredOutcome: "", acceptedFrom: { surface: "chat" }, state: "revoked",
+          standards: [], createdAt: current.createdAt, updatedAt: new Date().toISOString(),
+          objectiveIds: [], decisions: [],
+        };
+        writeJsonFile(path, scrubbed);
+        count += 1;
+      } catch { /* Corrupt records remain unreadable and need an operator audit. */ }
+    });
+  }
+  return count;
 }
 
 export function listResponsibilities(dir = commandDir()): StandingResponsibility[] {
