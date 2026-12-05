@@ -8,6 +8,7 @@ import { LEADS, entourageEnabled } from "./leads.js";
 import { readProjects } from "../../council/projects.js";
 import { listObjectives, readObjective } from "../cos/objectives.js";
 import { outcomeOf, outcomeWords } from "../cos/outcome.js";
+import type { AcceptedCheckpoint } from "./checkpoints.js";
 
 export interface StandingResponsibility {
   id: string;
@@ -24,6 +25,8 @@ export interface StandingResponsibility {
   objectiveIds: string[];
   /** Leader's explicit, bounded decisions; original result evidence stays in CoS. */
   decisions: Array<{ objectiveId: string; reportId?: string; at: string; decision: string; evidenceRef: string }>;
+  /** Explicit user accepted, once-only reviews; never a generated permission to act. */
+  checkpoints?: AcceptedCheckpoint[];
   /** A due date is optional: lack of one is not a mandate to poll every tick. */
   nextCheckpoint?: string;
 }
@@ -167,7 +170,7 @@ export function acceptResponsibility(input: {
 
 export function updateResponsibilityState(id: string, state: "active" | "paused" | "revoked", dir = commandDir()): StandingResponsibility | null {
   return mutateResponsibility(id, (current) => current && current.state !== state
-    ? { ...current, state, ...(state !== "active" ? { nextCheckpoint: undefined } : {}) } : null, dir);
+    ? { ...current, state, ...(state !== "active" ? { nextCheckpoint: undefined, checkpoints: current.checkpoints?.map((item) => item.state === "pending" ? { ...item, state: "cancelled" as const } : item) } : {}) } : null, dir);
 }
 
 export function linkResponsibilityObjective(id: string, objectiveId: string, dir = commandDir()): StandingResponsibility | null {
@@ -201,7 +204,8 @@ export function responsibilityStatus(responsibility: StandingResponsibility, dir
     "Accepted goal: " + responsibility.desiredOutcome,
     ...(linked.length ? ["Known work: " + outcomes.join("; ")] : ["No objectives have been linked yet."]),
     ...(decisions.length ? ["Lead decisions: " + decisions.join("; ")] : []),
-    ...(responsibility.nextCheckpoint ? ["Next accepted checkpoint: " + responsibility.nextCheckpoint] : []),
+    ...(responsibility.checkpoints?.some((item) => item.state === "pending") ?
+      ["Next accepted checkpoint: " + [...responsibility.checkpoints].filter((item) => item.state === "pending").sort((a,b) => a.scheduledAt.localeCompare(b.scheduledAt))[0]!.scheduledAt] : []),
   ].join("\n");
 }
 
