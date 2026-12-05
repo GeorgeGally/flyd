@@ -20,6 +20,7 @@ import type { ExecutiveDecisionRecord } from "../../intelligence/executive/decis
 import { cosTick } from "../cos/tick.js";
 import { intakePrompt } from "../cos/intake.js";
 import { recordEntourageChat, readEntourageChat, purgeChatErasedEntourageMessages } from "../../conversation-view/entourage-chat.js";
+import { acceptCheckpoint, runDueEntourageCheckpoints } from "../entourage/checkpoints.js";
 import type { Dispatch } from "../cos/dispatch.js";
 import { tellWork, decisionSourceVersion } from "../cos/steer.js";
 import type { sendRunMessage } from "../messages.js";
@@ -353,5 +354,77 @@ describe("consent erasure retracts derived leadership authority and chat", () =>
     expect(readFileSync(join(home, "command", "entourage", remit.id + ".json"), "utf8"))
       .not.toContain("Art & Tech");
     expect(existsSync(join(home, "flyd", "intelligence.sqlite"))).toBe(true);
+  });
+});
+
+
+describe("one accepted future checkpoint, not an always-on monitor", () => {
+  it("opens exactly one source-bounded CoS knowledge review only when due", () => {
+    const remit = owner();
+    const acceptedAt = new Date();
+    const when = new Date(acceptedAt.getTime() + 86_400_000);
+    const words = "Review Art & Tech next week and check what's changed.";
+    const checkpoint = acceptCheckpoint({
+      responsibilityId: remit.id, userWords: words, scheduledAt: when.toISOString(),
+    }, acceptedAt);
+    expect(runDueEntourageCheckpoints(acceptedAt)).toMatchObject({ launched: 0, due: 0 });
+    const time = new Date(when.getTime() + 1_000);
+    expect(runDueEntourageCheckpoints(time)).toMatchObject({ launched: 1, due: 1 });
+    const opened = readObjective(checkpoint.objectiveId)!;
+    expect(opened).toMatchObject({
+      responsibilityId: remit.id, lead: "mentor", status: "intake",
+      words, brief: { team: "knowledge" },
+    });
+    expect(opened.brief?.doneWhen).toContain("Original evidence for any claimed change");
+    expect(opened.flydNotes).toContain("No new external effects");
+    expect(runDueEntourageCheckpoints(time)).toMatchObject({ launched: 0, due: 0 });
+    expect(listResponsibilities()[0]!.objectiveIds).toContain(checkpoint.objectiveId);
+    expect(listResponsibilities()[0]!.checkpoints?.find((entry) => entry.id === checkpoint.id)?.state).toBe("queued");
+  });
+
+  it("never invents permission for an external action or an undated review", () => {
+    const remit = owner();
+    const date = new Date(Date.now() + 86_400_000).toISOString();
+    expect(() => acceptCheckpoint({ responsibilityId: remit.id,
+      userWords: "Deploy Art & Tech next week", scheduledAt: date })).toThrow(/explicitly requested/);
+    expect(() => acceptCheckpoint({ responsibilityId: remit.id,
+      userWords: "Review Art & Tech", scheduledAt: date })).toThrow(/explicitly requested/);
+    expect(() => acceptCheckpoint({ responsibilityId: remit.id,
+      userWords: "Review Art & Tech next week and email the client", scheduledAt: date })).toThrow(/explicitly requested/);
+    expect(listResponsibilities()[0]!.checkpoints).toBeUndefined();
+  });
+
+  it("pausing revokes pending user-accepted checkpoints and no worker starts", () => {
+    const remit = owner();
+    const now = new Date();
+    const when = new Date(now.getTime() + 2 * 86_400_000);
+    const checkpoint = acceptCheckpoint({
+      responsibilityId: remit.id,
+      userWords: "Review Art & Tech next week", scheduledAt: when.toISOString(),
+    }, now);
+    updateResponsibilityState(remit.id, "paused");
+    expect(runDueEntourageCheckpoints(new Date(when.getTime() + 1_000))).toMatchObject({ launched: 0 });
+    expect(readObjective(checkpoint.objectiveId)).toBeNull();
+    updateResponsibilityState(remit.id, "active");
+    expect(runDueEntourageCheckpoints(new Date(when.getTime() + 2_000))).toMatchObject({ launched: 0 });
+  });
+
+  it("CoS still owns current work: a due check waits for the active objective to finish", () => {
+    const remit = owner();
+    const now = new Date();
+    const date = new Date(now.getTime() + 86_400_000);
+    const checkpoint = acceptCheckpoint({
+      responsibilityId: remit.id, userWords: "Review Art & Tech next week",
+      scheduledAt: date.toISOString(),
+    }, now);
+    const active = openObjective({ words: "Initial commercial review", flydNotes: "",
+      origin: { surface: "chat" }, lead: "mentor", responsibilityId: remit.id });
+    linkResponsibilityObjective(remit.id, active.id);
+    const after = new Date(date.getTime() + 1_000);
+    expect(runDueEntourageCheckpoints(after)).toMatchObject({ launched: 0, due: 1 });
+    expect(readObjective(checkpoint.objectiveId)).toBeNull();
+    mutateObjective(active.id, (current) => current && ({ ...current, status: "done" }));
+    expect(runDueEntourageCheckpoints(after)).toMatchObject({ launched: 1 });
+    expect(readObjective(checkpoint.objectiveId)?.brief?.team).toBe("knowledge");
   });
 });
