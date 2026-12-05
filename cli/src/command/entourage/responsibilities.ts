@@ -119,7 +119,7 @@ export function purgeChatErasedEntourageObjectives(erasedAt: string, dir = comma
       return {
         id: current.id, revision: current.revision, createdAt: current.createdAt,
         updatedAt: current.updatedAt, origin: { surface: current.origin.surface },
-        words: "(source erased)", flydNotes: "", status: "cancelled",
+        words: "(source erased)", flydNotes: "", contextRefs: [], status: "cancelled",
         runs: [], reportIds: [],
       };
     }, dir);
