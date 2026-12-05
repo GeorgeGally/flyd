@@ -186,7 +186,7 @@ function cosPlan(plan: TurnPlan | null): TurnPlan | null {
   return {
     ...plan,
     // tell_work passes his word on to work under way; it changes nothing of his, so every route may use it.
-    handoffs: new Set([...(plan.handoffs.size ? ["hand_off"] : []), "tell_work"]),
+    handoffs: new Set([...(plan.handoffs.size ? ["hand_off"] : []), "tell_work", "responsibility"]),
     instruction: plan.instruction
       .replace("pass it on in this turn with pass_on_question, then give a short natural acknowledgment only if useful; do not explain the handoff", "hand it off in this turn with hand_off, send no holding line or unprompted defensive statement; the result will answer him")
       .replace("pass it on in this turn with pass_on_question", "hand it off in this turn with hand_off")
