@@ -218,6 +218,12 @@ describe("acceptance fencing for inherited work", () => {
           done_when: ["Grounded findings"], decisions: { comes_back: [], settled_by_policy: [] } }) });
       expect(dispatched).toBe(0);
       expect(readObjective(old.id)?.status).toBe("intake");
+      mutateObjective(old.id, current => current && ({ ...current, status: "needs_george",
+        waitingOn: { kind: "question", question: "Which visual direction?", reportId: "stale-visual",
+          at: new Date().toISOString() } }));
+      expect(pendingDecisionHandovers()).toEqual([]);
+      expect((await tellWork({ kind: "decision", objectiveId: old.id,
+        expectedReportId: "stale-visual", message: "Yes" })).delivered).toBe(false);
       await runAssistantTool("hand_off", { words: "Review Art & Tech's new business direction", notes: "" },
         { userMessage: "Review Art & Tech's new business direction" });
       const latest = listObjectives().find(item => item.id !== old.id && item.responsibilityId === revised.id);
@@ -278,8 +284,10 @@ describe("terminal acceptance truth", () => {
 describe("durable George-only decision handover", () => {
   it("groups repeated same-scope questions, but keeps another authorization separate", () => {
     const remit = owner();
-    const a = openObjective({ words: "Choose the art direction", flydNotes: "", origin: { surface: "chat" }, responsibilityId: remit.id });
-    const b = openObjective({ words: "Choose the art direction", flydNotes: "", origin: { surface: "chat" }, responsibilityId: remit.id });
+    const a = openObjective({ words: "Choose the art direction", flydNotes: "", origin: { surface: "chat" },
+      responsibilityId: remit.id, standingAcceptanceId: remit.acceptanceId });
+    const b = openObjective({ words: "Choose the art direction", flydNotes: "", origin: { surface: "chat" },
+      responsibilityId: remit.id, standingAcceptanceId: remit.acceptanceId });
     const question = { kind: "question" as const, question: "Which visual direction?", options: ["A", "B"] };
     const first = claimDecisionHandover(a, question);
     const second = claimDecisionHandover(b, question);
@@ -361,7 +369,7 @@ describe("durable George-only decision handover", () => {
     const remit = owner();
     const objectives = [0, 1].map((i) => openObjective({
       words: "Choose an approved design direction", flydNotes: "", origin: { surface: "chat" },
-      responsibilityId: remit.id, lead: "mentor",
+      responsibilityId: remit.id, lead: "mentor", standingAcceptanceId: remit.acceptanceId,
     }));
     const at = new Date().toISOString();
     for (const [i, obj] of objectives.entries()) {
@@ -498,7 +506,7 @@ describe("the entourage speaks through Flyd chat and not through a second notifi
     const accepted = owner();
     const objective = openObjective({
       words: accepted.desiredOutcome, flydNotes: "", origin: { surface: "chat", sessionId: "view:window:12345678" },
-      responsibilityId: accepted.id, lead: "mentor",
+      responsibilityId: accepted.id, lead: "mentor", standingAcceptanceId: accepted.acceptanceId,
     });
     mutateObjective(objective.id, (o) => o && ({ ...o, status: "needs_george", reportIds: ["decision:1"],
       waitingOn: { kind: "question", reportId: "decision:1", question: "Choose the commercial direction?", at: new Date().toISOString() } }));
@@ -519,7 +527,7 @@ describe("decision privacy across unrelated project conversations", () => {
     const objective = openObjective({
       words: accepted.desiredOutcome, flydNotes: "",
       origin: { surface: "chat", sessionId: "view:window:12345678" },
-      responsibilityId: accepted.id, lead: "mentor",
+      responsibilityId: accepted.id, lead: "mentor", standingAcceptanceId: accepted.acceptanceId,
     });
     mutateObjective(objective.id, (o) => o && ({
       ...o, status: "needs_george", reportIds: ["decision:project-scope"],
