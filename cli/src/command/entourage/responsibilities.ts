@@ -22,7 +22,7 @@ export interface StandingResponsibility {
   updatedAt: string;
   objectiveIds: string[];
   /** Leader's explicit, bounded decisions; original result evidence stays in CoS. */
-  decisions: Array<{ objectiveId: string; at: string; decision: string; evidenceRef: string }>;
+  decisions: Array<{ objectiveId: string; reportId?: string; at: string; decision: string; evidenceRef: string }>;
   /** A due date is optional: lack of one is not a mandate to poll every tick. */
   nextCheckpoint?: string;
 }
@@ -129,10 +129,14 @@ export function linkResponsibilityObjective(id: string, objectiveId: string, dir
     ? { ...current, objectiveIds: [...current.objectiveIds, objectiveId].slice(-100) } : null, dir);
 }
 
-export function recordLeaderDecision(id: string, objectiveId: string, decision: string, at = new Date().toISOString(), dir = commandDir()): void {
+export function recordLeaderDecision(id: string, objectiveId: string, decision: string,
+  options: { at?: string; reportId?: string } = {}, dir = commandDir()): void {
   mutateResponsibility(id, (current) => {
-    if (!current || current.state !== "active" || current.decisions.some((entry) => entry.objectiveId === objectiveId)) return null;
-    return { ...current, decisions: [...current.decisions, { objectiveId, at, decision: decision.slice(0, 500), evidenceRef: "objective:" + objectiveId }].slice(-100) };
+    if (!current || current.state !== "active" || current.decisions.some((entry) =>
+      options.reportId ? entry.reportId === options.reportId : entry.objectiveId === objectiveId && !entry.reportId)) return null;
+    return { ...current, decisions: [...current.decisions, { objectiveId,
+      ...(options.reportId ? { reportId: options.reportId } : {}), at: options.at ?? new Date().toISOString(),
+      decision: decision.slice(0, 500), evidenceRef: "objective:" + objectiveId }].slice(-100) };
   }, dir);
 }
 
