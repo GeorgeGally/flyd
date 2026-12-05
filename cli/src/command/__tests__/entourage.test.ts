@@ -178,7 +178,9 @@ describe("durable George-only decision handover", () => {
     expect(readObjective(one.id)?.status).toBe("working");
     expect(readObjective(objectives[1]!.id)?.status).toBe("working");
     const stale = await tellWork({ objectiveId: one.id, expectedReportId: "decision-0", message: "Yes, navy", kind: "decision" }, send);
-    expect(stale.delivered).toBe(false);
+    // Existing CoS steering acknowledges idempotent replay of the already
+    // delivered same source decision; it must not send to either worker twice.
+    expect(stale.delivered).toBe(true);
     expect(sent).toHaveLength(2);
   });
 });
