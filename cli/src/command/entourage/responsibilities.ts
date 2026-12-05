@@ -34,6 +34,8 @@ export interface StandingResponsibility {
 const ID = /^ent-[a-f0-9]{24}$/;
 const STANDING = /\b(?:look after|take care of|take responsibility|be responsible for|own (?:the |my |our )?|keep .{1,90} moving|manage .{1,90} for me|keep track of)\b/i;
 const REFUSAL = /\b(?:do not|don\x27t|didn\x27t|never|shouldn\x27t|wouldn\x27t|not|without|instead of|stop|avoid)\b.{0,70}\b(?:look after|take care of|take responsibility|be responsible for|own|keep|manage|track)\b/i;
+/** Asking politely is an instruction too; hypothetical questions are not. */
+const POLITE_DIRECT_REQUEST = /^(?:(?:hi|hey|ok|okay)[,\s]+)?(?:flyd[,\s]+)?(?:can|could|would|will)\s+you\s+(?:please\s+)?(?:look after|take care of|take responsibility for|be responsible for|own|keep|manage|keep track of)\b/i;
 
 function pathOf(id: string, dir = commandDir()): string {
   if (!ID.test(id)) throw new Error("Invalid responsibility id");
@@ -143,7 +145,7 @@ export function acceptResponsibility(input: {
   if (!entourageEnabled()) throw new Error("Entourage is disabled; existing CoS work continues");
   if (!LEADS[input.leadId]) throw new Error("Unknown entourage leader");
   const words = input.userWords.trim();
-  if (!STANDING.test(words) || /\?\s*$/.test(words) || REFUSAL.test(words) || /^\s*(?:hypothetically|suppose|imagine|what if|quote:|example:)/i.test(words))
+  if (!STANDING.test(words) || (/\?\s*$/.test(words) && !POLITE_DIRECT_REQUEST.test(words)) || REFUSAL.test(words) || /^\s*(?:hypothetically|suppose|imagine|what if|quote:|example:)/i.test(words))
     throw new Error("This does not explicitly assign standing responsibility; use an ordinary hand_off instead");
   const label = labelOf(input.subject);
   if (label.length < 2 || label.length > 120) throw new Error("Name the exact subject of the responsibility");
