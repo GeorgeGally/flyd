@@ -5,6 +5,7 @@ import { extname, join, sep } from "node:path";
 import type { DomainRun, DomainId } from "../command/types.js";
 import type { Objective, PlannedRun } from "../command/cos/types.js";
 import { outcomeOf } from "../command/cos/outcome.js";
+import { LEADS } from "../command/entourage/leads.js";
 
 /**
  * Where a piece of delegated work stands, in the words of the orchestration itself:
@@ -21,6 +22,9 @@ export interface OrgNode {
   /** On a team and its runs: which team, so the picture can seat the run beside it. */
   team?: DomainId;
   objectiveId?: string;
+  /** The accountable entourage leader, only when real CoS work exists. */
+  lead?: string;
+  responsibilityId?: string;
   project?: string;
   updatedAt?: string;
   evidenceUrl?: string;
@@ -350,6 +354,7 @@ export function organisationGraph(
           : outcomeOf(objective) === "accepted_as_is" ? "review" : "unknown";
     }
     if (!hasWork) continue;
+    if (objective.lead) objectiveLabel = LEADS[objective.lead].name + " · " + objectiveLabel;
     const waiting = objective.status === "needs_george" ? objective.waitingOn : undefined;
     const question = waiting ? safeQuestion(waiting.question) : "";
     branches.push({
@@ -359,6 +364,8 @@ export function organisationGraph(
         state: objectiveState,
         parent: "flyd",
         objectiveId: objective.id,
+        ...(objective.lead ? { lead: LEADS[objective.lead].name } : {}),
+        ...(objective.responsibilityId ? { responsibilityId: objective.responsibilityId } : {}),
         ...(heading && !looksLikeTest(heading) ? { about: safeAbout(heading) } : {}),
         ...(project ? { project } : {}),
         updatedAt: objective.updatedAt,
@@ -373,6 +380,7 @@ export function organisationGraph(
           parent: "objective_" + objectiveToken,
           team,
           objectiveId: objective.id,
+          ...(objective.lead ? { lead: LEADS[objective.lead].name } : {}),
           ...(project ? { project } : {}),
           updatedAt: runs.at(-1)?.updatedAt ?? objective.updatedAt,
         },
