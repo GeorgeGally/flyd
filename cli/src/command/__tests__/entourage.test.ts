@@ -11,7 +11,7 @@ import {
   decisionHandoverKey, claimDecisionHandover, acknowledgeHandover, pendingDecisionHandovers,
   settleHandover,
 } from "../entourage/decisions.js";
-import { openObjective, mutateObjective, readObjective } from "../cos/objectives.js";
+import { openObjective, openStandingResponsibilityObjective, listObjectives, mutateObjective, readObjective } from "../cos/objectives.js";
 import { outcomeOf } from "../cos/outcome.js";
 import { runAssistantTool } from "../../runtime/assistant-tools.js";
 import { createDomainRun, updateDomainRun, readDomainRun } from "../store.js";
@@ -49,6 +49,35 @@ const owner = () => acceptResponsibility({
 });
 
 describe("standing entourage", () => {
+  it("restarts initial handoff without duplicate objectives, but opens new work for a newly accepted remit", () => {
+    const first = owner();
+    const initial = () => openStandingResponsibilityObjective({
+      acceptanceId: first.acceptanceId!, responsibilityId: first.id, lead: "mentor",
+      words: first.desiredOutcome, flydNotes: "Original user mandate.",
+      origin: { surface: "chat", sessionId: "window:12345678", turnId: "t1" },
+    });
+    const created = initial();
+    expect(initial().id).toBe(created.id);
+    expect(listObjectives()).toHaveLength(1);
+    // Simulate a crash BEFORE linkResponsibilityObjective: replay must find
+    // the existing objective instead of creating another worker.
+    expect(readResponsibility(first.id)?.objectiveIds).toEqual([]);
+    linkResponsibilityObjective(first.id, created.id);
+    const revised = acceptResponsibility({
+      leadId: "mentor", subjectKind: "area", subject: "Art & Tech",
+      userWords: "Look after Art & Tech's positioning and sales website.",
+      sessionId: "window:12345678", turnId: "t2",
+    });
+    expect(revised.acceptanceId).not.toBe(first.acceptanceId);
+    const fresh = openStandingResponsibilityObjective({
+      acceptanceId: revised.acceptanceId!, responsibilityId: revised.id, lead: "mentor",
+      words: revised.desiredOutcome, flydNotes: "Revised user mandate.",
+      origin: { surface: "chat", sessionId: "window:12345678", turnId: "t2" },
+    });
+    expect(fresh.id).not.toBe(created.id);
+    expect(listObjectives()).toHaveLength(2);
+  });
+
   it("keeps five professional leaders but no extra executor domains", () => {
     expect(Object.keys(LEADS)).toHaveLength(5);
     expect(LEADS.mentor.domains).toEqual(["knowledge", "creative", "coding", "life"]);
