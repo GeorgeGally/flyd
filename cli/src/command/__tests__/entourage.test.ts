@@ -1,0 +1,170 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { beforeEach, afterEach, describe, it, expect } from "vitest";
+import { LEADS, leadForWork } from "../entourage/leads.js";
+import {
+  acceptResponsibility, listResponsibilities, readResponsibility, updateResponsibilityState,
+  linkResponsibilityObjective, recordLeaderDecision, responsibilityStatus,
+} from "../entourage/responsibilities.js";
+import {
+  decisionHandoverKey, claimDecisionHandover, acknowledgeHandover, pendingDecisionHandovers,
+  settleHandover,
+} from "../entourage/decisions.js";
+import { openObjective, mutateObjective, readObjective } from "../cos/objectives.js";
+import { outcomeOf } from "../cos/outcome.js";
+import { runAssistantTool } from "../../runtime/assistant-tools.js";
+import { createDomainRun } from "../store.js";
+import { tellWork, decisionSourceVersion } from "../cos/steer.js";
+import type { sendRunMessage } from "../messages.js";
+import type { DomainRun } from "../types.js";
+
+let home: string;
+beforeEach(() => {
+  home = mkdtempSync(join(tmpdir(), "flyd-entourage-"));
+  process.env.FLYD_COMMAND_DIR = join(home, "command");
+  process.env.FLYD_COS = "1";
+});
+afterEach(() => {
+  delete process.env.FLYD_COMMAND_DIR;
+  delete process.env.FLYD_COS;
+  rmSync(home, { recursive: true, force: true });
+});
+
+const owner = () => acceptResponsibility({
+  leadId: "mentor", subjectKind: "area", subject: "Art & Tech",
+  userWords: "Look after Art & Tech's positioning and website.",
+  sessionId: "s1", turnId: "t1",
+});
+
+describe("standing entourage", () => {
+  it("keeps five professional leaders but no extra executor domains", () => {
+    expect(Object.keys(LEADS)).toHaveLength(5);
+    expect(LEADS.mentor.domains).toEqual(["knowledge", "creative", "coding", "life"]);
+    expect(leadForWork("Build our business positioning and a website", { team: "coding" })).toBe("mentor");
+    expect(leadForWork("Design the visual identity", { team: "creative" })).toBe("creative-director");
+    expect(leadForWork("Fix the node renderer", { team: "coding" })).toBe("firstmate");
+  });
+
+  it("requires original user wording for standing ownership", () => {
+    expect(() => acceptResponsibility({
+      leadId: "firstmate", subjectKind: "area", subject: "Grafix", userWords: "What is Grafix?",
+    })).toThrow(/explicitly assign/);
+    expect(listResponsibilities()).toEqual([]);
+  });
+
+  it("persists one accountable remit across restart and distinct objectives", () => {
+    const first = owner();
+    const again = owner();
+    expect(again.id).toBe(first.id);
+    expect(listResponsibilities()).toHaveLength(1);
+    const a = openObjective({
+      words: "Look after Art & Tech's positioning and website.", flydNotes: "",
+      origin: { surface: "chat" }, responsibilityId: first.id, lead: "mentor",
+    });
+    const b = openObjective({
+      words: "Continue the Art & Tech website", flydNotes: "", origin: { surface: "chat" },
+      responsibilityId: first.id, lead: "mentor",
+    });
+    linkResponsibilityObjective(first.id, a.id);
+    linkResponsibilityObjective(first.id, b.id);
+    recordLeaderDecision(first.id, a.id, "Reject generic positioning; prove who buys it.");
+    const persisted = readResponsibility(first.id)!;
+    expect(persisted.objectiveIds).toEqual([a.id, b.id]);
+    expect(persisted.decisions).toHaveLength(1);
+    expect(responsibilityStatus(persisted)).toContain("Reject generic positioning");
+    expect(readObjective(a.id)?.lead).toBe("mentor");
+    expect(updateResponsibilityState(first.id, "paused")?.state).toBe("paused");
+    expect(updateResponsibilityState(first.id, "revoked")?.state).toBe("revoked");
+  });
+
+  it("accepts the user's own assignment in chat and opens exactly one ordinary CoS objective", async () => {
+    const said = "Look after Art & Tech's positioning and website.";
+    const args = { action: "assign", lead: "mentor", subject_kind: "area", subject: "Art & Tech" };
+    const response = await runAssistantTool("responsibility", args, { userMessage: said, sessionId: "s1", turnId: "t1" });
+    expect(response).toContain("Mentor now owns Art & Tech");
+    const saved = listResponsibilities();
+    expect(saved).toHaveLength(1);
+    expect(saved[0]!.objectiveIds).toHaveLength(1);
+    expect(readObjective(saved[0]!.objectiveIds[0]!)?.words).toBe(said);
+    await runAssistantTool("responsibility", args, { userMessage: said, sessionId: "s1", turnId: "t1" });
+    expect(listResponsibilities()[0]!.objectiveIds).toHaveLength(1);
+    const list = await runAssistantTool("responsibility", { action: "list" }, { userMessage: "what are you looking after?" });
+    expect(list).toContain("Mentor — Art & Tech");
+    const paused = await runAssistantTool("responsibility", { action: "pause", subject: "Art & Tech" }, { userMessage: "Pause Art & Tech" });
+    expect(paused).toContain("paused");
+  });
+});
+
+describe("terminal acceptance truth", () => {
+  it("never equates administrative closure with verification", () => {
+    const objective = openObjective({ words: "A", flydNotes: "", origin: { surface: "chat" } });
+    mutateObjective(objective.id, (o) => o && { ...o, status: "done" });
+    expect(outcomeOf(readObjective(objective.id)!)).toBe("unknown");
+    mutateObjective(objective.id, (o) => o && { ...o, reportIds: ["done:a"],
+      finalOutcome: { state: "verified", reportId: "done:a", briefRevision: 0, at: o.updatedAt, evidenceRefs: ["run:a"] } });
+    expect(outcomeOf(readObjective(objective.id)!)).toBe("verified");
+    mutateObjective(objective.id, (o) => o && { ...o, briefRevision: 1 });
+    expect(outcomeOf(readObjective(objective.id)!)).toBe("unknown");
+    mutateObjective(objective.id, (o) => o && { ...o, parked: { at: o.updatedAt, reason: "Acceptance shortfall: screenshots missing", failure: true } });
+    expect(outcomeOf(readObjective(objective.id)!)).toBe("short");
+  });
+});
+
+describe("durable George-only decision handover", () => {
+  it("groups repeated same-scope questions, but keeps another authorization separate", () => {
+    const remit = owner();
+    const a = openObjective({ words: "Choose the art direction", flydNotes: "", origin: { surface: "chat" }, responsibilityId: remit.id });
+    const b = openObjective({ words: "Choose colour and layout", flydNotes: "", origin: { surface: "chat" }, responsibilityId: remit.id });
+    const question = { kind: "question" as const, question: "Which visual direction?", options: ["A", "B"] };
+    const first = claimDecisionHandover(a, question);
+    const second = claimDecisionHandover(b, question);
+    expect(first.notify).toBe(true);
+    expect(second.notify).toBe(false);
+    expect(first.key).toBe(second.key);
+    expect(acknowledgeHandover(first.key, first.token!)).toBe(true);
+    expect(claimDecisionHandover(b, question).notify).toBe(false);
+    expect(decisionHandoverKey(a, { ...question, question: "Send the proposal to client A?" }))
+      .not.toBe(decisionHandoverKey(b, { ...question, question: "Send the proposal to client A?" }));
+    const time = new Date().toISOString();
+    for (const [obj, reportId] of [[a, "report-a"], [b, "report-b"]] as const) {
+      mutateObjective(obj.id, (o) => o && ({ ...o, status: "needs_george", waitingOn: { ...question, reportId, at: time } }));
+    }
+    expect(pendingDecisionHandovers()).toMatchObject([{ key: first.key, objectiveIds: [a.id, b.id] }]);
+    settleHandover(first.key);
+  });
+
+  it("answers one exact user decision across two linked objectives without resending it", async () => {
+    const remit = owner();
+    const objectives = [0, 1].map((i) => openObjective({
+      words: "Choose an approved design direction", flydNotes: "", origin: { surface: "chat" },
+      responsibilityId: remit.id, lead: "mentor",
+    }));
+    const at = new Date().toISOString();
+    for (const [i, obj] of objectives.entries()) {
+      const id = obj.id + "-r1";
+      const domain: DomainRun = {
+        id, owner: "Designer", status: "needs_decision", createdAt: at, updatedAt: at, transport: { kind: "native", requestId: id },
+        request: { id, domain: "creative", originalMessage: obj.words, intendedOutcome: "Choose direction", doneWhen: ["approved"], createdAt: at, objectiveId: obj.id },
+      };
+      createDomainRun(domain);
+      mutateObjective(obj.id, (o) => o && ({
+        ...o, status: "needs_george", runs: [id],
+        plan: [{ key: "r1", team: "creative", outcome: "Choose direction", doneWhen: ["approved"], state: "dispatched", attempt: 1, validFor: 0, ref: id }],
+        waitingOn: { reportId: "decision-" + i, kind: "run", question: "Should we use the navy design direction?",
+          runId: id, sourceVersion: decisionSourceVersion(domain), at },
+      }));
+    }
+    const sent: string[] = [];
+    const send = (async ({ run }) => { sent.push(run.id); return { delivered: true, run }; }) as typeof sendRunMessage;
+    const one = objectives[0]!;
+    const result = await tellWork({ objectiveId: one.id, expectedReportId: "decision-0", message: "Yes, navy", kind: "decision" }, send);
+    expect(result.delivered).toBe(true);
+    expect(sent).toEqual([one.id + "-r1", objectives[1]!.id + "-r1"]);
+    expect(readObjective(one.id)?.status).toBe("working");
+    expect(readObjective(objectives[1]!.id)?.status).toBe("working");
+    const stale = await tellWork({ objectiveId: one.id, expectedReportId: "decision-0", message: "Yes, navy", kind: "decision" }, send);
+    expect(stale.delivered).toBe(false);
+    expect(sent).toHaveLength(2);
+  });
+});
