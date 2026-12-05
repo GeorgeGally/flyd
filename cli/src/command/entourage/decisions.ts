@@ -55,7 +55,7 @@ function read(path: string): DecisionHandover[] {
 }
 
 /** No coalescing unrelated/externally sensitive authorizations. Unknown scope always stays separate. */
-export function decisionHandoverKey(objective: Pick<Objective, "id" | "responsibilityId" | "standingAcceptanceId" | "project" | "words" | "flydNotes" | "brief" | "plan" | "corrections">, wait: Pick<Waiting, "kind" | "question" | "options">): string {
+export function decisionHandoverKey(objective: Pick<Objective, "id" | "responsibilityId" | "standingAcceptanceId" | "project" | "words" | "flydNotes" | "brief" | "plan" | "corrections">, wait: Pick<Waiting, "kind" | "question" | "options"> & Partial<Pick<Waiting, "reportId" | "runId" | "sourceVersion">>): string {
   const question = normalized(wait.question);
   // Unknown scopes and all effectful approvals get an objective-unique key.
   // Include the accepted remit revision so a new mandate never inherits an
@@ -64,12 +64,14 @@ export function decisionHandoverKey(objective: Pick<Objective, "id" | "responsib
     ? [objective.responsibilityId, objective.standingAcceptanceId ?? "",
         objective.project?.root ?? objective.project?.name ?? "",
         normalized(objective.brief?.outcome ?? objective.words)].join("|")
-    : objective.id;
+    : [objective.id, wait.reportId ?? "", wait.runId ?? "", wait.sourceVersion ?? ""].join("|");
   return createHash("sha256").update(JSON.stringify([scope, wait.kind, question, (wait.options ?? []).map(normalized)])).digest("hex").slice(0, 32);
 }
 
 /** Claim the one user-facing ask before delivery, so a second objective/tick cannot double-ask. */
-export function claimDecisionHandover(objective: Objective, wait: Pick<Waiting, "kind" | "question" | "options">, now = new Date(), dir = commandDir()):
+export function claimDecisionHandover(objective: Objective,
+  wait: Pick<Waiting, "kind" | "question" | "options"> & Partial<Pick<Waiting, "reportId" | "runId" | "sourceVersion">>,
+  now = new Date(), dir = commandDir()):
   { key: string; token?: string; notify: boolean } {
   const key = decisionHandoverKey(objective, wait);
   const path = file(dir);
