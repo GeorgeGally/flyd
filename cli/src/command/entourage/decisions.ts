@@ -35,10 +35,11 @@ function read(path: string): DecisionHandover[] {
 }
 
 /** No coalescing unrelated/externally sensitive authorizations. Unknown scope always stays separate. */
-export function decisionHandoverKey(objective: Pick<Objective, "id" | "responsibilityId" | "project">, wait: Pick<Waiting, "kind" | "question" | "options">): string {
+export function decisionHandoverKey(objective: Pick<Objective, "id" | "responsibilityId" | "project" | "words" | "brief">, wait: Pick<Waiting, "kind" | "question" | "options">): string {
   const question = normalized(wait.question);
   const scope = objective.responsibilityId && !EXTERNAL.test(question)
-    ? [objective.responsibilityId, objective.project?.root ?? objective.project?.name ?? ""].join("|")
+    ? [objective.responsibilityId, objective.project?.root ?? objective.project?.name ?? "",
+        normalized(objective.brief?.outcome ?? objective.words)].join("|")
     : objective.id;
   return createHash("sha256").update(JSON.stringify([scope, wait.kind, question, (wait.options ?? []).map(normalized)])).digest("hex").slice(0, 32);
 }
