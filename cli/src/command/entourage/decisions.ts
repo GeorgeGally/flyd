@@ -18,7 +18,19 @@ interface DecisionHandover {
   state: "open" | "resolved" | "withdrawn";
 }
 const CLAIM_MS = 2 * 60_000;
-const EXTERNAL = /\b(?:send|publish|post|deploy|release|ship to production|merge|push|pay|purchase|buy|invoice|transfer|contact|negotiate|outreach|delete|destroy|erase|grant|authorize|approve|permission|credential|password|secret|access token|contract|sign|legal|liability|production|live site|data export)\b/i;
+// This is defence in depth, NOT the basis for declaring an approval shareable.
+const EXTERNAL = /\b(?:send|email|message|notify|invite|call|publish|post|deploy|release|ship to production|merge|push|pay|refund|purchase|buy|invoice|transfer|contact|negotiate|outreach|delete|destroy|erase|grant|authorize|approve|permission|credential|password|secret|access token|contract|sign|legal|liability|production|live site|data export|submit|upload|share|schedule)\b/i;
+const VISUAL_CHOICE = /^(?:which|what)\s+(?:visual|design|creative|art|colour|color|layout|typography|style|brand)\b.*\?$/i;
+const DESIGN_PREFERENCE = /^(?:should we use|do you prefer|would you prefer)\b.*\b(?:design|visual|direction|colour|color|layout|typography|style)\b.*\?$/i;
+function canSharePreference(objective: Pick<Objective, "words" | "brief">, wait: Pick<Waiting, "kind" | "question" | "options">): boolean {
+  // No language-model inferred action/recipient is authority for a shared
+  // approval. Only narrowly recognized, non-effectful *preferences* may
+  // share an answer; all unknown and action-bearing decisions are isolated.
+  if (wait.kind !== "run" && wait.kind !== "question") return false;
+  const combined = [wait.question, objective.words, objective.brief?.outcome ?? "", ...(wait.options ?? [])].join(" ");
+  return !EXTERNAL.test(combined) &&
+    (VISUAL_CHOICE.test(wait.question.trim()) || DESIGN_PREFERENCE.test(wait.question.trim()));
+}
 
 function file(dir = commandDir()): string {
   return join(dir, "entourage", "decision-handover.json");
@@ -35,13 +47,14 @@ function read(path: string): DecisionHandover[] {
 }
 
 /** No coalescing unrelated/externally sensitive authorizations. Unknown scope always stays separate. */
-export function decisionHandoverKey(objective: Pick<Objective, "id" | "responsibilityId" | "project" | "words" | "brief">, wait: Pick<Waiting, "kind" | "question" | "options">): string {
+export function decisionHandoverKey(objective: Pick<Objective, "id" | "responsibilityId" | "standingAcceptanceId" | "project" | "words" | "brief">, wait: Pick<Waiting, "kind" | "question" | "options">): string {
   const question = normalized(wait.question);
-  // A generic question such as "Proceed?" must not coalesce separate protected
-  // effects merely because the action appears in the originating brief/options.
-  const protectedScope = EXTERNAL.test([question, objective.words, objective.brief?.outcome ?? "", ...(wait.options ?? [])].join(" "));
-  const scope = objective.responsibilityId && !protectedScope
-    ? [objective.responsibilityId, objective.project?.root ?? objective.project?.name ?? "",
+  // Unknown scopes and all effectful approvals get an objective-unique key.
+  // Include the accepted remit revision so a new mandate never inherits an
+  // older George-only answer just because the wording happens to be identical.
+  const scope = objective.responsibilityId && canSharePreference(objective, wait)
+    ? [objective.responsibilityId, objective.standingAcceptanceId ?? "",
+        objective.project?.root ?? objective.project?.name ?? "",
         normalized(objective.brief?.outcome ?? objective.words)].join("|")
     : objective.id;
   return createHash("sha256").update(JSON.stringify([scope, wait.kind, question, (wait.options ?? []).map(normalized)])).digest("hex").slice(0, 32);
