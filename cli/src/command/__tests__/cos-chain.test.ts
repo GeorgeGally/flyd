@@ -11,6 +11,8 @@ import { mutateObjective, openObjective, readObjective } from "../cos/objectives
 import { planOf } from "../cos/plan.js";
 import { tellWork, workStatus } from "../cos/steer.js";
 import { cosReports, cosTick } from "../cos/tick.js";
+import { acceptResponsibility, linkResponsibilityObjective, readResponsibility } from "../entourage/responsibilities.js";
+import { outcomeOf } from "../cos/outcome.js";
 import type { CosReport } from "../cos/types.js";
 import type { sendRunMessage } from "../messages.js";
 import { createDomainRun, readDomainRun, updateDomainRun } from "../store.js";
@@ -211,6 +213,45 @@ describe("chains with parallel joins", () => {
     });
     expect(parseIntake(plan({ a: ["b"], b: ["a"] }), {})).toEqual({ refused: "intake's plan can't be run: the plan's runs wait on each other in a loop" });
     expect(parseIntake(plan({ a: [], b: ["c"] }), {})).toEqual({ refused: "intake's plan can't be run: run r2 waits on a run the plan doesn't have (c)" });
+  });
+});
+
+describe("entourage owns a cross-domain outcome rather than just one task", () => {
+  it("leads research, creative and engineering through the same existing CoS plan, with durable Mentor accountability", async () => {
+    const userWords = "Look after Art & Tech's pricing strategy and website.";
+    const remit = acceptResponsibility({ leadId: "mentor", subjectKind: "area", subject: "Art & Tech", userWords });
+    const h = harness(crossTeamPlan());
+    const { id } = openObjective({
+      words: userWords, flydNotes: "", origin: { surface: "chat" },
+      lead: "mentor", responsibilityId: remit.id,
+    });
+    linkResponsibilityObjective(remit.id, id);
+    const reviewed: string[] = [];
+    const deps = { ...h.deps, leadReview: async (prompt: string, lead: "mentor" | "firstmate" | "librarian" | "creative-director" | "guru") => {
+      reviewed.push(lead + ": " + prompt);
+      return JSON.stringify({ met: true, missing: "", decision: "The result has a commercially coherent positioning and executable build." });
+    }};
+    try {
+      await cosTick(deps);
+      await cosTick(deps);
+      expect(h.ids()).toEqual([id + "-r1", id + "-r2"]);
+      h.finishRun(id + "-r1", "completed", "Three sourced competitors.");
+      await cosTick(deps);
+      h.finishRun(id + "-r2", "completed", "Design direction chosen.");
+      await cosTick(deps);
+      expect(h.ids()).toContain(id + "-r3");
+      h.finishRun(id + "-r3", "completed", "Website has been built.");
+      await cosTick(deps);
+      await cosTick(deps);
+      expect(readObjective(id)?.lead).toBe("mentor");
+      expect(outcomeOf(readObjective(id)!)).toBe("verified");
+      expect(reviewed).toHaveLength(1);
+      expect(reviewed[0]).toContain("commercial");
+      const kept = readResponsibility(remit.id)!;
+      expect(kept.state).toBe("active");
+      expect(kept.objectiveIds).toEqual([id]);
+      expect(kept.decisions).toHaveLength(1);
+    } finally { h.store.close(); }
   });
 });
 
