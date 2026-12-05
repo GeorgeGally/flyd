@@ -95,7 +95,8 @@ export function acceptResponsibility(input: {
   if (!entourageEnabled()) throw new Error("Entourage is disabled; existing CoS work continues");
   if (!LEADS[input.leadId]) throw new Error("Unknown entourage leader");
   const words = input.userWords.trim();
-  if (!STANDING.test(words)) throw new Error("This does not explicitly assign standing responsibility; use an ordinary hand_off instead");
+  if (!STANDING.test(words) || /\?\s*$/.test(words) || /\b(?:do not|don\x27t|never|should not|shouldn\x27t)\s+(?:you\s+)?(?:look after|take care of|take responsibility|own|manage|keep track of)/i.test(words))
+    throw new Error("This does not explicitly assign standing responsibility; use an ordinary hand_off instead");
   const label = labelOf(input.subject);
   if (label.length < 2 || label.length > 120) throw new Error("Name the exact subject of the responsibility");
   const subject = input.subjectKind === "project" ? projectSubject(label)
