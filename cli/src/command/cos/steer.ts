@@ -580,20 +580,23 @@ export async function tellWork(
   const words = input.message.trim();
   const message = withEvidence(words, input.contextRefs);
   const kind = input.kind ?? "correction";
-  if (words && kind === "decision" && input.objectiveId) {
+  if (words && kind === "decision" && input.objectiveId && input.expectedReportId) {
     const objective = readObjective(input.objectiveId);
-    const reportId = input.expectedReportId ?? objective?.waitingOn?.reportId;
-    // Only a domain run with a source-versioned answer uses the grouped handover.
-    // Intake, review and generic waiting questions keep the existing resume path.
-    if (reportId && objective?.waitingOn?.kind === "run")
-      return answerHandover(input.objectiveId, reportId, message, send, now, input);
+    // Existing one-off CoS steering is unchanged. Group only an accepted
+    // entourage remit when George didn't name a specific run.
+    if (objective?.responsibilityId && !input.runId && objective.waitingOn?.kind === "run"
+      && !planOf(objective).some((run) => run.ref?.startsWith("crew:") && objective.waitingOn?.reportId === crewReadyReportId(objective.id, run.ref)))
+      return answerHandover(input.objectiveId, input.expectedReportId, message, send, now, input);
+    return answerDecision({ ...input, objectiveId: input.objectiveId, reportId: input.expectedReportId, message }, send, now);
   }
   if (words && kind === "decision" && !input.objectiveId) {
-    const groups = pendingDecisionHandovers();
-    if (groups.length === 1) {
-      const objectiveId = groups[0]!.objectiveIds[0]!;
-      const reportId = readObjective(objectiveId)?.waitingOn?.reportId;
-      if (reportId && readObjective(objectiveId)?.waitingOn?.kind === "run")
+    const groups = pendingDecisionHandovers().filter((group) =>
+      group.objectiveIds.some((id) => Boolean(readObjective(id)?.responsibilityId)));
+    if (groups.length === 1 && !input.runId) {
+      const objectiveId = groups[0]!.objectiveIds.find((id) => Boolean(readObjective(id)?.responsibilityId))!;
+      const obj = readObjective(objectiveId);
+      const reportId = obj?.waitingOn?.reportId;
+      if (reportId && obj?.waitingOn?.kind === "run")
         return answerHandover(objectiveId, reportId, message, send, now, input);
     }
     if (groups.length > 1) return { delivered: false, reason: "ambiguous", ask: "Which decision is this for: " + groups.map((group) => group.question).join(" or ") + "?" };
@@ -627,6 +630,8 @@ export async function tellWork(
   const crewOffer = waiting?.kind === "run" && planOf(objective).some((entry) =>
     entry.ref?.startsWith("crew:") && !isGone(entry) && waiting.reportId === crewReadyReportId(objective.id, entry.ref));
   if (answersWait && waiting?.reportId && !(crewOffer && input.runId)) {
+    if (kind === "decision" && objective.responsibilityId && !input.runId && waiting.kind === "run" && !crewOffer)
+      return answerHandover(objective.id, waiting.reportId, message, send, now, input);
     return answerDecision({ ...input, objectiveId: objective.id, reportId: waiting.reportId, message }, send, now);
   }
   if (waiting && waiting.kind !== "run" && answersWait) {
