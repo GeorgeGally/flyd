@@ -61,6 +61,10 @@ describe("standing entourage", () => {
     expect(() => acceptResponsibility({
       leadId: "firstmate", subjectKind: "area", subject: "Grafix", userWords: "What is Grafix?",
     })).toThrow(/explicitly assign/);
+    expect(() => acceptResponsibility({ leadId: "firstmate", subjectKind: "area", subject: "Grafix",
+      userWords: "I don\x27t want you to look after Grafix." })).toThrow(/explicitly assign/);
+    expect(() => acceptResponsibility({ leadId: "firstmate", subjectKind: "area", subject: "Grafix",
+      userWords: "What if you look after Grafix?" })).toThrow(/explicitly assign/);
     expect(listResponsibilities()).toEqual([]);
   });
 
@@ -126,6 +130,8 @@ describe("standing entourage", () => {
     expect(listResponsibilities()[0]!.objectiveIds).toHaveLength(1);
     const list = await runAssistantTool("responsibility", { action: "list" }, { userMessage: "what are you looking after?" });
     expect(list).toContain("Mentor — Art & Tech");
+    const backstage = await runAssistantTool("responsibility", { action: "list" }, { background: true });
+    expect(backstage).toContain("Only George");
     const paused = await runAssistantTool("responsibility", { action: "pause", subject: "Art & Tech" }, { userMessage: "Pause Art & Tech" });
     expect(paused).toContain("paused");
   });
