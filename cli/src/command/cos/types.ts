@@ -128,6 +128,8 @@ export interface Objective {
   lead?: LeadId;
   /** Accepted standing remit that outlives this one objective. */
   responsibilityId?: string;
+  /** A one-shot, explicitly scheduled user checkpoint. Not an autonomous authority. */
+  checkpointId?: string;
   /** Professional review before the independent final checker, tied to this exact result and brief revision. */
   leaderReview?: { reportId: string; briefRevision: number; lead: LeadId; met: boolean; checked: boolean; missing: string; decision: string; at: string };
   /** Set once intake has decided; a restart dispatches it again by the same request id instead of asking again. */
