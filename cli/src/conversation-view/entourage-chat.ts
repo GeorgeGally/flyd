@@ -67,7 +67,8 @@ export function readEntourageChat(sessionId: string, dir = commandDir(), activeP
         const subjects = [owned?.subject.label, objective.project?.name].filter((s): s is string => Boolean(s));
         if (!subjects.some(subject => subject.toLowerCase() === activeProject.toLowerCase())) continue;
       }
-      if (item.kind === "decision" && (objective.status !== "needs_george" || objective.waitingOn?.reportId !== item.reportId)) continue;
+      if (item.kind === "decision" && (!standingAcceptanceCurrent(objective, dir)
+        || objective.status !== "needs_george" || objective.waitingOn?.reportId !== item.reportId)) continue;
       if (item.kind === "decision") alreadyShown.add(item.reportId);
       messages.push({
         id: "entourage:" + name.slice(0, -5),
