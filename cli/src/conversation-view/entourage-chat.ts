@@ -43,7 +43,7 @@ export function recordEntourageChat(input: ChatResult, dir = commandDir()): bool
 }
 
 /** Derived user-visible chat messages: no fake staff presence and never cross-session. */
-export function readEntourageChat(sessionId: string, dir = commandDir()): ConversationMessage[] {
+export function readEntourageChat(sessionId: string, dir = commandDir(), activeProject?: string): ConversationMessage[] {
   if (!SAFE_SESSION.test(sessionId)) return [];
   const folder = chatFolder(dir);
   const messages: ConversationMessage[] = [];
@@ -81,6 +81,13 @@ export function readEntourageChat(sessionId: string, dir = commandDir()): Conver
     const valid = group.objectiveIds.map((id) => byId.get(id)).find((objective) => {
       if (!objective?.responsibilityId || !activeResponsibility(objective.responsibilityId, dir)
         || !objective.waitingOn || (store && !originalBriefSourcesAuthorized(objective, store))) return false;
+      // A pending personal/business decision may follow George to a new
+      // general chat, but must not intrude into an unrelated project thread.
+      if (activeProject) {
+        const owned = activeResponsibility(objective.responsibilityId, dir)!;
+        const names = [owned.subject.label, objective.project?.name].filter((value): value is string => Boolean(value));
+        if (!names.some((name) => name.toLowerCase() === activeProject.toLowerCase())) return false;
+      }
       const wait = objective.waitingOn;
       if (wait.kind === "run" && wait.runId && wait.sourceVersion) {
         const actual = readDomainRun(wait.runId, dir);
