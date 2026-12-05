@@ -91,14 +91,15 @@ export const assistantTools: AgentTool[] = [
   },
   {
     name: "responsibility",
-    description: "Flyd's permanent entourage: assign an explicitly requested ongoing area to an accountable leader, or show/pause/resume/stop what the leaders are looking after. Use assign only when George's own words explicitly entrust ongoing ownership; a model recommendation is not consent. Assigning it opens the first normal CoS objective; it does not authorize new sources or outside effects.",
+    description: "Flyd's permanent entourage: assign an explicitly entrusted ongoing area, read status, pause/resume/stop it, or schedule one explicitly requested read-only review on a specific date (checkpoint). A standing remit never grants new source access or external effects. A checkpoint requires George's own words naming the subject, future time and review; it opens a single knowledge-domain CoS objective only when due.",
     input_schema: {
       type: "object",
       properties: {
-        action: { type: "string", enum: ["assign", "list", "status", "pause", "resume", "stop"], description: "Manage an accepted standing responsibility or read its status" },
+        action: { type: "string", enum: ["assign", "list", "status", "pause", "resume", "stop", "checkpoint"], description: "Manage an accepted standing responsibility or read its status" },
         lead: { type: "string", enum: ["firstmate", "creative-director", "librarian", "guru", "mentor"], description: "The one accountable leader when assigning an area" },
         subject: { type: "string", description: "Exact existing project name, area name, or responsibility id" },
         subject_kind: { type: "string", enum: ["project", "area"], description: "Registered project, or a user-named area that is not a project" },
+        due_at: { type: "string", description: "For checkpoint only: the exact future ISO-8601 date and time derived from George's explicit schedule in this message. No recurring checks or guessed times." },
       },
       required: ["action"],
     },
@@ -483,6 +484,19 @@ export async function runAssistantTool(
         const owned = matched[0]!;
         if (action === "status") return responsibilityStatus(owned);
         if (context.background || context.jobComment) return "Only George can change a standing responsibility.";
+        if (action === "checkpoint") {
+          const words = (context.userMessage ?? "").trim();
+          try {
+            const { acceptCheckpoint } = await import("../command/entourage/checkpoints.js");
+            const accepted = acceptCheckpoint({
+              responsibilityId: owned.id, userWords: words, scheduledAt: String(input.due_at ?? ""),
+            });
+            return "One read-only checkpoint is accepted for " + owned.subject.label + " at " +
+              accepted.scheduledAt + ". It will use existing source permissions, not grant new actions.";
+          } catch (error) {
+            return "No checkpoint scheduled: " + (error instanceof Error ? error.message : String(error));
+          }
+        }
         const words = (context.userMessage ?? "").toLowerCase();
         if (!words || (!words.includes(owned.subject.label.toLowerCase()) && !words.includes(owned.id.toLowerCase())
           && context.chatScope?.project?.toLowerCase() !== owned.subject.label.toLowerCase())) {
