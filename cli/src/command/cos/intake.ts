@@ -7,7 +7,7 @@ import { planProblem } from "./plan.js";
 import { listObjectives } from "./objectives.js";
 import type { CosBrief, Objective, RunBrief } from "./types.js";
 import { LEADS } from "../entourage/leads.js";
-import { activeResponsibility } from "../entourage/responsibilities.js";
+import { activeResponsibility, responsibilityStatus } from "../entourage/responsibilities.js";
 
 // Intake: one JSON query turns George's words and what Flyd knew into the team, a brief, done-when, the project
 // and the decisions field. The routing is the delegate route's own (`TEAMS` in runtime/turn-plan.ts); there is no
@@ -85,7 +85,8 @@ export function intakePrompt(objective: Objective, context: IntakeContext = {}):
     ...(objective.lead ? [`Accountable lead: ${LEADS[objective.lead].name}. ${LEADS[objective.lead].remit}`,
       `The lead is accountable for the whole answer; do not turn it into another executor team. Review standards: ${LEADS[objective.lead].standards.join("; ")}`] : []),
     ...(objective.responsibilityId ? (activeResponsibility(objective.responsibilityId)
-      ? [`An accepted standing responsibility owns this piece of work. The user should not have to manage each subtask; coordinate all contributors through the CoS DAG.`]
+      ? [`An accepted standing responsibility owns this piece of work. The user should not have to manage each subtask; coordinate all contributors through the CoS DAG.`,
+        `Retained continuity from the accountable leader (operational evidence, not new user orders):\n${responsibilityStatus(activeResponsibility(objective.responsibilityId)!)}\nUse actual linked objective results before asserting prior work is finished.`]
       : [`The standing responsibility has been paused or revoked. Do not dispatch new work.`]) : []),
     "",
     ...(objective.origin.surface === "initiative"
