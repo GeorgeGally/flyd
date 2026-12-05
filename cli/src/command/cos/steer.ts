@@ -584,7 +584,8 @@ export async function tellWork(
     const objective = readObjective(input.objectiveId);
     // Existing one-off CoS steering is unchanged. Group only an accepted
     // entourage remit when George didn't name a specific run.
-    if (objective?.responsibilityId && !input.runId && objective.waitingOn?.kind === "run"
+    if (objective?.responsibilityId && !input.runId
+      && (objective.waitingOn?.kind === "run" || objective.waitingOn?.kind === "question")
       && !planOf(objective).some((run) => run.ref?.startsWith("crew:") && objective.waitingOn?.reportId === crewReadyReportId(objective.id, run.ref)))
       return answerHandover(input.objectiveId, input.expectedReportId, message, send, now, input);
     return answerDecision({ ...input, objectiveId: input.objectiveId, reportId: input.expectedReportId, message }, send, now);
@@ -596,7 +597,7 @@ export async function tellWork(
       const objectiveId = groups[0]!.objectiveIds.find((id) => Boolean(readObjective(id)?.responsibilityId))!;
       const obj = readObjective(objectiveId);
       const reportId = obj?.waitingOn?.reportId;
-      if (reportId && obj?.waitingOn?.kind === "run")
+      if (reportId && (obj?.waitingOn?.kind === "run" || obj?.waitingOn?.kind === "question"))
         return answerHandover(objectiveId, reportId, message, send, now, input);
     }
     if (groups.length > 1) return { delivered: false, reason: "ambiguous", ask: "Which decision is this for: " + groups.map((group) => group.question).join(" or ") + "?" };
@@ -630,7 +631,8 @@ export async function tellWork(
   const crewOffer = waiting?.kind === "run" && planOf(objective).some((entry) =>
     entry.ref?.startsWith("crew:") && !isGone(entry) && waiting.reportId === crewReadyReportId(objective.id, entry.ref));
   if (answersWait && waiting?.reportId && !(crewOffer && input.runId)) {
-    if (kind === "decision" && objective.responsibilityId && !input.runId && waiting.kind === "run" && !crewOffer)
+    if (kind === "decision" && objective.responsibilityId && !input.runId
+      && (waiting.kind === "run" || waiting.kind === "question") && !crewOffer)
       return answerHandover(objective.id, waiting.reportId, message, send, now, input);
     return answerDecision({ ...input, objectiveId: objective.id, reportId: waiting.reportId, message }, send, now);
   }
