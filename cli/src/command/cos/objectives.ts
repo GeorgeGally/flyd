@@ -80,7 +80,7 @@ export function openStandingResponsibilityObjective(
   return mutateObjective(id, (current) => current ? null : ({
     id, revision: 0, createdAt: at, updatedAt: at, origin: input.origin,
     words: input.words, flydNotes: input.flydNotes, contextRefs: input.contextRefs ?? [],
-    lead: input.lead!, responsibilityId: input.responsibilityId!,
+    lead: input.lead!, responsibilityId: input.responsibilityId!, standingAcceptanceId: input.acceptanceId,
     ...(input.urgency ? { urgency: input.urgency } : {}),
     ...(input.project ? { project: input.project } : {}),
     ...(input.general ? { general: true } : {}),
