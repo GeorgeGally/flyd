@@ -6,7 +6,7 @@ import { commandDir, withFileLock, writeJsonFile } from "../store.js";
 import type { LeadId } from "./leads.js";
 import { LEADS, entourageEnabled } from "./leads.js";
 import { readProjects } from "../../council/projects.js";
-import { listObjectives, readObjective } from "../cos/objectives.js";
+import { listObjectives, mutateObjective, readObjective } from "../cos/objectives.js";
 import { outcomeOf, outcomeWords } from "../cos/outcome.js";
 import type { AcceptedCheckpoint } from "./checkpoints.js";
 
@@ -96,6 +96,33 @@ export function purgeChatErasedResponsibilities(dir = commandDir()): number {
         count += 1;
       } catch { /* Corrupt records remain unreadable and need an operator audit. */ }
     });
+  }
+  return count;
+}
+
+
+/**
+ * Chat erasure must remove the accepted user's words from CoS's separate
+ * objective files, not merely hide their UI projection. Keep only an opaque
+ * cancelled shell for idempotent replay; never erase ordinary unrelated CoS
+ * work. Repeated sweeps are harmless, including after a crash.
+ */
+export function purgeChatErasedEntourageObjectives(erasedAt: string, dir = commandDir()): number {
+  if (!Number.isFinite(Date.parse(erasedAt))) return 0;
+  let count = 0;
+  for (const snapshot of listObjectives(dir)) {
+    if (!snapshot.responsibilityId || !["chat", "view", "live"].includes(snapshot.origin.surface)
+      || snapshot.createdAt > erasedAt || snapshot.words === "(source erased)") continue;
+    mutateObjective(snapshot.id, (current) => {
+      if (!current?.responsibilityId || current.createdAt > erasedAt || current.words === "(source erased)") return null;
+      count += 1;
+      return {
+        id: current.id, revision: current.revision, createdAt: current.createdAt,
+        updatedAt: current.updatedAt, origin: { surface: current.origin.surface },
+        words: "(source erased)", flydNotes: "", status: "cancelled",
+        runs: [], reportIds: [],
+      };
+    }, dir);
   }
   return count;
 }
