@@ -1,6 +1,6 @@
 # Flyd Entourage — leadership ownership operating contract
 
-**Status:** Implementation work under PR #410, not an installed-Mac acceptance receipt.  
+**Status:** R5 code merged into GitHub `main` via [PR #410](https://github.com/GeorgeGally/flyd/pull/410), commit [`32a4cc1`](https://github.com/GeorgeGally/flyd/commit/32a4cc1988c5330916ef1d9948f22c0f3fe36172). Exact feature-head CI passed; installed Mac/Core user acceptance **not yet verified**.  
 **Implementation plan:** [R5 leadership-first](../plans/2026-12-05-flyd-entourage-r5-leadership-first-implementation.md).
 
 ## Product promise
