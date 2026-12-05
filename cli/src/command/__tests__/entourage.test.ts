@@ -14,7 +14,10 @@ import {
 import { openObjective, mutateObjective, readObjective } from "../cos/objectives.js";
 import { outcomeOf } from "../cos/outcome.js";
 import { runAssistantTool } from "../../runtime/assistant-tools.js";
-import { createDomainRun } from "../store.js";
+import { createDomainRun, updateDomainRun, readDomainRun } from "../store.js";
+import { IntelligenceEventStore } from "../../intelligence/event-store.js";
+import { cosTick } from "../cos/tick.js";
+import type { Dispatch } from "../cos/dispatch.js";
 import { tellWork, decisionSourceVersion } from "../cos/steer.js";
 import type { sendRunMessage } from "../messages.js";
 import type { DomainRun } from "../types.js";
@@ -166,5 +169,74 @@ describe("durable George-only decision handover", () => {
     const stale = await tellWork({ objectiveId: one.id, expectedReportId: "decision-0", message: "Yes, navy", kind: "decision" }, send);
     expect(stale.delivered).toBe(false);
     expect(sent).toHaveLength(2);
+  });
+});
+
+
+describe("full CoS → accountable lead → existing executor → independent check", () => {
+  it("uses the business leader to review actual work and retains the outcome after the objective closes", async () => {
+    const accepted = owner();
+    const objective = openObjective({
+      words: "Look after Art & Tech's positioning and website.", flydNotes: "",
+      origin: { surface: "chat" }, responsibilityId: accepted.id, lead: "mentor",
+    });
+    linkResponsibilityObjective(accepted.id, objective.id);
+    const checked: string[] = [];
+    const store = new IntelligenceEventStore({ path: join(home, "cos-intelligence.sqlite") });
+    const dispatch: Dispatch = async (objective, brief, requestId) => {
+      if (!readDomainRun(requestId)) {
+        const at = new Date().toISOString();
+        createDomainRun({
+          id: requestId, owner: "Librarian", status: "working", createdAt: at, updatedAt: at,
+          transport: { kind: "native", requestId },
+          request: { id: requestId, domain: brief.team, originalMessage: objective.words,
+            intendedOutcome: brief.outcome, doneWhen: brief.doneWhen, createdAt: at, objectiveId: objective.id },
+        });
+      }
+      return { ref: requestId };
+    };
+    const deps = {
+      store, dispatch,
+      complete: async (prompt: string) => prompt.includes("Flyd handed you this piece")
+        ? JSON.stringify({ team: "knowledge", outcome: "Market positioning strategy", done_when: ["named customer and differentiated proposition"],
+          decisions: { comes_back: [], settled_by_policy: [] } }) : JSON.stringify({ met: true }),
+      leadReview: async (prompt: string, lead: string) => {
+        checked.push(lead + ":" + prompt);
+        return JSON.stringify({ met: true, missing: "", decision: "The positioning has a differentiated commercial case." });
+      },
+      check: async () => JSON.stringify({ met: true, missing: "" }),
+      decide: async () => ({
+        schema: "flyd.executive-decision.v1" as const, decisionId: "ent-review",
+        sourceId: "domain.knowledge", sourceEventId: "ent-source", taskId: "ent-job",
+        disposition: "handle_internally" as const, reason: "complete", summary: "Reviewed positioning",
+        evidenceRefs: [], verification: { status: "verified" as const, evidenceRefs: [] },
+        show: true, notify: false, createdAt: new Date().toISOString(),
+      }),
+      tell: async () => undefined,
+      say: async () => undefined,
+    };
+    try {
+      await cosTick(deps);
+      await cosTick(deps);
+      const id = objective.id + "-r1";
+      expect(readDomainRun(id)).not.toBeNull();
+      updateDomainRun(id, (run) => ({
+        ...run, status: "completed", updatedAt: new Date().toISOString(),
+        result: { format: "structured", brief: "Position for retail innovation teams.", detailedReport: "Research-backed differentiator.",
+          decisionsMade: [], unresolvedQuestions: [], risks: [], evidence: [], artifacts: [], specialistOutputs: [],
+          raw: [], informationLossRisk: "low" },
+      }));
+      await cosTick(deps);
+      await cosTick(deps);
+      const result = readObjective(objective.id)!;
+      expect(result.lead).toBe("mentor");
+      expect(checked.some((prompt) => prompt.includes("Mentor") && prompt.includes("commercial"))).toBe(true);
+      expect(result.status).toBe("done");
+      expect(outcomeOf(result)).toBe("verified");
+      expect(readResponsibility(accepted.id)?.decisions).toHaveLength(1);
+      expect(responsibilityStatus(readResponsibility(accepted.id)!)).toContain("verified complete");
+      // The leader survives closure; the executor did not become a persistent model session.
+      expect(readResponsibility(accepted.id)?.state).toBe("active");
+    } finally { store.close(); }
   });
 });
