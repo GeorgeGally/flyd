@@ -57,6 +57,17 @@ describe("standing entourage", () => {
     expect(leadForWork("Fix the node renderer", { team: "coding" })).toBe("firstmate");
   });
 
+  it("treats polite explicit delegation as an assignment, but not a hypothetical", () => {
+    expect(acceptResponsibility({
+      leadId: "firstmate", subjectKind: "area", subject: "Grafix",
+      userWords: "Can you look after Grafix?",
+    }).state).toBe("active");
+    expect(() => acceptResponsibility({
+      leadId: "firstmate", subjectKind: "area", subject: "Grafix",
+      userWords: "What if you look after Grafix?",
+    })).toThrow(/explicitly assign/);
+  });
+
   it("requires original user wording for standing ownership", () => {
     expect(() => acceptResponsibility({
       leadId: "firstmate", subjectKind: "area", subject: "Grafix", userWords: "What is Grafix?",
