@@ -16,6 +16,7 @@ import { outcomeOf } from "../cos/outcome.js";
 import { runAssistantTool } from "../../runtime/assistant-tools.js";
 import { createDomainRun, updateDomainRun, readDomainRun } from "../store.js";
 import { IntelligenceEventStore } from "../../intelligence/event-store.js";
+import type { ExecutiveDecisionRecord } from "../../intelligence/executive/decision-step.js";
 import { cosTick } from "../cos/tick.js";
 import type { Dispatch } from "../cos/dispatch.js";
 import { tellWork, decisionSourceVersion } from "../cos/steer.js";
@@ -207,7 +208,7 @@ describe("full CoS → accountable lead → existing executor → independent ch
         return JSON.stringify({ met: true, missing: "", decision: "The positioning has a differentiated commercial case." });
       },
       check: async () => JSON.stringify({ met: true, missing: "" }),
-      decide: async () => ({
+      decide: async (): Promise<ExecutiveDecisionRecord> => ({
         schema: "flyd.executive-decision.v1" as const, decisionId: "ent-review",
         sourceId: "domain.knowledge", sourceEventId: "ent-source", taskId: "ent-job",
         disposition: "handle_internally" as const, reason: "complete", summary: "Reviewed positioning",
