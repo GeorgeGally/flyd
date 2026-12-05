@@ -263,6 +263,15 @@ function adaptation(run: string, action: Adaptation["action"], reason: string): 
   return { run, at: new Date().toISOString(), action, reason };
 }
 
+/** A durable role is not permission to reanimate a revoked or cancelled checkpoint. */
+function standingAuthorized(objective: Objective): boolean {
+  if (!objective.responsibilityId) return true;
+  const remit = activeResponsibility(objective.responsibilityId);
+  if (!remit) return false;
+  if (!objective.checkpointId) return true;
+  return Boolean(remit.checkpoints?.some((item) => item.id === objective.checkpointId && item.state === "queued"));
+}
+
 /** How long a wait for more words on work that never started stays open: after this it is closed, not asked again. */
 export const INTAKE_WAIT_MS = 24 * 60 * 60_000;
 
@@ -288,7 +297,7 @@ async function intake(objective: Objective, deps: CosTickDeps, store: Intelligen
     return { ...current, claim: { pid: process.pid, at: now.toISOString() } };
   });
   if (!claimed || claimed.claim?.pid !== process.pid || claimed.status !== "intake") return;
-  if (claimed.responsibilityId && !activeResponsibility(claimed.responsibilityId)) return;
+  if (!standingAuthorized(claimed)) return;
   let brief = claimed.brief;
   if (!brief) {
     const read = await intakeObjective(claimed, deps.complete ?? defaultComplete).catch((error: unknown) => ({ refused: error instanceof Error ? error.message : String(error) }));
@@ -746,7 +755,7 @@ async function verifiedDependencies(objective: Objective, candidate: PlannedRun,
 /** Dispatches queued runs whose dependencies are done, while fewer than the limit are active. Each by its own request id. */
 async function release(id: string, deps: CosTickDeps, store: IntelligenceEventStore, now: Date): Promise<void> {
   const initial = readObjective(id);
-  if (!initial || (initial.responsibilityId && !activeResponsibility(initial.responsibilityId))) return;
+  if (!initial || !standingAuthorized(initial)) return;
   for (const candidate of releasable(initial)) {
     const objective = readObjective(id);
     if (!objective || !["working", "needs_george"].includes(objective.status)) return;
@@ -792,7 +801,7 @@ async function release(id: string, deps: CosTickDeps, store: IntelligenceEventSt
     });
     const run = claimed && planOf(claimed).find((found) => found.key === candidate.key);
     if (!claimed || !run || run.state !== "dispatching" || run.dispatching?.pid !== process.pid) continue;
-    if (claimed.responsibilityId && !activeResponsibility(claimed.responsibilityId)) {
+    if (!standingAuthorized(claimed)) {
       changeRun(id, run.key, (current) => current.state === "dispatching" && current.dispatching?.pid === process.pid
         ? { state: "queued", dispatching: undefined } : null);
       continue;
@@ -1029,7 +1038,7 @@ function alive(pid: number): boolean {
 async function advance(id: string, deps: CosTickDeps, store: IntelligenceEventStore, now: Date, pendingRunId?: string): Promise<void> {
   const decisions = new Map<string, ExecutiveDecisionRecord>();
   const start = readObjective(id);
-  if (!start) return;
+  if (!start || !standingAuthorized(start)) return;
   for (const run of planOf(start)) {
     // Left `dispatching` by a pass that died (this process's own earlier pass, or a dead or long-silent one).
     const left = run.dispatching;
