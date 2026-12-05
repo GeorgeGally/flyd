@@ -17,7 +17,7 @@ import { runAssistantTool } from "../../runtime/assistant-tools.js";
 import { createDomainRun, updateDomainRun, readDomainRun } from "../store.js";
 import { IntelligenceEventStore, defaultIntelligenceDbPath } from "../../intelligence/event-store.js";
 import type { ExecutiveDecisionRecord } from "../../intelligence/executive/decision-step.js";
-import { cosTick } from "../cos/tick.js";
+import { cosTick, recordCosReport } from "../cos/tick.js";
 import { intakePrompt } from "../cos/intake.js";
 import { recordEntourageChat, readEntourageChat, purgeChatErasedEntourageMessages } from "../../conversation-view/entourage-chat.js";
 import { acceptCheckpoint, runDueEntourageCheckpoints } from "../entourage/checkpoints.js";
@@ -186,6 +186,7 @@ describe("standing entourage", () => {
     expect(saved).toHaveLength(1);
     expect(saved[0]!.objectiveIds).toHaveLength(1);
     expect(readObjective(saved[0]!.objectiveIds[0]!)?.words).toBe(said);
+    expect(readObjective(saved[0]!.objectiveIds[0]!)?.standingAcceptanceId).toBe(saved[0]!.acceptanceId);
     await runAssistantTool("responsibility", args, { userMessage: said, sessionId: "s1", turnId: "t1" });
     expect(listResponsibilities()[0]!.objectiveIds).toHaveLength(1);
     const list = await runAssistantTool("responsibility", { action: "list" }, { userMessage: "what are you looking after?" });
@@ -194,6 +195,33 @@ describe("standing entourage", () => {
     expect(backstage).toContain("Only George");
     const paused = await runAssistantTool("responsibility", { action: "pause", subject: "Art & Tech" }, { userMessage: "Pause Art & Tech" });
     expect(paused).toContain("paused");
+  });
+});
+
+describe("acceptance fencing for inherited work", () => {
+  it("versions normal hand_off work and blocks a revoked mandate from resuming after reassignment", async () => {
+    const first = owner();
+    const reply = await runAssistantTool("hand_off", { words: "Review Art & Tech positioning", notes: "" },
+      { userMessage: "Review Art & Tech positioning" });
+    expect(reply).toContain("Work recorded");
+    const old = listObjectives().find(item => item.responsibilityId === first.id)!;
+    expect(old.standingAcceptanceId).toBe(first.acceptanceId);
+    const revised = acceptResponsibility({ leadId: "mentor", subjectKind: "area",
+      subject: "Art & Tech", userWords: "Look after Art & Tech's new business direction." });
+    expect(revised.acceptanceId).not.toBe(first.acceptanceId);
+    const store = new IntelligenceEventStore({ path: join(home, "version-fence.sqlite") });
+    let dispatched = 0;
+    try {
+      await cosTick({ store, dispatch: async () => { dispatched++; return { ref: "stale" }; },
+        complete: async () => JSON.stringify({ team: "knowledge", outcome: "Review positioning",
+          done_when: ["Grounded findings"], decisions: { comes_back: [], settled_by_policy: [] } }) });
+      expect(dispatched).toBe(0);
+      expect(readObjective(old.id)?.status).toBe("intake");
+      await runAssistantTool("hand_off", { words: "Review Art & Tech's new business direction", notes: "" },
+        { userMessage: "Review Art & Tech's new business direction" });
+      const latest = listObjectives().find(item => item.id !== old.id && item.responsibilityId === revised.id);
+      expect(latest?.standingAcceptanceId).toBe(revised.acceptanceId);
+    } finally { store.close(); }
   });
 });
 
@@ -273,6 +301,21 @@ describe("durable George-only decision handover", () => {
     expect(decisionHandoverKey(protectedA, generic)).not.toBe(decisionHandoverKey(protectedB, generic));
     const actionOptions = { kind: "question" as const, question: "Which action?", options: ["Publish", "Hold"] };
     expect(decisionHandoverKey(a, actionOptions)).not.toBe(decisionHandoverKey(b, actionOptions));
+    const emailA = openObjective({ words: "Email the client with the final design", flydNotes: "",
+      origin: { surface: "chat" }, responsibilityId: remit.id });
+    const emailB = openObjective({ words: "Email the client with the final design", flydNotes: "",
+      origin: { surface: "chat" }, responsibilityId: remit.id });
+    expect(decisionHandoverKey(emailA, generic)).not.toBe(decisionHandoverKey(emailB, generic));
+    expect(decisionHandoverKey(a, { ...question, options: ["Publish the choice", "Hold"] }))
+      .not.toBe(decisionHandoverKey(b, { ...question, options: ["Publish the choice", "Hold"] }));
+    // Even a new effect verb absent from a blacklist cannot turn an unknown
+    // decision into a shared authorization.
+    const unknownA = openObjective({ words: "Invite the client to the event", flydNotes: "",
+      origin: { surface: "chat" }, responsibilityId: remit.id });
+    const unknownB = openObjective({ words: "Invite the client to the event", flydNotes: "",
+      origin: { surface: "chat" }, responsibilityId: remit.id });
+    expect(decisionHandoverKey(unknownA, { kind: "run", question: "Proceed?" }))
+      .not.toBe(decisionHandoverKey(unknownB, { kind: "run", question: "Proceed?" }));
     const time = new Date().toISOString();
     for (const [obj, reportId] of [[a, "report-a"], [b, "report-b"]] as const) {
       mutateObjective(obj.id, (o) => o && ({ ...o, status: "needs_george", waitingOn: { ...question, reportId, at: time } }));
@@ -282,6 +325,35 @@ describe("durable George-only decision handover", () => {
     expect(pending[0]!.key).toBe(first.key);
     expect(new Set(pending[0]!.objectiveIds)).toEqual(new Set([a.id, b.id]));
     settleHandover(first.key);
+  });
+
+  it("propagates one explicitly grouped non-effectful question, including local CoS waits", async () => {
+    const remit = owner();
+    const objectives = [0, 1].map(() => openObjective({
+      words: "Choose the art direction", flydNotes: "", origin: { surface: "chat" },
+      responsibilityId: remit.id, lead: "mentor", standingAcceptanceId: remit.acceptanceId,
+    }));
+    for (const [i, obj] of objectives.entries()) {
+      mutateObjective(obj.id, current => current && ({
+        ...current, status: "needs_george",
+        plan: [{ key: "r1", team: "creative", outcome: "Choose the art direction",
+          doneWhen: ["Direction chosen"], state: "queued", attempt: 0, validFor: 0 }],
+        waitingOn: { kind: "question", question: "Which visual direction?",
+          reportId: "visual-" + i, options: ["A", "B"], at: new Date().toISOString() },
+      }));
+    }
+    expect(pendingDecisionHandovers().filter(group => group.objectiveIds.length === 2)).toHaveLength(1);
+    const sent: string[] = [];
+    const send = (async ({ run }) => { sent.push(run.id); return { delivered: true, run }; }) as typeof sendRunMessage;
+    const resolved = await tellWork({ message: "A", kind: "decision" }, send);
+    expect(resolved.delivered).toBe(true);
+    expect(sent).toEqual([]);
+    for (const objective of objectives) {
+      const current = readObjective(objective.id)!;
+      expect(current.status).toBe("working");
+      expect(current.waitingOn).toBeUndefined();
+      expect(current.decisionReceipts?.some(item => item.state === "delivered")).toBe(true);
+    }
   });
 
   it("answers one exact user decision across two linked objectives without resending it", async () => {
@@ -332,6 +404,7 @@ describe("full CoS → accountable lead → existing executor → independent ch
     const objective = openObjective({
       words: "Look after Art & Tech's positioning and website.", flydNotes: "",
       origin: { surface: "chat" }, responsibilityId: accepted.id, lead: "mentor",
+      standingAcceptanceId: accepted.acceptanceId,
     });
     linkResponsibilityObjective(accepted.id, objective.id);
     const checked: string[] = [];
@@ -410,6 +483,9 @@ describe("the entourage speaks through Flyd chat and not through a second notifi
     })).toBe(true);
     expect(readEntourageChat("window:12345678").map((message) => message.text)).toEqual(["The positioning is verified."]);
     expect(readEntourageChat("window:87654321")).toEqual([]);
+    expect(readEntourageChat("window:12345678", undefined, "Grafix")).toEqual([]);
+    expect(readEntourageChat("window:12345678", undefined, "Art & Tech").map(message => message.text))
+      .toEqual(["The positioning is verified."]);
     expect(recordEntourageChat({
       objectiveId: objective.id, reportId: "report:1", sessionId: "window:12345678",
       briefRevision: 0, kind: "outcome", text: "Duplicate report", at: new Date().toISOString(),
@@ -476,6 +552,14 @@ describe("consent erasure retracts derived leadership authority and chat", () =>
       text: "Art & Tech commercial analysis", at: new Date().toISOString() });
     expect(readEntourageChat("window:12345678")).toHaveLength(1);
     const store = new IntelligenceEventStore({ path: defaultIntelligenceDbPath() });
+    const unrelated = openObjective({ words: "Unrelated CoS job", flydNotes: "", origin: { surface: "agenda" } });
+    const mkReport = (id: string, objectiveId: string, outcome: string) => ({
+      id, objectiveId, kind: "done" as const, outcome, detail: outcome,
+      evidenceRefs: ["objective:" + objectiveId], shape: "words" as const,
+      artefacts: [], urgency: "whenever" as const,
+    });
+    expect(recordCosReport(mkReport("report:erasure", objective.id, "Art & Tech commercial analysis"), store)).toBe(true);
+    expect(recordCosReport(mkReport("report:other", unrelated.id, "Unrelated CoS result"), store)).toBe(true);
     const erasedAt = store.eraseSource("chat.cognition").tombstone.erasedAt;
     store.close();
     expect(readResponsibility(remit.id)).toBeNull();
@@ -484,6 +568,14 @@ describe("consent erasure retracts derived leadership authority and chat", () =>
     expect(purgeChatErasedResponsibilities()).toBe(1);
     expect(purgeChatErasedEntourageMessages(erasedAt)).toBe(1);
     expect(purgeChatErasedEntourageObjectives(erasedAt)).toBe(1);
+    const reopened = new IntelligenceEventStore({ path: defaultIntelligenceDbPath() });
+    try {
+      const erasedReport = reopened.readSource("cos.report").find(event => event.idempotencyKey === "report:erasure");
+      const retainedReport = reopened.readSource("cos.report").find(event => event.idempotencyKey === "report:other");
+      expect(erasedReport?.erased).toBe(true);
+      expect(erasedReport?.payload).toBeUndefined();
+      expect(retainedReport?.payload?.report).toMatchObject({ outcome: "Unrelated CoS result" });
+    } finally { reopened.close(); }
     const scrubbed = readObjective(objective.id)!;
     expect(scrubbed).toMatchObject({ words: "(source erased)", status: "cancelled", runs: [], reportIds: [] });
     expect(JSON.stringify(scrubbed)).not.toContain("Art & Tech");
