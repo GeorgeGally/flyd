@@ -171,7 +171,7 @@ export function acceptResponsibility(input: {
 
 export function updateResponsibilityState(id: string, state: "active" | "paused" | "revoked", dir = commandDir()): StandingResponsibility | null {
   return mutateResponsibility(id, (current) => current && current.state !== state
-    ? { ...current, state, ...(state !== "active" ? { nextCheckpoint: undefined, checkpoints: current.checkpoints?.map((item) => item.state === "pending" ? { ...item, state: "cancelled" as const } : item) } : {}) } : null, dir);
+    ? { ...current, state, ...(state !== "active" ? { nextCheckpoint: undefined, checkpoints: current.checkpoints?.map((item) => item.state === "pending" || (state === "revoked" && item.state === "queued") ? { ...item, state: "cancelled" as const } : item) } : {}) } : null, dir);
 }
 
 export function linkResponsibilityObjective(id: string, objectiveId: string, dir = commandDir()): StandingResponsibility | null {
