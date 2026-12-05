@@ -24,7 +24,7 @@ import { decisionSourceVersion, flushPendingCorrections, flushPendingDecision } 
 import { awaitsDecision, backTo, crewReadyReportId, isActive, isGone, isValid, maxActive, planFromBrief, planOf, planRequestId, releasable, requeue, sinks } from "./plan.js";
 import { WAIT_ANSWERS, type Adaptation, type CosReport, type CosReportKind, type Objective, type PlannedRun, type RunBrief, type WaitKind } from "./types.js";
 import type { VerifiedOutcome } from "./outcome.js";
-import { LEADS, leadForWork, leaderReviewPrompt, type LeadId } from "../entourage/leads.js";
+import { LEADS, leadForWork, leaderReviewPrompt, entourageEnabled, type LeadId } from "../entourage/leads.js";
 import { activeResponsibility, recordLeaderDecision } from "../entourage/responsibilities.js";
 import { claimDecisionHandover, acknowledgeHandover, releaseHandoverClaim } from "../entourage/decisions.js";
 import { recordEntourageChat } from "../../conversation-view/entourage-chat.js";
@@ -297,7 +297,7 @@ async function intake(objective: Objective, deps: CosTickDeps, store: Intelligen
   // The plan is kept with the brief; the accountable lead is not an execution transport.
   const made = brief;
   const owner = claimed.responsibilityId ? activeResponsibility(claimed.responsibilityId)?.leadId : undefined;
-  const lead = owner ?? claimed.lead ?? leadForWork(claimed.words, made);
+  const lead = owner ?? claimed.lead ?? (entourageEnabled() ? leadForWork(claimed.words, made) : undefined);
   mutateObjective(claimed.id, (current) => {
     if (!current || current.status !== "intake") return null;
     const { claim: _claim, ...rest } = current;
@@ -866,7 +866,7 @@ async function accept(objective: Objective, finals: PlannedRun[], deps: CosTickD
 /** Existing domain leader's own professional judgment, retained with the source revision. */
 async function reviewWithLead(objective: Objective, finals: PlannedRun[], reportId: string, deps: CosTickDeps, now: Date):
   Promise<NonNullable<Objective["leaderReview"]> | null> {
-  if (!objective.responsibilityId || !objective.lead) return null;
+  if (!entourageEnabled() || !objective.responsibilityId || !objective.lead) return null;
   const previous = objective.leaderReview;
   if (previous?.checked && previous.reportId === reportId && previous.briefRevision === (objective.briefRevision ?? 0) && previous.lead === objective.lead) return previous;
   const jobs = finals.some((run) => run.ref?.startsWith("job:")) ? (await import("../../runtime/background-jobs.js")).listJobs() : [];
