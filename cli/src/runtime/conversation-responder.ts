@@ -553,7 +553,7 @@ const conversationTools: AgentTool[] = [
 ];
 
 /** The Chief of Staff's tools: Flyd hands work over, steers it and asks how it is going (on unless FLYD_COS=0). */
-const COS_TOOLS = new Set(["hand_off", "tell_work", "work_status"]);
+const COS_TOOLS = new Set(["hand_off", "tell_work", "work_status", "responsibility"]);
 /** Management Flyd gives up to the Chief of Staff, and code changes Flyd never makes itself (split plan Phase 4). */
 const COS_OWNS = new Set(["start_coding_task", "start_knowledge_task", "start_design_task", "pass_on_question", "background_task", "domain_work", "crew", "edit_file", "write_file"]);
 /** Tools that start new work with a team or a worker: with the Chief of Staff on, only it starts such work. */
@@ -1038,7 +1038,7 @@ function unattendedPersonalTools(sessionId?: string, background = false): Person
   return background || sessionId?.startsWith("agenda-") ? { background: true } : {};
 }
 
-const EVAL_SIMULATED_TOOLS = new Set(["todos", "work_model", "retire_card", "schedule", "start_coding_task", "start_knowledge_task", "start_design_task", "background_task", "pass_on_question", "hand_off", "tell_work", "remember", "reminders", "speaking_style"]);
+const EVAL_SIMULATED_TOOLS = new Set(["todos", "work_model", "retire_card", "schedule", "start_coding_task", "start_knowledge_task", "start_design_task", "background_task", "pass_on_question", "hand_off", "tell_work", "responsibility", "remember", "reminders", "speaking_style"]);
 
 /** Voice files apply to every turn; repo docs only when the turn is about code or projects. */
 const ALWAYS_CONTEXT_FILES = new Set(["SOUL.md"]);
