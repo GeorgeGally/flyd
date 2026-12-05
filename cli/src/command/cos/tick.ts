@@ -268,6 +268,7 @@ function standingAuthorized(objective: Objective): boolean {
   if (!objective.responsibilityId) return true;
   const remit = activeResponsibility(objective.responsibilityId);
   if (!remit) return false;
+  if (objective.standingAcceptanceId && remit.acceptanceId !== objective.standingAcceptanceId) return false;
   if (!objective.checkpointId) return true;
   return Boolean(remit.checkpoints?.some((item) => item.id === objective.checkpointId && item.state === "queued"));
 }
