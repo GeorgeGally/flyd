@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { commandDir, withFileLock, writeJsonFile } from "../command/store.js";
 import { readObjective, listObjectives } from "../command/cos/objectives.js";
 import { pendingDecisionHandovers } from "../command/entourage/decisions.js";
-import { activeResponsibility, readResponsibility } from "../command/entourage/responsibilities.js";
+import { activeResponsibility, readResponsibility, standingAcceptanceCurrent } from "../command/entourage/responsibilities.js";
 import { readDomainRun } from "../command/store.js";
 import { decisionSourceVersion } from "../command/cos/steer.js";
 import { originalBriefSourcesAuthorized } from "../command/cos/project-attempts.js";
@@ -87,7 +87,7 @@ export function readEntourageChat(sessionId: string, dir = commandDir(), activeP
       return wait && alreadyShown.has(wait.reportId);
     })) continue;
     const valid = group.objectiveIds.map((id) => byId.get(id)).find((objective) => {
-      if (!objective?.responsibilityId || !activeResponsibility(objective.responsibilityId, dir)
+      if (!objective?.responsibilityId || !standingAcceptanceCurrent(objective, dir)
         || !objective.waitingOn || (store && !originalBriefSourcesAuthorized(objective, store))) return false;
       // A pending personal/business decision may follow George to a new
       // general chat, but must not intrude into an unrelated project thread.
