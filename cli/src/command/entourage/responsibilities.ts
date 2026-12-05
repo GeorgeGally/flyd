@@ -257,3 +257,13 @@ export function activeResponsibility(id: string, dir = commandDir()): StandingRe
   const current = readResponsibility(id, dir);
   return current?.state === "active" ? current : null;
 }
+
+/** Never steer or resurrect work from a superseded or unversioned remit. */
+export function standingAcceptanceCurrent(
+  objective: Pick<import("../cos/types.js").Objective, "responsibilityId" | "standingAcceptanceId">,
+  dir = commandDir(),
+): boolean {
+  if (!objective.responsibilityId) return true;
+  const accepted = activeResponsibility(objective.responsibilityId, dir);
+  return !!accepted?.acceptanceId && objective.standingAcceptanceId === accepted.acceptanceId;
+}
