@@ -1,7 +1,7 @@
 # Flyd Entourage R5 — permanent leadership, elastic army
 
 **Date:** 5 December 2026  
-**Status:** Implementation plan of record. R5 code is being implemented and tested in [PR #410](https://github.com/GeorgeGally/flyd/pull/410); final integrated CI, merge and installed-Mac proof must be independently established before calling it shipped. Replaces the product model, tickets and rollout sequence of [R4](2026-12-05-flyd-entourage-r4-full-implementation.md), [R3](2026-12-05-flyd-entourage-army-r3-behaviour-first.md), and [R2](2026-12-05-flyd-entourage-army-implementation.md). Keep those as historical audits, not parallel implementation contracts.  
+**Status:** R5 implementation **merged into GitHub `main`** by [PR #410](https://github.com/GeorgeGally/flyd/pull/410) on 5 December 2026, squash commit [`32a4cc1`](https://github.com/GeorgeGally/flyd/commit/32a4cc1988c5330916ef1d9948f22c0f3fe36172). The exact feature head passed required GitHub CI and AgentRun checks. **The installed Mac/Core and real-world five-lead acceptance have NOT been verified**; GitHub delivery is not physical installation. Replaces the product model, tickets and rollout sequence of [R4](2026-12-05-flyd-entourage-r4-full-implementation.md), [R3](2026-12-05-flyd-entourage-army-r3-behaviour-first.md), and [R2](2026-12-05-flyd-entourage-army-implementation.md). Keep those as historical audits, not parallel implementation contracts.  
 **Authority:** [AGENTS.md](../../AGENTS.md); [personal-intelligence PRD](../product/flyd-personal-intelligence-prd.md); [command architecture PRD](../product/flyd-command-architecture-prd.md); [Memory 2.0](2026-12-04-flyd-memory-v2-full-implementation.md); current tool/source/effect authorization.  
 **Code audit:** GitHub default branch on 2026-12-05; source inspection, **not local execution**. This is the entourage implementation revision number, **not** the living-intelligence roadmap's release numbering.
 
@@ -428,23 +428,33 @@ This records George's instruction **“update the plan then implement; don't sto
 **Proof obligation:** GitHub CI TypeScript lint/build/full Core tests and focused CoS/conversation tests must pass on the integrated tree; Mac/FirstMate/Design Mate interactive acceptance must be run on George's Mac before claiming installed success. The absence of a local machine or credentials is reported as a blocker, not quietly reclassified as done.
 
 
-## 14. Delivery ledger and exact release obligations (updated during implementation)
+## 14. Delivery ledger and exact release obligations (code merged)
 
-**Branch:** \`feat/entourage-r5-leadership-2026-12-05\`. **Pull request:** [#410](https://github.com/GeorgeGally/flyd/pull/410). This section is a code-backed progress ledger, **not an assertion the installed app has passed acceptance**.
+**Branch:** `feat/entourage-r5-leadership-2026-12-05`. **Pull request:** [#410](https://github.com/GeorgeGally/flyd/pull/410). Merged into `main` at `32a4cc1`. This section is a code-backed delivery ledger, **not an assertion the installed app has passed acceptance**.
 
 | Ticket | Code / actual behaviour implemented on the branch | Release verification still needed |
 | --- | --- | --- |
-| ENT-L0 | Same-revision explicit final acceptance; \`work_status\`, org graph, jobs, talk and CoS proof fail closed when closure ≠ verified | Full branch/main CI; historical/legacy fixture check |
+| ENT-L0 | Same-revision explicit final acceptance; `work_status`, org graph, jobs, talk and CoS proof fail closed when closure ≠ verified | Full branch/main CI; historical/legacy fixture check |
 | ENT-L1 | Static five lead charters with distinct standards, selection and lean cross-domain roles | Installed quality differentiation vs ordinary CoS |
 | ENT-L2 | User-accepted persistent subject-scoped ownership, reversible pause/revoke, exact user turn linkage, later task inheritance | Restart, duplicate delegation, renamed project and source erasure on installed Core |
 | ENT-L3 | CoS owns original DAG; accountable lead reviews actual specialist evidence and records judgment; independent checker still authorizes a verified result; multi-domain Mentor test | Test against real FirstMate, Design Mate, Librarian and Guru transports |
 | ENT-L3A | Persistent exact-scope pending decisions, deduplicated ask, source-version revalidation and multi-objective answer; current pending decisions visible in later Flyd conversations | Lost connection/restart/late worker change/opt-out end-to-end |
 | ENT-L4 | Evidence-backed portfolio retains ownership and earlier judgments across objectives; explicitly accepted single future read-only reviews run through existing agenda as deterministic CoS knowledge objectives; pause/revoke blocks replay | Real accepted ongoing goal and genuine consented signal acceptance; no generic model-created autop permissions |
 | ENT-L5 | Unit and integration tests for Mentor, cross-team research→design→coding, exact decision handover, background protection, source erasure and one-shot checkpoints | On-device demonstration of all five leaders and material outcomes on Grafix / studio / chosen personal goal |
-| ENT-L6 | Flyd only voice, chat outcomes/current decisions, graph labels only on actual work, \`FLYD_ENTOURAGE=0\` reversible ownership layer | Integrated CI then merge, fresh main CI, local Core install/restart, memory audit, real Mac acceptance |
+| ENT-L6 | Flyd only voice, chat outcomes/current decisions, graph labels only on actual work, `FLYD_ENTOURAGE=0` reversible ownership layer | Integrated CI then merge, fresh main CI, local Core install/restart, memory audit, real Mac acceptance |
 
 **Explicit safety boundary for proactive work:** Standing ownership does not itself grant arbitrary execution. The first automatic follow-through is one **user-accepted, future, read-only checkpoint** limited to the existing Knowledge domain. It is created only when due and only if no linked CoS work is still active. An effectful autonomous continuation or a new source stream requires explicit additional source/capability authority and a separately validated implementation; it is **not** claimed as shipped in R5. This is preferable to making “proactivity” a loophole for unbounded background actions.
 
-**CI and installation gate:** Run \`cd cli && npm run lint && npm run build && npm test && npm run evals\` where supported; honor the repository's actual CI jobs. Merge only a green integrated head (and rerun the resulting main). Then on George's Mac run \`flyd council memory-audit\`, \`flyd council status\`, restart the installed Flyd Core, verify FirstMate/Design Mate/chat/graph together, and record installed results. A GitHub runner cannot substitute for George's machine.
+**CI and installation gate:** Run `cd cli && npm run lint && npm run build && npm test && npm run evals` where supported; honor the repository's actual CI jobs. Merge only a green integrated head (and rerun the resulting main). Then on George's Mac run `flyd council memory-audit`, `flyd council status`, restart the installed Flyd Core, verify FirstMate/Design Mate/chat/graph together, and record installed results. A GitHub runner cannot substitute for George's machine.
 
 **Cross-check the final answer against reality:** No commit alone, no generated plan, no green CI from a *previous* SHA, and no mocked five-lead demo is sufficient to claim the installed entourage is finished.
+
+
+## 15. GitHub release receipt — 5 December 2026
+
+- Source of truth: merged PR [#410](https://github.com/GeorgeGally/flyd/pull/410), merge commit [32a4cc1988c5330916ef1d9948f22c0f3fe36172](https://github.com/GeorgeGally/flyd/commit/32a4cc1988c5330916ef1d9948f22c0f3fe36172).
+- Exact premerge head: `d74d2e6d79e2fc1739c95eaa8ae1ba6b95b8a04a`. GitHub **CI run 47527444809 = success**; **AgentRun DSL feasibility run 47527444800 = success**. All eight CI jobs succeeded: core, mac-adapter, cos-learning, memory, planning, evidence, routing-learning and dependency-audit.
+- Core test result at this exact head: **5,510 passed, 27 skipped (5,537 total); 521 test files passed, 2 skipped**. TypeScript lint and production build succeeded. The macOS GitHub runner passed its Swift Mac-adapter suite.
+- New source contract: five durable leader roles with CoS as sole orchestration and existing four executor domains, guarded accepted responsibility, role judgment, independent verification, scope-safe current decisions, quiet single-shot read-only checkpoints and revocable auto dispatch.
+- **Remaining unverified acceptance:** CI for merged `main`; `npm run evals` if not included in CI; **installed Mac Core** with actual FirstMate / Design Mate / Librarian / Guru / Mentor, source erasure and Memory 2.0 audit; user's observed less-coordination outcome. A GitHub macOS runner is not the user's installed Mac.
+- **Scope boundary:** unattended, effectful self-initiated work **not added** just because a leader owns a standing area. That requires explicit authorization and a separate source/effect safety pass. Read-only user-accepted scheduled reviews are the implemented safe follow-through.
