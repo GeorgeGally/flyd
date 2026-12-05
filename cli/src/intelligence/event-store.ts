@@ -516,6 +516,34 @@ export class IntelligenceEventStore {
     });
   }
 
+  /**
+   * Source-erased, user-authored CoS objectives may have copied their words
+   * into report events and work-learning pointers. Retract only descendants
+   * belonging to those exact objective IDs; leave unrelated CoS work intact.
+   * Kept idempotency tombstones cannot replay erased payloads on restart.
+   */
+  retractObjectiveDerivedEvidence(objectiveIds: readonly string[]): number {
+    const ids = [...new Set(objectiveIds)].filter(id => /^obj-[a-zA-Z0-9-]{1,80}$/.test(id));
+    if (!ids.length) return 0;
+    return this.transaction(() => {
+      const sequences: number[] = [];
+      for (let i = 0; i < ids.length; i += 200) {
+        const group = ids.slice(i, i + 200);
+        const rows = this.db.prepare(
+          "SELECT sequence FROM personal_events WHERE erased = 0" +
+          " AND source_id IN ('cos.report', 'cos.work_learning')" +
+          " AND correlation_id IN (" + group.map(() => "?").join(",") + ")",
+        ).all(...group) as Array<{ sequence: number }>;
+        sequences.push(...rows.map(row => row.sequence));
+      }
+      if (!sequences.length) return 0;
+      this.retractSequences(sequences);
+      this.retractKnowledgeDependents(sequences);
+      this.scheduleInitiativeErasureSweeps();
+      return sequences.length;
+    });
+  }
+
   /** Find derived initiative events that depend on the precise upstream keys. */
   private derivedInitiativeSequences(keys: ReadonlySet<string>, prefixes: string[] = []): number[] {
     const rows = this.db.prepare(
