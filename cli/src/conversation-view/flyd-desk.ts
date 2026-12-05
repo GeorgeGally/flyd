@@ -541,7 +541,7 @@ export class FlydDesk {
         { role: "assistant" as const, content: earlier.artefact && !earlier.answer!.includes(earlier.artefact) ? `${earlier.answer!}\n\n${earlier.artefact}` : earlier.answer! },
       ]),
       // Genuine CoS outcomes are part of this conversation, not an unseen notification stream.
-      ...readEntourageChat(conversation).slice(-4).map((event) => ({ role: "assistant" as const, content: event.text })),
+      ...readEntourageChat(conversation, undefined, this.project(conversation)).slice(-4).map((event) => ({ role: "assistant" as const, content: event.text })),
     ];
     // Each attempt is its own: a first attempt's late steps never touch the one asking again.
     const attempt = {};
