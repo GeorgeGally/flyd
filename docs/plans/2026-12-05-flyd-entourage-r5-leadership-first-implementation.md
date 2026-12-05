@@ -405,3 +405,24 @@ The unit of success is **less work for George to coordinate**, with maintained q
 **Do not:** add CI just for a demo, build a new Scout, create another command service, flood Activity, invent five always-on agents, or start a business executor without evidence. Preserve the current authorization contract exactly.
 
 **Definition of done:** not “a plan committed,” not “a lead record exists,” not “a graph looks lively.” It is **George delegated an outcome once, the entourage coordinated and reviewed it, and he no longer had to project-manage the work.**
+
+
+## 13. Implementation resolution — active build contract (2026-12-05)
+
+This records George's instruction **“update the plan then implement; don't stop until all complete.”** Delivery authority remains AGENTS.md; this plan is not a grant for unrelated external effects.
+
+**Implementation posture:** finish the existing CoS split rather than build five new agent engines. Work through a reviewable branch, run the repository's real GitHub CI, land to main, test the resulting main, and clearly report Mac installation gaps rather than claiming them away. Branch development is transient; main is the source of truth.
+
+**Hard deliverables, not shadow experiments:**
+1. **Outcome truth** from durable evidence, explicit verified vs blocked/unchecked/accepted-as-is; repair graph and work_status; legacy records fail closed.
+2. **Five executable lead charters** and deterministic leader selection/refinement, including Mentor over existing domains, without adding a fifth executor DomainId.
+3. **Accepted standing remits** with one owner, exact user-intent provenance, task linkage, decisions, revisions, pause/resume/revoke, restart recovery and one **conversation-facing control path**.
+4. **Quality gates**: leader-specific standards must change the brief or assessment of actual work; CoS independently verifies. Never count a label alone as leadership.
+5. **Decision handover**: one durable, current George-only decision across related workers/objectives; revision-safe answer, supersession, restarts and no repeated delivery. Use existing CoS reports and waiting state where sufficient; do not build a separate front door.
+6. **Follow-through**: leadership retains the next accepted checkpoint after an objective closes, can continue routine work inside existing permission boundaries, and asks George only for genuine, scoped approval.
+7. **Chat-first/graph truth**: Flyd one voice; active runs only; show accountable lead and real status; no permanent avatar roster or Activity delivery.
+8. **Adversarial proof**: concurrent/repeated assignments, restarts, incomplete outcomes, role interference, stale/grantless actions, and idle cost. Compare the same cross-domain task with and without lead continuity to test whether the entourage adds real judgment.
+
+**Implementation sequence:** ENT-L0 outcome truth, ENT-L1/L2 charter+standing remits, ENT-L3/L3A owner+decision quality, ENT-L4 follow-through, ENT-L5 multi-domain proofs, ENT-L6 graph/chat and installed release. Keep each increment integrated with actual CoS routes, never a standalone demo agent.
+
+**Proof obligation:** GitHub CI TypeScript lint/build/full Core tests and focused CoS/conversation tests must pass on the integrated tree; Mac/FirstMate/Design Mate interactive acceptance must be run on George's Mac before claiming installed success. The absence of a local machine or credentials is reported as a blocker, not quietly reclassified as done.
