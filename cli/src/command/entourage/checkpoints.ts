@@ -73,6 +73,11 @@ export function cancelPendingCheckpoints(responsibilityId: string, dir = command
 
 function sourceObjective(record: StandingResponsibility, checkpoint: AcceptedCheckpoint, at: Date): Objective {
   const stamp = at.toISOString();
+  const prior = record.objectiveIds.slice(-5).map((id) => readObjective(id)).filter((item): item is Objective => Boolean(item));
+  const priorEvidence = prior.flatMap((item) => item.finalOutcome?.state === "verified"
+    && item.finalOutcome.briefRevision === (item.briefRevision ?? 0)
+    && item.reportIds.includes(item.finalOutcome.reportId)
+    ? item.finalOutcome.evidenceRefs : []).slice(-12);
   return {
     id: checkpoint.objectiveId, revision: 0, createdAt: stamp, updatedAt: stamp,
     origin: { surface: "chat", ...(record.acceptedFrom.sessionId ? { sessionId: record.acceptedFrom.sessionId } : {}), ...(record.acceptedFrom.turnId ? { turnId: record.acceptedFrom.turnId } : {}) },
@@ -84,7 +89,7 @@ function sourceObjective(record: StandingResponsibility, checkpoint: AcceptedChe
       "Use only existing consented sources and prior evidence; report what changed and what remains unverified.",
       "Do not dispatch other domains from this checkpoint. If further action is useful, describe the next proposal to the owning leader.",
     ].join(" "),
-    contextRefs: record.objectiveIds.slice(-5).map((id) => "objective:" + id),
+    contextRefs: [...prior.map((item) => "objective:" + item.id), ...priorEvidence],
     ...(record.subject.kind === "project" ? { project: { name: record.subject.label } } : {}),
     status: "intake", runs: [], reportIds: [],
     brief: {
