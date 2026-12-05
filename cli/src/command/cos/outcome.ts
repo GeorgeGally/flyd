@@ -9,8 +9,12 @@ export function outcomeOf(objective: Pick<Objective, "status" | "briefRevision" 
   if (objective.status === "cancelled") return "cancelled";
   if (objective.status !== "done") return "open";
   const receipt = objective.finalOutcome;
-  if (receipt && receipt.briefRevision === (objective.briefRevision ?? 0)
-    && objective.reportIds.includes(receipt.reportId)) return receipt.state;
+  if (receipt) {
+    // A receipt from a previous accepted brief can never validate the current one,
+    // nor may an old parked state overrule it after a correction.
+    if (receipt.briefRevision !== (objective.briefRevision ?? 0) || !objective.reportIds.includes(receipt.reportId)) return "unknown";
+    return receipt.state;
+  }
   // Historical records can establish known negative outcomes, but never infer positive verification.
   if (objective.verificationRetry?.attempts === 2) return "unverified";
   if (objective.parked?.failure && /^acceptance shortfall:/i.test(objective.parked.reason)) return "short";
