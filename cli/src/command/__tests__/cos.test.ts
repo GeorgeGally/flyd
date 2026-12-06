@@ -135,6 +135,31 @@ describe("Chief of Staff tick", () => {
     h.store.close();
   });
 
+  it("makes a repeated no-effect intake exception a truthful visible short outcome instead of looping forever", async () => {
+    const h = harness();
+    const objective = openObjective({
+      words: "Investigate a supplier", flydNotes: "", origin: { surface: "chat" },
+    });
+    let at = new Date("2026-12-07T00:00:00.000Z");
+    const deps = {
+      ...h.deps, now: () => at,
+      complete: async () => { throw new Error("temporary model or parser failure with private contents"); },
+    };
+    for (let n = 0; n < 3; n++) {
+      await cosTick(deps);
+      at = new Date(at.getTime() + 10 * 60_000);
+    }
+    const current = readObjective(objective.id)!;
+    expect(current.recoveryFailures).toMatchObject({ stage: "intake", count: 3 });
+    expect(current.status).toBe("done");
+    expect(current.finalOutcome?.state).toBe("short");
+    expect(h.dispatched).toEqual([]);
+    expect(h.said).toHaveLength(1);
+    expect(h.said[0]?.outcome).toContain("I couldn't start this request");
+    expect(JSON.stringify(current.recoveryFailures)).not.toContain("private contents");
+    h.store.close();
+  });
+
   it("tries a refused intake once more, then closes it with a record and no report", async () => {
     const h = harness();
     const objective = openObjective({ words: "do the thing", flydNotes: "", origin: { surface: "chat" } });
