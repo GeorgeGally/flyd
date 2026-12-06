@@ -2,6 +2,7 @@ import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSyn
 import { dirname, join } from "node:path";
 import { FLYD_DIR } from "../lib/config.js";
 import { withWorkState } from "../lib/work-state.js";
+import { signalWorkChange } from "./work-change.js";
 import { canMove } from "./run-state.js";
 import type { DomainMessage, DomainRun } from "./types.js";
 
@@ -77,7 +78,8 @@ export function writeJsonFile(path: string, value: unknown): void {
  */
 export function mutateDomainRun(id: string, change: (current: DomainRun | null) => DomainRun | null, dir = commandDir()): DomainRun | null {
   const path = runPath(id, dir);
-  return withFileLock(path, () => {
+  let transitioned = false;
+  const result = withFileLock(path, () => {
     const current = readDomainRun(id, dir);
     const next = change(current);
     if (!next) return current;
@@ -96,8 +98,11 @@ export function mutateDomainRun(id: string, change: (current: DomainRun | null) 
     const stated = kept && next.result ? { ...next, result: { ...next.result, workState: kept } } : withWorkState(next, !sameReply || from === next.status);
     const saved: DomainRun = { ...stated, revision: (current?.revision ?? 0) + 1 };
     writeJsonFile(path, saved);
+    transitioned = !current || current.status !== saved.status;
     return saved;
   });
+  if (transitioned) signalWorkChange({ kind: "domain-run", id });
+  return result;
 }
 
 /** Records a new run; one already on record under its id is kept and returned instead (a replayed dispatch). */
