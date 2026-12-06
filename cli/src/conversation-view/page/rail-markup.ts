@@ -1,8 +1,9 @@
 import { escapeHtml } from "../markdown.js";
 import { LEFT_HTML, LEFT_PREFERENCE } from "../left-column.js";
 import { FRONT_HTML, railMarkup } from "./front-markup.js";
+import { themeBootScript, type ViewTheme } from "../view-theme.js";
 
-export interface RailPageOptions { assistantLabel: string; sendToken?: string; newSession?: string; workCanvas?: boolean }
+export interface RailPageOptions { assistantLabel: string; sendToken?: string; newSession?: string; workCanvas?: boolean; theme?: ViewTheme }
 
 /** The page's markup: header, preferences, columns, stream and message box. */
 export function pageMarkup(options: RailPageOptions, style: string, script: string): string {
@@ -15,6 +16,7 @@ export function pageMarkup(options: RailPageOptions, style: string, script: stri
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${label}</title>
+${themeBootScript(options.theme)}
 <style>${style}</style>
 </head>
 <body${token}${options.workCanvas ? ' data-work-canvas="1"' : ""}>

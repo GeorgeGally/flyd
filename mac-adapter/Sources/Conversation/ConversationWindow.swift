@@ -132,8 +132,10 @@ final class ConversationWindow: NSObject, NSWindowDelegate, WKNavigationDelegate
         )
         window.title = "Conversation"
         window.titlebarAppearsTransparent = true
-        window.backgroundColor = Self.darkBackground
-        window.appearance = NSAppearance(named: .darkAqua)
+        // Follows the Mac until the page says which theme it shows.
+        let systemDark = NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        window.backgroundColor = systemDark ? Self.darkBackground : Self.lightBackground
+        window.appearance = nil
         window.minSize = NSSize(width: 420, height: 480)
         window.isReleasedWhenClosed = false
         window.tabbingMode = .disallowed
@@ -477,7 +479,10 @@ final class ConversationWindow: NSObject, NSWindowDelegate, WKNavigationDelegate
         }
         guard let theme = body["theme"] as? String else { return }
         let light = theme == "light"
-        window?.appearance = NSAppearance(named: light ? .aqua : .darkAqua)
+        // Nothing chosen: the window keeps the Mac's appearance, so the page's
+        // prefers-color-scheme keeps tracking it. A choice pins the title bar to it.
+        let followsMac = body["system"] as? Bool == true
+        window?.appearance = followsMac ? nil : NSAppearance(named: light ? .aqua : .darkAqua)
         window?.backgroundColor = light ? Self.lightBackground : Self.darkBackground
     }
 }

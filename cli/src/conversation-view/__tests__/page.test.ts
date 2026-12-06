@@ -53,8 +53,12 @@ function load(search = "", html = renderPage({ assistantLabel: "Flyd", sendToken
   const fresh = /data-new-session="([^"]+)"/.exec(body[1]!)?.[1];
   if (fresh) document.body.setAttribute("data-new-session", fresh); else document.body.removeAttribute("data-new-session");
   document.body.innerHTML = body[2]!.replace(/<script>[\s\S]*<\/script>/, "");
-  new Function(/<script>([\s\S]*)<\/script>/.exec(html)![1]!)();
+  // The theme script in <head> first, then the page's own, as a browser runs them.
+  for (const [, code] of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) new Function(code!)();
 }
+
+let themeSaves: unknown[] = [];
+let macDark = false;
 
 type Shown = { id: string; role: string; html: string } & Record<string, unknown>;
 
@@ -79,6 +83,9 @@ const mounted = (id: string): HTMLElement => document.getElementById(id)!;
 
 beforeEach(() => {
   localStorage.clear();
+  themeSaves = [];
+  macDark = false;
+  vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("dark") && macDark, media: query, addEventListener() {}, removeEventListener() {} }));
   sessionStorage.clear();
   FakeEventSource.instances = [];
   sent = [];
@@ -99,6 +106,10 @@ beforeEach(() => {
     if (url === "/api/send") {
       sent.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
       return json(sendResponse.body, sendResponse.status);
+    }
+    if (url === "/api/theme") {
+      themeSaves.push(JSON.parse(String(init?.body)));
+      return json({ ok: true });
     }
     if (url === "/api/commands") return json({ commands: [{ name: "claude-api", description: "Claude API reference" }, { name: "design-review", description: "Designer QA" }] });
     if (String(url).startsWith("/api/cos-talk")) return json({ entries: talkEntries });
@@ -363,6 +374,33 @@ describe("the one screen", () => {
     expect(html).not.toContain('id="theme"');
     expect(html).not.toContain('id="prefs"');
     expect(html).not.toContain('id="rail"');
+  });
+
+  it("follows the Mac's appearance until a theme is chosen, and a chosen theme wins", async () => {
+    macDark = true;
+    load();
+    await settle();
+    expect(document.documentElement.getAttribute("data-theme")).toBe("dark");
+    expect(themeSaves).toEqual([]);
+
+    macDark = false;
+    load();
+    await settle();
+    expect(document.documentElement.getAttribute("data-theme")).toBe("light");
+
+    // His choice is kept by the server, so a page on a new port (empty browser storage) still shows it.
+    load("", renderPage({ assistantLabel: "Flyd", sendToken: "a".repeat(48), theme: "dark" }));
+    await settle();
+    expect(document.documentElement.getAttribute("data-theme")).toBe("dark");
+    expect(themeSaves).toEqual([]);
+  });
+
+  it("hands a theme only this browser remembers to the server once", async () => {
+    localStorage.setItem("flyd-view-theme", "dark");
+    load();
+    await settle();
+    expect(document.documentElement.getAttribute("data-theme")).toBe("dark");
+    expect(themeSaves).toEqual([{ theme: "dark" }]);
   });
 
   it("runs the page Core serves under tsx, where inlined functions carry __name", async () => {

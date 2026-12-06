@@ -1,15 +1,17 @@
 import { BASE_STYLE } from "./page/base-style.js";
+import { themeBootScript, type ViewTheme } from "./view-theme.js";
 
 // The page an "Open board" button opens: a calm line while Flyd makes sure
 // Liesel is serving the board (starting it when it is down), then the board
 // itself in this same tab. A board Liesel no longer knows, or a Liesel that
 // would not start, is said plainly with one way forward.
 
-export function renderOpenBoardPage(key: string, token: string): string {
+export function renderOpenBoardPage(key: string, token: string, theme?: ViewTheme): string {
   const data = JSON.stringify({ key, token }).replace(/</g, "\\u003c");
   return `<!doctype html>
 <html lang="en" data-theme="light">
 <head>
+${themeBootScript(theme)}
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Opening the board</title>
@@ -37,7 +39,6 @@ main.failed a.retry { display: inline; }
 <script>
 (function () {
   var data = ${data};
-  try { if (localStorage.getItem("flyd-view-theme") === "dark") document.documentElement.setAttribute("data-theme", "dark"); } catch (e) {}
   var box = document.getElementById("box");
   var head = document.getElementById("head");
   var line = document.getElementById("line");

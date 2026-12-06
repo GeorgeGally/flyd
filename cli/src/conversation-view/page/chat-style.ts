@@ -188,7 +188,8 @@ textarea::placeholder { color: var(--muted); }
 .talk-group.user .talk-when { padding-inline-start: 16px; }
 
 /* The Switchboard: one cord per request, from his words to where it stands, filling the panel to one screen like the picture beside it. */
-.board-panel { --sb-ink: #17190f; --sb-soft: #666a55; --sb-hair: #e2e3d6; --sb-ok: #4a8a08; --sb-cord: #a3a596; --sb-rest: #b3b5a3; color: var(--sb-ink); }
+.board-panel { --sb-ink: #17190f; --sb-soft: #666a55; --sb-hair: #e2e3d6; --sb-ok: #4a8a08; --sb-cord: #a3a596; --sb-rest: #b3b5a3; --sb-bead: #6d6f62; color: var(--sb-ink); }
+:root:not([data-theme="light"]) .board-panel { --sb-ink: #e8e9df; --sb-soft: #a7a998; --sb-hair: #2c2e27; --sb-ok: #8cc63f; --sb-cord: #6f7263; --sb-rest: #55584b; --sb-bead: #a7a998; }
 /* 36px padding + 72px tabs above, 36px padding below. */
 @media (min-width: 761px) { .board-panel:not([hidden]) { display: flex; flex-direction: column; height: calc(100vh - 144px); height: calc(100dvh - 144px); } }
 .board-panel:not([hidden]) { animation: sb-fade 420ms linear; }
@@ -206,12 +207,12 @@ textarea::placeholder { color: var(--muted); }
 .board .cord { fill: none; stroke: var(--sb-cord); stroke-width: 1.4; transition: opacity 180ms linear, stroke-width 180ms linear; }
 .board .cord.ok { stroke: var(--sb-ok); stroke-opacity: 0.5; stroke-width: 1.8; }
 .board .hit { fill: none; stroke: transparent; stroke-width: 12; cursor: pointer; }
-.board .socket { fill: #fff; stroke: var(--sb-cord); stroke-width: 1.4; transition: opacity 180ms linear; }
+.board .socket { fill: var(--bg); stroke: var(--sb-cord); stroke-width: 1.4; transition: opacity 180ms linear; }
 .board .socket.ok { stroke: var(--sb-ok); stroke-opacity: 0.7; }
-.board .bead { fill: #6d6f62; transition: opacity 180ms linear; }
+.board .bead { fill: var(--sb-bead); transition: opacity 180ms linear; }
 .board .bead.ok { fill: var(--sb-ok); fill-opacity: 0.75; }
 .board .stage { fill: var(--sb-ink); font-size: 13px; font-weight: 600; }
-.board .node { fill: var(--sb-ink); font-size: 13px; paint-order: stroke; stroke: #fff; stroke-width: 8px; stroke-linejoin: round; }
+.board .node { fill: var(--sb-ink); font-size: 13px; paint-order: stroke; stroke: var(--bg); stroke-width: 8px; stroke-linejoin: round; }
 .board .node.ok { fill: var(--sb-ok); }
 .board .node tspan { fill: var(--sb-soft); }
 .board .label { fill: var(--sb-ink); font-size: 14px; cursor: pointer; transition: opacity 180ms linear; }

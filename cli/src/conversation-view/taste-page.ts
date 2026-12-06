@@ -3,6 +3,7 @@ import type { TasteProfile, TasteRule } from "../council/taste.js";
 import { planTasteSkills, type TasteSkill } from "../council/taste-skills.js";
 import { escapeHtml } from "./markdown.js";
 import { BASE_STYLE } from "./page/base-style.js";
+import { themeBootScript, type ViewTheme } from "./view-theme.js";
 
 // "Your taste": the signal first. What leads is what Flyd actually tells every
 // agent — George's principles and the skills compiled from TASTE.md, in his
@@ -150,7 +151,7 @@ function restHtml(profile: TasteProfile, shown: Set<string>): string {
 </details>`;
 }
 
-export function renderTastePage(profile: TasteProfile, options: { token: string; projects?: Project[] }): string {
+export function renderTastePage(profile: TasteProfile, options: { token: string; projects?: Project[]; theme?: ViewTheme }): string {
   const skills = planTasteSkills(profile, options.projects ?? []);
   const shown = new Set(skills.flatMap((skill) => [...skill.principles, ...skill.rules].map((rule) => rule.id)));
   const body = [
@@ -164,8 +165,8 @@ export function renderTastePage(profile: TasteProfile, options: { token: string;
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Your taste</title>
+${themeBootScript(options.theme)}
 <style>${STYLE}</style>
-<script>try { if (localStorage.getItem("flyd-view-theme") === "light") document.documentElement.setAttribute("data-theme", "light"); } catch (e) {}</script>
 </head>
 <body data-token="${escapeHtml(options.token)}">
 <header><span class="who">taste</span><span class="picker"></span><button id="back" type="button">conversation</button></header>

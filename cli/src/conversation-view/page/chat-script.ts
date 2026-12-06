@@ -1,6 +1,7 @@
 import { DOCUMENT_EXTENSIONS, MAX_FILE_BYTES, MAX_IMAGE_BYTES } from "../attachment-limits.js";
 import { COS_TALK_SCRIPT } from "./script-cos-talk.js";
 import { SWITCHBOARD_SCRIPT } from "./script-switchboard.js";
+import { THEME_SAVE_SNIPPET } from "../view-theme.js";
 
 /**
  * The screen's one script: the live stream, the conversation, the message box (typed, pasted, dropped
@@ -69,11 +70,10 @@ var __name = function (f) { return f; };
   }
   function withToken(src) { return src + (src.indexOf("?") < 0 ? "?" : "&") + "token=" + encodeURIComponent(VIEW_TOKEN); }
 
-  // One look. A theme he chose before stays; the window's title bar follows the page.
-  var theme = "light";
-  try { if (localStorage.getItem("flyd-view-theme") === "dark") theme = "dark"; } catch (_) {}
-  document.documentElement.setAttribute("data-theme", theme);
-  try { window.webkit.messageHandlers.flyd.postMessage({ theme: theme }); } catch (e) { /* in a browser */ }
+  // Light or dark: his choice from Preferences, else the Mac's appearance (set in <head>; see view-theme.ts).
+  // A choice only this browser remembers is handed to the server once, so a new port keeps it.
+  ${THEME_SAVE_SNIPPET}
+  if (window.flydTheme && window.flydTheme.unsaved) saveTheme(window.flydTheme.current(), VIEW_TOKEN);
 
   // ---- Keeping his place in the conversation.
   function nearBottom() { return stream.scrollHeight - stream.scrollTop - stream.clientHeight < 160; }
