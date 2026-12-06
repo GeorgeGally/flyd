@@ -132,9 +132,17 @@ export function purgeMeetingPrep(dir = commandDir(), at = new Date(), all = fals
     const ageReference = row.startsAt ?? row.createdAt;
     if (!all && Date.parse(ageReference) >= cutoff) continue;
     try {
-      retractMeetingPrepDerivatives(row, dir);
-      unlinkSync(sourcePath(row.key, dir));
-      deleted++;
+      const path = sourcePath(row.key, dir);
+      withFileLock(path, () => {
+        // The read/list snapshot may be stale when another process reserved
+        // a new attempt. Re-check expiry inside the source lock.
+        const current = readMeetingPrep(row.key, dir);
+        const age = current?.startsAt ?? current?.createdAt;
+        if (!current || (!all && age && Date.parse(age) >= cutoff)) return;
+        retractMeetingPrepDerivatives(current, dir);
+        unlinkSync(path);
+        deleted++;
+      });
     } catch { /* Keep the source receipt for a later, complete erasure attempt. */ }
   }
   return deleted;
@@ -359,15 +367,18 @@ export async function runGoogleMeetingPrep(deps: MeetingPrepDeps = {}): Promise<
       // a visible, source-owned failure, not a silent skipped job or a query
       // containing private calendar metadata. The user can supply a PUBLIC
       // target in Flyd chat without granting broad attendee access.
-      if (existing?.objectiveId) retractMeetingPrepDerivatives(existing, dir);
       if (!existing || existing.status !== "failed" || existing.eventRevision !== event.revision) {
-        saveMeetingPrep(key, previous => ({
-          ...newRecord(key, "failed", clean(event.title, 180), at, {
-            startsAt: event.startsAt, eventRevision: event.revision,
-            reason: "CoS could not identify an unambiguous public company or person. No private calendar details were sent to outside research. Tell Flyd the public name to prepare this meeting.",
-          }),
-          ...(previous ? { createdAt: previous.createdAt } : {}),
-        }), dir);
+        saveMeetingPrep(key, previous => {
+          if (previous?.objectiveId) retractMeetingPrepDerivatives(previous, dir);
+          return {
+            ...newRecord(key, "failed", clean(event.title, 180), at, {
+              startsAt: event.startsAt, eventRevision: event.revision,
+              attempt: (previous?.attempt ?? -1) + 1,
+              reason: "CoS could not identify an unambiguous public company or person. No private calendar details were sent to outside research. Tell Flyd the public name to prepare this meeting.",
+            }),
+            ...(previous ? { createdAt: previous.createdAt } : {}),
+          };
+        }, dir);
         counts.updated++;
       }
       continue;
@@ -376,14 +387,15 @@ export async function runGoogleMeetingPrep(deps: MeetingPrepDeps = {}): Promise<
     // work; do not leave stale READY content in Flyd chat after authorization ends.
     if (existing && !consent.research) {
       if (existing.status !== "needs_permission") {
-        retractMeetingPrepDerivatives(existing, dir);
-        saveMeetingPrep(key, current => ({ ...current!, status: "needs_permission",
-          result: undefined, reason: "Public meeting research permission is disabled; no new searches are authorized.",
-          updatedAt: nowIso(at) }), dir);
-        if (existing.objectiveId) mutateObjective(existing.objectiveId, current =>
-          current && current.status !== "done" && current.status !== "cancelled"
-            ? { ...current, status: "cancelled", parked: { at: nowIso(at), reason: "Meeting research consent withdrawn." } }
-            : null, dir);
+        saveMeetingPrep(key, current => {
+          if (!current || current.status === "needs_permission") return current!;
+          // Source lock prevents a concurrent retry from becoming the new
+          // authority between erasure and withdrawal of the old attempt.
+          retractMeetingPrepDerivatives(current, dir);
+          return { ...current, status: "needs_permission", objectiveId: undefined,
+            result: undefined, reason: "Public meeting research permission is disabled; no new searches are authorized.",
+            updatedAt: nowIso(at) };
+        }, dir);
         counts.updated++;
       }
       counts.blocked++;
@@ -454,14 +466,14 @@ export async function runGoogleMeetingPrep(deps: MeetingPrepDeps = {}): Promise<
     if (present.has(row.key) || row.status === "cancelled") continue;
     // A scan may be narrower than historical records; cancel only meetings within this read horizon.
     if (Date.parse(row.startsAt) < at.getTime() + 48 * 3600_000) {
-      retractMeetingPrepDerivatives(row, dir);
-      saveMeetingPrep(row.key, old => ({ ...old!, status: "cancelled", result: undefined,
-        reason: "Meeting removed or no longer in the calendar.", updatedAt: nowIso(at) }), dir);
-      if (row.objectiveId) mutateObjective(row.objectiveId, current =>
-        current && !["done", "cancelled"].includes(current.status)
-          ? { ...current, status: "cancelled",
-            parked: { at: nowIso(at), reason: "Google Calendar meeting cancelled or removed." } }
-          : null, dir);
+      saveMeetingPrep(row.key, old => {
+        if (!old || old.status === "cancelled" ||
+            old.attempt !== row.attempt || old.consentEpoch !== row.consentEpoch ||
+            old.eventRevision !== row.eventRevision) return old!;
+        retractMeetingPrepDerivatives(old, dir);
+        return { ...old, status: "cancelled", result: undefined,
+          reason: "Meeting removed or no longer in the calendar.", updatedAt: nowIso(at) };
+      }, dir);
       counts.updated++;
     }
   }
