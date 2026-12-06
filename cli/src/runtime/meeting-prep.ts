@@ -140,9 +140,16 @@ export async function runGoogleMeetingPrep(deps: MeetingPrepDeps = {}): Promise<
     recordSetup("needs_permission", "Google Calendar preparation is not authorized. Use flyd care enable-google after choosing your account.", at, dir);
     return { ...counts, blocked: 1 };
   }
-  if (!calendarEnabledAccountIds().length && !deps.list) {
-    recordSetup("needs_connection", "Google Calendar is not connected. Use flyd accounts google-calendar <id> for a read-only OAuth grant.", at, dir);
-    return { ...counts, blocked: 1 };
+  if (!deps.list) {
+    try {
+      if (!calendarEnabledAccountIds().length) {
+        recordSetup("needs_connection", "Google Calendar is not connected. Use flyd accounts google-calendar <id> for a read-only OAuth grant.", at, dir);
+        return { ...counts, blocked: 1 };
+      }
+    } catch {
+      recordSetup("failed", "Google account credentials could not be read. Reconnect the selected account.", at, dir);
+      return { ...counts, blocked: 1 };
+    }
   }
   let events: GoogleCalendarOccurrence[];
   try {
@@ -177,12 +184,16 @@ export async function runGoogleMeetingPrep(deps: MeetingPrepDeps = {}): Promise<
     counts.detected++;
     const existing = readMeetingPrep(key, dir);
     if (existing && existing.eventRevision === event.revision && existing.status !== "cancelled") {
-      const next = updateFromObjective(existing, at, dir);
-      if (next.status !== existing.status || next.result !== existing.result) {
-        saveMeetingPrep(key, () => next, dir);
-        counts.updated++;
+      if (existing.status !== "needs_permission" || !consent.research) {
+        const next = updateFromObjective(existing, at, dir);
+        if (next.status !== existing.status || next.result !== existing.result) {
+          saveMeetingPrep(key, () => next, dir);
+          counts.updated++;
+        }
+        continue;
       }
-      continue;
+      // Research consent was granted *after* a blocked attempt. Start it once
+      // instead of leaving the user with a permanently stale "needs permission" card.
     }
     const status: MeetingPrepStatus = consent.research ? "preparing" : "needs_permission";
     // First persist the *attempt* before research or model dispatch. A crash leaves an honest status.
