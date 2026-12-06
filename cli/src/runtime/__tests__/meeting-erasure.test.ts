@@ -27,6 +27,11 @@ describe("source-owned meeting erasure", () => {
         general: true, reportIds: [], runs: [],
       };
       mutateObjective(id, () => source, command);
+      const priorId = "obj-meeting-" + "c".repeat(24);
+      const unrelatedId = "obj-meeting-" + "d".repeat(24);
+      mutateObjective(priorId, () => ({ ...source, id: priorId, words: "Earlier attempted research Acme Labs" }), command);
+      mutateObjective(unrelatedId, () => ({ ...source, id: unrelatedId,
+        words: "Another customer research", contextRefs: ["meeting-prep:" + "e".repeat(40)] }), command);
       const run: DomainRun = {
         id: "domain-meeting-erasure", owner: "Librarian", status: "completed",
         createdAt: source.createdAt, updatedAt: source.updatedAt,
@@ -51,6 +56,8 @@ describe("source-owned meeting erasure", () => {
       expect(readMeetingPrep(key, command)).toBeNull();
       expect(readObjective(id, command)?.words).toBe("[Source-erased Google meeting research]");
       expect(readObjective(id, command)?.brief).toBeUndefined();
+      expect(readObjective(priorId, command)?.words).toBe("[Source-erased Google meeting research]");
+      expect(readObjective(unrelatedId, command)?.words).toBe("Another customer research");
       expect(readDomainRun(run.id, command)?.request.originalMessage).toBe("[source erased]");
       expect(readDomainRun(run.id, command)?.result).toBeUndefined();
       expect(readDomainRun(run.id, command)?.status).toBe("cancelled");
