@@ -417,7 +417,7 @@ export function classifyProviderFailure(error: unknown): ProviderFailureKind {
   if ((error as { code?: string })?.code === "FLYD_METERED_BUDGET") return "budget";
   const status = providerStatus(error);
   const raw = error instanceof Error ? error.message : String(error);
-  if (/\\b(?:policy refusal|safety refusal|content.?policy|declined this request|refusal)\\b/i.test(raw)) return "refusal";
+  if (/\b(?:policy refusal|safety refusal|content.?policy|declined this request|refusal)\b/i.test(raw)) return "refusal";
   if (status === 400 || status === 422) return "invalid_request";
   if (status === 401 || status === 403) return "auth";
   if (status === 429 || status === 402 || /usage limit|rate limit|quota|insufficient (account )?(funds|balance)/i.test(raw)) return "quota";
