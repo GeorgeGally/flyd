@@ -17,6 +17,10 @@ export const SWITCHBOARD_SCRIPT = `
   var boardEmpty = document.getElementById("board-empty");
   var boardData = null;
   var boardDrawn = "";
+  var boardSize = "";
+  var boardPointer = false;
+  var boardPending = false;
+  var boardLeaveTimer = 0;
   var boardDetailDrawn = "";
   var boardHeld = "";
   var boardHover = "";
@@ -87,11 +91,15 @@ export const SWITCHBOARD_SCRIPT = `
     }
     boardDetailDraw();
   }
+  // Crossing the hair of space between two cords keeps the last one lit rather than flashing the whole picture.
   function boardWire(node, id) {
     node.setAttribute("data-request", id);
-    node.addEventListener("mouseenter", function () { boardHover = id; boardLight(); });
-    node.addEventListener("mouseleave", function () { boardHover = ""; boardLight(); });
-    node.addEventListener("click", function () { boardHeld = boardHeld === id ? "" : id; boardHover = boardHeld ? id : ""; boardLight(); });
+    node.addEventListener("mouseenter", function () { clearTimeout(boardLeaveTimer); if (boardHover !== id) { boardHover = id; boardLight(); } });
+    node.addEventListener("mouseleave", function () {
+      clearTimeout(boardLeaveTimer);
+      boardLeaveTimer = setTimeout(function () { boardHover = ""; boardLight(); }, 120);
+    });
+    node.addEventListener("click", function () { clearTimeout(boardLeaveTimer); boardHeld = boardHeld === id ? "" : id; boardHover = boardHeld ? id : ""; boardLight(); });
   }
 
   // Text width as drawn, or a fair guess where the page cannot measure it yet.
@@ -159,7 +167,11 @@ export const SWITCHBOARD_SCRIPT = `
     var W = Math.round(boardBox.clientWidth), H = Math.round(boardBox.clientHeight);
     var key = JSON.stringify([boardData, W, H]);
     if (key === boardDrawn) return;
+    // New records while the pointer is on the picture wait until it leaves: the cords never move under it.
+    if (boardPointer && boardSize === W + "x" + H && boardBox.querySelector("svg")) { boardPending = true; return; }
+    boardPending = false;
     boardDrawn = key;
+    boardSize = W + "x" + H;
     boardListDraw();
     if (!all.length || W < 300 || H < 160) { boardHeader(all); boardBox.replaceChildren(); boardDetailDraw(); return; }
     var HEAD = 30, across = H - HEAD - 16;
@@ -190,7 +202,7 @@ export const SWITCHBOARD_SCRIPT = `
       { title: roomy ? "The Chief of Staff's check" : "The check", nodes: group(BOARD_CHECKS, function (r) { return r.check; }).filter(function (n) { return n.requests.length || n.key === "accepted"; }) },
       { title: "Where it stands", nodes: ends }
     ];
-    var frac = [0, 0.36, 0.68, 1], spot = {};
+    var frac = [0, 0.36, 0.68, 1], spot = {}, tightest = 12;
     stages.forEach(function (st, si) {
       st.at = x0 + span * frac[si];
       var count = st.nodes.reduce(function (n, node) { return n + Math.max(node.requests.length, 1); }, 0);
@@ -202,6 +214,7 @@ export const SWITCHBOARD_SCRIPT = `
       var pitch = solo ? across / shown.length : Math.min(17, (avail - (st.nodes.length - 1) * gap) / Math.max(1, count));
       var size = solo ? across : count * pitch + (st.nodes.length - 1) * gap;
       var c = (avail - size) / 2 + HEAD + lift;
+      tightest = Math.min(tightest, pitch);
       st.nodes.forEach(function (node) {
         node.from = c;
         node.requests.forEach(function (r, i) { spot[si + ":" + r.objectiveId] = c + i * pitch + pitch / 2; });
@@ -210,6 +223,8 @@ export const SWITCHBOARD_SCRIPT = `
         c += gap;
       });
     });
+    // Each cord's pointing area stays narrower than the space between neighbouring cords, so two never fight for the pointer.
+    picture.style.setProperty("--sb-hit", Math.max(4, Math.min(12, Math.floor(tightest) - 2)) + "px");
     var cords = svg("g", { class: "cords" }), marks = svg("g", { class: "marks" }), words = svg("g", { class: "words" });
     picture.appendChild(cords); picture.appendChild(marks); picture.appendChild(words);
     stages.forEach(function (st, si) {
@@ -282,6 +297,7 @@ export const SWITCHBOARD_SCRIPT = `
       items.push(el("li", "board-group" + (end === "shipped" ? " ok" : ""), mine.length + " " + name.charAt(0).toLowerCase() + name.slice(1)));
       mine.forEach(function (r) {
         var item = el("li", "board-item" + (end === "shipped" ? " ok" : ""));
+        item.setAttribute("data-request", r.objectiveId);
         var button = el("button");
         button.type = "button";
         button.setAttribute("aria-expanded", String(boardItemOpen === r.objectiveId));
@@ -291,7 +307,12 @@ export const SWITCHBOARD_SCRIPT = `
         line.appendChild(document.createTextNode(r.facts));
         button.appendChild(line);
         if (r.reason) button.appendChild(el("span", "", r.reason));
-        button.addEventListener("click", function () { boardItemOpen = boardItemOpen === r.objectiveId ? "" : r.objectiveId; boardListDraw(); });
+        button.addEventListener("click", function () {
+          var top = button.getBoundingClientRect().top;
+          boardItemOpen = boardItemOpen === r.objectiveId ? "" : r.objectiveId;
+          boardListDraw();
+          boardKeep(r.objectiveId, top);
+        });
         item.appendChild(button);
         if (boardItemOpen === r.objectiveId) {
           var detail = el("div", "detail");
@@ -323,6 +344,24 @@ export const SWITCHBOARD_SCRIPT = `
     clearInterval(boardTimer);
     boardTimer = setInterval(boardLoad, problem === BOARD_UNREACHABLE ? 5000 : 20000);
   }
+
+  // A tapped request stays under the finger, even when the one open above it closes.
+  function boardKeep(id, top) {
+    var item = boardList.querySelector('.board-item[data-request="' + id + '"]');
+    if (!item) return;
+    var button = item.querySelector("button");
+    var moved = button.getBoundingClientRect().top - top;
+    if (moved) {
+      var scroller = document.scrollingElement;
+      for (var n = boardList.parentElement; n; n = n.parentElement) {
+        var y = getComputedStyle(n).overflowY;
+        if ((y === "auto" || y === "scroll") && n.scrollHeight > n.clientHeight) { scroller = n; break; }
+      }
+      scroller.scrollTop += moved;
+    }
+    button.focus({ preventScroll: true });
+  }
+
   function boardLoad() {
     if (!boardOn) return;
     boardRead(true)
@@ -343,11 +382,14 @@ export const SWITCHBOARD_SCRIPT = `
   function boardShow(on) {
     boardOn = on;
     clearInterval(boardTimer);
+    boardPointer = false;
     if (!on) return;
     boardDrawn = "";
     boardDraw();
     boardLoad();
     boardTimer = setInterval(boardLoad, 20000);
   }
+  boardBox.addEventListener("mouseenter", function () { boardPointer = true; });
+  boardBox.addEventListener("mouseleave", function () { boardPointer = false; if (boardPending) boardDraw(); });
   if (window.ResizeObserver) new ResizeObserver(function () { if (boardOn) boardDraw(); }).observe(boardBox);
 `;

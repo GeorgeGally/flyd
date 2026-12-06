@@ -362,6 +362,68 @@ describe("the Switchboard tab", () => {
     expect(mounted("panel-board").hidden).toBe(true);
     board = { requests: [] };
   });
+
+  it("holds still under the pointer: lighting a cord only recolours it, and new records wait until the pointer leaves", async () => {
+    const now = Date.now();
+    const objective = (id: string, words: string, hoursAgo: number): Objective => ({
+      id, revision: 1, createdAt: new Date(now - hoursAgo * 3_600_000).toISOString(), updatedAt: new Date(now).toISOString(),
+      origin: { surface: "view" }, words, flydNotes: "", contextRefs: [], status: "cancelled", runs: [], reportIds: [],
+    } as Objective);
+    board = switchboard([objective("obj-a", "fix the login page", 3), objective("obj-b", "tidy the news feed", 5)], [], now);
+    const polls: Array<() => void> = [];
+    const realSetInterval = setInterval;
+    vi.stubGlobal("setInterval", (fn: () => void, ms?: number) => {
+      if (ms === 20000) polls.push(fn);
+      return realSetInterval(fn, ms);
+    });
+    load();
+    await settle();
+    open("s1", []);
+    await settle();
+    const box = mounted("board");
+    Object.defineProperty(box, "clientWidth", { configurable: true, value: 1000 });
+    Object.defineProperty(box, "clientHeight", { configurable: true, value: 520 });
+    (mounted("tab-board") as HTMLElement).click();
+    await settle();
+    const picture = box.querySelector("svg")!;
+    expect(mounted("board-title").textContent).toBe("Where 2 requests went");
+
+    // Sweeping across every cord and label lights each in turn without drawing the picture again.
+    box.dispatchEvent(new Event("mouseenter"));
+    for (const node of Array.from(box.querySelectorAll(".hit, .label"))) {
+      node.dispatchEvent(new Event("mouseenter"));
+      expect(box.querySelector("svg")).toBe(picture);
+      expect(picture.querySelector(`.cord.on[data-request="${node.getAttribute("data-request")}"]`)).not.toBeNull();
+      node.dispatchEvent(new Event("mouseleave"));
+    }
+    // Slipping into the gap between two cords keeps the last one lit for a moment rather than flashing the whole picture.
+    expect(picture.classList.contains("focus")).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(picture.classList.contains("focus")).toBe(false);
+
+    // A refresh that brings a new request while the pointer is on the picture waits until it leaves.
+    board = switchboard([objective("obj-a", "fix the login page", 3), objective("obj-b", "tidy the news feed", 5), objective("obj-c", "draft the launch note", 1)], [], now);
+    polls.forEach((poll) => poll());
+    await settle();
+    expect(box.querySelector("svg")).toBe(picture);
+    expect(mounted("board-title").textContent).toBe("Where 2 requests went");
+    box.dispatchEvent(new Event("mouseleave"));
+    expect(box.querySelector("svg")).not.toBe(picture);
+    expect(mounted("board-title").textContent).toBe("Where 3 requests went");
+
+    // Lighting changes colour and opacity only, and the detail below keeps one height, so nothing in the picture moves.
+    const style = /<style>([\s\S]*?)<\/style>/.exec(renderPage({ assistantLabel: "Flyd", sendToken: "a".repeat(48) }))![1]!;
+    const lit = style.match(/\.board svg\.focus[^{]*\{[^}]*\}/g)!;
+    expect(lit.length).toBeGreaterThan(0);
+    for (const rule of lit) {
+      for (const property of rule.slice(rule.indexOf("{") + 1, -1).split(";").map((part) => part.split(":")[0]!.trim()).filter(Boolean)) {
+        expect(["opacity", "stroke", "stroke-opacity", "fill", "fill-opacity"]).toContain(property);
+      }
+    }
+    expect(/\.board-foot \{[^}]*\}/.exec(style)![0]).toMatch(/[{ ]height:/);
+    expect(/\.board-foot \{[^}]*\}/.exec(style)![0]).not.toMatch(/max-height|min-height/);
+    board = { requests: [] };
+  });
 });
 
 describe("the Switchboard never shows a blank board", () => {
