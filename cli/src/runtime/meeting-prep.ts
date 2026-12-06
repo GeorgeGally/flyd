@@ -175,10 +175,13 @@ export function meetingConsentEpoch(registry = new SourceContractRegistry()): st
     ? createHash("sha256").update(calendar + ":" + research).digest("hex") : undefined;
 }
 
-export function meetingAttemptIsCurrent(record: Pick<MeetingPrepRecord,
-  "key" | "target" | "eventRevision" | "attempt" | "consentEpoch">,
-  dir = commandDir(), registry = new SourceContractRegistry()): boolean {
-  const current = readMeetingPrep(record.key, dir);
+export function meetingAttemptIsCurrent(record: {
+  key?: string; sourceKey?: string; target?: string; eventRevision?: string;
+  attempt?: number; consentEpoch?: string;
+}, dir = commandDir(), registry = new SourceContractRegistry()): boolean {
+  const key = record.key ?? record.sourceKey;
+  if (!key || !/^[a-f0-9]{40}$/.test(key)) return false;
+  const current = readMeetingPrep(key, dir);
   return !!record.consentEpoch && !!current && current.status === "preparing" &&
     current.target === record.target && current.eventRevision === record.eventRevision &&
     current.attempt === record.attempt &&
