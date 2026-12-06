@@ -307,6 +307,16 @@ async function sourceOnlyPublicMeetingResearch(job: JobRecord): Promise<string> 
     throw new Error("Meeting attempt is stale, cancelled, or its public target changed");
   }
   const evidence = await publicDiscourseResearch(scoped.target);
+  // A grant can be revoked while an outside provider is responding. A second
+  // gate prevents that late response from being stored as an authorized result.
+  const afterConsent = new SourceContractRegistry();
+  const current = readMeetingPrep(scoped.sourceKey);
+  if (afterConsent.status(GOOGLE_MEETING_PREP_CONTRACT.sourceId) !== "enabled" ||
+      afterConsent.status(GOOGLE_MEETING_RESEARCH_CONTRACT.sourceId) !== "enabled" ||
+      !current || current.status !== "preparing" ||
+      current.target !== scoped.target || current.eventRevision !== scoped.eventRevision) {
+    throw new Error("Meeting source or research permission was withdrawn during the request; evidence discarded");
+  }
   if (!evidence.sources.length) throw new Error(
     "No independently date-verified public discussion was retrieved. " + evidence.gaps.join("; ").slice(0, 480)
   );
