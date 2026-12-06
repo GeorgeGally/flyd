@@ -251,8 +251,8 @@ export async function retryGoogleMeetingPrep(key: string, deps: MeetingPrepDeps 
 }
 
 /** One stable chat item per actual attempt; no new notifications and no separate inbox. */
-export function readMeetingPrepChat(sessionId: string, dir = commandDir(), now = new Date(), registry?: SourceContractRegistry): ConversationMessage[] {
-  if (sessionId !== "conversation" || process.env.FLYD_MEETING_INTELLIGENCE !== "1") return [];
+export function readMeetingPrepChat(sessionId: string, dir = commandDir(), now = new Date(), registry?: SourceContractRegistry, activeProject?: string): ConversationMessage[] {
+  if (!/^(?:conversation|window:[A-Za-z0-9-]{8,64})$/.test(sessionId) || activeProject || process.env.FLYD_MEETING_INTELLIGENCE !== "1") return [];
   const consent = meetingPrepConsent(registry);
   return listMeetingPrep(dir).filter((row) =>
     row.status !== "cancelled" &&
