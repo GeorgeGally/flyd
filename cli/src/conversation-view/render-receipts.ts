@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, unlinkSync } from "node:fs";
+import { existsSync, readFileSync, unlinkSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { commandDir, withFileLock, writeJsonFile } from "../command/store.js";
 import type { ConversationMessage } from "./types.js";
@@ -67,4 +67,33 @@ export function eraseRenderReceipt(sessionId: string, messageId: string,
   withFileLock(path, () => {
     try { unlinkSync(path); } catch { /* Already absent. */ }
   });
+}
+
+
+/**
+ * Source-erasure maintenance: remove the compact render evidence tied to
+ * erased Objective IDs and meeting identities. Never retain a client receipt
+ * for a revoked source, even though the receipt itself grants no capability.
+ */
+export function purgeRenderReceiptsForSources(
+  objectiveIds: readonly string[], meetingKey?: string, dir = commandDir(),
+): number {
+  const folder = join(dir, "delivery", "rendered");
+  if (!existsSync(folder)) return 0;
+  const targets = new Set(objectiveIds);
+  let removed = 0;
+  for (const name of readdirSync(folder).filter(item => /^[a-f0-9]{64}\.json$/.test(item))) {
+    const path = join(folder, name);
+    try {
+      const item = JSON.parse(readFileSync(path, "utf8")) as Partial<RenderReceipt>;
+      const id = item.messageId ?? "";
+      const objective = /^(?:cos:offer:|cos:outcome:)(obj-[a-zA-Z0-9-]+)/.exec(id)?.[1];
+      if ((!objective || !targets.has(objective)) &&
+          (!meetingKey || id !== "meeting-prep:" + meetingKey)) continue;
+      withFileLock(path, () => {
+        try { unlinkSync(path); removed++; } catch { /* erased already */ }
+      });
+    } catch { /* invalid/unreadable is never a trusted rendered receipt */ }
+  }
+  return removed;
 }
