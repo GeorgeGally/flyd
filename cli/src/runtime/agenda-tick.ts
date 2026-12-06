@@ -96,7 +96,6 @@ export async function defaultTickJobs(options: { now?: () => Date; backoffPath?:
       // Google Calendar is separately authorized; one source-owned attempt appears in Flyd chat even on failure.
       name: "google-meeting-prep", usesModel: false,
       run: async () => {
-        if (process.env.FLYD_MEETING_INTELLIGENCE !== "1") return;
         const { runGoogleMeetingPrep } = await import("./meeting-prep.js");
         const result = await runGoogleMeetingPrep({ ...(options.now ? { now: options.now() } : {}) });
         return result.started || result.updated || result.blocked
