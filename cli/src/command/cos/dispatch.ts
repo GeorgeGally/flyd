@@ -80,14 +80,16 @@ export const briefDispatcher = (teams: DispatchTeams = {}): Dispatch => async (o
         ? objective.contextRefs.find(ref => /^meeting-prep:[a-f0-9]{40}$/.test(ref)) : undefined;
       if (meetingRef) {
         const key = meetingRef.slice("meeting-prep:".length);
-        const { readMeetingPrep } = await import("../../runtime/meeting-prep.js");
+        const { readMeetingPrep, meetingAttemptIsCurrent } = await import("../../runtime/meeting-prep.js");
         const current = readMeetingPrep(key);
-        if (!current || current.status !== "preparing" || !current.target || current.objectiveId !== objective.id) {
+        if (!current || current.status !== "preparing" || !current.target ||
+            current.objectiveId !== objective.id || !meetingAttemptIsCurrent(current)) {
           return { refused: "Meeting research attempt was cancelled, superseded, or lacks source authorization" };
         }
         return { ref: dispatchKnowledgeDomain({
           ...common, publicOnly: true, publicTarget: current.target, publicSourceKey: key,
-          publicEventRevision: current.eventRevision,
+          publicEventRevision: current.eventRevision, publicAttempt: current.attempt,
+          publicConsentEpoch: current.consentEpoch,
         }).id };
       }
       // Do not fall back to an unrestricted Librarian for malformed agenda meeting refs.
