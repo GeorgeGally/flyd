@@ -606,7 +606,7 @@ export async function runPersonalTool(
       if (!validPublicResearchTarget(target)) {
         return "Error: use only an exact public professional/company name. Never send a calendar invite, email, private identifier or URL to research providers.";
       }
-      if (deps.background && process.env.FLYD_MEETING_INTELLIGENCE === "1") {
+      if (deps.background) {
         const { SourceContractRegistry, GOOGLE_MEETING_RESEARCH_CONTRACT } =
           await import("../intelligence/sensors/source-contracts.js");
         if (new SourceContractRegistry().status(GOOGLE_MEETING_RESEARCH_CONTRACT.sourceId) !== "enabled") {
