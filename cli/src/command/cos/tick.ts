@@ -145,6 +145,36 @@ async function report(objective: Objective, made: CosReport, deps: CosTickDeps, 
   // Record the report before any external delivery, so a crash cannot erase
   // the fact that this outcome was selected.
   recordCosReport(made, store, now);
+  // Source report evidence is durable now. Commit the exact George-only wait
+  // BEFORE any notification, chat or model delivery can fail or the process can
+  // die. This is a recoverable Objective state, not another ticket store.
+  // An unanswered ask is therefore reconstructible even if the tell is lost.
+  if (status === "needs_george" && wait) {
+    let committed = false;
+    mutateObjective(objective.id, current => {
+      if (!current || current.pendingReport?.token !== token ||
+          (current.briefRevision ?? 0) !== (objective.briefRevision ?? 0) ||
+          current.status === "cancelled" || current.status === "done") return null;
+      // A replaced offer cannot be silently overwritten by an older reporter.
+      if (current.waitingOn && current.waitingOn.reportId !== made.id &&
+          current.snooze?.reportId !== current.waitingOn.reportId) return null;
+      committed = true;
+      return {
+        ...current, status: "needs_george",
+        waitingOn: {
+          reportId: made.id, kind: wait.kind,
+          ...(wait.runId ? { runId: wait.runId } : {}),
+          ...(wait.sourceVersion ? { sourceVersion: wait.sourceVersion } : {}),
+          question: wait.question ?? made.outcome,
+          ...(options.length ? { options } : {}),
+          at: now.toISOString(),
+        },
+      };
+    });
+    // Another correction, cancellation or report won the race. Its authority
+    // wins; never ring or display the stale question.
+    if (!committed) return;
+  }
   const silentMeetingPrep = objective.origin.surface === "agenda" && objective.contextRefs.some((ref) => ref.startsWith("meeting-prep:"));
   const handover = !silentMeetingPrep && status === "needs_george" && wait
     ? claimDecisionHandover(objective, {
@@ -157,6 +187,9 @@ async function report(objective: Objective, made: CosReport, deps: CosTickDeps, 
     // what was found and why it stopped. Progress before that is a status line under his message (`told`), never a reply.
     const answering = Boolean(objective.answerTurn && objective.origin.turnId && objective.origin.sessionId && status === "done");
     if (answering) {
+      const latest = readObjective(objective.id);
+      if (!latest || latest.status === "cancelled" ||
+          (latest.briefRevision ?? 0) !== (objective.briefRevision ?? 0)) return;
       const refs = planOf(objective).filter((run) => run.ref).map((run) => run.ref!);
       // A result that fell short is already said whole, as one thread, in its own outcome.
       const said = made.kind === "blocked" ? made.outcome : await answerFrom(objective, refs.map((ref) => resultText(ref)).filter(Boolean).join("\n\n") || made.detail || made.outcome, deps);
@@ -196,6 +229,14 @@ async function report(objective: Objective, made: CosReport, deps: CosTickDeps, 
   }
   mutateObjective(objective.id, (current) => {
     if (!current || current.pendingReport?.token !== token) return null;
+    // George may have answered while delivery was in flight, or revoked
+    // authorization / corrected the brief. Finalization must not resurrect
+    // the earlier ask or turn an obsolete result into verified completion.
+    if ((current.briefRevision ?? 0) !== (objective.briefRevision ?? 0) ||
+        current.status === "cancelled" ||
+        (wait && current.waitingOn?.reportId !== made.id)) {
+      return { ...current, pendingReport: undefined };
+    }
     const { waitingOn: _waiting, snooze: _snooze, ...rest } = current;
     const waiting = status === "needs_george" && wait
       ? { waitingOn: { reportId: made.id, kind: wait.kind, ...(wait.runId ? { runId: wait.runId } : {}), ...(wait.sourceVersion ? { sourceVersion: wait.sourceVersion } : {}), question: wait.question ?? made.outcome, ...(options.length ? { options } : {}), at: new Date().toISOString() } }
@@ -1245,6 +1286,25 @@ export function sweepOrphanedRuns(now = new Date()): number {
 
 let ticking = false;
 
+/**
+ * Recovery of a report whose question was committed before the tell succeeded.
+ * Replays use the same immutable report and handover key; a delivered or
+ * ambiguously attempted notification cannot create a new human decision.
+ */
+async function retryPendingHumanReport(objective: Objective, deps: CosTickDeps,
+  store: IntelligenceEventStore, now: Date): Promise<void> {
+  const pending = objective.pendingReport;
+  const waiting = objective.waitingOn;
+  if (!pending || !waiting || objective.status !== "needs_george" ||
+      pending.id !== waiting.reportId ||
+      now.getTime() - Date.parse(pending.at) < CLAIM_LEASE_MS) return;
+  const archived = cosReports(objective.id, store).find(item => item.id === pending.id);
+  if (!archived) return; // No durable report evidence means no actionable replay.
+  await report(objective, archived, deps, store,
+    async () => (deps.say ?? defaultSay)(archived), "needs_george",
+    { kind: waiting.kind, question: waiting.question, runId: waiting.runId, sourceVersion: waiting.sourceVersion });
+}
+
 /** One pass over the open objectives. A no-op when rolled back with FLYD_COS=0 (unless a test passes its own deps). */
 export async function cosTick(deps: CosTickDeps = {}): Promise<void> {
   if (ticking || (!cosEnabled() && !deps.dispatch)) return;
@@ -1272,6 +1332,10 @@ export async function cosTick(deps: CosTickDeps = {}): Promise<void> {
         }
         if (objective.status === "intake") await intake(objective, deps, store, now);
         const current = readObjective(objective.id);
+        if (current?.pendingReport && current.waitingOn) {
+          stage = "report-recovery";
+          await retryPendingHumanReport(current, deps, store, now);
+        }
         if (current && (current.status === "working" || current.status === "needs_george")) {
           // Accepted steering is durable; replay it before observing executor results.
           stage = "steering";
