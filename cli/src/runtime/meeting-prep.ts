@@ -57,7 +57,7 @@ export function saveMeetingPrep(key: string, update: (current: MeetingPrepRecord
     const current = readMeetingPrep(key, dir);
     const next = update(current);
     if (next.key !== key) throw new Error("Meeting prep identity cannot change");
-    writeJsonFile(path, next);
+    if (next !== current) writeJsonFile(path, next);
     return next;
   });
 }
@@ -252,6 +252,7 @@ export async function runGoogleMeetingPrep(deps: MeetingPrepDeps = {}): Promise<
       !listMeetingPrep(dir).length) return counts;
   purgeMeetingPrep(dir, at);
   const consent = meetingPrepConsent(source);
+  const consentEpoch = consent.research ? meetingConsentEpoch(source) : undefined;
   if (!consent.calendar) {
     purgeMeetingPrep(dir, at, true);
     recordSetup("needs_permission", "Google Calendar preparation is not authorized. Use flyd care enable-google after choosing your account.", at, dir);
@@ -336,7 +337,10 @@ export async function runGoogleMeetingPrep(deps: MeetingPrepDeps = {}): Promise<
       counts.blocked++;
       continue;
     }
-    if (existing && existing.eventRevision === event.revision && existing.status !== "cancelled") {
+    if (existing && existing.eventRevision === event.revision &&
+        (existing.status === "needs_permission" || !consent.research ||
+         (existing.consentEpoch && existing.consentEpoch === consentEpoch)) &&
+        existing.status !== "cancelled") {
       if (existing.status !== "needs_permission" || !consent.research) {
         const next = updateFromObjective(existing, at, dir);
         if (next.status !== existing.status || next.result !== existing.result) {
@@ -358,25 +362,42 @@ export async function runGoogleMeetingPrep(deps: MeetingPrepDeps = {}): Promise<
           : null, dir);
     }
     const status: MeetingPrepStatus = consent.research ? "preparing" : "needs_permission";
-    // First persist the *attempt* before research or model dispatch. A crash leaves an honest status.
-    const attempt = saveMeetingPrep(key, previous => ({
-      ...newRecord(key, status, clean(event.title, 180), at, {
-        startsAt: event.startsAt, target, eventRevision: event.revision,
-        // Never reuse the erased/failed CoS Objective after a re-grant or reschedule.
-        ...(existing?.objectiveId ? { attempt: (existing.attempt ?? 0) + 1 } : {}),
-        ...(!consent.research ? { reason: "Public research permission is not enabled. Use flyd care enable-google-research." } : {}),
-      }),
-      ...(previous ? { createdAt: previous.createdAt } : {}),
-    }), dir);
+    // Reservation and its deterministic Objective pointer are committed in the
+    // SAME locked source record. Parallel scans/retries of the same generation
+    // join it; a crash before CoS creation is repaired from this record.
+    let reserved = false;
+    const attempt = saveMeetingPrep(key, previous => {
+      if (consentEpoch && previous?.status === "preparing" &&
+          previous.eventRevision === event.revision &&
+          previous.target === target && previous.consentEpoch === consentEpoch) {
+        return previous;
+      }
+      reserved = true;
+      const next = {
+        ...newRecord(key, status, clean(event.title, 180), at, {
+          startsAt: event.startsAt, target, eventRevision: event.revision,
+          attempt: (previous?.attempt ?? -1) + 1,
+          ...(consentEpoch ? { consentEpoch } : {}),
+          ...(!consent.research ? { reason: "Public research permission is not enabled. Use flyd care enable-google-research." } : {}),
+        }),
+        ...(previous ? { createdAt: previous.createdAt } : {}),
+      };
+      return status === "preparing" ? { ...next, objectiveId: meetingResearchObjectiveId(next) } : next;
+    }, dir);
     if (!consent.research) { counts.blocked++; continue; }
+    if (!meetingAttemptIsCurrent(attempt, dir)) { counts.blocked++; continue; }
     try {
-      const objectiveId = createResearchObjective(attempt, at, dir);
-      saveMeetingPrep(key, previous => ({ ...previous!, objectiveId, updatedAt: nowIso(at) }), dir);
-      counts.started++;
-      if (!process.env.VITEST) void import("../command/cos/tick.js").then(({ cosTick }) => cosTick()).catch(() => undefined);
+      // Safe after a crash or an earlier concurrent winner: creating this
+      // exact source-derived Objective is idempotent. No duplicate spend.
+      createResearchObjective(attempt, at, dir);
+      if (reserved) counts.started++;
+      if (!process.env.VITEST && reserved) void import("../command/cos/tick.js").then(({ cosTick }) => cosTick()).catch(() => undefined);
     } catch (error) {
-      saveMeetingPrep(key, old => ({ ...old!, status: "failed",
-        reason: clean("CoS dispatch failed: " + (error instanceof Error ? error.message : "unknown error"), 450), updatedAt: nowIso(at) }), dir);
+      saveMeetingPrep(key, old => old && old.objectiveId === attempt.objectiveId &&
+          old.attempt === attempt.attempt && old.consentEpoch === attempt.consentEpoch
+        ? { ...old, status: "failed",
+          reason: clean("CoS dispatch failed: " + (error instanceof Error ? error.message : "unknown error"), 450),
+          updatedAt: nowIso(at) } : old!, dir);
       counts.blocked++;
     }
   }
