@@ -6,12 +6,9 @@ import type { OperationalQuestion } from "./operational-judgment.js";
  * retrieve general memory, guess a person, or grant an effect. Only George's
  * original task wording and explicitly recorded corrections can ground it.
  */
-export interface ContextConsultation {
-  kind: "internal" | "abstain";
-  message?: string;
-  sourceRef?: string;
-  reason: string;
-}
+export type ContextConsultation =
+  | { kind: "internal"; message: string; sourceRef: string; reason: string }
+  | { kind: "abstain"; message?: undefined; sourceRef?: undefined; reason: string };
 type Evidence = { ref: string; value: string };
 const OUTWARD = /\b(?:deploy|publish|push|merge|email|whatsapp|send|contact|buy|purchase|pay|spend|transfer|invoice|charge|book|reserve|delete|destroy|erase|permission|approve|consent|authorization|credentials?|password|secret|personal data|legal|contract|medical|health|child)\b/i;
 const PERSONAL_CONTEXT = /\b(?:george(?:'s|’s)?|his|user|my)\s+(?:own\s+)?(?:taste|preference|priorit(?:y|ies)|style|direction|original brief|earlier instruction|stated preference)\b|\b(?:what did george|what does george prefer|which style did he ask|his earlier instructions)\b/i;
