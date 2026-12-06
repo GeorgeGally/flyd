@@ -41,7 +41,10 @@ export function parseGoogleCalendarEvent(event: GoogleEvent, accountId: string, 
   const start = Date.parse(event.start.dateTime);
   const end = Date.parse(event.end.dateTime);
   if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return null;
-  const occurrence = event.originalStartTime?.dateTime ?? event.start.dateTime;
+  // A non-recurring event keeps its Google event ID when moved; keying the
+  // occurrence to its mutable start would create an unrelated second card.
+  // Recurring instances instead retain originalStartTime across reschedules.
+  const occurrence = event.originalStartTime?.dateTime ?? event.originalStartTime?.date ?? event.id;
   return {
     accountId, calendarId, id: event.id, title: event.summary.trim().slice(0, 180),
     startsAt: new Date(start).toISOString(),
