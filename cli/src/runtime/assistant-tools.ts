@@ -121,6 +121,18 @@ export const assistantTools: AgentTool[] = [
     },
   },
   {
+    name: "meeting_preparation",
+    description: "Read the real Google Calendar pre-meeting research attempts and their failure reasons from Flyd's durable chat state; retry exactly one user-requested meeting preparation after checking current permissions and event identity. Never guess a connection or claim research succeeded. action=retry requires George to explicitly ask to retry.",
+    input_schema: {
+      type: "object",
+      properties: {
+        action: { type: "string", enum: ["status", "retry"] },
+        target: { type: "string", description: "Meeting name or company from the displayed failed/partial card, for an explicit retry" },
+      },
+      required: ["action"],
+    },
+  },
+  {
     name: "work_status",
     description: "What the work George handed off is doing: every open piece of work and its stage, or, with objective_id, that work's retained result (the report, decisions, open questions, artefacts) to answer follow-up questions without starting anything. Read-only.",
     input_schema: {
@@ -594,6 +606,33 @@ export async function runAssistantTool(
         if (outcome.reason === "not_steerable" && outcome.ask) return `Nothing changed yet. Ask him, in one line: ${outcome.ask}${outcome.again ? ` If he says yes, call tell_work again with choice "${outcome.again}" and message set to his earlier words, not his yes.` : ""}`;
         if (outcome.reason === "no_active_work") return "No work under way matches. Treat it as him talking to you; don't say it was passed on.";
         return "It could not be delivered. Don't say it was passed on; tell him only if it matters.";
+      }
+      case "meeting_preparation": {
+        const { listMeetingPrep, meetingPrepConsent, retryGoogleMeetingPrep } = await import("./meeting-prep.js");
+        const action = String(input.action ?? "status");
+        const grants = meetingPrepConsent();
+        const records = listMeetingPrep().filter((item) => item.status !== "cancelled");
+        if (action === "status") {
+          const candidates = grants.calendar ? records : records.filter(item => item.key === "setup");
+          return candidates.length
+            ? candidates.slice(-15).map(item => item.key === "setup"
+              ? "Calendar setup: " + item.status + (item.reason ? " — " + item.reason : "")
+              : item.title + ": " + item.status + (item.reason ? " — " + item.reason : "")).join("\n")
+            : "No recorded meeting-preparation attempts. The Google Calendar feature may be off or not yet authorized; do not claim it searched.";
+        }
+        if (action !== "retry") return "Unknown meeting preparation action.";
+        if (context.background || context.jobComment ||
+          !/\b(?:retry|try again|redo|research again|prepare again)\b/i.test(context.userMessage ?? "")) {
+          return "Only an explicit user request can retry meeting research. Nothing was started.";
+        }
+        if (!grants.calendar || !grants.research) return "Google Calendar or public research consent is missing; no retry was started.";
+        const target = String(input.target ?? "").toLowerCase().trim();
+        const eligible = records.filter(item => item.key !== "setup" &&
+          (!target || item.title.toLowerCase().includes(target) || item.target?.toLowerCase().includes(target)));
+        if (eligible.length !== 1) return eligible.length
+          ? "More than one meeting matches; ask which meeting to retry."
+          : "No current meeting attempt matches; nothing was retried.";
+        return retryGoogleMeetingPrep(eligible[0]!.key);
       }
       case "work_status": {
         const { cosEnabled } = await import("../command/cos/objectives.js");
