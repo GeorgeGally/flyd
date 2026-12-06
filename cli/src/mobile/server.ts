@@ -11,6 +11,8 @@ export interface MobileServerOptions {
   origin: string;
   auth: MobileAuth;
   requests: MobileRequests;
+  /** Read-only projection from the canonical local meeting-prep store, never mobile task authority. */
+  meetingCards?(): Array<{ id: string; text: string; html: string; status: string; at: string; kind: "meeting"; target?: string }>;
   answer(text: string, history: Array<{ role: "user" | "assistant"; content: string }>, requestId: string, askUser: (prompt: string) => Promise<boolean>): Promise<string>;
   transcribe?(pcm: Buffer): Promise<string>;
   mail?(action: string, input: Record<string, unknown>): Promise<unknown>;
@@ -163,7 +165,7 @@ export class MobileServer {
       json(res, 200, { csrf: session.csrf, accountsEnabled: !!this.options.whatsapp, mac: "not_connected", voice: !!this.options.transcribe,
         news: this.news(),
         confirm: [...this.confirmations.entries()].filter(([, item]) => item.session === session.digest).map(([id, item]) => ({ id, requestId: item.requestId, prompt: item.prompt }))[0],
-        requests: this.options.requests.list().slice(-40).map(row => ({ ...row, html: row.answer ? renderMarkdown(row.answer) : undefined })) }); return;
+        requests: [...this.options.requests.list().slice(-40).map(row => ({ ...row, html: row.answer ? renderMarkdown(row.answer) : undefined })), ...(this.options.meetingCards?.() ?? [])] }); return;
     }
     if (req.method === "POST" && path === "/auth/logout") {
       for (const [id, pending] of this.confirmations) if (pending.session === session.digest) this.resolveConfirm(id, false);
