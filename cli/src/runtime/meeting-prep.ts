@@ -12,6 +12,7 @@ import { defaultIntelligenceDbPath, IntelligenceEventStore } from "../intelligen
 import { retractPublicMeetingJobs } from "./background-jobs.js";
 import { quietReport } from "../command/report.js";
 import type { ConversationMessage } from "../conversation-view/types.js";
+import { purgeRenderReceiptsForSources } from "../conversation-view/render-receipts.js";
 
 export type MeetingPrepStatus = "preparing" | "ready" | "partial" | "failed" | "needs_connection" | "needs_permission" | "unknown" | "cancelled";
 export interface MeetingPrepRecord {
@@ -112,6 +113,8 @@ export function retractMeetingPrepDerivatives(row: MeetingPrepRecord, dir = comm
     } : null, dir);
   }
   retractPublicMeetingJobs(row.key);
+  // Revoked source cannot retain even compact client render acknowledgements.
+  purgeRenderReceiptsForSources(ids, row.key, dir);
   if (ids.length) {
     const db = new IntelligenceEventStore();
     try { db.retractObjectiveDerivedEvidence(ids); } finally { db.close(); }
