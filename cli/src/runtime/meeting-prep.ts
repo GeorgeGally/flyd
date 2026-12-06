@@ -72,21 +72,29 @@ export function listMeetingPrep(dir = commandDir()): MeetingPrepRecord[] {
 export function retractMeetingPrepDerivatives(row: MeetingPrepRecord, dir = commandDir()): void {
   if (dir !== commandDir() || !row.objectiveId) return;
   const id = row.objectiveId;
-  mutateObjective(id, current => current ? {
-    ...current, status: "cancelled", words: "[Source-erased Google meeting research]",
-    flydNotes: "", brief: undefined, runs: [], reportIds: [], corrections: undefined,
-    preflight: undefined, project: undefined, waitingOn: undefined, finalOutcome: undefined,
-    pendingReport: undefined, intakeFailed: undefined,
-    parked: { at: new Date().toISOString(), reason: "Google Calendar meeting source erased" },
-  } : null, dir);
   const at = new Date().toISOString();
+  // Rebuild a minimal tombstone, not a spread of the original. Otherwise
+  // adaptations, told lines, plan, review notes or pending decisions can retain
+  // calendar-derived strings despite the apparent "redacted" Objective words.
+  mutateObjective(id, current => current ? {
+    id: current.id, revision: current.revision, createdAt: current.createdAt, updatedAt: at,
+    origin: { surface: "agenda" }, words: "[Source-erased Google meeting research]",
+    flydNotes: "", contextRefs: ["meeting-prep:" + row.key], general: true,
+    status: "cancelled", runs: [], reportIds: [],
+    parked: { at, reason: "Google Calendar meeting source erased" },
+  } : null, dir);
   for (const run of listDomainRuns(dir).filter(item => item.request.objectiveId === id)) {
     mutateDomainRun(run.id, current => current ? {
-      ...current, status: "cancelled", phase: "done",
-      request: { ...current.request, originalMessage: "[source erased]", intendedOutcome: "[source erased]",
-        doneWhen: [], contextRefs: [] },
-      result: undefined, messages: [], specialists: [], failure: undefined,
-      report: quietReport("cancelled", at),
+      id: current.id, request: {
+        id: current.request.id, domain: current.request.domain,
+        source: "system", createdAt: current.request.createdAt,
+        originalMessage: "[source erased]", intendedOutcome: "[source erased]",
+        doneWhen: [], objectiveId: id,
+      },
+      owner: current.owner, status: "cancelled",
+      createdAt: current.createdAt, updatedAt: at,
+      transport: { kind: current.transport.kind, requestId: current.transport.requestId },
+      phase: "done", report: quietReport("cancelled", at),
     } : null, dir);
   }
   retractPublicMeetingJobs(row.key);
