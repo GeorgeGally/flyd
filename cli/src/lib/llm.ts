@@ -412,7 +412,7 @@ function isAbort(error: unknown, signal?: AbortSignal): boolean {
 }
 
 export type ProviderFailureKind =
-  | "quota" | "outage" | "auth" | "refusal" | "invalid_request" | "budget" | "unknown";
+  | "quota" | "outage" | "auth" | "refusal" | "invalid_request" | "model_unavailable" | "budget" | "unknown";
 /** A refusal or invalid payload must NEVER be laundered through a different model. */
 export function classifyProviderFailure(error: unknown): ProviderFailureKind {
   if ((error as { code?: string })?.code === "FLYD_METERED_BUDGET") return "budget";
@@ -420,6 +420,7 @@ export function classifyProviderFailure(error: unknown): ProviderFailureKind {
   const raw = error instanceof Error ? error.message : String(error);
   if (/\b(?:policy refusal|safety refusal|content.?policy|declined this request|refusal)\b/i.test(raw)) return "refusal";
   if (status === 400 || status === 422) return "invalid_request";
+  if (status === 404 && /\b(?:model|deployment)\b.*\b(?:not found|unavailable|does not exist)\b/i.test(raw)) return "model_unavailable";
   if (status === 401 || status === 403) return "auth";
   if (status === 429 || status === 402 || /usage limit|rate limit|quota|insufficient (account )?(funds|balance)/i.test(raw)) return "quota";
   if (status !== undefined && status >= 500 || /ECONNREFUSED|ENOTFOUND|ETIMEDOUT|socket hang up|temporarily unavailable/i.test(raw)) return "outage";
@@ -427,7 +428,7 @@ export function classifyProviderFailure(error: unknown): ProviderFailureKind {
 }
 function safeToFailOver(error: unknown): boolean {
   const kind = classifyProviderFailure(error);
-  return kind === "quota" || kind === "outage" || kind === "budget";
+  return kind === "quota" || kind === "outage" || kind === "budget" || kind === "model_unavailable";
 }
 function shouldCoolDown(error: unknown): boolean {
   const kind = classifyProviderFailure(error);
@@ -446,8 +447,8 @@ export async function runWithModelFailover<T>(
 ): Promise<{ result: T; model: string }> {
   if (models.length === 0) throw new Error("No Flyd model is configured");
   const now = Date.now();
-  const healthy = models.filter((model) => (providerCooldowns.get(model) ?? 0) <= now);
-  const order = healthy.length > 0 ? [...healthy, ...models.filter((m) => !healthy.includes(m))] : models;
+  const order = models.filter((model) => (providerCooldowns.get(model) ?? 0) <= now);
+  if (order.length === 0) throw new Error("All configured Flyd model routes are in an active quota/outage cooldown; no provider request was made");
   let lastError: unknown;
   const failures: string[] = [];
   for (let index = 0; index < order.length; index += 1) {
@@ -460,8 +461,8 @@ export async function runWithModelFailover<T>(
       lastError = error;
       if (isAbort(error, options.signal)) throw error;
       // Unknown, invalid or policy-denied requests are NOT a reason to hop providers.
-      if (!safeToFailOver(error)) throw error;
       if (shouldCoolDown(error)) providerCooldowns.set(model, Date.now() + PROVIDER_COOLDOWN_MS);
+      if (!safeToFailOver(error)) throw error;
       const next = order[index + 1];
       if (!next || options.canFailOver?.() === false) {
         // The last model's error alone hides why the earlier ones failed; name every model that was tried.
