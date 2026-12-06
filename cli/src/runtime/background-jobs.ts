@@ -39,7 +39,9 @@ export interface JobContract {
   /** The Chief of Staff run's request id, so a restart can find the job it started instead of starting another. */
   requestId?: string;
   /** Only CoS's source-verified public meeting research path may set this. */
-  publicMeeting?: { sourceKey: string; target: string; eventRevision: string };
+  publicMeeting?: { sourceKey: string; target: string; eventRevision: string;
+    /** Source attempt and consent generation must match exactly at every write. */
+    attempt?: number; consentEpoch?: string };
 }
 
 export type JobCheck = AcceptanceCheck;
@@ -308,7 +310,7 @@ async function sourceOnlyPublicMeetingResearch(job: JobRecord): Promise<string> 
   const scoped = job.contract.publicMeeting;
   if (!scoped) throw new Error("Not a public meeting research job");
   const [
-    { readMeetingPrep },
+    { readMeetingPrep, meetingAttemptIsCurrent },
     { GOOGLE_MEETING_PREP_CONTRACT, GOOGLE_MEETING_RESEARCH_CONTRACT, SourceContractRegistry },
     { publicDiscourseResearch, formatDiscoursePacket, validPublicResearchTarget },
   ] = await Promise.all([
@@ -325,7 +327,8 @@ async function sourceOnlyPublicMeetingResearch(job: JobRecord): Promise<string> 
     throw new Error("Source-owned meeting research identity is invalid");
   }
   const attempt = readMeetingPrep(scoped.sourceKey);
-  if (!attempt || attempt.status !== "preparing" || attempt.target !== scoped.target || attempt.eventRevision !== scoped.eventRevision) {
+  if (!attempt || !meetingAttemptIsCurrent(scoped) || attempt.status !== "preparing" ||
+      attempt.target !== scoped.target || attempt.eventRevision !== scoped.eventRevision) {
     throw new Error("Meeting attempt is stale, cancelled, or its public target changed");
   }
   const evidence = await publicDiscourseResearch(scoped.target);
@@ -336,7 +339,8 @@ async function sourceOnlyPublicMeetingResearch(job: JobRecord): Promise<string> 
   if (afterConsent.status(GOOGLE_MEETING_PREP_CONTRACT.sourceId) !== "enabled" ||
       afterConsent.status(GOOGLE_MEETING_RESEARCH_CONTRACT.sourceId) !== "enabled" ||
       !current || current.status !== "preparing" ||
-      current.target !== scoped.target || current.eventRevision !== scoped.eventRevision) {
+      current.target !== scoped.target || current.eventRevision !== scoped.eventRevision ||
+      !meetingAttemptIsCurrent(scoped)) {
     throw new Error("Meeting source or research permission was withdrawn during the request; evidence discarded");
   }
   if (!evidence.sources.length) throw new Error(
@@ -424,11 +428,12 @@ async function executeJob(job: JobRecord, deps: JobDependencies): Promise<void> 
   // An in-flight public lookup can settle after its source was erased. Re-read
   // the canonical source before writing a terminal job receipt to disk.
   if (job.contract.publicMeeting) {
-    const { readMeetingPrep } = await import("./meeting-prep.js");
+    const { readMeetingPrep, meetingAttemptIsCurrent } = await import("./meeting-prep.js");
     const original = readMeetingPrep(job.contract.publicMeeting.sourceKey);
     if (!original || original.status !== "preparing" ||
         original.target !== job.contract.publicMeeting.target ||
-        original.eventRevision !== job.contract.publicMeeting.eventRevision) {
+        original.eventRevision !== job.contract.publicMeeting.eventRevision ||
+        !meetingAttemptIsCurrent(job.contract.publicMeeting)) {
       Object.assign(job, {
         contract: { ...job.contract, task: "[Source-erased meeting research]", doneWhen: [],
           publicMeeting: { sourceKey: job.contract.publicMeeting.sourceKey, target: "", eventRevision: "" } },
