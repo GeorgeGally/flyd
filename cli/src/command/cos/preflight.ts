@@ -47,7 +47,7 @@ export function parsePreflight(raw: string): {
   const issues = Array.isArray(data.issues) ? data.issues.map(x => normalize(x)).filter(Boolean).slice(0, 5) : [];
   const addedChecks = data.status === "revise" && Array.isArray(data.add_done_when)
     ? [...new Map(data.add_done_when.map(x => normalize(x))
-      .filter(x => x && !unsafe.test(x)).map(x => [x.toLowerCase(), x])).values()].slice(0, 3) : [];
+      .filter(x => x && !unsafe.test(x)).map(x => [x.toLowerCase(), x] as const)).values()].slice(0, 3) : [];
   return { status: data.status as "pass" | "revise" | "blocked", issues, addedChecks };
 }
 
