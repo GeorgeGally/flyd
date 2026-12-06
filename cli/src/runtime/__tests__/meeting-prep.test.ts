@@ -83,6 +83,24 @@ describe("Google Calendar → CoS → Flyd chat preparation", () => {
     expect(readMeetingPrep(meetingKey(occurrence), dir)?.status).toBe("failed");
   });
 
+  it("never reuses an erased CoS objective after research consent is re-granted", async () => {
+    consentResearch();
+    const deps = { now, dir, registry, list: async () => [occurrence] };
+    await runGoogleMeetingPrep(deps);
+    const previous = readMeetingPrep(meetingKey(occurrence), dir)!;
+    expect(previous.objectiveId).toBeTruthy();
+    registry.setStatus(GOOGLE_MEETING_RESEARCH_CONTRACT.sourceId, "disabled");
+    await runGoogleMeetingPrep(deps);
+    expect(readMeetingPrep(meetingKey(occurrence), dir)?.status).toBe("needs_permission");
+    registry.setStatus(GOOGLE_MEETING_RESEARCH_CONTRACT.sourceId, "enabled");
+    const resumed = await runGoogleMeetingPrep(deps);
+    expect(resumed.started).toBe(1);
+    const next = readMeetingPrep(meetingKey(occurrence), dir)!;
+    expect(next.objectiveId).not.toBe(previous.objectiveId);
+    expect(next.attempt).toBe(1);
+    expect(readObjective(next.objectiveId!, dir)?.status).toBe("intake");
+  });
+
   it("keeps a failed calendar-read diagnostic, with no invented meeting", async () => {
     registry.setStatus(GOOGLE_MEETING_PREP_CONTRACT.sourceId, "enabled");
     const response = await runGoogleMeetingPrep({ now, dir, registry, list: async () => { throw new Error("API 429"); } });
