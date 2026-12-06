@@ -1,0 +1,224 @@
+/** Google-first meeting intelligence: one durable CoS-owned attempt and one Flyd-chat projection. */
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+import { commandDir, withFileLock, writeJsonFile } from "../command/store.js";
+import { mutateObjective, readObjective } from "../command/cos/objectives.js";
+import type { Objective } from "../command/cos/types.js";
+import { SourceContractRegistry, GOOGLE_MEETING_PREP_CONTRACT, GOOGLE_MEETING_RESEARCH_CONTRACT } from "../intelligence/sensors/source-contracts.js";
+import { calendarEnabledAccountIds, readUpcomingGoogleCalendar, type GoogleCalendarOccurrence } from "../connectors/google-calendar.js";
+import { readCosReports } from "../conversation-view/cos-jobs.js";
+import { defaultIntelligenceDbPath } from "../intelligence/event-store.js";
+import type { ConversationMessage } from "../conversation-view/types.js";
+
+export type MeetingPrepStatus = "preparing" | "ready" | "partial" | "failed" | "needs_connection" | "needs_permission" | "unknown" | "cancelled";
+export interface MeetingPrepRecord {
+  key: string;
+  status: MeetingPrepStatus;
+  title: string;
+  target?: string;
+  eventRevision?: string;
+  startsAt?: string;
+  objectiveId?: string;
+  result?: string;
+  reason?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+type MeetingPrepDeps = {
+  now?: Date;
+  list?: () => Promise<GoogleCalendarOccurrence[]>;
+  dir?: string;
+  registry?: SourceContractRegistry;
+};
+export const meetingKey = (input: Pick<GoogleCalendarOccurrence, "accountId" | "calendarId" | "id" | "occurrence">): string =>
+  createHash("sha256").update([input.accountId, input.calendarId, input.id, input.occurrence].join("\0")).digest("hex").slice(0, 40);
+const sourceDir = (dir = commandDir()): string => join(dir, "meeting-prep");
+const sourcePath = (key: string, dir = commandDir()): string => {
+  if (!/^[0-9a-f]{40}$/.test(key) && key !== "setup") throw new Error("Invalid meeting preparation key");
+  return join(sourceDir(dir), key + ".json");
+};
+const clean = (value: string, n = 2000): string => value.replace(/[\r\n\t]+/g, " ").replace(/\s+/g, " ").trim().slice(0, n);
+const nowIso = (at: Date): string => at.toISOString();
+
+export function readMeetingPrep(key: string, dir = commandDir()): MeetingPrepRecord | null {
+  try { return JSON.parse(readFileSync(sourcePath(key, dir), "utf8")) as MeetingPrepRecord; }
+  catch { return null; }
+}
+export function saveMeetingPrep(key: string, update: (current: MeetingPrepRecord | null) => MeetingPrepRecord, dir = commandDir()): MeetingPrepRecord {
+  const path = sourcePath(key, dir);
+  return withFileLock(path, () => {
+    const current = readMeetingPrep(key, dir);
+    const next = update(current);
+    if (next.key !== key) throw new Error("Meeting prep identity cannot change");
+    writeJsonFile(path, next);
+    return next;
+  });
+}
+export function listMeetingPrep(dir = commandDir()): MeetingPrepRecord[] {
+  const folder = sourceDir(dir);
+  if (!existsSync(folder)) return [];
+  return readdirSync(folder).filter((name) => /^(?:[a-f0-9]{40}|setup)\.json$/.test(name))
+    .flatMap((name) => { try { const item = readMeetingPrep(name.slice(0, -5), dir); return item ? [item] : []; } catch { return []; } });
+}
+
+/** Fail closed: unrelated/private appointments and ambiguous single names are not public research targets. */
+export function publicMeetingTarget(title: string): string | null {
+  const raw = clean(title, 180);
+  if (/\b(?:family|birthday|doctor|dentist|medical|therapy|school|pickup|private|personal|holiday|focus time|out of office)\b/i.test(raw)) return null;
+  const match = /^(?:intro(?:duction)?|client call|business meeting|meeting|call|pitch|demo|review)\s+(?:with\s+|for\s+|[-–:]\s*)([A-Z][\p{L}\p{N}&'. -]{4,78})$/iu.exec(raw);
+  if (!match) return null;
+  const target = clean(match[1]!, 80).replace(/\s+(?:meeting|call|demo)$/i, "").trim();
+  if (target.split(/\s+/).length < 2 || /\b(?:team|weekly|daily|catchup|catch-up|sync|internal)\b/i.test(target)) return null;
+  return target;
+}
+
+function newRecord(key: string, status: MeetingPrepStatus, title: string, at: Date, extra: Partial<MeetingPrepRecord> = {}): MeetingPrepRecord {
+  return { key, status, title, createdAt: nowIso(at), updatedAt: nowIso(at), ...extra };
+}
+function recordSetup(status: "needs_connection" | "needs_permission" | "failed", reason: string, at: Date, dir: string): void {
+  saveMeetingPrep("setup", (old) => ({
+    ...(old ?? newRecord("setup", status, "Google Calendar", at)),
+    status, title: "Google Calendar", reason: clean(reason, 350), updatedAt: nowIso(at),
+  }), dir);
+}
+
+export function meetingPrepConsent(registry = new SourceContractRegistry()): { calendar: boolean; research: boolean } {
+  registry.register(GOOGLE_MEETING_PREP_CONTRACT);
+  registry.register(GOOGLE_MEETING_RESEARCH_CONTRACT);
+  return {
+    calendar: registry.status(GOOGLE_MEETING_PREP_CONTRACT.sourceId) === "enabled",
+    research: registry.status(GOOGLE_MEETING_RESEARCH_CONTRACT.sourceId) === "enabled",
+  };
+}
+
+function createResearchObjective(record: MeetingPrepRecord, at: Date, dir: string): string {
+  const id = "obj-meeting-" + createHash("sha256").update(record.key + ":" + record.eventRevision).digest("hex").slice(0, 24);
+  // Source-owned deterministic CoS objective. A replay or concurrent agenda runner cannot make a second one.
+  mutateObjective(id, (current): Objective | null => current ? null : ({
+    id, revision: 0, createdAt: nowIso(at), updatedAt: nowIso(at),
+    origin: { surface: "agenda", sessionId: "conversation" },
+    words: "Research publicly available discussion about " + record.target + " from the last 30 days, for a concise professional meeting briefing. Include Reddit, Hacker News, YouTube and X if actually available; clearly list unavailable sources. Cite real URLs, distinguish publication dates from underlying event dates, and recommend three informed questions. This is read-only; no outreach.",
+    flydNotes: "A separately authorized, automatically scheduled pre-meeting PUBLIC identity research objective. CoS owns research and independent checking. Do not disclose calendar event title, date, invite, attendee email or other private meeting metadata to external providers. Return sourced facts or a candid partial/failed outcome. Flyd chat owns the only user-facing result.",
+    contextRefs: ["meeting-prep:" + record.key], general: true, status: "intake", runs: [], reportIds: [],
+  }), dir, at);
+  return id;
+}
+
+function updateFromObjective(record: MeetingPrepRecord, at: Date, dir: string): MeetingPrepRecord {
+  if (!record.objectiveId || record.status !== "preparing") return record;
+  const objective = readObjective(record.objectiveId, dir);
+  if (!objective) return { ...record, status: "unknown", reason: "CoS objective is missing; no research success can be confirmed.", updatedAt: nowIso(at) };
+  if (objective.status === "cancelled" || objective.intakeFailed) return {
+    ...record, status: "failed", reason: clean(objective.intakeFailed?.reason ?? "CoS could not complete meeting research"),
+    updatedAt: nowIso(at),
+  };
+  if (objective.status === "needs_george") return {
+    ...record, status: "partial", reason: "Research needs a decision; CoS has not verified the briefing.",
+    updatedAt: nowIso(at),
+  };
+  if (objective.status !== "done") return record;
+  const reportId = objective.finalOutcome?.reportId ?? objective.reportIds.at(-1);
+  const report = reportId ? readCosReports(defaultIntelligenceDbPath()).find((r) => r.id === reportId) : undefined;
+  const verified = objective.finalOutcome?.state === "verified";
+  const result = clean(report?.outcome ?? "", 2800);
+  return { ...record, status: verified && result ? "ready" : "partial",
+    result: result || undefined,
+    reason: verified ? undefined : "CoS finished without independently verified evidence; treat this as partial or unverified.",
+    updatedAt: nowIso(at) };
+}
+
+/** Reconciles eligible Google meetings; dispatch is durable, actual model work belongs to existing CoS ticks. */
+export async function runGoogleMeetingPrep(deps: MeetingPrepDeps = {}): Promise<{ detected: number; started: number; updated: number; blocked: number }> {
+  const counts = { detected: 0, started: 0, updated: 0, blocked: 0 };
+  if (process.env.FLYD_MEETING_INTELLIGENCE !== "1") return counts;
+  const at = deps.now ?? new Date(), dir = deps.dir ?? commandDir();
+  const consent = meetingPrepConsent(deps.registry);
+  if (!consent.calendar) {
+    recordSetup("needs_permission", "Google Calendar preparation is not authorized. Use flyd care enable-google after choosing your account.", at, dir);
+    return { ...counts, blocked: 1 };
+  }
+  if (!calendarEnabledAccountIds().length && !deps.list) {
+    recordSetup("needs_connection", "Google Calendar is not connected. Use flyd accounts google-calendar <id> for a read-only OAuth grant.", at, dir);
+    return { ...counts, blocked: 1 };
+  }
+  let events: GoogleCalendarOccurrence[];
+  try {
+    events = await (deps.list ?? (() => readUpcomingGoogleCalendar({ now: at })))();
+  } catch (error) {
+    recordSetup("failed", "Calendar read failed: " + (error instanceof Error ? error.message : "unknown Google Calendar error"), at, dir);
+    return { ...counts, blocked: 1 };
+  }
+  // No stale diagnostic once Google Calendar can be read. Keep one persisted card with accurate current state.
+  const setup = readMeetingPrep("setup", dir);
+  if (setup && setup.status !== "cancelled") saveMeetingPrep("setup", old => ({ ...old!, status: "cancelled", updatedAt: nowIso(at) }), dir);
+  const present = new Set<string>();
+  for (const event of events) {
+    const target = publicMeetingTarget(event.title);
+    if (!target) continue;
+    const key = meetingKey(event);
+    present.add(key);
+    counts.detected++;
+    const existing = readMeetingPrep(key, dir);
+    if (existing && existing.eventRevision === event.revision && existing.status !== "cancelled") {
+      const next = updateFromObjective(existing, at, dir);
+      if (next.status !== existing.status || next.result !== existing.result) {
+        saveMeetingPrep(key, () => next, dir);
+        counts.updated++;
+      }
+      continue;
+    }
+    const status: MeetingPrepStatus = consent.research ? "preparing" : "needs_permission";
+    // First persist the *attempt* before research or model dispatch. A crash leaves an honest status.
+    const attempt = saveMeetingPrep(key, previous => ({
+      ...newRecord(key, status, clean(event.title, 180), at, {
+        startsAt: event.startsAt, target, eventRevision: event.revision,
+        ...(!consent.research ? { reason: "Public research permission is not enabled. Use flyd care enable-google-research." } : {}),
+      }),
+      ...(previous ? { createdAt: previous.createdAt } : {}),
+    }), dir);
+    if (!consent.research) { counts.blocked++; continue; }
+    try {
+      const objectiveId = createResearchObjective(attempt, at, dir);
+      saveMeetingPrep(key, previous => ({ ...previous!, objectiveId, updatedAt: nowIso(at) }), dir);
+      counts.started++;
+      if (!process.env.VITEST) void import("../command/cos/tick.js").then(({ cosTick }) => cosTick()).catch(() => undefined);
+    } catch (error) {
+      saveMeetingPrep(key, old => ({ ...old!, status: "failed",
+        reason: clean("CoS dispatch failed: " + (error instanceof Error ? error.message : "unknown error"), 450), updatedAt: nowIso(at) }), dir);
+      counts.blocked++;
+    }
+  }
+  // A removed/rescheduled instance must not show an old actionable briefing.
+  for (const row of listMeetingPrep(dir)) {
+    if (row.key === "setup" || !row.startsAt || Date.parse(row.startsAt) <= at.getTime()) continue;
+    if (present.has(row.key) || row.status === "cancelled") continue;
+    // A scan may be narrower than historical records; cancel only meetings within this read horizon.
+    if (Date.parse(row.startsAt) < at.getTime() + 48 * 3600_000) {
+      saveMeetingPrep(row.key, old => ({ ...old!, status: "cancelled", result: undefined,
+        reason: "Meeting removed or no longer in the calendar.", updatedAt: nowIso(at) }), dir);
+      counts.updated++;
+    }
+  }
+  return counts;
+}
+
+/** One stable chat item per actual attempt; no new notifications and no separate inbox. */
+export function readMeetingPrepChat(sessionId: string, dir = commandDir(), now = new Date(), registry?: SourceContractRegistry): ConversationMessage[] {
+  if (sessionId !== "conversation" || process.env.FLYD_MEETING_INTELLIGENCE !== "1") return [];
+  const consent = meetingPrepConsent(registry);
+  return listMeetingPrep(dir).filter((row) =>
+    row.status !== "cancelled" &&
+    (row.key === "setup" || (consent.calendar && (!row.startsAt || Date.parse(row.startsAt) >= now.getTime() - 24 * 3600_000))))
+    .map((row): ConversationMessage => {
+      const name = row.key === "setup" ? "Google Calendar" : clean(row.title, 120);
+      const body = row.status === "ready" ? "**Briefing ready** — " + name + "\n\n" + (row.result ?? "Sources confirmed.")
+        : row.status === "partial" ? "**Briefing partially ready** — " + name + "\n\n" + (row.result ?? "") + "\n\n" + (row.reason ?? "Some evidence could not be verified.")
+        : row.status === "preparing" ? "**Preparing for " + name + "**\n\nCoS is checking recent public discussion. This card will update with the briefing or a reason it failed."
+        : row.status === "needs_connection" || row.status === "needs_permission" ? "**Meeting preparation needs access** — " + (row.reason ?? "Permission is missing.")
+        : row.status === "unknown" ? "**Meeting preparation interrupted** — " + (row.reason ?? "Checking the previous attempt.")
+        : "**Meeting preparation failed** — " + name + "\n\n" + (row.reason ?? "The attempt did not succeed.") + "\n\nAsk Flyd to retry once the issue is fixed.";
+      return { id: "meeting-prep:" + row.key, role: "assistant", text: body, timestamp: row.createdAt };
+    })
+    .sort((a, b) => (a.timestamp ?? "").localeCompare(b.timestamp ?? ""));
+}
