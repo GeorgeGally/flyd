@@ -326,8 +326,17 @@ async function intake(objective: Objective, deps: CosTickDeps, store: Intelligen
     ? await (async () => {
       const { reviewCoSPlan } = await import("./preflight.js");
       const checker = deps.check ?? defaultCheck;
-      const { quickModelChain } = await import("../../lib/config.js");
-      return reviewCoSPlan(claimed, brief, prompt => checker(prompt, [quickModelChain()[0]!]), now);
+      const [{ quickModelChain, checkerModelChain }, { modelFamily }] = await Promise.all([
+        import("../../lib/config.js"), import("../../runtime/model-routing.js"),
+      ]);
+      // An intake may have failed over. A checker is independently validated
+      // only if its family differs from EVERY eligible intake model family.
+      const possibleBuilders = quickModelChain();
+      const independent = checkerModelChain(possibleBuilders, () => []).filter(model =>
+        possibleBuilders.every(builder => modelFamily(builder) !== modelFamily(model)));
+      return reviewCoSPlan(claimed, brief, prompt => independent.length
+        ? checker(prompt, possibleBuilders)
+        : Promise.reject(new Error("No independent checker family was configured; the preflight was not verified")), now);
     })()
     : null;
   if (reviewed?.receipt.status === "blocked") {
