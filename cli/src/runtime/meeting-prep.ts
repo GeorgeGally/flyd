@@ -218,22 +218,23 @@ export function meetingResearchObjectiveId(record: Pick<MeetingPrepRecord, "key"
  */
 function finishResearchReservation(record: MeetingPrepRecord, at: Date, dir: string,
   registry = new SourceContractRegistry()): boolean {
-  const original = readMeetingPrep(record.key, dir);
-  if (!original || original.objectiveId !== record.objectiveId ||
-      original.attempt !== record.attempt ||
-      original.consentEpoch !== record.consentEpoch ||
-      original.eventRevision !== record.eventRevision) return false;
-  if (original.cleanupPending) {
-    retractMeetingPrepDerivatives(original, dir);
-    saveMeetingPrep(record.key, current => current &&
-      current.objectiveId === record.objectiveId &&
-      current.attempt === record.attempt &&
-      current.consentEpoch === record.consentEpoch &&
-      current.cleanupPending
-        ? { ...current, cleanupPending: undefined, updatedAt: nowIso(at) }
-        : current!, dir);
-  }
-  return meetingAttemptIsCurrent(record, dir, registry);
+  const path = sourcePath(record.key, dir);
+  let matching = false;
+  // Cleanup is only local Objective/job/report erasure, not a remote call.
+  // Hold the source's existing lock across it: two processes can never both
+  // retract siblings after the new generation has begun dispatching.
+  withFileLock(path, () => {
+    const current = readMeetingPrep(record.key, dir);
+    if (!current || current.objectiveId !== record.objectiveId ||
+        current.attempt !== record.attempt ||
+        current.consentEpoch !== record.consentEpoch ||
+        current.eventRevision !== record.eventRevision) return;
+    matching = true;
+    if (!current.cleanupPending) return;
+    retractMeetingPrepDerivatives(current, dir);
+    writeJsonFile(path, { ...current, cleanupPending: undefined, updatedAt: nowIso(at) });
+  });
+  return matching && meetingAttemptIsCurrent(record, dir, registry);
 }
 
 function createResearchObjective(record: MeetingPrepRecord, at: Date, dir: string,
