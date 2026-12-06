@@ -201,7 +201,7 @@ The chat harness decides turn shape first:
 answer | clarify | act | delegate
 ```
 
-A clarify reading is tagged with its gap: a fact (a lookup, or something the crew can get) or a preference (only George knows). A fact gap is rerouted in the harness (`settleClarify` in `runtime/turn-plan.ts`) to delegate for a request to do something, otherwise answer; only a preference or untagged gap still asks George.
+A clarify reading is tagged with its gap: a fact (a lookup, or something the crew can get) or a preference (only George knows). A fact gap is rerouted in the harness (`settleClarify` in `runtime/turn-plan.ts`) to delegate for a request to do something, otherwise answer; only a preference or untagged gap still asks George. A problem George reports (something won't download, install, connect or work, or has broken) is never answered with guesses or questions a tool could settle: `settleProblem` turns an answer or clarify reading into act, and CoS intake (`sortProblem` in `command/cos/intake.ts`) re-sorts a research-only brief to coding in his repo, else life, so it is investigated and fixed or returned as the verified cause and exact fix.
 
 Jev also returns a domain ownership hint:
 
