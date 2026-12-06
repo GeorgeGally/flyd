@@ -330,6 +330,17 @@ async function intake(objective: Objective, deps: CosTickDeps, store: Intelligen
       return reviewCoSPlan(claimed, brief, prompt => checker(prompt, [quickModelChain()[0]!]), now);
     })()
     : null;
+  if (reviewed?.receipt.status === "blocked") {
+    mutateObjective(claimed.id, current => {
+      if (!current || current.status !== "intake") return null;
+      const { claim: _claim, ...rest } = current;
+      return { ...rest, preflight: reviewed.receipt, status: "cancelled",
+        intakeFailed: { at: now.toISOString(),
+          reason: "Independent plan review blocked dispatch: " + reviewed.receipt.issues.join("; ").slice(0, 400),
+          attempts: 1 } };
+    });
+    return;
+  }
   const made = reviewed?.brief ?? brief;
   const owner = claimed.responsibilityId ? activeResponsibility(claimed.responsibilityId)?.leadId : undefined;
   const lead = owner ?? claimed.lead ?? (entourageEnabled() ? leadForWork(claimed.words, made) : undefined);
