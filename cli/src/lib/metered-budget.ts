@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { resolveFlydDir } from "./flyd-dir.js";
 import { withFileLock, writeJsonFile } from "../command/store.js";
@@ -88,12 +88,27 @@ const blank = (at: Date): MeteredLedger => ({
   month: monthOf(at), spentUsd: 0, byProvider: {}, bySource: {}, holds: {}, settled: 0, unknownUsage: 0,
 });
 export function readMeteredLedger(at = new Date(), path = meteredBudgetPath()): MeteredLedger {
-  try {
-    const record = JSON.parse(readFileSync(path, "utf8")) as MeteredLedger;
-    if (record.month !== monthOf(at) || !positive(record.spentUsd) ||
-      !record.holds || typeof record.holds !== "object") return blank(at);
-    return record;
-  } catch { return blank(at); }
+  if (!existsSync(path)) return blank(at);
+  let record: MeteredLedger;
+  try { record = JSON.parse(readFileSync(path, "utf8")) as MeteredLedger; }
+  catch { throw new MeteredBudgetError("Metered budget ledger is unreadable; no paid request authorized"); }
+  const amounts = (map: unknown): map is Record<string, number> =>
+    !!map && typeof map === "object" && !Array.isArray(map) &&
+    Object.values(map).every(positive);
+  const validHold = (hold: Hold): boolean => !!hold && typeof hold === "object" &&
+    typeof hold.model === "string" && typeof hold.provider === "string" &&
+    typeof hold.source === "string" && positive(hold.reservedUsd) &&
+    (hold.state === "reserved" || hold.state === "unknown") &&
+    Number.isFinite(Date.parse(hold.at));
+  if (!record || typeof record !== "object" || !/^\\d{4}-\\d{2}$/.test(record.month) ||
+    !positive(record.spentUsd) || !Number.isSafeInteger(record.settled) || record.settled < 0 ||
+    !Number.isSafeInteger(record.unknownUsage) || record.unknownUsage < 0 ||
+    !amounts(record.byProvider) || !amounts(record.bySource) ||
+    !record.holds || typeof record.holds !== "object" || Array.isArray(record.holds) ||
+    !Object.values(record.holds).every(validHold)) {
+    throw new MeteredBudgetError("Metered budget ledger is corrupt; refusing an unsafe budget reset");
+  }
+  return record.month === monthOf(at) ? record : blank(at);
 }
 const outstanding = (ledger: MeteredLedger, provider?: string): number =>
   Object.values(ledger.holds).filter(hold => !provider || hold.provider === provider)
