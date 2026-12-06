@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { onWorkChange } from "./work-change.js";
+import { onWorkChange, watchPersistedWorkChanges } from "./work-change.js";
 import { bossMessageKind, FENCE_HELD, HANDLE_IT_YOURSELF, HELD_FOR_ATTENTION, notesSentToBoss } from "../intelligence/executive/decision-step.js";
 import { recordHeld } from "../council/reply-review.js";
 import { FirstmateDomainTransport, syncFirstmateDomainRuns } from "./firstmate.js";
@@ -9,7 +9,7 @@ import { sendRunMessage } from "./messages.js";
 import { gateNotice, noticeKind, overdueNoteReports, type GatedNotice } from "./notice.js";
 import { judgeOperationalQuestion } from "./cos/operational-judgment.js";
 import type { GeorgeKind } from "../lib/reaches-george.js";
-import { listDomainRuns, mutateDomainRun, readDomainRun, updateDomainRun } from "./store.js";
+import { commandDir, listDomainRuns, mutateDomainRun, readDomainRun, updateDomainRun } from "./store.js";
 import { cameBack, isOpen, isSettled, staleRequest } from "./run-state.js";
 import type { DomainRun } from "./types.js";
 import { readObjective } from "./cos/objectives.js";
@@ -35,6 +35,7 @@ let pendingRerun = false;
 let orphansSwept = false;
 let wakeTimer: ReturnType<typeof setTimeout> | null = null;
 let stopWorkListener: (() => void) | null = null;
+let stopDiskListener: (() => void) | null = null;
 let schedulerError: ((error: unknown) => void) | undefined;
 
 /** Coalesce wake hints; regular 15-second reconciliation remains loss recovery. */
@@ -555,8 +556,13 @@ export function startCommandScheduler(options: { intervalMs?: number; onError?: 
   timer = setInterval(tick, options.intervalMs ?? 15_000);
   timer.unref?.();
   // Rollback leaves the existing interval and durable Objective reconciliation intact.
-  if (process.env.FLYD_COS_BRIDGE === "1" && process.env.FLYD_COS_WAKE !== "0")
+  if (process.env.FLYD_COS_BRIDGE === "1" && process.env.FLYD_COS_WAKE !== "0") {
     stopWorkListener = onWorkChange(() => requestCommandWake());
+    // Independent workers commit via atomic JSON renames. They cannot
+    // emit into this process's EventEmitter; watch canonical state as a hint.
+    // Unsupported fs.watch remains safe: the regular sweep reconciles it.
+    stopDiskListener = watchPersistedWorkChanges(requestCommandWake, commandDir());
+  }
   tick();
   return stopCommandScheduler;
 }
@@ -566,6 +572,8 @@ export function stopCommandScheduler(): void {
   if (wakeTimer) clearTimeout(wakeTimer);
   stopWorkListener?.();
   stopWorkListener = null;
+  stopDiskListener?.();
+  stopDiskListener = null;
   wakeTimer = null;
   timer = null;
   pendingRerun = false;
