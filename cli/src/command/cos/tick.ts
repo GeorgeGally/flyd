@@ -1311,6 +1311,16 @@ export async function recoverPendingCosReport(objective: Objective, deps: CosTic
       (pending.briefRevision !== undefined &&
        (objective.briefRevision ?? 0) !== pending.briefRevision) ||
       objective.status === "cancelled") return;
+  if (pending.committedWait && objective.waitingOn?.reportId !== pending.id) {
+    // The exact offer was already accepted or superseded while its optional
+    // delivery was in flight. Never resurrect a answered/cancelled decision.
+    mutateObjective(objective.id, current =>
+      current?.pendingReport?.id === pending.id &&
+      current.pendingReport.committedWait &&
+      current.waitingOn?.reportId !== pending.id
+        ? { ...current, pendingReport: undefined } : null);
+    return;
+  }
   const archived = cosReports(objective.id, store).find(item => item.id === pending.id);
   if (!archived) return; // Aborted before report append: original path can retry.
   const waiting = objective.waitingOn?.reportId === pending.id ? objective.waitingOn : pending.wait;
