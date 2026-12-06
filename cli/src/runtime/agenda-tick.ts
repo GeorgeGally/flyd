@@ -93,6 +93,18 @@ export async function defaultTickJobs(options: { now?: () => Date; backoffPath?:
       },
     },
     {
+      // Google Calendar is separately authorized; one source-owned attempt appears in Flyd chat even on failure.
+      name: "google-meeting-prep", usesModel: false,
+      run: async () => {
+        if (process.env.FLYD_MEETING_INTELLIGENCE !== "1") return;
+        const { runGoogleMeetingPrep } = await import("./meeting-prep.js");
+        const result = await runGoogleMeetingPrep({ ...(options.now ? { now: options.now() } : {}) });
+        return result.started || result.updated || result.blocked
+          ? "Google meeting prep: " + result.started + " started, " + result.updated + " updated, " + result.blocked + " blocked (see Flyd chat)"
+          : undefined;
+      },
+    },
+    {
       // George's own scheduled tasks: they have their own retry/failure handling and
       // the chat failover chain, so they are not held back by the background backoff.
       name: "agenda", usesModel: false,
