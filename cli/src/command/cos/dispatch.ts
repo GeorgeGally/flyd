@@ -51,7 +51,7 @@ export const briefDispatcher = (teams: DispatchTeams = {}): Dispatch => async (o
     ...(objective.answerTurn && objective.origin.sessionId ? { session: objective.origin.sessionId } : {}),
     ...(objective.answerTurn && objective.origin.turnId ? { turnId: objective.origin.turnId } : {}),
     // Scheduled entourage checks stay backstage; only CoS may surface a genuine result/decision in Flyd chat.
-    ...(objective.checkpointId ? { background: true } : {}),
+    ...(objective.checkpointId || (objective.origin.surface === "agenda" && objective.contextRefs.some(ref => ref.startsWith("meeting-prep:"))) ? { background: true } : {}),
     decisions: brief.decisions,
     ...(contextRefs.length ? { contextRefs } : {}),
   };
