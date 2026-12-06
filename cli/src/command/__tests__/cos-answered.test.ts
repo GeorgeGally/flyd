@@ -288,11 +288,8 @@ describe("nothing stalls silently", () => {
         { key: "c9", team: "coding", outcome: "Fix the footer", doneWhen: ["fixed"], state: "dispatched", attempt: 1, validFor: 0, ref: "crew:t9" },
         { key: "j9", team: "knowledge", outcome: "Look it up", doneWhen: ["found"], state: "dispatched", attempt: 1, validFor: 0, ref: "job:j9" }],
     });
-    h.advance(31 * 60_000);
-    await cosTick(h.deps);
-    h.advance(31 * 60_000);
-    await cosTick(h.deps);
-    h.advance(60 * 60_000);
+    // A running coding task stretches the watchdog window to an hour, so the stall close is four hours out.
+    h.advance(241 * 60_000);
     await cosTick(h.deps);
     const answers = h.answers();
     expect(answers).toHaveLength(1);
