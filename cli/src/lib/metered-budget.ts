@@ -100,7 +100,7 @@ export function readMeteredLedger(at = new Date(), path = meteredBudgetPath()): 
     typeof hold.source === "string" && positive(hold.reservedUsd) &&
     (hold.state === "reserved" || hold.state === "unknown") &&
     Number.isFinite(Date.parse(hold.at));
-  if (!record || typeof record !== "object" || !/^\\d{4}-\\d{2}$/.test(record.month) ||
+  if (!record || typeof record !== "object" || !/^\d{4}-\d{2}$/.test(record.month) ||
     !positive(record.spentUsd) || !Number.isSafeInteger(record.settled) || record.settled < 0 ||
     !Number.isSafeInteger(record.unknownUsage) || record.unknownUsage < 0 ||
     !amounts(record.byProvider) || !amounts(record.bySource) ||
