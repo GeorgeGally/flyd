@@ -1,0 +1,110 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { beforeEach, afterEach, describe, expect, it } from "vitest";
+import { openObjective, mutateObjective } from "../../command/cos/objectives.js";
+import { readCosObjectiveChat } from "../cos-objective-chat.js";
+
+let dir: string;
+const previous = {
+  command: process.env.FLYD_COMMAND_DIR,
+  bridge: process.env.FLYD_COS_BRIDGE,
+};
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), "flyd-obj-chat-"));
+  process.env.FLYD_COMMAND_DIR = join(dir, "command");
+  process.env.FLYD_COS_BRIDGE = "1";
+});
+afterEach(() => {
+  if (previous.command === undefined) delete process.env.FLYD_COMMAND_DIR;
+  else process.env.FLYD_COMMAND_DIR = previous.command;
+  if (previous.bridge === undefined) delete process.env.FLYD_COS_BRIDGE;
+  else process.env.FLYD_COS_BRIDGE = previous.bridge;
+  rmSync(dir, { recursive: true, force: true });
+});
+
+const ask = (sessionId = "window:12345678", project?: string) => {
+  const obj = openObjective({
+    words: "Review our partner proposal", flydNotes: "", origin: {
+      surface: "chat", sessionId, turnId: "turn-1",
+    }, ...(project ? { project: { name: project } } : {}),
+  });
+  mutateObjective(obj.id, current => current && ({
+    ...current, status: "needs_george", pendingReport: {
+      id: obj.id + ":report1", at: new Date().toISOString(), token: "claimed",
+    },
+    waitingOn: {
+      reportId: obj.id + ":report1", kind: "run", question: "Can I send the proposal?",
+      options: ["Send", "Don't send"], at: new Date().toISOString(),
+      sourceVersion: "v1", runId: "run-1",
+    },
+  }));
+  return obj;
+};
+
+describe("canonical CoS Objective chat projection", () => {
+  it("holds one exact action in chat across replay, pending-report settlement, and new source versions", () => {
+    const objective = ask();
+    const first = readCosObjectiveChat("window:12345678");
+    expect(first).toHaveLength(1);
+    expect(first[0]?.id).toBe("cos:offer:" + objective.id + ":" + objective.id + ":report1");
+    expect(first[0]?.text).toContain("Can I send");
+    expect(readCosObjectiveChat("conversation")).toHaveLength(0);
+
+    mutateObjective(objective.id, current => current && ({
+      ...current, pendingReport: undefined, reportIds: [...current.reportIds, objective.id + ":report1"],
+    }));
+    expect(readCosObjectiveChat("window:12345678")[0]?.id).toBe(first[0]?.id);
+
+    mutateObjective(objective.id, current => current && ({
+      ...current, pendingReport: {
+        id: objective.id + ":report2", at: new Date().toISOString(), token: "next",
+      },
+      waitingOn: { ...current.waitingOn!, reportId: objective.id + ":report2",
+        sourceVersion: "v2", question: "Can I send a DIFFERENT proposal?" },
+    }));
+    const revised = readCosObjectiveChat("window:12345678");
+    expect(revised).toHaveLength(1);
+    expect(revised[0]?.id).not.toBe(first[0]?.id);
+    expect(revised[0]?.text).toContain("DIFFERENT");
+  });
+
+  it("does not leak project A work into project B or a different conversation", () => {
+    ask("window:12345678", "Project A");
+    expect(readCosObjectiveChat("window:12345678", undefined, "Project B")).toEqual([]);
+    expect(readCosObjectiveChat("window:12345678", undefined, "Project A")).toHaveLength(1);
+    expect(readCosObjectiveChat("window:87654321", undefined, "Project A")).toEqual([]);
+  });
+
+  it("shows a final truthful outcome only when it is source-committed, and never duplicates #431 answer turns", () => {
+    const objective = ask();
+    const reportId = objective.id + ":complete";
+    mutateObjective(objective.id, current => current && ({
+      ...current, status: "done", pendingReport: undefined, waitingOn: undefined,
+      reportIds: [...current.reportIds, reportId],
+      finalOutcome: {
+        state: "short", reportId, briefRevision: 0, at: new Date().toISOString(), evidenceRefs: [],
+      },
+      told: [{ id: "report:" + reportId, at: new Date().toISOString(), kind: "done", line: "Found a partial result." }],
+    }));
+    expect(readCosObjectiveChat("window:12345678")).toMatchObject([{
+      id: "cos:outcome:" + objective.id, text: "Found a partial result.",
+    }]);
+    mutateObjective(objective.id, current => current && ({ ...current, answerTurn: true }));
+    expect(readCosObjectiveChat("window:12345678")).toEqual([]);
+  });
+
+  it("withdraws the ask after a decision is taken, cancelled, or feature rollout is off", () => {
+    const objective = ask();
+    mutateObjective(objective.id, current => current && ({
+      ...current, status: "working", waitingOn: undefined, pendingReport: undefined,
+    }));
+    expect(readCosObjectiveChat("window:12345678")).toEqual([]);
+    mutateObjective(objective.id, current => current && ({
+      ...current, status: "cancelled", intakeFailed: undefined,
+    }));
+    expect(readCosObjectiveChat("window:12345678")).toEqual([]);
+    process.env.FLYD_COS_BRIDGE = "0";
+    expect(readCosObjectiveChat("window:12345678")).toEqual([]);
+  });
+});
