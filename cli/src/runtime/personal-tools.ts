@@ -30,6 +30,17 @@ export const personalTools: AgentTool[] = [
     },
   },
   {
+    name: "last30days_research",
+    description: "Search current public social/community discussion about a PUBLIC company or professional name, using the versioned last30days supplier and native Evidence Engine fallback. Returns dated URLs, source coverage, and honest gaps; never pass private invitations, contacts, emails or full meeting titles. This is evidence, not verified advice.",
+    input_schema: {
+      type: "object",
+      properties: {
+        target: { type: "string", description: "Exact PUBLIC company or professional name only, not a private email, URL, invite or meeting description" },
+      },
+      required: ["target"],
+    },
+  },
+  {
     name: "remember",
     description: "Save a user-requested note (save), correct/reject an existing curated inference, undo the most recent automatic source-grounded memory addition (undo), or settle a held memory you checked with him (confirm with his version as text, or dismiss) using the held id as match. Only act on explicit user instruction or his direct answer. Corrections never edit USER.md or TASTE.md; undo does not erase the original conversation.",
     input_schema: {
@@ -555,6 +566,23 @@ export async function runPersonalTool(
     }
     : run;
   switch (name) {
+    case "last30days_research": {
+      const target = String(input.target ?? "").trim();
+      const { publicDiscourseResearch, formatDiscoursePacket, validPublicResearchTarget } =
+        await import("./public-discourse.js");
+      if (!validPublicResearchTarget(target)) {
+        return "Error: use only an exact public professional/company name. Never send a calendar invite, email, private identifier or URL to research providers.";
+      }
+      if (deps.background && process.env.FLYD_MEETING_INTELLIGENCE === "1") {
+        const { SourceContractRegistry, GOOGLE_MEETING_RESEARCH_CONTRACT } =
+          await import("../intelligence/sensors/source-contracts.js");
+        if (new SourceContractRegistry().status(GOOGLE_MEETING_RESEARCH_CONTRACT.sourceId) !== "enabled") {
+          return "Background public meeting research is not authorized; no external search was performed.";
+        }
+      }
+      const packet = await publicDiscourseResearch(target);
+      return formatDiscoursePacket(packet);
+    }
     case "web_search": {
       const query = String(input.query ?? "").trim();
       if (!query) return "Error: web_search needs a query";
