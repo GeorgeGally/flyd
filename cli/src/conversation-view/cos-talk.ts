@@ -393,9 +393,10 @@ function saidOnce<T extends TalkTurn & { status?: string }>(said: readonly T[]):
   const kept: T[] = [];
   const replies = new Map<string, T>();
   const whole = (words: TalkText): string => words.more ?? words.text;
+  const lead = (words: TalkText): string => whole(words).split("\n\n")[0]!.trim();
   for (const turn of said) {
     if (turn.who === "cos") {
-      const shown = replies.get(turn.words.text);
+      const shown = replies.get(lead(turn.words));
       if (shown && (!shown.initiated || !turn.initiated)) {
         if (whole(turn.words).length > whole(shown.words).length) shown.words = turn.words;
         continue;
@@ -407,7 +408,7 @@ function saidOnce<T extends TalkTurn & { status?: string }>(said: readonly T[]):
       continue;
     }
     kept.push({ ...turn });
-    if (turn.who === "cos") replies.set(turn.words.text, kept.at(-1)!);
+    if (turn.who === "cos") replies.set(lead(turn.words), kept.at(-1)!);
   }
   return kept;
 }

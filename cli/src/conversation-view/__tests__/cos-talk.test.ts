@@ -205,6 +205,22 @@ describe("what the Chief of Staff tells Flyd on its own", () => {
     expect(entries[0]!.outcome.state).toBe("done");
   });
 
+  it("shows two replies that share a long opening but differ later", () => {
+    const objective = openObjective({ words: "fix the graph layout", flydNotes: "", origin: { surface: "chat" } });
+    const id = objective.id;
+    const opening = "The graph now fits on one screen after the change to the right-hand column, which I measured at several window sizes and compared against the earlier layout in the running app, and every size held. ".repeat(3);
+    const first = `${opening}Cause: the SVG grew taller than the window.`;
+    const second = `${opening}Regression: the key now clips at 1280x720.`;
+    note("handled", "1796391942-aaaaaa", "2026-12-04T09:00:00Z", `${id}-r1`, REQUEST);
+    reply("1796391942-aaaaaa", "2026-12-04T09:10:00Z", JSON.stringify({ status: "completed", brief: first }));
+    note("handled", "1796391943-bbbbbb", "2026-12-04T09:20:00Z", `${id}-r1-2`, REQUEST);
+    reply("1796391943-bbbbbb", "2026-12-04T09:30:00Z", JSON.stringify({ status: "completed", brief: second }));
+    const turns = new CosTalkReader({ home, commandDir: commands, now: () => NOW }).entries()[0]!.turns;
+    const said = turns.filter((turn) => turn.who === "cos").map((turn) => turn.words.more ?? turn.words.text);
+    expect(said.some((text) => text.includes("Cause: the SVG"))).toBe(true);
+    expect(said.some((text) => text.includes("Regression: the key"))).toBe(true);
+  });
+
   it("shows one reply recorded on several requests once, with the latest of them", () => {
     // The exact shape on 2026-11-23: three requests answered at the same moment with the same reply file.
     const answer = "status=completed. Done on 2026-11-19 in Flyd main (9d264828): the edition was capped at 8 and the ranker asked for 5-8 stories.";
