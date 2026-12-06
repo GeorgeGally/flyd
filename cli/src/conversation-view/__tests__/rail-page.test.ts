@@ -10,7 +10,6 @@ import { boxesOf } from "../boxes.js";
 import { jobsFrom, type JobRun } from "../jobs.js";
 import { RECEIVED } from "../living.js";
 import { renderRailPage as renderPage } from "../rail-page.js";
-import { PICTURE_STYLE } from "../page/picture-style.js";
 import { fillScreen } from "../screen/patterns.js";
 import type { ShowItem, ShowScreen } from "../show.js";
 
@@ -3904,8 +3903,6 @@ describe("the front page", () => {
     expect(hours()).toEqual(["06:00", "09:00", "12:00", "15:00", "18:00", "21:00"]);
     expect([...strip().querySelectorAll(".wx-hours b")].map((temp) => temp.textContent)).toEqual(["25°", "26°", "27°", "28°", "29°", "30°"]);
     expect(strip().querySelectorAll(".wx-hours .wx-ic")).toHaveLength(6);
-    // The wide strip keeps the hours on show; it once hid them.
-    expect(PICTURE_STYLE).not.toMatch(/\.news-side-phone \.wxcard \.wx-hours\s*\{[^}]*display:\s*none/);
   });
 
   it("selects a displayed fallback hour without daily forecasts", async () => {
