@@ -24,6 +24,8 @@ export interface MeetingPrepRecord {
   objectiveId?: string;
   /** A new explicit retry gets a new CoS objective, while the chat card keeps its identity. */
   attempt?: number;
+  /** Exact consent generation that reserved this research attempt. */
+  consentEpoch?: string;
   result?: string;
   reason?: string;
   createdAt: string;
@@ -166,6 +168,24 @@ function recordSetup(status: "needs_connection" | "needs_permission" | "failed",
   }), dir);
 }
 
+export function meetingConsentEpoch(registry = new SourceContractRegistry()): string | undefined {
+  const calendar = registry.grantEpoch(GOOGLE_MEETING_PREP_CONTRACT.sourceId);
+  const research = registry.grantEpoch(GOOGLE_MEETING_RESEARCH_CONTRACT.sourceId);
+  return calendar && research
+    ? createHash("sha256").update(calendar + ":" + research).digest("hex") : undefined;
+}
+
+export function meetingAttemptIsCurrent(record: Pick<MeetingPrepRecord,
+  "key" | "target" | "eventRevision" | "attempt" | "consentEpoch">,
+  dir = commandDir()): boolean {
+  const current = readMeetingPrep(record.key, dir);
+  return !!record.consentEpoch && !!current && current.status === "preparing" &&
+    current.target === record.target && current.eventRevision === record.eventRevision &&
+    current.attempt === record.attempt &&
+    current.consentEpoch === record.consentEpoch &&
+    meetingConsentEpoch() === record.consentEpoch;
+}
+
 export function meetingPrepConsent(registry = new SourceContractRegistry()): { calendar: boolean; research: boolean } {
   if (!registry.status(GOOGLE_MEETING_PREP_CONTRACT.sourceId)) registry.register(GOOGLE_MEETING_PREP_CONTRACT);
   if (!registry.status(GOOGLE_MEETING_RESEARCH_CONTRACT.sourceId)) registry.register(GOOGLE_MEETING_RESEARCH_CONTRACT);
@@ -175,8 +195,15 @@ export function meetingPrepConsent(registry = new SourceContractRegistry()): { c
   };
 }
 
+export function meetingResearchObjectiveId(record: Pick<MeetingPrepRecord, "key" | "eventRevision" | "attempt">): string {
+  return "obj-meeting-" + createHash("sha256")
+    .update(record.key + ":" + record.eventRevision + ":" + (record.attempt ?? 0))
+    .digest("hex").slice(0, 24);
+}
+
 function createResearchObjective(record: MeetingPrepRecord, at: Date, dir: string): string {
-  const id = "obj-meeting-" + createHash("sha256").update(record.key + ":" + record.eventRevision + ":" + (record.attempt ?? 0)).digest("hex").slice(0, 24);
+  const id = meetingResearchObjectiveId(record);
+  if (!meetingAttemptIsCurrent(record, dir)) return id; // Do not dispatch revoked/superseded attempt.
   // Source-owned deterministic CoS objective. A replay or concurrent agenda runner cannot make a second one.
   mutateObjective(id, (current): Objective | null => current ? null : ({
     id, revision: 0, createdAt: nowIso(at), updatedAt: nowIso(at),
