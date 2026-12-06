@@ -267,11 +267,13 @@ describe("edition, feedback, and watch", () => {
       { kind: "reddit", name: "r/one", target: "one" },
       { kind: "reddit", name: "r/two", target: "two" },
       { kind: "reddit", name: "r/three", target: "three" },
+      { kind: "rss", name: "Niche one", target: "https://one.test/feed" },
     ]);
     const offline = (async () => { throw new TypeError("fetch failed"); }) as typeof fetch;
     const complete = vi.fn(async () => '{"picks": []}');
+    // Two Reddit visits per run plus the feed: three failures and no answer is an outage.
     await watchScout({ complete, fetchFn: offline, dir, redditSpacingMs: 0, now: () => at("2026-09-27T07:00:00Z") });
-    expect(readSources(dir).map((source) => source.lastFetchedAt)).toEqual([undefined, undefined, undefined]);
+    expect(readSources(dir).slice(0, 4).map((source) => source.lastFetchedAt)).toEqual([undefined, undefined, undefined, undefined]);
   });
 
   it("reads the newest entries of a feed larger than the reader's size cap instead of failing it", async () => {
