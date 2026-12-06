@@ -50,6 +50,7 @@ export function pageMarkup(options: PageOptions, style: string, script: string):
     <div class="org-tree" id="org-tree">
       <div class="tabs" role="tablist" aria-label="Beside the chat">
         <button class="tab" id="tab-graph" type="button" role="tab" aria-selected="true" aria-controls="panel-graph">Team</button>
+        <button class="tab" id="tab-board" type="button" role="tab" aria-selected="false" aria-controls="panel-board" tabindex="-1">Switchboard</button>
         <button class="tab" id="tab-talk" type="button" role="tab" aria-selected="false" aria-controls="panel-talk" tabindex="-1">Chief of Staff</button>
         <button class="tab" id="tab-teams" type="button" role="tab" aria-selected="false" aria-controls="panel-teams" tabindex="-1">Teams</button>
       </div>
@@ -58,6 +59,13 @@ export function pageMarkup(options: PageOptions, style: string, script: string):
       <ul class="key" id="org-key" aria-label="What the dots mean"><li><span class="dot" data-state="working" aria-hidden="true"></span>Working</li><li><span class="dot" data-state="queued" aria-hidden="true"></span>Waiting to start</li><li><span class="dot" data-state="done" aria-hidden="true"></span>Finished</li><li><span class="dot" data-state="failed" aria-hidden="true"></span>Stuck</li></ul>
       <ul class="sr" id="org-list"></ul>
       <div class="detail" id="org-detail" aria-live="polite"></div>
+      </div>
+      <div class="panel board-panel" id="panel-board" role="tabpanel" aria-labelledby="tab-board" hidden>
+        <div class="board-head"><h2 class="board-title" id="board-title"></h2><p class="board-finding" id="board-finding"></p></div>
+        <p class="talk-empty" id="board-empty" hidden></p>
+        <div class="board" id="board"></div>
+        <div class="detail board-foot" id="board-detail" aria-live="polite"></div>
+        <ol class="board-list" id="board-list" aria-label="Where each request went"></ol>
       </div>
       <div class="panel" id="panel-talk" role="tabpanel" aria-labelledby="tab-talk" hidden>
         <p class="talk-empty" id="talk-empty" hidden></p>

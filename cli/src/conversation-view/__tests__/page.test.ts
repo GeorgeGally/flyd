@@ -3,7 +3,9 @@ import { execFileSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Objective } from "../../command/cos/types.js";
 import { renderPage } from "../page.js";
+import { switchboard, type Switchboard } from "../switchboard.js";
 
 // Runs the real page script against a fake server: the EventSource stream and fetch
 // responses are scripted by each test.
@@ -33,6 +35,7 @@ let sent: Array<Record<string, unknown>>;
 let cleared: Array<Record<string, unknown>>;
 let talkEntries: unknown[] = [];
 let teamTalk: unknown[] = [];
+let board: Switchboard = { requests: [] };
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -100,6 +103,7 @@ beforeEach(() => {
     if (url === "/api/commands") return json({ commands: [{ name: "claude-api", description: "Claude API reference" }, { name: "design-review", description: "Designer QA" }] });
     if (String(url).startsWith("/api/cos-talk")) return json({ entries: talkEntries });
     if (String(url).startsWith("/api/cos-teams")) return json({ teams: teamTalk });
+    if (String(url).startsWith("/api/switchboard")) return json(board);
     return json({ token: "a".repeat(48) });
   }));
   window.scrollTo = () => {};
@@ -263,6 +267,74 @@ describe("the Teams tab", () => {
     expect(mounted("panel-teams").hidden).toBe(true);
     expect(mounted("panel-graph").hidden).toBe(false);
     teamTalk = [];
+  });
+});
+
+describe("the Switchboard tab", () => {
+  it("sits beside the unchanged team picture and draws where each real request went, one cord each", async () => {
+    const now = Date.now();
+    const at = (hoursAgo: number): string => new Date(now - hoursAgo * 3_600_000).toISOString();
+    const objective = (id: string, words: string, fields: Partial<Objective> & { closedNote?: string }): Objective => ({
+      id, revision: 1, createdAt: at(30), updatedAt: at(2), origin: { surface: "view" }, words, flydNotes: "", contextRefs: [],
+      status: "done", runs: [], reportIds: [], ...fields,
+    } as Objective);
+    const coding = { team: "coding", outcome: "Do it", doneWhen: [], decisions: { settledByPolicy: [], comesBack: [] } } as unknown as Objective["brief"];
+    board = switchboard([
+      objective("obj-shipped", "clear the chat window", {
+        brief: coding, runs: ["r1", "r2"], parked: { at: at(5), reason: "Acceptance shortfall: Not shown in the running app.", failure: true },
+        closedNote: "Closed by Firstmate: typed /clear shipped",
+      }),
+      objective("obj-waiting", "ok thats cleanX. let’s get it out.", {
+        createdAt: at(20), status: "needs_george", brief: coding, runs: ["r3"],
+        waitingOn: { reportId: "rep-1", kind: "question", question: "Deploy CleanX to production now?", options: ["Deploy now", "Wait"], at: at(10) },
+      }),
+      objective("obj-dropped", "why am i still getting nonsense cards?", { createdAt: at(40), status: "cancelled" }),
+      objective("obj-old", "something from last month", { createdAt: at(24 * 30) }),
+    ], [], now);
+    load();
+    await settle();
+    open("s1", []);
+    await settle();
+    const box = mounted("board");
+    Object.defineProperty(box, "clientWidth", { configurable: true, value: 1000 });
+    Object.defineProperty(box, "clientHeight", { configurable: true, value: 520 });
+    // The team picture stays the first view; the Switchboard is one tab over.
+    expect(texts(".tabs .tab")).toEqual(["Team", "Switchboard", "Chief of Staff", "Teams"]);
+    expect(mounted("panel-graph").hidden).toBe(false);
+    expect(mounted("panel-board").hidden).toBe(true);
+    expect(document.querySelector("#org-diagram svg")).not.toBeNull();
+    (mounted("tab-board") as HTMLElement).click();
+    await settle();
+    expect(mounted("panel-board").hidden).toBe(false);
+    expect(mounted("panel-graph").hidden).toBe(true);
+    expect(mounted("tab-board").getAttribute("aria-selected")).toBe("true");
+    // From the records: last week's three requests, the month-old one left out.
+    expect(mounted("board-title").textContent).toBe("Where 3 requests went");
+    expect(mounted("board-finding").textContent).toBe("The Chief of Staff checked 1 and accepted none. Green: FirstMate closed 1 as shipped all the same.");
+    const labels = Array.from(document.querySelectorAll("#board .label")).map((node) => node.firstChild?.textContent ?? "");
+    expect(labels.sort()).toEqual(["Clear the chat window", "Ok thats cleanX", "Why am i still getting nonsense cards?"]);
+    expect(document.querySelectorAll("#board .cord")).toHaveLength(3);
+    expect(document.querySelectorAll("#board .cord.ok")).toHaveLength(1);
+    expect(document.querySelectorAll('#board .bead[data-request="obj-shipped"]')).toHaveLength(2);
+    expect(texts("#board .node")).toEqual(expect.arrayContaining(["FirstMate 2", "No team 1", "Accepted 0", "Not accepted 1", "Closed by FirstMate as shipped 1", "Waiting on you 1", "Dropped 1"]));
+    // Pointing at a request lights its whole cord and dims the rest; clicking keeps it open with the picture's own detail.
+    const label = Array.from(document.querySelectorAll("#board .label")).find((node) => node.firstChild?.textContent === "Ok thats cleanX")!;
+    label.dispatchEvent(new Event("mouseenter"));
+    expect(document.querySelector("#board svg")!.classList.contains("focus")).toBe(true);
+    expect(document.querySelector('#board .cord[data-request="obj-waiting"]')!.classList.contains("on")).toBe(true);
+    expect(document.querySelector('#board .cord[data-request="obj-shipped"]')!.classList.contains("on")).toBe(false);
+    label.dispatchEvent(new Event("click"));
+    label.dispatchEvent(new Event("mouseleave"));
+    expect(texts("#board-detail h2")).toEqual(["Ok thats cleanX"]);
+    expect(texts("#board-detail .ask > p")).toEqual(["Deploy CleanX to production now?"]);
+    expect(texts("#board-detail .choice-option")).toEqual(["Deploy now", "Wait"]);
+    // The phone's grouped list carries the same requests.
+    expect(texts("#board-list .board-group")).toEqual(["1 closed by FirstMate as shipped", "1 waiting on you", "1 dropped"]);
+    expect(texts("#board-list .board-facts")).toEqual(["FirstMate, 2 attempts, not accepted.", "FirstMate, 1 attempt, not judged yet.", "Never briefed."]);
+    (mounted("tab-graph") as HTMLElement).click();
+    expect(mounted("panel-graph").hidden).toBe(false);
+    expect(mounted("panel-board").hidden).toBe(true);
+    board = { requests: [] };
   });
 });
 

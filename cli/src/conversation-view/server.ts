@@ -94,6 +94,7 @@ import { NoticeBoard, noticeLine, noticeOf, type NoticeInput } from "./notices.j
 import { decisionNoteId, CardNotes } from "./card-notes.js";
 import { findInspirations, inspirationTerms, type Inspiration } from "./inspirations.js";
 import { organisationGraph } from "./organisation.js";
+import { switchboard } from "./switchboard.js";
 import { listJobs } from "../runtime/background-jobs.js";
 
 // Loopback-only view. Explicit composer typing may request a bounded model
@@ -1118,6 +1119,15 @@ export class ConversationViewServer {
       sendJson(res, 200, { entries: this.cosTalk.reader.entries() });
       return;
     }
+    if (req.method === "GET" && url.pathname === "/api/switchboard") {
+      if (!sameToken(url.searchParams.get("token") ?? undefined, this.token)) {
+        sendJson(res, 403, { error: "missing or wrong token" }); return;
+      }
+      const board = switchboard(listObjectives(), listDomainRuns(), Date.now(), listJobs());
+      this.boardFiles = new Set(board.requests.flatMap((request) => request.node.resultPath ? [request.node.resultPath] : []));
+      sendJson(res, 200, board);
+      return;
+    }
     if (req.method === "GET" && url.pathname === "/api/cos-teams") {
       if (!sameToken(url.searchParams.get("token") ?? undefined, this.token)) {
         sendJson(res, 403, { error: "missing or wrong token" }); return;
@@ -1753,6 +1763,8 @@ export class ConversationViewServer {
 
   /** The result files the organisation picture names right now: the only places outside firstmate's tree the window will open. */
   private resultFiles = new Set<string>();
+  /** The result files the Switchboard names right now, opened the same way. */
+  private boardFiles = new Set<string>();
 
   /** The same-origin src of a file in firstmate's data tree; its relative assets resolve under the same prefix. */
   private railFileSrc(path: string): string {
@@ -1779,7 +1791,7 @@ export class ConversationViewServer {
       root = roots.find((dir) => dir && real.startsWith(dir + sep)) ?? roots[0]!;
       // A job's delivered result, exactly that file (no folder around it), as the organisation picture links it.
       if (!root || !real.startsWith(root + sep)) {
-        const named = await Promise.all([...this.resultFiles].map((path) => realpath(path).catch(() => "")));
+        const named = await Promise.all([...this.resultFiles, ...this.boardFiles].map((path) => realpath(path).catch(() => "")));
         if (named.includes(real)) root = dirname(real);
       }
     } catch {
