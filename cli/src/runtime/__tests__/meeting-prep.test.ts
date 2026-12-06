@@ -216,6 +216,20 @@ describe("Google Calendar → CoS → Flyd chat preparation", () => {
     expect(updated.objectiveId).not.toBe(old.objectiveId);
   });
 
+  it("never replays an older ready/preparing card in the interval after a grant is revoked then re-granted", async () => {
+    consentResearch();
+    const deps = { now, dir, registry, list: async () => [occurrence] };
+    await runGoogleMeetingPrep(deps);
+    expect(readMeetingPrepChat("conversation", dir, now, registry)).toHaveLength(1);
+    registry.setStatus(GOOGLE_MEETING_RESEARCH_CONTRACT.sourceId, "disabled");
+    registry.setStatus(GOOGLE_MEETING_RESEARCH_CONTRACT.sourceId, "enabled");
+    // Calendar sweep has not run yet. The old permission generation is not
+    // a reason to resurrect even a previously visible source-derived card.
+    expect(readMeetingPrepChat("conversation", dir, now, registry)).toEqual([]);
+    await runGoogleMeetingPrep(deps);
+    expect(readMeetingPrepChat("conversation", dir, now, registry)).toHaveLength(1);
+  });
+
   it("fences a stale attempt after consent is re-granted even when the meeting revision is unchanged", async () => {
     consentResearch();
     const deps = { now, dir, registry, list: async () => [occurrence] };
