@@ -68,7 +68,7 @@ export async function consultFlydUserContext(input: {
   const evidence = contextEvidence(input.objective);
   if (!evidence.length) return no("No user-authored evidence");
   const complete = input.complete ?? (async (prompt: string) =>
-    (await import("../../lib/llm.js")).quickQuery(prompt, { json: true, source: "command/cos/context-question" }));
+    (await import("../../lib/llm.js")).quickQuery(prompt, { json: true, maxTokens: 384, source: "command/cos/context-question" }));
   let parsed: Record<string, unknown>;
   try {
     parsed = JSON.parse(await complete(contextConsultationPrompt(input.question, evidence))) as Record<string, unknown>;
