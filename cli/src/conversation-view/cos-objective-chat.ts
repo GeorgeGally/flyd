@@ -1,0 +1,79 @@
+import { existsSync } from "node:fs";
+import { commandDir } from "../command/store.js";
+import { listObjectives } from "../command/cos/objectives.js";
+import { originalBriefSourcesAuthorized } from "../command/cos/project-attempts.js";
+import { IntelligenceEventStore, defaultIntelligenceDbPath } from "../intelligence/event-store.js";
+import type { Objective } from "../command/cos/types.js";
+import type { ConversationMessage } from "./types.js";
+
+const SAFE_SESSION = /^(?:conversation|window:[A-Za-z0-9-]{8,64})$/;
+
+function ownsSession(objective: Objective, sessionId: string, activeProject?: string): boolean {
+  const origin = objective.origin.sessionId?.replace(/^view:/, "") ?? "conversation";
+  if (origin !== sessionId) return false;
+  // An unrelated project thread cannot receive another project's work.
+  // General-chat work may still surface in the original session after the
+  // user switches projects; it does not become project-private.
+  if (activeProject && objective.project?.name && !objective.general &&
+      objective.project.name.toLowerCase() !== activeProject.toLowerCase()) return false;
+  return true;
+}
+
+/**
+ * The current human wait / unattended result is derived from the existing
+ * CoS Objective. No new task store, message delivery queue or permission
+ * authority: all cards disappear when their source is superseded or erased.
+ *
+ * Chat-turn completions remain the exclusive responsibility of the existing
+ * deferred-answer path (#431): never add a second unsolicited final message.
+ */
+export function readCosObjectiveChat(sessionId: string, dir = commandDir(),
+  activeProject?: string): ConversationMessage[] {
+  if (process.env.FLYD_COS_BRIDGE !== "1" || !SAFE_SESSION.test(sessionId)) return [];
+  const store = existsSync(defaultIntelligenceDbPath()) ? new IntelligenceEventStore() : null;
+  try {
+    const messages: ConversationMessage[] = [];
+    for (const objective of listObjectives(dir)) {
+      if (!["chat", "view", "live"].includes(objective.origin.surface) ||
+          objective.responsibilityId || !ownsSession(objective, sessionId, activeProject) ||
+          (store && !originalBriefSourcesAuthorized(objective, store))) continue;
+      const waiting = objective.waitingOn;
+      if (objective.status === "needs_george" && waiting && !objective.snooze) {
+        const offerIsRecorded = objective.reportIds.includes(waiting.reportId) ||
+          objective.pendingReport?.id === waiting.reportId;
+        if (!offerIsRecorded) continue;
+        // The report was persisted before a pending wait can be committed.
+        // Immutable id follows the exact offer, not its phrasing.
+        const choices = waiting.options?.length ? "\n\n" + waiting.options.join(" / ") : "";
+        messages.push({
+          id: "cos:offer:" + objective.id + ":" + waiting.reportId,
+          role: "assistant", aside: true,
+          text: (waiting.question + choices).slice(0, 3000), timestamp: waiting.at,
+        });
+        continue;
+      }
+      if (objective.answerTurn) continue; // #431 owns the one final answer.
+      if (objective.status === "done" && objective.finalOutcome &&
+          (objective.briefRevision ?? 0) === objective.finalOutcome.briefRevision &&
+          objective.reportIds.includes(objective.finalOutcome.reportId)) {
+        const said = objective.told?.find(item => item.id === "report:" + objective.finalOutcome!.reportId);
+        const description = said?.line?.trim() ||
+          "Work finished, but I could not recover the result text. Ask me to inspect it.";
+        messages.push({
+          id: "cos:outcome:" + objective.id, role: "assistant", aside: true,
+          text: description.slice(0, 4000), timestamp: objective.finalOutcome.at,
+        });
+      } else if (objective.status === "cancelled" && objective.intakeFailed) {
+        messages.push({
+          id: "cos:outcome:" + objective.id, role: "assistant", aside: true,
+          text: "I couldn't start this request. " + objective.intakeFailed.reason.slice(0, 320),
+          timestamp: objective.intakeFailed.at,
+        });
+      }
+    }
+    return messages.sort((a, b) => (a.timestamp ?? "").localeCompare(b.timestamp ?? "") ||
+      a.id.localeCompare(b.id));
+  } finally {
+    store?.close();
+  }
+}
