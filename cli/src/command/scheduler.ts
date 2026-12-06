@@ -547,7 +547,9 @@ export function startCommandScheduler(options: { intervalMs?: number; onError?: 
   const tick = () => void commandTick().catch((error) => options.onError?.(error));
   timer = setInterval(tick, options.intervalMs ?? 15_000);
   timer.unref?.();
-  stopWorkListener = onWorkChange(() => requestCommandWake());
+  // Rollback leaves the existing interval and durable Objective reconciliation intact.
+  if (process.env.FLYD_COS_BRIDGE === "1" && process.env.FLYD_COS_WAKE !== "0")
+    stopWorkListener = onWorkChange(() => requestCommandWake());
   tick();
   return stopCommandScheduler;
 }

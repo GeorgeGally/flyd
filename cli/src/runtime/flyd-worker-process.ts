@@ -7,6 +7,9 @@ import { createFlydWorkerTools } from "./flyd-worker-tools.js";
 import type { FlydWorkerConfig } from "./flyd-worker-config.js";
 import { opencodeHeaders } from "./opencode-headers.js";
 import { compatibleClaudeHeaders, recordCompatibleClaudeUsage } from "../lib/claude-spend.js";
+import { meteredCall, meteredEnabled } from "../lib/metered-budget.js";
+import { openAITokens } from "../lib/token-usage.js";
+import { classifyProviderFailure } from "../lib/llm.js";
 
 function argumentsMap(argv: string[]): Map<string, string> {
   const values = new Map<string, string>();
@@ -72,6 +75,18 @@ function fallbackProviders(): FlydWorkerConfig[] {
   }
 }
 
+/** The actual billing endpoint, not a model's display string, determines the tariff. */
+export function meteredWorkerIdentity(config: FlydWorkerConfig): string {
+  const url = new URL(config.baseURL);
+  const host = url.hostname.toLowerCase();
+  const provider = host === "api.openai.com" ? "openai" :
+    host === "api.anthropic.com" ? "anthropic" :
+    host === "openrouter.ai" ? "openrouter" :
+    host === "api.commandcode.ai" ? "commandcode" :
+    host === "opencode.ai" ? (url.pathname.includes("/go/") ? "opencode-go" : "opencode") : host;
+  return provider + ":" + config.model;
+}
+
 export function completionClient(
   configs: FlydWorkerConfig[],
   onFallback: (providerIdentity: string) => void = () => undefined,
@@ -81,7 +96,7 @@ export function completionClient(
   const performRequest: CompletionRequest = request ?? (async (config, input) => {
     let client = clients.get(config.providerIdentity);
     if (!client) {
-      client = new OpenAI({ apiKey: config.apiKey, baseURL: config.baseURL, defaultHeaders: { ...opencodeHeaders(config.baseURL), ...compatibleClaudeHeaders(config.baseURL) } });
+      client = new OpenAI({ apiKey: config.apiKey, baseURL: config.baseURL, defaultHeaders: { ...opencodeHeaders(config.baseURL), ...compatibleClaudeHeaders(config.baseURL) }, ...(meteredEnabled() ? { maxRetries: 0 } : {}) });
       clients.set(config.providerIdentity, client);
     }
     return client.chat.completions.create({
@@ -89,6 +104,7 @@ export function completionClient(
       messages: input.messages as unknown as OpenAI.Chat.Completions.ChatCompletionMessageParam[],
       tools: input.tools as OpenAI.Chat.Completions.ChatCompletionTool[],
       tool_choice: "auto",
+      ...(meteredEnabled() ? { max_tokens: 8192 } : {}),
     }) as unknown as CompletionResponse;
   });
   let activeProvider = 0;
@@ -99,7 +115,9 @@ export function completionClient(
       for (let index = activeProvider; index < configs.length; index += 1) {
         const config = configs[index];
         try {
-          const response = await performRequest(config, input);
+          const response = await meteredCall(meteredWorkerIdentity(config), "worker",
+            { messages: input.messages, tools: input.tools }, 8192,
+            () => performRequest(config, input), value => openAITokens(value.usage));
           recordCompatibleClaudeUsage(config.model, config.baseURL, response.usage, "worker");
           const message = response.choices[0]?.message;
           if (!message) throw new Error("returned no message");
@@ -118,9 +136,14 @@ export function completionClient(
               return [{ id: call.id, name: call.function.name, arguments: args }];
             }),
           };
-        } catch {
+        } catch (error) {
           failures.push(config.providerIdentity);
-          if (index === configs.length - 1) {
+          // Never route a refusal, invalid argument, authentication error or
+          // uncertain tool effect through a different model to obtain approval.
+          const reason = classifyProviderFailure(error);
+          const retryable = reason === "quota" || reason === "outage" ||
+            reason === "budget" || reason === "model_unavailable";
+          if (!retryable || index === configs.length - 1) {
             throw new Error(`Flyd coding model request failed for ${failures.join(" and ")}`);
           }
         }

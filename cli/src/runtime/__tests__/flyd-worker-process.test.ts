@@ -1,7 +1,22 @@
-import { describe, expect, it, vi } from "vitest";
-import { completionClient } from "../flyd-worker-process.js";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { completionClient, meteredWorkerIdentity } from "../flyd-worker-process.js";
 
 describe("Flyd worker model fallback", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("refuses a paid coding model with missing price before executing a provider request", async () => {
+    vi.stubEnv("FLYD_TOTAL_METERED_MONTHLY_CAP_USD", "1");
+    vi.stubEnv("FLYD_METERED_PRICES_JSON", "{}");
+    const config = {
+      apiKey: "never-send", model: "gpt-6-luna",
+      baseURL: "https://opencode.ai/inference/go/v1", providerIdentity: "opencode.ai/gpt-6-luna",
+    };
+    const send = vi.fn(async () => ({ choices: [{ message: { content: "unsafe" } }] }));
+    await expect(completionClient([config], undefined, send).complete({ messages: [], tools: [] }))
+      .rejects.toThrow("Flyd coding model request failed");
+    expect(send).not.toHaveBeenCalled();
+  });
+
   it("tries the configured OpenCode model first and stays on the fallback after failover", async () => {
     const primary = {
       apiKey: "primary-secret", model: "gpt-6-luna",
@@ -12,7 +27,7 @@ describe("Flyd worker model fallback", () => {
       baseURL: "https://openrouter.ai/api/v1", providerIdentity: "openrouter.ai/openrouter/free",
     };
     const request = vi.fn(async (config: typeof primary) => {
-      if (config.providerIdentity === primary.providerIdentity) throw new Error("unavailable");
+      if (config.providerIdentity === primary.providerIdentity) throw Object.assign(new Error("provider temporarily unavailable"), { status: 503 });
       return { choices: [ { message: { content: "done", tool_calls: [] } } ] };
     });
     const onFallback = vi.fn();
@@ -26,6 +41,31 @@ describe("Flyd worker model fallback", () => {
     ]);
     expect(onFallback).toHaveBeenCalledOnce();
     expect(onFallback).toHaveBeenCalledWith(fallback.providerIdentity);
+  });
+
+  it("identifies actual provider endpoints for billing rather than guessing by model name", () => {
+    expect(meteredWorkerIdentity({ apiKey: "redacted", model: "gpt-6-luna",
+      baseURL: "https://opencode.ai/inference/go/v1", providerIdentity: "opencode.ai/gpt-6-luna" }))
+      .toBe("opencode-go:gpt-6-luna");
+    expect(meteredWorkerIdentity({ apiKey: "redacted", model: "openrouter/free",
+      baseURL: "https://openrouter.ai/api/v1", providerIdentity: "openrouter.ai/openrouter/free" }))
+      .toBe("openrouter:openrouter/free");
+  });
+
+  it("never bypasses a safety refusal by switching coding providers", async () => {
+    const primary = {
+      apiKey: "redacted", model: "model-a", baseURL: "https://models-a.example.com/v1",
+      providerIdentity: "models-a.example.com/model-a",
+    };
+    const fallback = { ...primary, providerIdentity: "models-b.example.com/model-b",
+      baseURL: "https://models-b.example.com/v1", model: "model-b" };
+    const calls: string[] = [];
+    const client = completionClient([primary, fallback], undefined, async config => {
+      calls.push(config.providerIdentity);
+      throw Object.assign(new Error("safety refusal: disallowed content"), { status: 403 });
+    });
+    await expect(client.complete({ messages: [], tools: [] })).rejects.toThrow(primary.providerIdentity);
+    expect(calls).toEqual([primary.providerIdentity]);
   });
 
   it("reports provider identities without leaking request errors or credentials", async () => {

@@ -4,7 +4,8 @@ import { finalizeEvidenceSurface } from "../evidence/compose-surface.js";
 import { enrichResolutionPromptWithEvidence } from "../evidence/resolution-evidence.js";
 import { usesOpenAITransport, apiModelId, defaultModel, oneShotModelChain, quickModelChain, resolveModelConnection, type ModelConnection } from "./config.js";
 import { claudeHeaders, compatibleClaudeHeaders, recordClaudeUsage, recordCompatibleClaudeUsage, type ClaudeUsage } from "./claude-spend.js";
-import { anthropicTokens, recordTokenUsage } from "./token-usage.js";
+import { anthropicTokens, openAITokens, recordTokenUsage } from "./token-usage.js";
+import { meteredCall, meteredEnabled, MeteredBudgetError } from "./metered-budget.js";
 import { opencodeHeaders } from "../runtime/opencode-headers.js";
 
 interface FixtureRule {
@@ -206,6 +207,7 @@ function openAIClientOptions(apiKey: string, baseURL?: string) {
   return {
     apiKey,
     baseURL: baseURL || undefined,
+    ...(meteredEnabled() ? { maxRetries: 0 } : {}),
     ...(Object.keys(opencodeHeaders(baseURL)).length ? { defaultHeaders: opencodeHeaders(baseURL) } : {}),
   };
 }
@@ -410,13 +412,28 @@ function isAbort(error: unknown, signal?: AbortSignal): boolean {
   return name === "AbortError" || name === "APIUserAbortError";
 }
 
-/** Quota, credit, auth, and server faults mean "this provider, not this request". */
-function shouldCoolDown(error: unknown): boolean {
+export type ProviderFailureKind =
+  | "quota" | "outage" | "auth" | "refusal" | "invalid_request" | "model_unavailable" | "budget" | "unknown";
+/** A refusal or invalid payload must NEVER be laundered through a different model. */
+export function classifyProviderFailure(error: unknown): ProviderFailureKind {
+  if ((error as { code?: string })?.code === "FLYD_METERED_BUDGET") return "budget";
   const status = providerStatus(error);
-  if (status !== undefined) return status === 429 || status === 402 || status === 401 || status === 403 || status >= 500;
-  return /usage limit|rate limit|quota|insufficient (account )?(funds|balance)|ECONNREFUSED|ENOTFOUND|ETIMEDOUT|socket hang up|No API key/i.test(
-    error instanceof Error ? error.message : String(error),
-  );
+  const raw = error instanceof Error ? error.message : String(error);
+  if (/\b(?:policy refusal|safety refusal|content.?policy|declined this request|refusal)\b/i.test(raw)) return "refusal";
+  if (status === 400 || status === 422) return "invalid_request";
+  if (status === 404 && /\b(?:model|deployment)\b.*\b(?:not found|unavailable|does not exist)\b/i.test(raw)) return "model_unavailable";
+  if (status === 401 || status === 403) return "auth";
+  if (status === 429 || status === 402 || /usage limit|rate limit|quota|insufficient (account )?(funds|balance)/i.test(raw)) return "quota";
+  if (status !== undefined && status >= 500 || /ECONNREFUSED|ENOTFOUND|ETIMEDOUT|socket hang up|temporarily unavailable/i.test(raw)) return "outage";
+  return "unknown";
+}
+function safeToFailOver(error: unknown): boolean {
+  const kind = classifyProviderFailure(error);
+  return kind === "quota" || kind === "outage" || kind === "budget" || kind === "model_unavailable";
+}
+function shouldCoolDown(error: unknown): boolean {
+  const kind = classifyProviderFailure(error);
+  return kind === "quota" || kind === "outage" || kind === "auth";
 }
 
 /**
@@ -431,8 +448,8 @@ export async function runWithModelFailover<T>(
 ): Promise<{ result: T; model: string }> {
   if (models.length === 0) throw new Error("No Flyd model is configured");
   const now = Date.now();
-  const healthy = models.filter((model) => (providerCooldowns.get(model) ?? 0) <= now);
-  const order = healthy.length > 0 ? [...healthy, ...models.filter((m) => !healthy.includes(m))] : models;
+  const order = models.filter((model) => (providerCooldowns.get(model) ?? 0) <= now);
+  if (order.length === 0) throw new Error("All configured Flyd model routes are in an active quota/outage cooldown; no provider request was made");
   let lastError: unknown;
   const failures: string[] = [];
   for (let index = 0; index < order.length; index += 1) {
@@ -444,7 +461,9 @@ export async function runWithModelFailover<T>(
     } catch (error) {
       lastError = error;
       if (isAbort(error, options.signal)) throw error;
+      // Unknown, invalid or policy-denied requests are NOT a reason to hop providers.
       if (shouldCoolDown(error)) providerCooldowns.set(model, Date.now() + PROVIDER_COOLDOWN_MS);
+      if (!safeToFailOver(error)) throw error;
       const next = order[index + 1];
       if (!next || options.canFailOver?.() === false) {
         // The last model's error alone hides why the earlier ones failed; name every model that was tried.
@@ -500,22 +519,25 @@ export async function probeChatModel(model: string, timeoutMs = 15_000): Promise
     if (usesOpenAITransport(model)) {
       const { default: OpenAI } = await import("openai");
       const client = new OpenAI(openAIClientOptions(connection.apiKey, connection.baseURL));
-      await client.chat.completions.create({
-        model: apiModelId(model),
-        ...openAICompletionLimit(16),
-        messages: [{ role: "user", content: "Reply with: ok" }],
-      }, { signal });
+      await meteredCall(model, "probe", { prompt: "Reply with: ok" }, 16,
+        () => client.chat.completions.create({
+          model: apiModelId(model),
+          ...openAICompletionLimit(16),
+          messages: [{ role: "user", content: "Reply with: ok" }],
+        }, { signal }), answer => openAITokens(answer.usage));
     } else {
       const { default: Anthropic } = await import("@anthropic-ai/sdk");
-      const client = new Anthropic({ apiKey: connection.apiKey, baseURL: connection.baseURL, defaultHeaders: anthropicHeaders(connection) });
+      const client = new Anthropic({ apiKey: connection.apiKey, baseURL: connection.baseURL, defaultHeaders: anthropicHeaders(connection), ...(meteredEnabled() ? { maxRetries: 0 } : {}) });
       const shape = claudeShape(model, connection, "quick");
-      const res = await client.messages.create({
-        model: apiModelId(model),
-        max_tokens: 64,
-        ...shape.params,
-        messages: [{ role: "user", content: "Reply with: ok" }],
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      } as any, { signal, headers: shape.headers }) as { usage?: ClaudeUsage };
+      const res = await meteredCall(model, "probe", { prompt: "Reply with: ok", shape: shape.params }, 64,
+        () => client.messages.create({
+          model: apiModelId(model),
+          max_tokens: 64,
+          ...shape.params,
+          messages: [{ role: "user", content: "Reply with: ok" }],
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        } as any, { signal, headers: shape.headers }) as Promise<{ usage?: ClaudeUsage }>,
+        answer => anthropicTokens(answer.usage));
       recordUsage(model, connection, res.usage, "probe");
     }
     return { model, provider, ok: true, latencyMs: Date.now() - started };
@@ -547,11 +569,13 @@ export async function boundedQuery(input: BoundedQueryInput): Promise<string> {
   if (usesOpenAITransport(input.model)) {
     const { default: OpenAI } = await import("openai");
     const client = new OpenAI({ ...openAIClientOptions(connection.apiKey, connection.baseURL), maxRetries: 0 });
-    const result = await client.chat.completions.create({
-      model: apiModelId(input.model),
-      ...openAICompletionLimit(input.maxTokens),
-      messages: [{ role: "user", content: input.prompt }],
-    }, { signal: input.signal });
+    const result = await meteredCall(input.model, "preparation",
+      { messages: [{ role: "user", content: input.prompt }] }, input.maxTokens,
+      () => client.chat.completions.create({
+        model: apiModelId(input.model),
+        ...openAICompletionLimit(input.maxTokens),
+        messages: [{ role: "user", content: input.prompt }],
+      }, { signal: input.signal }), response => openAITokens(response.usage));
     recordOpenAIUsage(input.model, connection, result.usage, "preparation");
     const choice = result.choices[0];
     if (!choice?.message.content?.trim() || choice.finish_reason !== "stop") throw new Error("Preparation response incomplete");
@@ -560,10 +584,13 @@ export async function boundedQuery(input: BoundedQueryInput): Promise<string> {
   const { default: Anthropic } = await import("@anthropic-ai/sdk");
   const client = new Anthropic({ apiKey: connection.apiKey, baseURL: connection.baseURL, defaultHeaders: anthropicHeaders(connection), maxRetries: 0 });
   const shape = isCurrentClaude(input.model) ? claudeShape(input.model, connection, "preparation") : { params: {}, headers: {} };
-  const result = await client.messages.create({
-    ...shape.params, model: apiModelId(input.model), max_tokens: input.maxTokens,
-    messages: [{ role: "user", content: input.prompt }],
-  }, { signal: input.signal, headers: shape.headers });
+  const result = await meteredCall(input.model, "preparation", { prompt: input.prompt, shape: shape.params },
+    input.maxTokens,
+    () => client.messages.create({
+      ...shape.params, model: apiModelId(input.model), max_tokens: input.maxTokens,
+      messages: [{ role: "user", content: input.prompt }],
+    }, { signal: input.signal, headers: shape.headers }),
+    response => anthropicTokens(response.usage));
   recordUsage(input.model, connection, result.usage, "preparation");
   if (result.stop_reason !== "end_turn") throw new Error("Preparation response incomplete");
   const content = anthropicText(result.content);
@@ -587,12 +614,13 @@ async function queryOpenAIWithConfig(
   messages.push({ role: "user", content: openAIUserContent(prompt, options.images) });
   const limit = options.maxTokens ?? (options.json ? 8192 : 4096);
   const ask = async (maxTokens: number) => {
-    const response = await client.chat.completions.create({
-      model: apiModelId(model),
-      ...openAICompletionLimit(maxTokens),
-      messages,
-      ...(options.json ? { response_format: { type: "json_object" as const } } : {}),
-    });
+    const response = await meteredCall(model, options.source ?? "worker", { messages, json: options.json },
+      maxTokens, () => client.chat.completions.create({
+        model: apiModelId(model),
+        ...openAICompletionLimit(maxTokens),
+        messages,
+        ...(options.json ? { response_format: { type: "json_object" as const } } : {}),
+      }), answer => openAITokens(answer.usage));
     recordCompatibleClaudeUsage(apiModelId(model), baseURL, response.usage, options.source ?? "worker");
     return response;
   };
@@ -619,20 +647,22 @@ async function queryOpenAI(prompt: string, model: string, system?: string, optio
 async function queryAnthropic(prompt: string, model: string, system?: string, options: QueryOptions = {}): Promise<string> {
   const { default: Anthropic } = await import("@anthropic-ai/sdk");
   const connection = resolveModelConnection(model);
-  const client = new Anthropic({ apiKey: connection.apiKey, baseURL: connection.baseURL, defaultHeaders: anthropicHeaders(connection) });
+  const client = new Anthropic({ apiKey: connection.apiKey, baseURL: connection.baseURL, defaultHeaders: anthropicHeaders(connection), ...(meteredEnabled() ? { maxRetries: 0 } : {}) });
   const shape = claudeShape(model, connection, "quick");
-  const res = await client.messages.create({
-    model: apiModelId(model),
-    max_tokens: options.maxTokens ?? (options.json ? 8192 : 4096),
-    ...shape.params,
-    system,
-    messages: [{ role: "user", content: anthropicUserContent(prompt, options.images) }],
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  } as any, {
-    headers: shape.headers,
-    // The SDK refuses a large non-streamed budget unless the caller names how long it may wait.
-    ...(options.maxTokens && options.maxTokens > 16_000 ? { timeout: 20 * 60_000 } : {}),
-  }) as import("@anthropic-ai/sdk").default.Message;
+  const res = await meteredCall(model, options.source ?? "quick",
+    { prompt, system, images: options.images, shape: shape.params },
+    options.maxTokens ?? (options.json ? 8192 : 4096),
+    () => client.messages.create({
+      model: apiModelId(model),
+      max_tokens: options.maxTokens ?? (options.json ? 8192 : 4096),
+      ...shape.params,
+      system,
+      messages: [{ role: "user", content: anthropicUserContent(prompt, options.images) }],
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    } as any, {
+      headers: shape.headers,
+      ...(options.maxTokens && options.maxTokens > 16_000 ? { timeout: 20 * 60_000 } : {}),
+    }) as Promise<import("@anthropic-ai/sdk").default.Message>, answer => anthropicTokens(answer.usage));
   recordUsage(model, connection, res.usage, options.source ?? "quick");
   throwOnRefusal(res.stop_reason, model);
   if (!res.content.length) throw new Error("Anthropic returned empty content");
@@ -652,20 +682,27 @@ async function streamOpenAI(
   const messages: any[] = [];
   if (system) messages.push({ role: "system", content: system });
   messages.push({ role: "user", content: prompt });
-  const stream = await client.chat.completions.create({
-    model: apiModelId(model),
-    ...openAICompletionLimit(4096),
-    messages,
-    stream: true,
-  });
-  let full = "";
-  for await (const chunk of stream) {
-    const token = chunk.choices[0]?.delta?.content ?? "";
-    if (!token) continue;
-    full += token;
-    onToken(token);
-  }
-  return full;
+  const result = await meteredCall(model, "chat", { messages }, 4096,
+    async () => {
+      const stream = await client.chat.completions.create({
+        model: apiModelId(model),
+        ...openAICompletionLimit(4096),
+        messages,
+        stream: true,
+        ...(meteredEnabled() ? { stream_options: { include_usage: true } } : {}),
+      });
+      let full = "";
+      let usage: Parameters<typeof openAITokens>[0] | null = null;
+      for await (const chunk of stream) {
+        if (chunk.usage) usage = chunk.usage;
+        const token = chunk.choices[0]?.delta?.content ?? "";
+        if (!token) continue;
+        full += token;
+        onToken(token);
+      }
+      return { full, usage };
+    }, answer => openAITokens(answer.usage));
+  return result.full;
 }
 
 async function streamAnthropic(
@@ -676,26 +713,30 @@ async function streamAnthropic(
 ): Promise<string> {
   const { default: Anthropic } = await import("@anthropic-ai/sdk");
   const connection = resolveModelConnection(model);
-  const client = new Anthropic({ apiKey: connection.apiKey, baseURL: connection.baseURL, defaultHeaders: anthropicHeaders(connection) });
-  let full = "";
+  const client = new Anthropic({ apiKey: connection.apiKey, baseURL: connection.baseURL, defaultHeaders: anthropicHeaders(connection), ...(meteredEnabled() ? { maxRetries: 0 } : {}) });
   const shape = claudeShape(model, connection, "quick");
-  const stream = client.messages
-    .stream({
-      model: apiModelId(model),
-      max_tokens: 4096,
-      ...shape.params,
-      system: system ? withoutCacheBreak(system) : system,
-      messages: [{ role: "user", content: prompt }],
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    } as any, { headers: shape.headers })
-    .on("text", (token) => {
-      full += token;
-      onToken(token);
-    });
-  const final = await stream.finalMessage();
-  recordUsage(model, connection, final.usage, "chat");
-  throwOnRefusal(final.stop_reason, model);
-  return full;
+  const outcome = await meteredCall(model, "chat", { system, prompt, shape: shape.params }, 4096,
+    async () => {
+      let full = "";
+      const stream = client.messages
+        .stream({
+          model: apiModelId(model),
+          max_tokens: 4096,
+          ...shape.params,
+          system: system ? withoutCacheBreak(system) : system,
+          messages: [{ role: "user", content: prompt }],
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        } as any, { headers: shape.headers })
+        .on("text", (token) => {
+          full += token;
+          onToken(token);
+        });
+      const final = await stream.finalMessage();
+      return { full, final };
+    }, answer => anthropicTokens(answer.final.usage));
+  recordUsage(model, connection, outcome.final.usage, "chat");
+  throwOnRefusal(outcome.final.stop_reason, model);
+  return outcome.full;
 }
 
 async function agentLoopAnthropic(
@@ -709,7 +750,7 @@ async function agentLoopAnthropic(
 ): Promise<string> {
   const { default: Anthropic } = await import("@anthropic-ai/sdk");
   const connection = resolveModelConnection(model);
-  const client = new Anthropic({ apiKey: connection.apiKey, baseURL: connection.baseURL, defaultHeaders: anthropicHeaders(connection) });
+  const client = new Anthropic({ apiKey: connection.apiKey, baseURL: connection.baseURL, defaultHeaders: anthropicHeaders(connection), ...(meteredEnabled() ? { maxRetries: 0 } : {}) });
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const messages: any[] = [{ role: "user", content: userMessage }];
@@ -733,16 +774,19 @@ async function agentLoopAnthropic(
     // instead of the loop discarding everything at budget exhaustion.
     const lastCall = i === ceiling - 1 || pastAnswerBy(options, toolCallsUsed);
     const history = elideToolHistory(messages, { ...(options.contextPolicy || {}), overhead: system + JSON.stringify(tools) }, options.contextPolicy !== false, options.onContextManaged).messages;
-    const res = await client.messages.create({
+    const res = await meteredCall(model, options.source ?? "chat", {
+      system, history, tools: lastCall ? [] : anthropicTools, shape: shape.params,
+    }, isCurrentClaude(model) ? AGENT_OUTPUT_TOKENS * 2 : AGENT_OUTPUT_TOKENS,
+    () => client.messages.create({
       model: apiModelId(model),
-      // Current models think inside this budget too.
       max_tokens: isCurrentClaude(model) ? AGENT_OUTPUT_TOKENS * 2 : AGENT_OUTPUT_TOKENS,
       ...shape.params,
       system: cachedSystem(lastCall ? `${system}${TOOL_CEILING_NOTE}` : system, cache),
       ...(lastCall ? {} : { tools: anthropicTools }),
       messages: cache ? withRollingCache(history) : history,
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    } as any, { signal: options.signal, headers: shape.headers }) as import("@anthropic-ai/sdk").default.Message;
+    } as any, { signal: options.signal, headers: shape.headers }) as Promise<import("@anthropic-ai/sdk").default.Message>,
+    answer => anthropicTokens(answer.usage));
     recordUsage(model, connection, res.usage, options.source ?? "chat");
     throwOnRefusal(res.stop_reason, model);
 
@@ -824,13 +868,15 @@ async function agentLoopOpenAI(
     // History holds tool calls, so the final request keeps the tool list (some
     // backends reject tool history without it) but forbids further calls.
     if (lastCall) messages.push({ role: "user", content: TOOL_CEILING_NOTE.trim() });
-    const res = await client.chat.completions.create({
-      model: apiModelId(model),
-      ...openAICompletionLimit(AGENT_OUTPUT_TOKENS),
-      tools: oaiTools,
-      ...(lastCall ? { tool_choice: "none" as const } : {}),
-      messages: elideToolHistory(messages, { ...(options.contextPolicy || {}), overhead: JSON.stringify(oaiTools) }, options.contextPolicy !== false, options.onContextManaged).messages,
-    }, { signal: options.signal });
+    const requestMessages = elideToolHistory(messages, { ...(options.contextPolicy || {}), overhead: JSON.stringify(oaiTools) }, options.contextPolicy !== false, options.onContextManaged).messages;
+    const res = await meteredCall(model, options.source ?? "chat", { messages: requestMessages, tools: oaiTools },
+      AGENT_OUTPUT_TOKENS, () => client.chat.completions.create({
+        model: apiModelId(model),
+        ...openAICompletionLimit(AGENT_OUTPUT_TOKENS),
+        tools: oaiTools,
+        ...(lastCall ? { tool_choice: "none" as const } : {}),
+        messages: requestMessages,
+      }, { signal: options.signal }), answer => openAITokens(answer.usage));
     recordOpenAIUsage(model, connection, res.usage, options.source ?? "chat");
 
     const choice = res.choices[0];
@@ -909,13 +955,16 @@ async function agentLoopOpenAIResponses(
   let continuations = 0;
   for (let iteration = 0; iteration < ceiling; iteration += 1) {
     const lastCall = iteration === ceiling - 1 || pastAnswerBy(options, toolCallsUsed);
-    const response = await client.responses.create({
-      model: apiModelId(model),
-      instructions: lastCall ? `${system}${TOOL_CEILING_NOTE}` : system,
-      input: elideToolHistory(input, { ...(options.contextPolicy || {}), overhead: system + JSON.stringify(responseTools) }, options.contextPolicy !== false, options.onContextManaged).messages,
-      ...(lastCall ? {} : { tools: responseTools }),
-      max_output_tokens: AGENT_OUTPUT_TOKENS,
-    }, { signal: options.signal });
+    const requestInput = elideToolHistory(input, { ...(options.contextPolicy || {}), overhead: system + JSON.stringify(responseTools) }, options.contextPolicy !== false, options.onContextManaged).messages;
+    const response = await meteredCall(model, options.source ?? "chat",
+      { instructions: lastCall ? `${system}${TOOL_CEILING_NOTE}` : system, input: requestInput, tools: lastCall ? [] : responseTools },
+      AGENT_OUTPUT_TOKENS, () => client.responses.create({
+        model: apiModelId(model),
+        instructions: lastCall ? `${system}${TOOL_CEILING_NOTE}` : system,
+        input: requestInput,
+        ...(lastCall ? {} : { tools: responseTools }),
+        max_output_tokens: AGENT_OUTPUT_TOKENS,
+      }, { signal: options.signal }), answer => openAITokens(answer.usage));
     recordOpenAIUsage(model, connection, response.usage, options.source ?? "chat");
     if (response.error) throw new Error(`OpenAI Responses API: ${response.error.message}`);
     input.push(...response.output);

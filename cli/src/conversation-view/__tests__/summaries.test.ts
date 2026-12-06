@@ -294,6 +294,17 @@ describe("ReplySummarizer", () => {
     expect(down.wants("reply two")).toBe(false);
   });
 
+  it("never sends a provider's policy refusal to another summarization model", async () => {
+    const rejected = counting("refusing", async () => {
+      throw Object.assign(new Error("safety policy refusal"), { status: 403 });
+    });
+    const backup = counting("backup", async () => "Should never run");
+    const summarizer = new ReplySummarizer({ providers: [rejected, backup], cacheFile: cacheFile() });
+    expect(await summarizer.request("A confidential result the provider declined to summarize.")).toBeUndefined();
+    expect(rejected.calls).toHaveLength(1);
+    expect(backup.calls).toHaveLength(0);
+  });
+
   it("does nothing without a provider", async () => {
     const summarizer = new ReplySummarizer({ providers: [], cacheFile: cacheFile() });
     expect(summarizer.enabled).toBe(false);

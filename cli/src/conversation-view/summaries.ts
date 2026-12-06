@@ -350,23 +350,40 @@ async function recordSummaryTokens(model: string, usage: { prompt_tokens?: numbe
   } catch { /* bookkeeping never breaks a call */ }
 }
 
+/** Meter the actual external summary call before it leaves Flyd. No module-level
+ * import of Core budget state: this surface is also loaded by browser tests. */
+async function meteredSummary<T extends { usage?: unknown }>(
+  identity: string, payload: unknown, url: string, headers: Record<string, string>,
+  signal: AbortSignal, fetchFn: FetchFn, kind: "anthropic" | "openai",
+): Promise<T> {
+  const [{ meteredCall }, { anthropicTokens, openAITokens }] = await Promise.all([
+    import("../lib/metered-budget.js"), import("../lib/token-usage.js"),
+  ]);
+  return meteredCall(identity, "summaries", payload, 320, async () => {
+    const response = await fetchFn(url, {
+      method: "POST", signal, headers, body: JSON.stringify(payload),
+    });
+    if (!response.ok) throw Object.assign(new Error("Summary provider HTTP " + response.status),
+      { status: response.status });
+    return response.json() as Promise<T>;
+  }, result => kind === "anthropic"
+    ? anthropicTokens(result.usage as Parameters<typeof anthropicTokens>[0])
+    : openAITokens(result.usage as Parameters<typeof openAITokens>[0]));
+}
+
 export function xaiProvider(apiKey: string, model: string, fetchFn: FetchFn = fetch): SummaryProvider {
   return {
     name: `xai:${model}`,
     async summarize(text, signal) {
-      const response = await fetchFn("https://api.x.ai/v1/chat/completions", {
-        method: "POST",
-        signal,
-        headers: { "content-type": "application/json", authorization: `Bearer ${apiKey}` },
-        body: JSON.stringify({
-          model,
-          max_tokens: 320,
-          temperature: 0.2,
-          messages: [{ role: "system", content: SUMMARY_PROMPT }, { role: "user", content: text }],
-        }),
-      });
-      if (!response.ok) throw new Error(`xAI ${response.status}`);
-      const body = (await response.json()) as { choices?: Array<{ message?: { content?: unknown } }>; usage?: { prompt_tokens?: number; completion_tokens?: number } };
+      const request = {
+        model, max_tokens: 320, temperature: 0.2,
+        messages: [{ role: "system", content: SUMMARY_PROMPT }, { role: "user", content: text }],
+      };
+      const body = await meteredSummary<{
+        choices?: Array<{ message?: { content?: unknown } }>;
+        usage?: { prompt_tokens?: number; completion_tokens?: number };
+      }>("xai:" + model, request, "https://api.x.ai/v1/chat/completions",
+        { "content-type": "application/json", authorization: `Bearer ${apiKey}` }, signal, fetchFn, "openai");
       await recordSummaryTokens(`xai:${model}`, body.usage);
       return tidySummary(body.choices?.[0]?.message?.content);
     },
@@ -383,14 +400,15 @@ export function anthropicProvider(apiKey: string, model: string, fetchFn: FetchF
       // Loaded on use: this module also runs in the page's test environment, where Flyd's config cannot load.
       const { claudeHeaders, recordClaudeUsage, spendStatus } = await import("../lib/claude-spend.js");
       if (spendStatus().capped) throw new Error("Claude is over this month's cap");
-      const response = await fetchFn("https://api.anthropic.com/v1/messages", {
-        method: "POST",
-        signal,
-        headers: { "content-type": "application/json", "x-api-key": apiKey, "anthropic-version": "2023-06-01", ...claudeHeaders() },
-        body: JSON.stringify({ model, max_tokens: 320, ...thinkingOff, system: SUMMARY_PROMPT, messages: [{ role: "user", content: text }] }),
-      });
-      if (!response.ok) throw new Error(`Anthropic ${response.status}`);
-      const body = (await response.json()) as { content?: Array<{ type?: string; text?: unknown }>; usage?: ClaudeUsage };
+      const request = {
+        model, max_tokens: 320, ...thinkingOff, system: SUMMARY_PROMPT,
+        messages: [{ role: "user", content: text }],
+      };
+      const body = await meteredSummary<{
+        content?: Array<{ type?: string; text?: unknown }>; usage?: ClaudeUsage;
+      }>("anthropic:" + model, request, "https://api.anthropic.com/v1/messages",
+        { "content-type": "application/json", "x-api-key": apiKey, "anthropic-version": "2023-06-01", ...claudeHeaders() },
+        signal, fetchFn, "anthropic");
       recordClaudeUsage(model, body.usage, "quick");
       return tidySummary(body.content?.filter((block) => block.type === "text").map((block) => block.text).join(""));
     },
@@ -401,19 +419,16 @@ export function opencodeProvider(apiKey: string, model: string, fetchFn: FetchFn
   return {
     name: `opencode-go:${model}`,
     async summarize(text, signal) {
-      const response = await fetchFn(`${opencodeEndpoint("opencode-go")}/chat/completions`, {
-        method: "POST",
-        signal,
-        headers: { "content-type": "application/json", authorization: `Bearer ${apiKey}`, ...opencodeHeaders(opencodeEndpoint("opencode-go")) },
-        body: JSON.stringify({
-          model,
-          max_tokens: 320,
-          temperature: 0.2,
-          messages: [{ role: "system", content: SUMMARY_PROMPT }, { role: "user", content: text }],
-        }),
-      });
-      if (!response.ok) throw new Error(`OpenCode Go ${response.status}`);
-      const body = (await response.json()) as { choices?: Array<{ message?: { content?: unknown } }>; usage?: { prompt_tokens?: number; completion_tokens?: number } };
+      const request = {
+        model, max_tokens: 320, temperature: 0.2,
+        messages: [{ role: "system", content: SUMMARY_PROMPT }, { role: "user", content: text }],
+      };
+      const body = await meteredSummary<{
+        choices?: Array<{ message?: { content?: unknown } }>;
+        usage?: { prompt_tokens?: number; completion_tokens?: number };
+      }>("opencode-go:" + model, request, `${opencodeEndpoint("opencode-go")}/chat/completions`,
+        { "content-type": "application/json", authorization: `Bearer ${apiKey}`, ...opencodeHeaders(opencodeEndpoint("opencode-go")) },
+        signal, fetchFn, "openai");
       await recordSummaryTokens(`opencode-go:${model}`, body.usage);
       return tidySummary(body.choices?.[0]?.message?.content);
     },
@@ -543,8 +558,14 @@ export class ReplySummarizer {
             this.cache[key] = { summary, provider: provider.name, at: new Date().toISOString() };
             this.save();
             return summary;
-          } catch {
-            // Try the next provider.
+          } catch (error) {
+            // A provider's safety refusal or invalid/auth-denied request cannot
+            // be laundered through the next summarization model.
+            const { classifyProviderFailure } = await import("../lib/llm.js");
+            const kind = classifyProviderFailure(error);
+            if (kind === "refusal" || kind === "invalid_request" || kind === "auth") break;
+            // Outages, quota, configured budget denials and transient failures
+            // may use another already-configured provider for this read-only view.
           } finally {
             clearTimeout(timer);
           }

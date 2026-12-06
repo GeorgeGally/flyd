@@ -63,10 +63,11 @@ models bill the separate `OPENAI_API_KEY` and are not that allowance.
 
 OpenCode Go entries need `OPENCODE_API_KEY`; Anthropic entries run while
 `CLAUDE_API_KEY` is set, `FLYD_CLAUDE` isn't `0` and the month is under its
-cap; CommandCode entries need `COMMANDCODE_API_KEY`. A fallback takes over when
-a model errors, declines, or the month's cap is reached. A failed provider
-(quota, out of credit, auth or server fault) cools down for ten minutes before
-it is tried again.
+cap; CommandCode entries need `COMMANDCODE_API_KEY`. Fallback is allowed for
+safe quota, provider-outage, or explicitly configured budget denials only while
+no unrepeatable effect has occurred. **Policy refusals, invalid requests and
+authentication errors never trigger a model switch.** Quota/outage failures
+cool down for ten minutes.
 
 ## What must be set
 
@@ -95,6 +96,41 @@ from its reported token usage and added to this calendar month's total in
 an inbox note for his next briefing; at 100% Claude drops out of every chain
 until the 1st and he hears that once too.
 
+## Optional unified metered budget
+
+The shared model budget is off by default and does not alter model routing
+until `FLYD_TOTAL_METERED_MONTHLY_CAP_USD` is explicitly configured.
+When enabled, Flyd checks each API-model request *before* dispatch, including
+one-shot calls, agent turns, checks, probes, streaming transports,
+query expansion, typing predictions, dictation cleanup, reply summaries,
+and direct coding-worker API requests.
+
+Every eligible route needs an exact `provider:model` classification in
+`FLYD_METERED_PRICES_FILE` (or `FLYD_METERED_PRICES_JSON`). Unknown-price
+routes fail closed; they cannot become a surprise paid fallback.
+
+An example classification, **not a claim about your own plan**, is:
+
+```json
+{ "opencode-go:gpt-6-luna": { "kind": "included" } }
+```
+
+Use `kind: "metered"` with verified `input` and `output` USD per million
+tokens (optional `cacheRead` and `cacheWrite`) for any paid API model.
+The `included` classification is a user assertion of a prepaid or subscription
+allowance; Flyd never infers it. `FLYD_PROVIDER_MONTHLY_CAPS_JSON` optionally
+enforces additional provider-specific ceilings.
+
+Flyd reserves conservative exposure under a file lock and settles it from
+the provider's returned token usage. Network ambiguity and absent usage retain
+the hold rather than claiming money was refunded. The ledger is stored in
+`~/.flyd/metered-budget.json`; `work_status` exposes spent, held, and unknown
+amounts without claiming these are provider invoices.
+
+**Limitations:** local reservations are not an exact billing ceiling for
+provider-side hidden overhead, taxes, offline/CLI billing or external account
+usage. Provider-invoice reconciliation is still required. To roll back, unset
+the shared-budget environment variable; no ledger records are deleted.
 ## Token usage
 
 Every call Flyd makes itself, on the Anthropic API or the OpenAI-style client
@@ -115,6 +151,10 @@ Each agenda-tick job records under its own source, `runtime/agenda-tick:<job>`.
 | `FLYD_CLAUDE` | on | `0` keeps Claude out of every job |
 | `FLYD_CLAUDE_CHAT_EFFORT` | `medium` | Sonnet's effort for chat turns (`low` answers faster, checks in more) |
 | `FLYD_CLAUDE_MONTHLY_CAP_USD` | `100` | Monthly Claude spend cap in US dollars |
+| `FLYD_TOTAL_METERED_MONTHLY_CAP_USD` | unset | Explicit cross-provider API model budget; blocks unknown prices when enabled |
+| `FLYD_METERED_PRICES_FILE` | unset | Exact local provider:model tariffs and declared included allowances |
+| `FLYD_PROVIDER_MONTHLY_CAPS_JSON` | unset | Optional per-provider USD ceilings |
+| `FLYD_METERED_BUDGET_FILE` | `~/.flyd/metered-budget.json` | Atomic recorded/held/unknown spend ledger |
 | `FLYD_CLAUDE_USAGE_LOG` | `~/.flyd/claude-usage.jsonl` | Path of the per-call usage trail (all providers); `0` or `off` turns it off |
 | `FLYD_TOKEN_USAGE_FILE` | `~/.flyd/token-usage.json` | Where tokens per source per day are kept |
 | `OPENCODE_API_KEY` | — | Key for `opencode-go` entries and reply summaries |

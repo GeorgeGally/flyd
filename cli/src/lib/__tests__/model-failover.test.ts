@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { chatModelChain, oneShotModelChain, resolveModelConnection, usesOpenAITransport } from "../config.js";
-import { openAIAgentTransport, resetProviderCooldowns, runWithModelFailover } from "../llm.js";
+import { classifyProviderFailure, openAIAgentTransport, resetProviderCooldowns, runWithModelFailover } from "../llm.js";
 import { setModelRouting } from "../../runtime/model-routing.js";
 
 function providerError(status: number, message: string): Error {
@@ -136,6 +136,49 @@ describe("runWithModelFailover", () => {
       },
       { canFailOver: () => false },
     )).rejects.toThrow("server error after an edit");
+  });
+
+  it("does not bypass a provider policy refusal or a malformed request", async () => {
+    expect(classifyProviderFailure(providerError(403, "content policy refusal"))).toBe("refusal");
+    expect(classifyProviderFailure(providerError(400, "unknown field"))).toBe("invalid_request");
+    expect(classifyProviderFailure(providerError(401, "No API key"))).toBe("auth");
+    for (const error of [providerError(403, "policy refusal"), providerError(400, "Invalid request"), providerError(401, "Invalid API key")]) {
+      const backup = vi.fn(async () => "unsafe response");
+      await expect(runWithModelFailover(["first", "backup"], model =>
+        model === "first" ? Promise.reject(error) : backup())).rejects.toThrow();
+      expect(backup).not.toHaveBeenCalled();
+    }
+  });
+
+  it("can fail over a strict metered-budget denial to an already eligible model", async () => {
+    const denied = Object.assign(new Error("Budget exhausted for provider"), { code: "FLYD_METERED_BUDGET" });
+    expect(classifyProviderFailure(denied)).toBe("budget");
+    const response = await runWithModelFailover(["metered-a", "included-b"], async model => {
+      if (model === "metered-a") throw denied;
+      return "included response";
+    });
+    expect(response.model).toBe("included-b");
+  });
+
+  it("does not retry active cooldown routes when every provider exhausted capacity", async () => {
+    const attempted: string[] = [];
+    for (let n = 0; n < 2; n++) {
+      await expect(runWithModelFailover(["quota-a", "quota-b"], async model => {
+        attempted.push(model);
+        throw providerError(429, "quota exhausted");
+      })).rejects.toThrow(n === 0 ? "quota exhausted" : "cooldown");
+    }
+    expect(attempted).toEqual(["quota-a", "quota-b"]);
+  });
+
+  it("fails over a missing model deployment, but not a generic missing endpoint", async () => {
+    expect(classifyProviderFailure(providerError(404, "model deployment not found"))).toBe("model_unavailable");
+    expect(classifyProviderFailure(providerError(404, "resource not found"))).toBe("unknown");
+    const result = await runWithModelFailover(["missing", "working"], async model => {
+      if (model === "missing") throw providerError(404, "model deployment not found");
+      return "ready";
+    });
+    expect(result.model).toBe("working");
   });
 
   it("never fails over a cancelled turn", async () => {

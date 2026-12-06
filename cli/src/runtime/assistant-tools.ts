@@ -643,10 +643,18 @@ export async function runAssistantTool(
         const { workStatus } = await import("../command/cos/steer.js");
         const current = workStatus(input.objective_id ? String(input.objective_id) : undefined);
         if (input.objective_id) return current;
+        const { meteredStatus } = await import("../lib/metered-budget.js");
+        const budget = meteredStatus();
+        const budgetLine = !budget.enabled ? "" : "\nMetered model budget: $"
+          + budget.spentUsd.toFixed(2) + " recorded, $" + budget.heldUsd.toFixed(2)
+          + " reserved or unresolved, of $" + budget.cap?.toFixed(2)
+          + " configured monthly; " + budget.unknownUsage
+          + " request(s) with unknown final charge. Figures are local estimates, not provider invoices.";
+        if (process.env.FLYD_COS_BRIDGE !== "1") return current + budgetLine;
         const { readFlydCosInbox } = await import("../command/cos/bridge.js");
         const exchange = readFlydCosInbox();
         const pending = exchange.filter(item => item.direction === "cos_to_flyd" && item.handling === "input");
-        return current + "\n\nPrivate CoS↔Flyd exchange (derived from CoS, not a new task queue): " +
+        return current + budgetLine + "\n\nPrivate CoS↔Flyd exchange (derived from CoS, not a new task queue): " +
           exchange.filter(item => item.direction === "flyd_to_cos").length + " in CoS hands, " +
           pending.length + " decisions awaiting triage, " +
           exchange.filter(item => item.kind === "outcome").length + " retained outcomes. " +

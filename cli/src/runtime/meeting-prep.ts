@@ -2,13 +2,15 @@
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
-import { commandDir, withFileLock, writeJsonFile } from "../command/store.js";
-import { mutateObjective, readObjective } from "../command/cos/objectives.js";
+import { commandDir, withFileLock, writeJsonFile, listDomainRuns, mutateDomainRun } from "../command/store.js";
+import { listObjectives, mutateObjective, readObjective } from "../command/cos/objectives.js";
 import type { Objective } from "../command/cos/types.js";
 import { SourceContractRegistry, GOOGLE_MEETING_PREP_CONTRACT, GOOGLE_MEETING_RESEARCH_CONTRACT } from "../intelligence/sensors/source-contracts.js";
 import { calendarEnabledAccountIds, readUpcomingGoogleCalendar, type GoogleCalendarOccurrence } from "../connectors/google-calendar.js";
 import { readCosReports } from "../conversation-view/cos-jobs.js";
-import { defaultIntelligenceDbPath } from "../intelligence/event-store.js";
+import { defaultIntelligenceDbPath, IntelligenceEventStore } from "../intelligence/event-store.js";
+import { retractPublicMeetingJobs } from "./background-jobs.js";
+import { quietReport } from "../command/report.js";
 import type { ConversationMessage } from "../conversation-view/types.js";
 
 export type MeetingPrepStatus = "preparing" | "ready" | "partial" | "failed" | "needs_connection" | "needs_permission" | "unknown" | "cancelled";
@@ -64,6 +66,56 @@ export function listMeetingPrep(dir = commandDir()): MeetingPrepRecord[] {
     .flatMap((name) => { try { const item = readMeetingPrep(name.slice(0, -5), dir); return item ? [item] : []; } catch { return []; } });
 }
 
+/** The only owned derivative erasure path: scrub the source's CoS objective,
+ * domain runs, job payloads and correlated canonical report events. Never erase
+ * another objective or the global cos.report source. */
+export function retractMeetingPrepDerivatives(row: MeetingPrepRecord, dir = commandDir()): void {
+  if (dir !== commandDir()) return;
+  // A reschedule or manual retry creates a new deterministic Objective id; the
+  // latest attempt points to only one of them. Erasure must follow the original
+  // source identity through EVERY historical sibling, not just the current id.
+  const ref = "meeting-prep:" + row.key;
+  const objectives = listObjectives(dir).filter(objective =>
+    objective.origin.surface === "agenda" && objective.contextRefs.includes(ref));
+  const ids = [...new Set([
+    ...objectives.map(objective => objective.id),
+    ...(row.objectiveId ? [row.objectiveId] : []),
+  ])];
+  const targets = new Set(ids);
+  const at = new Date().toISOString();
+  for (const id of ids) {
+    // A minimal tombstone, not a spread. Otherwise adaptations, told lines,
+    // plans, pending decisions and reviews retain source-derived strings.
+    mutateObjective(id, current => current ? {
+      id: current.id, revision: current.revision, createdAt: current.createdAt, updatedAt: at,
+      origin: { surface: "agenda" }, words: "[Source-erased Google meeting research]",
+      flydNotes: "", contextRefs: [ref], general: true,
+      status: "cancelled", runs: [], reportIds: [],
+      parked: { at, reason: "Google Calendar meeting source erased" },
+    } : null, dir);
+  }
+  for (const run of listDomainRuns(dir).filter(item =>
+    item.request.objectiveId && targets.has(item.request.objectiveId))) {
+    mutateDomainRun(run.id, current => current ? {
+      id: current.id, request: {
+        id: current.request.id, domain: current.request.domain,
+        source: "system", createdAt: current.request.createdAt,
+        originalMessage: "[source erased]", intendedOutcome: "[source erased]",
+        doneWhen: [], objectiveId: current.request.objectiveId,
+      },
+      owner: current.owner, status: "cancelled",
+      createdAt: current.createdAt, updatedAt: at,
+      transport: { kind: current.transport.kind, requestId: current.transport.requestId },
+      phase: "done", report: quietReport("cancelled", at),
+    } : null, dir);
+  }
+  retractPublicMeetingJobs(row.key);
+  if (ids.length) {
+    const db = new IntelligenceEventStore();
+    try { db.retractObjectiveDerivedEvidence(ids); } finally { db.close(); }
+  }
+}
+
 /** Calendar-derived transport state is short-lived, unlike durable CoS execution receipts. */
 export function purgeMeetingPrep(dir = commandDir(), at = new Date(), all = false): number {
   let deleted = 0;
@@ -72,7 +124,11 @@ export function purgeMeetingPrep(dir = commandDir(), at = new Date(), all = fals
     if (row.key === "setup") continue;
     const ageReference = row.startsAt ?? row.createdAt;
     if (!all && Date.parse(ageReference) >= cutoff) continue;
-    try { unlinkSync(sourcePath(row.key, dir)); deleted++; } catch { /* retried on a later sweep */ }
+    try {
+      retractMeetingPrepDerivatives(row, dir);
+      unlinkSync(sourcePath(row.key, dir));
+      deleted++;
+    } catch { /* Keep the source receipt for a later, complete erasure attempt. */ }
   }
   return deleted;
 }
@@ -84,8 +140,20 @@ export function publicMeetingTarget(title: string): string | null {
   const match = /^(?:intro(?:duction)?|client call|business meeting|meeting|call|pitch|demo|review)\s+(?:with\s+|for\s+|[-–:]\s*)([A-Z][\p{L}\p{N}&'. -]{4,78})$/iu.exec(raw);
   if (!match) return null;
   const target = clean(match[1]!, 80).replace(/\s+(?:meeting|call|demo)$/i, "").trim();
-  if (target.split(/\s+/).length < 2 || /\b(?:team|weekly|daily|catchup|catch-up|sync|internal)\b/i.test(target)) return null;
+  if (/\b(?:team|weekly|daily|catchup|catch-up|sync|internal)\b/i.test(target)) return null;
+  // A single first name is ambiguous. A single-word organization is only
+  // admissible when the calendar title explicitly labels a business purpose.
+  if (target.split(/\s+/).length < 2 &&
+    !/^(?:client call|business meeting|pitch|demo)\b/i.test(raw)) return null;
   return target;
+}
+
+/** Honest local diagnostic without sending ambiguous event details to public search. */
+export function looksLikeProfessionalMeeting(title: string): boolean {
+  const raw = clean(title, 180);
+  if (/\b(?:family|birthday|doctor|dentist|medical|therapy|school|pickup|private|personal|holiday|out of office|weekly|daily|internal|team sync)\b/i.test(raw))
+    return false;
+  return /\b(?:meeting|call (?:with|for)|client call|business call|intro(?:duction)?|pitch|demo|presentation|interview|workshop|kickoff|partner call)\b/i.test(raw);
 }
 
 function newRecord(key: string, status: MeetingPrepStatus, title: string, at: Date, extra: Partial<MeetingPrepRecord> = {}): MeetingPrepRecord {
@@ -201,15 +269,34 @@ export async function runGoogleMeetingPrep(deps: MeetingPrepDeps = {}): Promise<
   const present = new Set<string>();
   for (const event of events) {
     const target = publicMeetingTarget(event.title);
-    if (!target) continue;
+    if (!target && !looksLikeProfessionalMeeting(event.title)) continue;
     const key = meetingKey(event);
     present.add(key);
     counts.detected++;
     const existing = readMeetingPrep(key, dir);
+    if (!target) {
+      // An invitation with only "Meeting" or an ambiguous name must produce
+      // a visible, source-owned failure, not a silent skipped job or a query
+      // containing private calendar metadata. The user can supply a PUBLIC
+      // target in Flyd chat without granting broad attendee access.
+      if (existing?.objectiveId) retractMeetingPrepDerivatives(existing, dir);
+      if (!existing || existing.status !== "failed" || existing.eventRevision !== event.revision) {
+        saveMeetingPrep(key, previous => ({
+          ...newRecord(key, "failed", clean(event.title, 180), at, {
+            startsAt: event.startsAt, eventRevision: event.revision,
+            reason: "CoS could not identify an unambiguous public company or person. No private calendar details were sent to outside research. Tell Flyd the public name to prepare this meeting.",
+          }),
+          ...(previous ? { createdAt: previous.createdAt } : {}),
+        }), dir);
+        counts.updated++;
+      }
+      continue;
+    }
     // A revoked research grant invalidates prior public-source claims and pending
     // work; do not leave stale READY content in Flyd chat after authorization ends.
     if (existing && !consent.research) {
       if (existing.status !== "needs_permission") {
+        retractMeetingPrepDerivatives(existing, dir);
         saveMeetingPrep(key, current => ({ ...current!, status: "needs_permission",
           result: undefined, reason: "Public meeting research permission is disabled; no new searches are authorized.",
           updatedAt: nowIso(at) }), dir);
@@ -236,6 +323,7 @@ export async function runGoogleMeetingPrep(deps: MeetingPrepDeps = {}): Promise<
     }
     // An updated meeting replaces the old attempt, never two active research runs.
     if (existing?.objectiveId && existing.eventRevision !== event.revision) {
+      retractMeetingPrepDerivatives(existing, dir);
       mutateObjective(existing.objectiveId, current =>
         current && !["done", "cancelled"].includes(current.status)
           ? { ...current, status: "cancelled",
@@ -247,6 +335,8 @@ export async function runGoogleMeetingPrep(deps: MeetingPrepDeps = {}): Promise<
     const attempt = saveMeetingPrep(key, previous => ({
       ...newRecord(key, status, clean(event.title, 180), at, {
         startsAt: event.startsAt, target, eventRevision: event.revision,
+        // Never reuse the erased/failed CoS Objective after a re-grant or reschedule.
+        ...(existing?.objectiveId ? { attempt: (existing.attempt ?? 0) + 1 } : {}),
         ...(!consent.research ? { reason: "Public research permission is not enabled. Use flyd care enable-google-research." } : {}),
       }),
       ...(previous ? { createdAt: previous.createdAt } : {}),
@@ -269,6 +359,7 @@ export async function runGoogleMeetingPrep(deps: MeetingPrepDeps = {}): Promise<
     if (present.has(row.key) || row.status === "cancelled") continue;
     // A scan may be narrower than historical records; cancel only meetings within this read horizon.
     if (Date.parse(row.startsAt) < at.getTime() + 48 * 3600_000) {
+      retractMeetingPrepDerivatives(row, dir);
       saveMeetingPrep(row.key, old => ({ ...old!, status: "cancelled", result: undefined,
         reason: "Meeting removed or no longer in the calendar.", updatedAt: nowIso(at) }), dir);
       if (row.objectiveId) mutateObjective(row.objectiveId, current =>

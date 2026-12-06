@@ -1,5 +1,7 @@
 import { usesOpenAITransport, defaultModel, getKey, quickModelChain } from "./config.js";
 import { openAITokens, recordTokenUsage } from "./token-usage.js";
+import { meteredCall, meteredEnabled } from "./metered-budget.js";
+import { apiModelId } from "./config.js";
 
 export interface ExpandedQuery {
   type: "lex" | "vec" | "hyde";
@@ -23,12 +25,14 @@ User question: "{query}"`;
 
 async function queryOpenAI(prompt: string, model: string): Promise<string> {
   const { default: OpenAI } = await import("openai");
-  const client = new OpenAI({ apiKey: getKey("OPENAI_API_KEY") });
-  const res = await client.chat.completions.create({
-    model,
-    max_tokens: 400,
-    messages: [{ role: "user", content: prompt }],
-  });
+  const client = new OpenAI({ apiKey: getKey("OPENAI_API_KEY"), ...(meteredEnabled() ? { maxRetries: 0 } : {}) });
+  const modelId = apiModelId(model);
+  const res = await meteredCall("openai:" + modelId, "query-expansion",
+    { prompt }, 400, () => client.chat.completions.create({
+      model: modelId,
+      max_tokens: 400,
+      messages: [{ role: "user", content: prompt }],
+    }), response => openAITokens(response.usage));
   try { recordTokenUsage({ source: "query-expansion", model, tokens: openAITokens(res.usage) }); } catch { /* bookkeeping never breaks a call */ }
   if (!res.choices.length) throw new Error("OpenAI returned empty choices");
   return res.choices[0].message.content ?? "";
@@ -70,7 +74,13 @@ export async function expandQuery(
     const prompt = EXPANSION_PROMPT.replace("{query}", query);
     const result = model
       ? await queryOpenAI(prompt, openai!)
-      : await (await import("./llm.js")).quickQuery(prompt, { source: "query-expansion" }).catch((error) => openai ? queryOpenAI(prompt, openai) : Promise.reject(error));
+      : await (await import("./llm.js")).quickQuery(prompt, { source: "query-expansion" }).catch(async (error) => {
+          const { classifyProviderFailure } = await import("./llm.js");
+          const reason = classifyProviderFailure(error);
+          if (openai && ["quota", "outage", "budget", "model_unavailable"].includes(reason))
+            return queryOpenAI(prompt, openai);
+          throw error; // Never route a safety refusal or invalid/auth request to a different model.
+        });
 
     const lines = result.trim().split("\n");
     const expanded: ExpandedQuery[] = [];

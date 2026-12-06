@@ -6,7 +6,7 @@ import { SourceContractRegistry, GOOGLE_MEETING_PREP_CONTRACT, GOOGLE_MEETING_RE
 import { mutateObjective, readObjective } from "../../command/cos/objectives.js";
 import {
   meetingKey, publicMeetingTarget, readMeetingPrep, readMeetingPrepChat,
-  runGoogleMeetingPrep, meetingPrepConsent, retryGoogleMeetingPrep, purgeMeetingPrep,
+  runGoogleMeetingPrep, meetingPrepConsent, retryGoogleMeetingPrep, purgeMeetingPrep, looksLikeProfessionalMeeting,
 } from "../meeting-prep.js";
 import type { GoogleCalendarOccurrence } from "../../connectors/google-calendar.js";
 
@@ -83,6 +83,24 @@ describe("Google Calendar → CoS → Flyd chat preparation", () => {
     expect(readMeetingPrep(meetingKey(occurrence), dir)?.status).toBe("failed");
   });
 
+  it("never reuses an erased CoS objective after research consent is re-granted", async () => {
+    consentResearch();
+    const deps = { now, dir, registry, list: async () => [occurrence] };
+    await runGoogleMeetingPrep(deps);
+    const previous = readMeetingPrep(meetingKey(occurrence), dir)!;
+    expect(previous.objectiveId).toBeTruthy();
+    registry.setStatus(GOOGLE_MEETING_RESEARCH_CONTRACT.sourceId, "disabled");
+    await runGoogleMeetingPrep(deps);
+    expect(readMeetingPrep(meetingKey(occurrence), dir)?.status).toBe("needs_permission");
+    registry.setStatus(GOOGLE_MEETING_RESEARCH_CONTRACT.sourceId, "enabled");
+    const resumed = await runGoogleMeetingPrep(deps);
+    expect(resumed.started).toBe(1);
+    const next = readMeetingPrep(meetingKey(occurrence), dir)!;
+    expect(next.objectiveId).not.toBe(previous.objectiveId);
+    expect(next.attempt).toBe(1);
+    expect(readObjective(next.objectiveId!, dir)?.status).toBe("intake");
+  });
+
   it("keeps a failed calendar-read diagnostic, with no invented meeting", async () => {
     registry.setStatus(GOOGLE_MEETING_PREP_CONTRACT.sourceId, "enabled");
     const response = await runGoogleMeetingPrep({ now, dir, registry, list: async () => { throw new Error("API 429"); } });
@@ -144,6 +162,23 @@ describe("Google Calendar → CoS → Flyd chat preparation", () => {
     await runGoogleMeetingPrep({ now, dir, registry, list: async () => [occurrence] });
     expect(purgeMeetingPrep(dir, new Date("2026-12-23T00:00:00Z"))).toBe(1);
     expect(readMeetingPrep(meetingKey(occurrence), dir)).toBeNull();
+  });
+
+  it("shows a visible failed attempt for ambiguous business meetings without external research", async () => {
+    consentResearch();
+    const ambiguous = { ...occurrence, id: "event-ambiguous", title: "Call with John" };
+    const result = await runGoogleMeetingPrep({
+      now, dir, registry, list: async () => [ambiguous],
+    });
+    expect(result.started).toBe(0);
+    expect(result.updated).toBe(1);
+    const card = readMeetingPrepChat("conversation", dir, now, registry);
+    expect(card).toHaveLength(1);
+    expect(card[0]?.text).toContain("could not identify");
+    expect(readMeetingPrep(meetingKey(ambiguous), dir)?.objectiveId).toBeUndefined();
+    expect(looksLikeProfessionalMeeting("Doctor appointment")).toBe(false);
+    expect(looksLikeProfessionalMeeting("Weekly team sync")).toBe(false);
+    expect(publicMeetingTarget("Client call with Toyota")).toBe("Toyota");
   });
 
   it("refuses ambiguous/private events and doesn't public-search a single first name", () => {

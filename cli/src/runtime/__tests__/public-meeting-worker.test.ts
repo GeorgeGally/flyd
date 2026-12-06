@@ -28,7 +28,7 @@ describe("source-isolated meeting worker", () => {
       const result = await job;
       expect(result.id).toBe(id);
       expect(result.status).toBe("failed");
-      expect(result.result).toContain("consent");
+      expect(result.result).toContain("source erased or superseded");
       expect(generalAgent).not.toHaveBeenCalled();
       expect(generalChecker).not.toHaveBeenCalled();
       expect(listJobs(dir).find(item => item.id === id)?.status).toBe("failed");
@@ -58,7 +58,8 @@ describe("source-isolated meeting worker", () => {
       // The persisted contract keeps the privacy marker. A replay sees the same marker;
       // even if a generic runner is provided, the source-only execution override wins.
       const stored = listJobs(dir)[0];
-      expect(stored?.contract.publicMeeting?.target).toBe("Acme Labs");
+      expect(stored?.contract.publicMeeting?.target).toBe("");
+      expect(stored?.contract.task).toBe("[Source-erased meeting research]");
       expect(generalAgent).not.toHaveBeenCalled();
       expect(resumeBackgroundJobs({ dir, isAlive: () => false, run: generalAgent })).toEqual([]);
     } finally {
