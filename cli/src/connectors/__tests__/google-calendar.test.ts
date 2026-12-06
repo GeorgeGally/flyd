@@ -57,6 +57,29 @@ describe("read-only Google Calendar connection", () => {
     expect(events[1]?.revision).toContain("2026-12-06T08:00:00Z");
   });
 
+  it("keeps one nonrecurring event identity across reschedules, while recurring instances keep originalStartTime", () => {
+    const first = parseGoogleCalendarEvent(base, "personal")!;
+    const moved = parseGoogleCalendarEvent({
+      ...base, start: { dateTime: "2026-12-07T14:00:00+08:00" },
+      end: { dateTime: "2026-12-07T15:00:00+08:00" },
+    }, "personal")!;
+    expect(first.occurrence).toBe("abc");
+    expect(moved.occurrence).toBe(first.occurrence);
+    expect(moved.revision).not.toBe(first.revision);
+    const recurring = parseGoogleCalendarEvent({
+      ...base, id: "recurring-1",
+      originalStartTime: { dateTime: "2026-12-07T10:00:00+08:00" },
+    }, "personal")!;
+    const movedRecurring = parseGoogleCalendarEvent({
+      ...base, id: "recurring-1",
+      start: { dateTime: "2026-12-07T14:00:00+08:00" },
+      end: { dateTime: "2026-12-07T15:00:00+08:00" },
+      originalStartTime: { dateTime: "2026-12-07T10:00:00+08:00" },
+    }, "personal")!;
+    expect(movedRecurring.occurrence).toBe(recurring.occurrence);
+    expect(movedRecurring.revision).not.toBe(recurring.revision);
+  });
+
   it("doesn't prepare events whose identity or start time isn't reliable", () => {
     expect(parseGoogleCalendarEvent({ ...base, summary: "" }, "personal")).toBeNull();
     expect(parseGoogleCalendarEvent({ ...base, status: "cancelled" }, "personal")).toBeNull();
