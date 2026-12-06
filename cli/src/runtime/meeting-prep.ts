@@ -510,7 +510,7 @@ export async function retryGoogleMeetingPrep(key: string, deps: MeetingPrepDeps 
     const next = {
       ...current, attempt: (current.attempt ?? 0) + 1, status: "preparing" as const,
       startsAt: event.startsAt, eventRevision: event.revision,
-      consentEpoch, cleanupPending: true, reason: undefined,
+      consentEpoch, cleanupPending: true as const, reason: undefined,
       result: undefined, updatedAt: nowIso(at),
     };
     return { ...next, objectiveId: meetingResearchObjectiveId(next) };
