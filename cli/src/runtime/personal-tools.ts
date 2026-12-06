@@ -579,12 +579,10 @@ export async function runPersonalTool(
     : run;
   switch (name) {
     case "google_calendar_events": {
-      if (deps.background) {
-        const { SourceContractRegistry, GOOGLE_MEETING_PREP_CONTRACT } =
-          await import("../intelligence/sensors/source-contracts.js");
-        if (new SourceContractRegistry().status(GOOGLE_MEETING_PREP_CONTRACT.sourceId) !== "enabled") {
-          return "Background Google Calendar reads are not authorized.";
-        }
+      const { SourceContractRegistry, GOOGLE_MEETING_PREP_CONTRACT } =
+        await import("../intelligence/sensors/source-contracts.js");
+      if (new SourceContractRegistry().status(GOOGLE_MEETING_PREP_CONTRACT.sourceId) !== "enabled") {
+        return "Google Calendar reads need the separate Flyd Calendar source permission; no events were read.";
       }
       try {
         const { calendarEnabledAccountIds, readUpcomingGoogleCalendar } = await import("../connectors/google-calendar.js");
