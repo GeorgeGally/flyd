@@ -320,14 +320,25 @@ async function intake(objective: Objective, deps: CosTickDeps, store: Intelligen
     if ("refused" in read) return intakeFailed(claimed.id, read.refused, now);
     brief = read;
   }
-  // The plan is kept with the brief; the accountable lead is not an execution transport.
-  const made = brief;
+  // Optional, bounded independent review before any domain work is dispatched.
+  // It cannot grant permission or change the requested outcome; it only adds safe acceptance checks.
+  const reviewed = process.env.FLYD_COS_PREFLIGHT === "1" && !claimed.preflight
+    ? await (async () => {
+      const { reviewCoSPlan } = await import("./preflight.js");
+      const checker = deps.check ?? defaultCheck;
+      const { quickModelChain } = await import("../../lib/config.js");
+      return reviewCoSPlan(claimed, brief, prompt => checker(prompt, [quickModelChain()[0]!]), now);
+    })()
+    : null;
+  const made = reviewed?.brief ?? brief;
   const owner = claimed.responsibilityId ? activeResponsibility(claimed.responsibilityId)?.leadId : undefined;
   const lead = owner ?? claimed.lead ?? (entourageEnabled() ? leadForWork(claimed.words, made) : undefined);
   mutateObjective(claimed.id, (current) => {
     if (!current || current.status !== "intake") return null;
     const { claim: _claim, ...rest } = current;
-    return { ...rest, lead, brief: made, ...planFromBrief({ brief: made, briefRevision: rest.briefRevision ?? 0 }), status: "working" };
+    return { ...rest, lead, brief: made,
+      ...(reviewed ? { preflight: reviewed.receipt } : {}),
+      ...planFromBrief({ brief: made, briefRevision: rest.briefRevision ?? 0 }), status: "working" };
   });
 }
 
