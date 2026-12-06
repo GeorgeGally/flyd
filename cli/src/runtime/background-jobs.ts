@@ -367,22 +367,31 @@ function executionDependencies(job: JobRecord, deps: JobDependencies): JobDepend
 
 async function runJob(job: JobRecord, deps: JobDependencies): Promise<JobOutcome> {
   deps = executionDependencies(job, deps);
-  const save = (update: Partial<JobRecord>) => {
+  const save = async (update: Partial<JobRecord>) => {
+    if (job.contract.publicMeeting) {
+      // A worker may finish its remote call or independent checker after a
+      // source was retried, erased or re-granted. No stale result/check report
+      // may be persisted simply because an earlier lookup was authorized.
+      const { meetingAttemptIsCurrent } = await import("./meeting-prep.js");
+      if (!meetingAttemptIsCurrent(job.contract.publicMeeting)) {
+        throw new Error("Public meeting attempt/consent generation changed; evidence discarded");
+      }
+    }
     Object.assign(job, update, { updatedAt: new Date().toISOString() });
     saveJob(job, deps.dir);
   };
-  save({ status: "running", pid: process.pid, progress: job.progress || "Building deliverable" });
+  await save({ status: "running", pid: process.pid, progress: job.progress || "Building deliverable" });
   let report = await deps.run(job.prompt || jobMessage(job.contract), job.id, job.contract.background);
   for (;;) {
     // Nothing came back: that is a failed job, not a finished one to check.
     if (!report.trim()) throw new Error("the work came back empty");
-    save({ status: "verifying", progress: "Checking the result", attempts: job.attempts + 1 });
+    await save({ status: "verifying", progress: "Checking the result", attempts: job.attempts + 1 });
     const { checks, repairable } = await checkJob(job.contract, report, job.id, deps);
-    save({ checks, progress: "Result checked" });
+    await save({ checks, progress: "Result checked" });
     const unmet = unmetChecks(checks);
     if (!unmet.length || !repairable || job.contract.publicMeeting || job.attempts >= MAX_JOB_ATTEMPTS) return jobOutcome(report, checks);
     const prompt = repairMessage(job.contract, report, unmet);
-    save({ status: "running", progress: "Repairing unmet requirements", prompt });
+    await save({ status: "running", progress: "Repairing unmet requirements", prompt });
     report = await deps.run(prompt, job.id, job.contract.background);
   }
 }
