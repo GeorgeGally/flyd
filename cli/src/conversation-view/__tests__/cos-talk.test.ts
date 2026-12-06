@@ -235,6 +235,18 @@ describe("what the Chief of Staff tells Flyd on its own", () => {
     expect(said.some((text) => text.includes("Regression: the key"))).toBe(true);
   });
 
+  it("keeps a later reply that extends an earlier one as its own turn", () => {
+    const objective = openObjective({ words: "fix the graph layout", flydNotes: "", origin: { surface: "chat" } });
+    const id = objective.id;
+    note("handled", "1796391942-aaaaaa", "2026-12-04T09:00:00Z", `${id}-r1`, REQUEST);
+    reply("1796391942-aaaaaa", "2026-12-04T09:10:00Z", JSON.stringify({ status: "working", brief: "Working on it" }));
+    note("handled", "1796391943-bbbbbb", "2026-12-04T09:20:00Z", `${id}-r1-2`, REQUEST);
+    reply("1796391943-bbbbbb", "2026-12-04T09:30:00Z", JSON.stringify({ status: "working", brief: "Working on it\n\nPR #5 merged" }));
+    const turns = new CosTalkReader({ home, commandDir: commands, now: () => NOW }).entries()[0]!.turns;
+    const said = turns.filter((turn) => turn.who === "cos").map((turn) => [turn.at, turn.words.more ?? turn.words.text]);
+    expect(said).toEqual([["2026-12-04T09:10:00Z", "Working on it"], ["2026-12-04T09:30:00Z", "Working on it\n\nPR #5 merged"]]);
+  });
+
   it("shows one reply recorded on several requests once, with the latest of them", () => {
     // The exact shape on 2026-11-23: three requests answered at the same moment with the same reply file.
     const answer = "status=completed. Done on 2026-11-19 in Flyd main (9d264828): the edition was capped at 8 and the ranker asked for 5-8 stories.";

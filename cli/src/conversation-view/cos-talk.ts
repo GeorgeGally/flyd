@@ -402,7 +402,7 @@ function saidOnce<T extends TalkTurn & { status?: string }>(said: readonly T[]):
         const theirs = whole(each.words).trim();
         return mine.startsWith(theirs) || theirs.startsWith(mine);
       });
-      if (shown && (!shown.initiated || !turn.initiated)) {
+      if (shown && turn.initiated && !shown.initiated) {
         if (whole(turn.words).length > whole(shown.words).length) shown.words = turn.words;
         continue;
       }
