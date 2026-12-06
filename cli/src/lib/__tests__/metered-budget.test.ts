@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -75,6 +75,19 @@ describe("opt-in cross-provider metered budget", () => {
     expect(send).toHaveBeenCalledTimes(1);
     expect(readMeteredLedger(t, path).holds).toEqual({});
   });
+  it("refuses corrupt or tampered prior ledgers instead of resetting an exhausted cap", async () => {
+    writeFileSync(path, JSON.stringify({ month: "2026-12", spentUsd: 0,
+      byProvider: {}, bySource: {}, holds: { hacked: { reservedUsd: -999999 } },
+      settled: 0, unknownUsage: 0 }));
+    const send = vi.fn(async () => "paid call must never happen");
+    await expect(meteredCall("openai:test-a", "chat", { prompt: "hello" }, 10, send,
+      () => ({ input: 10, output: 10 }))).rejects.toThrow("corrupt");
+    expect(send).not.toHaveBeenCalled();
+    writeFileSync(path, "{broken json");
+    expect(() => reserveMeteredCall("openai:test-a", "chat", 100, 100, t, path))
+      .toThrow("unreadable");
+  });
+
   it("rolls over to an empty month without spending last month's balances", () => {
     const one = reserveMeteredCall("openai:test-a", "chat", 100, 100, t, path)!;
     expect(one.id).toBeTruthy();
