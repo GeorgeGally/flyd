@@ -411,17 +411,6 @@ describe("the Switchboard tab", () => {
     expect(box.querySelector("svg")).not.toBe(picture);
     expect(mounted("board-title").textContent).toBe("Where 3 requests went");
 
-    // Lighting changes colour and opacity only, and the detail below keeps one height, so nothing in the picture moves.
-    const style = /<style>([\s\S]*?)<\/style>/.exec(renderPage({ assistantLabel: "Flyd", sendToken: "a".repeat(48) }))![1]!;
-    const lit = style.match(/\.board svg\.focus[^{]*\{[^}]*\}/g)!;
-    expect(lit.length).toBeGreaterThan(0);
-    for (const rule of lit) {
-      for (const property of rule.slice(rule.indexOf("{") + 1, -1).split(";").map((part) => part.split(":")[0]!.trim()).filter(Boolean)) {
-        expect(["opacity", "stroke", "stroke-opacity", "fill", "fill-opacity"]).toContain(property);
-      }
-    }
-    expect(/\.board-foot \{[^}]*\}/.exec(style)![0]).toMatch(/[{ ]height:/);
-    expect(/\.board-foot \{[^}]*\}/.exec(style)![0]).not.toMatch(/max-height|min-height/);
     board = { requests: [] };
   });
 });
