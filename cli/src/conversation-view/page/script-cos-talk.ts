@@ -142,7 +142,7 @@ export const COS_TALK_SCRIPT = `
     });
   }
   function talkLoad() {
-    if (!VIEW_TOKEN || !talkOpen || talkOpen === "graph") return;
+    if (!VIEW_TOKEN || !talkOpen || talkOpen === "graph" || talkOpen === "board") return;
     var teams = talkOpen === "teams";
     var empty = teams ? teamsEmpty : talkEmpty;
     fetch(withToken(teams ? "/api/cos-teams" : "/api/cos-talk"))
@@ -156,7 +156,7 @@ export const COS_TALK_SCRIPT = `
         empty.textContent = "Couldn't read the conversation just now. It will try again.";
       });
   }
-  var TABS = [["graph", tabGraph, panelGraph], ["talk", tabTalk, panelTalk], ["teams", tabTeams, panelTeams]];
+  var TABS = [["graph", tabGraph, panelGraph], ["board", document.getElementById("tab-board"), document.getElementById("panel-board")], ["talk", tabTalk, panelTalk], ["teams", tabTeams, panelTeams]];
   function showTab(name) {
     talkOpen = name;
     TABS.forEach(function (tab) {
@@ -166,6 +166,8 @@ export const COS_TALK_SCRIPT = `
       tab[2].hidden = !on;
     });
     clearInterval(talkTimer);
+    boardShow(name === "board");
+    if (name === "board") return;
     if (name !== "graph") {
       talkFresh = true;
       talkLoad();

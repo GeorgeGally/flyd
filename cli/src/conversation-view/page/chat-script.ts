@@ -1,5 +1,6 @@
 import { DOCUMENT_EXTENSIONS, MAX_FILE_BYTES, MAX_IMAGE_BYTES } from "../attachment-limits.js";
 import { COS_TALK_SCRIPT } from "./script-cos-talk.js";
+import { SWITCHBOARD_SCRIPT } from "./script-switchboard.js";
 
 /**
  * The screen's one script: the live stream, the conversation, the message box (typed, pasted, dropped
@@ -678,7 +679,7 @@ var __name = function (f) { return f; };
     dot.setAttribute("aria-hidden", "true");
     return dot;
   }
-  function orgDecision(node) {
+  function orgDecision(node, redraw) {
     var decision = node.decision;
     var box = el("div", "ask");
     box.appendChild(el("p", "", decision.question));
@@ -690,7 +691,7 @@ var __name = function (f) { return f; };
       if (!text || !current) return;
       controls.forEach(function (c) { c.disabled = true; });
       post({ session: current, text: text, domainRun: node.objectiveId, expectedReportId: decision.reportId, questionText: decision.question, clientId: "org-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8) })
-        .then(function () { orgSent.set(key, text); orgDetailDraw(); })
+        .then(function () { orgSent.set(key, text); (redraw || orgDetailDraw)(); })
         .catch(function (error) { controls.forEach(function (c) { c.disabled = false; }); problem.textContent = "Not sent: " + (error.message || "try again"); });
     }
     if (decision.options.length) {
@@ -730,6 +731,7 @@ var __name = function (f) { return f; };
   }
   // A run whose result is already in hand only awaits its final check: it reads as finished, never as live or stuck.
   function orgWord(node) {
+    if (node.word) return node.word;
     return node.delivered ? "finished, waiting for a final check" : (STATE_WORDS[node.state] || node.state);
   }
   // Where a run's result opens from this window: a public page directly, a file on this Mac through the view server.
@@ -775,14 +777,18 @@ var __name = function (f) { return f; };
     orgDiagram.querySelectorAll(".selected").forEach(function (g) { g.classList.remove("selected"); });
     if (!node) return;
     orgDiagram.querySelectorAll('[data-id="' + node.id + '"]').forEach(function (g) { g.classList.add("selected"); });
-    orgDetail.appendChild(el("h2", "", node.label));
+    orgDetailFill(orgDetail, node, orgDetailDraw);
+  }
+  // The detail itself, into any box: the picture's own, or the Switchboard's for a request it shows.
+  function orgDetailFill(box, node, redraw) {
+    box.appendChild(el("h2", "", node.label));
     if (node.id !== "flyd") {
-      orgDetail.appendChild(el("p", "", orgStatus(node)));
-      if (node.gist) orgDetail.appendChild(el("p", "", node.gist));
-      if (node.blocker && !node.decision) orgDetail.appendChild(el("p", "", node.blocker));
-      if (node.project && node.project !== node.label) orgDetail.appendChild(el("p", "", node.project));
-      if (orgResult(node)) { var p = el("p"); p.appendChild(link(orgResult(node), "Open result")); orgDetail.appendChild(p); }
-      if (node.decision && SEND_TOKEN) orgDetail.appendChild(orgDecision(node));
+      box.appendChild(el("p", "", orgStatus(node)));
+      if (node.gist) box.appendChild(el("p", "", node.gist));
+      if (node.blocker && !node.decision) box.appendChild(el("p", "", node.blocker));
+      if (node.project && node.project !== node.label) box.appendChild(el("p", "", node.project));
+      if (orgResult(node)) { var p = el("p"); p.appendChild(link(orgResult(node), "Open result")); box.appendChild(p); }
+      if (node.decision && SEND_TOKEN) box.appendChild(orgDecision(node, redraw));
     }
     // Flyd's own node leads to the other pages: the week, the machines, the news and the projects.
     if (node.id === "flyd") {
@@ -793,7 +799,7 @@ var __name = function (f) { return f; };
         a.href = "/more?place=" + place[1];
         places.appendChild(a);
       });
-      orgDetail.appendChild(places);
+      box.appendChild(places);
     }
   }
   function orgSelect(id) {
@@ -1121,6 +1127,7 @@ var __name = function (f) { return f; };
     return true;
   };
 
+  ${SWITCHBOARD_SCRIPT}
   ${COS_TALK_SCRIPT}
   orgRender({ nodes: [] });
 

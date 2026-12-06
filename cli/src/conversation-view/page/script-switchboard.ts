@@ -1,0 +1,299 @@
+/**
+ * The Switchboard tab beside the team picture: where each of George's recent requests went (read from /api/switchboard).
+ * One cord per request, from his words to the team that had it (a dot per attempt), through the Chief of Staff's check,
+ * to where it stands; green means FirstMate closed it as shipped. Pointing at a request lights its whole cord and dims
+ * the rest; clicking it keeps it lit and opens the same detail the team picture opens. On a phone it is a plain list,
+ * grouped by where each request stands. It runs inside the chat script's closure and uses its el(), svg(),
+ * orgDetailFill(), withToken() and VIEW_TOKEN. Read-only, except an answer typed into a waiting question's detail.
+ */
+export const SWITCHBOARD_SCRIPT = `
+  var boardBox = document.getElementById("board");
+  var boardTitle = document.getElementById("board-title");
+  var boardFinding = document.getElementById("board-finding");
+  var boardDetail = document.getElementById("board-detail");
+  var boardList = document.getElementById("board-list");
+  var boardEmpty = document.getElementById("board-empty");
+  var boardData = null;
+  var boardDrawn = "";
+  var boardDetailDrawn = "";
+  var boardHeld = "";
+  var boardHover = "";
+  var boardItemOpen = "";
+  var boardOn = false;
+  var boardTimer = 0;
+  var BOARD_ENDS = ["done", "shipped", "out", "you", "shelved", "unsent", "dropped"];
+  var BOARD_END_WORDS = { done: "Done and checked", shipped: "Closed by FirstMate as shipped", out: "With the team", you: "Waiting on you", shelved: "Shelved", unsent: "Never sent", dropped: "Dropped" };
+  var BOARD_TEAMS = [["coding", "FirstMate"], ["creative", "Design Mate"], ["knowledge", "Librarian"], ["life", "Life"], ["none", "No team"]];
+  var BOARD_CHECKS = [["accepted", "Accepted"], ["short", "Not accepted"], ["open", "Not judged yet"], ["gaveup", "Gave up"]];
+  var BOARD_HINT = "Point at a request to follow its cord. Click it to keep it open.";
+
+  function boardIndex(list, key) { for (var i = 0; i < list.length; i++) if (list[i][0] === key) return i; return list.length; }
+  // Grouped by where each request stands, then by team, then oldest first: the cords cross as little as they can.
+  function boardSorted(requests) {
+    return requests.slice().sort(function (a, b) {
+      return BOARD_ENDS.indexOf(a.end) - BOARD_ENDS.indexOf(b.end) || boardIndex(BOARD_TEAMS, a.team) - boardIndex(BOARD_TEAMS, b.team) || Date.parse(a.askedAt) - Date.parse(b.askedAt);
+    });
+  }
+  // Work still with a team names the team when there is only one.
+  function boardEndName(end, requests) {
+    if (end !== "out") return BOARD_END_WORDS[end];
+    var teams = {};
+    requests.forEach(function (r) { if (r.end === "out" && r.team !== "none") teams[r.team] = true; });
+    var keys = Object.keys(teams);
+    return keys.length === 1 ? "With " + BOARD_TEAMS[boardIndex(BOARD_TEAMS, keys[0])][1] : "With a team";
+  }
+  function boardHeader(shown) {
+    var checked = shown.filter(function (r) { return r.check !== "none" && r.check !== "open"; }).length;
+    var accepted = shown.filter(function (r) { return r.check === "accepted"; }).length;
+    var shipped = shown.filter(function (r) { return r.end === "shipped"; }).length;
+    boardTitle.textContent = "Where " + shown.length + (shown.length === 1 ? " request went" : " requests went");
+    boardFinding.replaceChildren();
+    if (!shown.length) return;
+    boardFinding.appendChild(document.createTextNode(checked
+      ? "The Chief of Staff checked " + checked + " and accepted " + (accepted ? accepted : "none") + ". "
+      : "The Chief of Staff has not checked any yet. "));
+    if (shipped) {
+      boardFinding.appendChild(el("b", "", "Green: FirstMate closed " + shipped + " as shipped"));
+      boardFinding.appendChild(document.createTextNode(checked && accepted < checked ? " all the same." : "."));
+    }
+  }
+
+  // The footer: the detail of the request pointed at, else the one kept open, else how to use it.
+  function boardRequest(id) {
+    return boardData ? boardData.requests.filter(function (r) { return r.objectiveId === id; })[0] : null;
+  }
+  function boardDetailDraw() {
+    var request = boardRequest(boardHover || boardHeld);
+    var node = request && request.node;
+    var drawn = JSON.stringify([node || null, node && node.decision ? orgSent.has(node.decision.reportId) : false]);
+    if (drawn === boardDetailDrawn) return;
+    boardDetailDrawn = drawn;
+    boardDetail.replaceChildren();
+    if (!node) { boardDetail.appendChild(el("p", "board-hint", BOARD_HINT)); return; }
+    orgDetailFill(boardDetail, node, function () { boardDetailDrawn = ""; boardDetailDraw(); boardListDraw(); });
+  }
+  function boardLight() {
+    var picture = boardBox.querySelector("svg");
+    var id = boardHover || boardHeld;
+    if (picture) {
+      picture.classList.toggle("focus", !!id);
+      picture.querySelectorAll(".on").forEach(function (n) { n.classList.remove("on"); });
+      if (id) picture.querySelectorAll('[data-request="' + id + '"]').forEach(function (n) { n.classList.add("on"); });
+    }
+    boardDetailDraw();
+  }
+  function boardWire(node, id) {
+    node.setAttribute("data-request", id);
+    node.addEventListener("mouseenter", function () { boardHover = id; boardLight(); });
+    node.addEventListener("mouseleave", function () { boardHover = ""; boardLight(); });
+    node.addEventListener("click", function () { boardHeld = boardHeld === id ? "" : id; boardHover = boardHeld ? id : ""; boardLight(); });
+  }
+
+  // Text width as drawn, or a fair guess where the page cannot measure it yet.
+  function boardMeasure(picture, text, cls, size) {
+    var probe = svg("text", { class: cls, x: -9999, y: -9999 }, text);
+    picture.appendChild(probe);
+    var width = probe.getComputedTextLength ? probe.getComputedTextLength() : 0;
+    picture.removeChild(probe);
+    return width || text.length * size * 0.52;
+  }
+  function boardFit(picture, text, cls, size, room) {
+    if (boardMeasure(picture, text, cls, size) <= room) return text;
+    var words = text.replace(/…$/, "").split(" ");
+    while (words.length > 1) {
+      words.pop();
+      var cut = words.join(" ").replace(/[,.;:]+$/, "") + "…";
+      if (boardMeasure(picture, cut, cls, size) <= room) return cut;
+    }
+    return words[0].slice(0, Math.max(3, Math.floor(room / (size * 0.52)) - 1)) + "…";
+  }
+  // A long end name goes onto two lines rather than squeezing the cords.
+  function boardWrap(picture, text, room) {
+    if (boardMeasure(picture, text, "node", 13) <= room) return [text];
+    var words = text.split(" ");
+    for (var i = words.length - 1; i > 0; i--) {
+      var first = words.slice(0, i).join(" ");
+      if (boardMeasure(picture, first, "node", 13) <= room) return [first, words.slice(i).join(" ")];
+    }
+    return [text];
+  }
+
+  function boardDraw() {
+    if (!boardData || !boardOn) return;
+    var all = boardSorted(boardData.requests || []);
+    boardEmpty.hidden = all.length > 0;
+    boardEmpty.textContent = all.length ? "" : "No requests in the last week.";
+    var W = Math.round(boardBox.clientWidth), H = Math.round(boardBox.clientHeight);
+    var key = JSON.stringify([boardData, W, H]);
+    if (key === boardDrawn) return;
+    boardDrawn = key;
+    boardListDraw();
+    if (!all.length || W < 300 || H < 160) { boardHeader(all); boardBox.replaceChildren(); boardDetailDraw(); return; }
+    var HEAD = 30, across = H - HEAD - 16;
+    // One screen: at least 15px a row, so the oldest requests give way when the window is short.
+    var room = Math.max(4, Math.floor(across / 15));
+    var shown = all.length > room
+      ? boardSorted(all.slice().sort(function (a, b) { return Date.parse(b.askedAt) - Date.parse(a.askedAt); }).slice(0, room))
+      : all;
+    boardHeader(shown);
+    var picture = svg("svg", { viewBox: "0 0 " + W + " " + H, width: W, height: H, role: "img", "aria-label": "Every request as one cord, from asking to where it stands" });
+    boardBox.replaceChildren(picture);
+    var labelRoom = Math.round(Math.max(150, W * 0.28));
+    var labels = shown.map(function (r) { return boardFit(picture, r.label, "label", 14, labelRoom); });
+    var leftW = Math.min(labelRoom, Math.max.apply(null, labels.map(function (t) { return boardMeasure(picture, t, "label", 14); })));
+    function group(keys, of) {
+      return keys.map(function (k) { return { key: k[0], name: k[1], requests: shown.filter(function (r) { return of(r) === k[0]; }) }; });
+    }
+    var ends = group(BOARD_ENDS.map(function (e) { return [e, boardEndName(e, shown)]; }), function (r) { return r.end; }).filter(function (n) { return n.requests.length; });
+    var endRoom = Math.round(Math.max(120, W * 0.22));
+    ends.forEach(function (n) { n.lines = boardWrap(picture, n.name + " " + n.requests.length, endRoom); });
+    var rightW = Math.min(endRoom, Math.max.apply(null, ends.map(function (n) { return Math.max.apply(null, n.lines.map(function (l) { return boardMeasure(picture, l, "node", 13); })); })));
+    var x0 = leftW + 14, x3 = W - rightW - 14;
+    var span = x3 - x0;
+    var roomy = span * 0.32 >= 180;
+    var stages = [
+      { title: "You asked", nodes: shown.map(function (r) { return { requests: [r], solo: true }; }) },
+      { title: roomy ? "Team, one dot per attempt" : "Team", nodes: group(BOARD_TEAMS, function (r) { return r.attempts ? r.team : "none"; }).filter(function (n) { return n.requests.length; }) },
+      { title: roomy ? "The Chief of Staff's check" : "The check", nodes: group(BOARD_CHECKS, function (r) { return r.check; }).filter(function (n) { return n.requests.length || n.key === "accepted"; }) },
+      { title: "Where it stands", nodes: ends }
+    ];
+    var frac = [0, 0.36, 0.68, 1], spot = {};
+    stages.forEach(function (st, si) {
+      st.at = x0 + span * frac[si];
+      var count = st.nodes.reduce(function (n, node) { return n + Math.max(node.requests.length, 1); }, 0);
+      var solo = si === 0;
+      var gap = solo ? 0 : Math.max(24, Math.min(40, across * 0.07));
+      // A grouped stage keeps room above its first group for that group's name, clear of the stage title.
+      var lift = solo || si === 3 ? 0 : 24;
+      var avail = across - lift;
+      var pitch = solo ? across / shown.length : Math.min(17, (avail - (st.nodes.length - 1) * gap) / Math.max(1, count));
+      var size = solo ? across : count * pitch + (st.nodes.length - 1) * gap;
+      var c = (avail - size) / 2 + HEAD + lift;
+      st.nodes.forEach(function (node) {
+        node.from = c;
+        node.requests.forEach(function (r, i) { spot[si + ":" + r.objectiveId] = c + i * pitch + pitch / 2; });
+        c += Math.max(node.requests.length, 1) * pitch;
+        node.to = c;
+        c += gap;
+      });
+    });
+    var cords = svg("g", { class: "cords" }), marks = svg("g", { class: "marks" }), words = svg("g", { class: "words" });
+    picture.appendChild(cords); picture.appendChild(marks); picture.appendChild(words);
+    stages.forEach(function (st, si) {
+      words.appendChild(svg("text", { class: "stage", x: st.at + (si === 0 ? -14 : si === 3 ? 14 : 0), y: 12, "text-anchor": si === 0 ? "end" : si === 3 ? "start" : "middle" }, st.title));
+      st.nodes.forEach(function (node) {
+        if (node.solo) return;
+        var mid = (node.from + node.to) / 2;
+        var lines = si === 3 ? node.lines : [node.name + " " + node.requests.length];
+        lines.forEach(function (line, li) {
+          var count = String(node.requests.length);
+          var name = li === lines.length - 1 ? line.slice(0, line.length - count.length) : line;
+          var t = si === 3
+            ? svg("text", { class: "node" + (node.key === "shipped" ? " ok" : ""), x: st.at + 14, y: mid + 4 - (lines.length - 1) * 8 + li * 16 })
+            : svg("text", { class: "node", x: st.at, y: node.from - 10, "text-anchor": "middle" });
+          t.appendChild(document.createTextNode(name));
+          if (li === lines.length - 1) t.appendChild(svg("tspan", {}, count));
+          words.appendChild(t);
+        });
+      });
+    });
+    // Grey cords first, the green ones over them; a lit cord is lifted above everything.
+    shown.slice().sort(function (a, b) { return (a.end === "shipped") - (b.end === "shipped"); }).forEach(function (r) {
+      var pts = [];
+      for (var si = 0; si < stages.length; si++) if (spot[si + ":" + r.objectiveId] != null) pts.push([stages[si].at, spot[si + ":" + r.objectiveId], si]);
+      var d = "";
+      pts.forEach(function (p, i) {
+        if (!i) { d = "M" + p[0] + "," + p[1]; return; }
+        var prev = pts[i - 1], bend = (p[0] - prev[0]) / 2;
+        d += " C" + (prev[0] + bend) + "," + prev[1] + " " + (p[0] - bend) + "," + p[1] + " " + p[0] + "," + p[1];
+      });
+      var ok = r.end === "shipped" ? " ok" : "";
+      var cord = svg("path", { class: "cord" + ok, d: d });
+      cord.setAttribute("data-request", r.objectiveId);
+      cords.appendChild(cord);
+      var hit = svg("path", { class: "hit", d: d });
+      hit.appendChild(svg("title", {}, r.label + ". " + r.facts));
+      boardWire(hit, r.objectiveId);
+      cords.appendChild(hit);
+      pts.forEach(function (p) {
+        if (p[2] === 1 && r.attempts) return;
+        var socket = svg("circle", { class: "socket" + ok, cx: p[0], cy: p[1], r: 3.4 });
+        socket.setAttribute("data-request", r.objectiveId);
+        marks.appendChild(socket);
+      });
+      // At its team a request shows one dot per attempt, the first where the cord arrives.
+      var desk = pts.filter(function (p) { return p[2] === 1; })[0];
+      if (desk) for (var k = 0; k < Math.min(r.attempts, 6); k++) {
+        var bead = svg("circle", { class: "bead" + ok, cx: desk[0] + k * 9, cy: desk[1], r: 3.3 });
+        bead.setAttribute("data-request", r.objectiveId);
+        marks.appendChild(bead);
+      }
+      var label = svg("text", { class: "label", x: x0 - 14, y: spot["0:" + r.objectiveId] + 5, "text-anchor": "end" }, labels[shown.indexOf(r)]);
+      label.appendChild(svg("title", {}, r.label));
+      boardWire(label, r.objectiveId);
+      words.appendChild(label);
+    });
+    if (boardHeld && !shown.some(function (r) { return r.objectiveId === boardHeld; })) boardHeld = "";
+    boardLight();
+  }
+
+  // On a phone: the same facts as a plain list, grouped by where each request stands. A request opens its detail in place.
+  function boardListDraw() {
+    if (!boardData) return;
+    var all = boardSorted(boardData.requests || []);
+    var items = [];
+    BOARD_ENDS.forEach(function (end) {
+      var mine = all.filter(function (r) { return r.end === end; });
+      if (!mine.length) return;
+      var name = boardEndName(end, all);
+      items.push(el("li", "board-group" + (end === "shipped" ? " ok" : ""), mine.length + " " + name.charAt(0).toLowerCase() + name.slice(1)));
+      mine.forEach(function (r) {
+        var item = el("li", "board-item" + (end === "shipped" ? " ok" : ""));
+        var button = el("button");
+        button.type = "button";
+        button.setAttribute("aria-expanded", String(boardItemOpen === r.objectiveId));
+        button.appendChild(el("b", "", r.label));
+        var line = el("span", "board-facts");
+        for (var k = 0; k < Math.min(r.attempts, 6); k++) line.appendChild(el("i"));
+        line.appendChild(document.createTextNode(r.facts));
+        button.appendChild(line);
+        if (r.reason) button.appendChild(el("span", "", r.reason));
+        button.addEventListener("click", function () { boardItemOpen = boardItemOpen === r.objectiveId ? "" : r.objectiveId; boardListDraw(); });
+        item.appendChild(button);
+        if (boardItemOpen === r.objectiveId) {
+          var detail = el("div", "detail");
+          orgDetailFill(detail, r.node, function () { boardListDraw(); boardDetailDrawn = ""; boardDetailDraw(); });
+          item.appendChild(detail);
+        }
+        items.push(item);
+      });
+    });
+    boardList.replaceChildren.apply(boardList, items);
+  }
+
+  function boardLoad() {
+    if (!VIEW_TOKEN || !boardOn) return;
+    fetch(withToken("/api/switchboard"))
+      .then(function (response) { if (!response.ok) throw new Error("not read"); return response.json(); })
+      .then(function (data) {
+        if (!boardOn) return;
+        boardData = { requests: data.requests || [] };
+        boardDraw();
+      })
+      .catch(function () {
+        if (!boardOn || boardData) return;
+        boardEmpty.hidden = false;
+        boardEmpty.textContent = "Couldn't read the requests just now. It will try again.";
+      });
+  }
+  function boardShow(on) {
+    boardOn = on;
+    clearInterval(boardTimer);
+    if (!on) return;
+    boardDrawn = "";
+    boardDraw();
+    boardLoad();
+    boardTimer = setInterval(boardLoad, 20000);
+  }
+  if (window.ResizeObserver) new ResizeObserver(function () { if (boardOn) boardDraw(); }).observe(boardBox);
+`;

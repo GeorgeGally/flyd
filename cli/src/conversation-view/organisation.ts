@@ -41,6 +41,8 @@ export interface OrgNode {
   doing?: string;
   /** On a run or goal: a longer plain line of what it is for, shown when it is opened. */
   about?: string;
+  /** Where it stands in words of its own, said in place of the state's usual word (the Switchboard's ends). */
+  word?: string;
 }
 export interface Organisation { nodes: OrgNode[] }
 
@@ -54,7 +56,7 @@ export interface OrgJob {
 }
 
 const TEAMS = ["coding", "creative", "knowledge", "life"] as const satisfies readonly DomainId[];
-const NAMES: Record<DomainId, string> = { coding: "FirstMate", creative: "Design Mate", knowledge: "Librarian", life: "Life" };
+export const NAMES: Record<DomainId, string> = { coding: "FirstMate", creative: "Design Mate", knowledge: "Librarian", life: "Life" };
 const MAX_RUNS = 16;
 const MAX_OBJECTIVES = 16;
 /** What finished (or failed, or awaits checking) stays on the picture for a few hours, then fades out of it. */
@@ -99,7 +101,7 @@ function showsNow(state: OrgState, updatedAt: string | undefined, now: number): 
 }
 
 /** Records made by tests or smoke runs are not George's work and never belong on the picture. */
-function looksLikeTest(...texts: Array<string | undefined>): boolean {
+export function looksLikeTest(...texts: Array<string | undefined>): boolean {
   return texts.some((text) => /^\s*(?:test|testing|e2e|smoke test|fixture|dummy|lorem ipsum)\b/i.test(text ?? ""));
 }
 
@@ -172,7 +174,7 @@ function safeAbout(value: string): string {
   return String(value ?? "").replace(/[\u0000-\u001f\u007f]/g, " ").replace(/[<>\\\[\]{}|#&]/g, "").replace(/\s+/g, " ").trim().slice(0, 280);
 }
 
-function safeLabel(value: string): string {
+export function safeLabel(value: string): string {
   return value.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/[<>"'\\\[\]{}|#&;]/g, "").replace(/\s+/g, " ").trim().slice(0, 68);
 }
 
@@ -185,11 +187,11 @@ function runId(objectiveId: string, key: string): string {
   return "run_" + token(objectiveId + ":" + key);
 }
 
-function token(value: string): string {
+export function token(value: string): string {
   return createHash("sha256").update(value).digest("hex").slice(0, 20);
 }
 
-function resultUrl(run: DomainRun | undefined): string | undefined {
+export function resultUrl(run: DomainRun | undefined): string | undefined {
   for (const candidate of [...(run?.result?.artifacts ?? []), ...(run?.result?.evidence ?? [])]) {
     try {
       const url = new URL(candidate);
@@ -214,7 +216,7 @@ function fileUrlPath(raw: string): string {
 }
 
 /** The first result file a piece of work names: a file:// link or an absolute path in its result, artifacts or check notes. */
-function resultFile(domain: DomainRun | undefined, job: OrgJob | undefined, exists: (path: string) => boolean): string | undefined {
+export function resultFile(domain: DomainRun | undefined, job: OrgJob | undefined, exists: (path: string) => boolean): string | undefined {
   const candidates: string[] = [];
   for (const entry of [...(domain?.result?.artifacts ?? []), ...(domain?.result?.evidence ?? [])]) candidates.push(fileUrlPath(entry) || entry);
   const text = [job?.result, ...(job?.checks ?? []).map((check) => check.note), ...(job?.unresolved ?? [])].filter(Boolean).join("\n");
@@ -234,7 +236,7 @@ export function isOwnedFile(path: string, home: string = homedir(), resolve: (pa
 }
 
 /** The first sentence of a brief as one plain line: enough to tell which feature a short title is about. */
-function gistOf(raw: string): string {
+export function gistOf(raw: string): string {
   const text = String(raw ?? "").replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\bGeorge[’']s\b/g, "your").replace(/\bGeorge\b/g, "you")
     .replace(/[<>\\\[\]{}|#&]/g, "").replace(/\s+/g, " ").trim();
   const sentence = (text.split(/(?<=[.!?])\s+/)[0] ?? text).replace(/[.\s]+$/, "");
@@ -484,6 +486,6 @@ function directBranch(
 }
 
 /** A question or option as one plain line: no control characters, bounded. */
-function safeQuestion(value: string): string {
+export function safeQuestion(value: string): string {
   return String(value ?? "").replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, 400);
 }

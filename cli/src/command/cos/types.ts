@@ -124,6 +124,8 @@ export interface Objective {
   /** He asked in Flyd's general chat, not a project's: the work is for a project only if his words name one. */
   general?: boolean;
   status: ObjectiveStatus;
+  /** Closing line FirstMate leaves on a request it closed as shipped. */
+  closedNote?: string;
   /** One accountable leader; not a new dispatch team or capability grant. */
   lead?: LeadId;
   /** Accepted standing remit that outlives this one objective. */
