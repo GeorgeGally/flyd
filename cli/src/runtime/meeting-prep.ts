@@ -101,7 +101,7 @@ function createResearchObjective(record: MeetingPrepRecord, at: Date, dir: strin
     words: "Research publicly available discussion about " + record.target + " from the last 30 days, for a concise professional meeting briefing. Include Reddit, Hacker News, YouTube and X if actually available; clearly list unavailable sources. Cite real URLs, distinguish publication dates from underlying event dates, and recommend three informed questions. This is read-only; no outreach.",
     flydNotes: "A separately authorized, automatically scheduled pre-meeting PUBLIC identity research objective. CoS owns research and independent checking. Do not disclose calendar event title, date, invite, attendee email or other private meeting metadata to external providers. Return sourced facts or a candid partial/failed outcome. Flyd chat owns the only user-facing result.",
     contextRefs: ["meeting-prep:" + record.key], general: true, status: "intake", runs: [], reportIds: [],
-  }), dir, at);
+  }), dir);
   return id;
 }
 
