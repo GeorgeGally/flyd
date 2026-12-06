@@ -27,6 +27,8 @@ export interface MeetingPrepRecord {
   attempt?: number;
   /** Exact consent generation that reserved this research attempt. */
   consentEpoch?: string;
+  /** Source-owned crash-recoverable derivative cleanup, before new dispatch. */
+  cleanupPending?: true;
   result?: string;
   reason?: string;
   createdAt: string;
@@ -185,7 +187,8 @@ export function meetingAttemptIsCurrent(record: {
   const key = record.key ?? record.sourceKey;
   if (!key || !/^[a-f0-9]{40}$/.test(key)) return false;
   const current = readMeetingPrep(key, dir);
-  return !!record.consentEpoch && !!current && current.status === "preparing" &&
+  return !!record.consentEpoch && !!current && !current.cleanupPending &&
+    current.status === "preparing" &&
     current.target === record.target && current.eventRevision === record.eventRevision &&
     current.attempt === record.attempt &&
     current.consentEpoch === record.consentEpoch &&
@@ -205,6 +208,32 @@ export function meetingResearchObjectiveId(record: Pick<MeetingPrepRecord, "key"
   return "obj-meeting-" + createHash("sha256")
     .update(record.key + ":" + record.eventRevision + ":" + (record.attempt ?? 0))
     .digest("hex").slice(0, 24);
+}
+
+/**
+ * A superseding attempt first fences old workers under the source lock, then
+ * retracts old derivatives *before* the new Objective may be created.
+ * cleanupPending survives process death and is resumed by the agenda sweep.
+ * Parallel observers may join but cannot dispatch until cleanup commits.
+ */
+function finishResearchReservation(record: MeetingPrepRecord, at: Date, dir: string,
+  registry = new SourceContractRegistry()): boolean {
+  const original = readMeetingPrep(record.key, dir);
+  if (!original || original.objectiveId !== record.objectiveId ||
+      original.attempt !== record.attempt ||
+      original.consentEpoch !== record.consentEpoch ||
+      original.eventRevision !== record.eventRevision) return false;
+  if (original.cleanupPending) {
+    retractMeetingPrepDerivatives(original, dir);
+    saveMeetingPrep(record.key, current => current &&
+      current.objectiveId === record.objectiveId &&
+      current.attempt === record.attempt &&
+      current.consentEpoch === record.consentEpoch &&
+      current.cleanupPending
+        ? { ...current, cleanupPending: undefined, updatedAt: nowIso(at) }
+        : current!, dir);
+  }
+  return meetingAttemptIsCurrent(record, dir, registry);
 }
 
 function createResearchObjective(record: MeetingPrepRecord, at: Date, dir: string,
@@ -291,6 +320,9 @@ export async function runGoogleMeetingPrep(deps: MeetingPrepDeps = {}): Promise<
     // Crash between the single-file reservation and CoS creation: the
     // deterministic source-owned Objective is recreated on the next sweep,
     // without starting another provider request.
+    if (previous.objectiveId && previous.cleanupPending) {
+      finishResearchReservation(previous, at, dir, source);
+    }
     if (previous.objectiveId && !readObjective(previous.objectiveId, dir) &&
         meetingAttemptIsCurrent(previous, dir, source)) {
       createResearchObjective(previous, at, dir, source);
@@ -366,16 +398,9 @@ export async function runGoogleMeetingPrep(deps: MeetingPrepDeps = {}): Promise<
       // Research consent was granted *after* a blocked attempt. Start it once
       // instead of leaving the user with a permanently stale "needs permission" card.
     }
-    // An updated meeting replaces the old attempt, never two active research runs.
-    if (existing?.objectiveId && (existing.eventRevision !== event.revision ||
-        (consentEpoch && existing.consentEpoch !== consentEpoch))) {
-      retractMeetingPrepDerivatives(existing, dir);
-      mutateObjective(existing.objectiveId, current =>
-        current && !["done", "cancelled"].includes(current.status)
-          ? { ...current, status: "cancelled",
-            parked: { at: nowIso(at), reason: "Google Calendar meeting revision superseded this research." } }
-          : null, dir);
-    }
+    // Old derivative cleanup runs after one locked winner reserves the next
+    // generation. Never do it from an obsolete pre-lock snapshot, or a losing
+    // concurrent process could erase the new winner's Objective.
     const status: MeetingPrepStatus = consent.research ? "preparing" : "needs_permission";
     // Reservation and its deterministic Objective pointer are committed in the
     // SAME locked source record. Parallel scans/retries of the same generation
@@ -393,6 +418,7 @@ export async function runGoogleMeetingPrep(deps: MeetingPrepDeps = {}): Promise<
           startsAt: event.startsAt, target, eventRevision: event.revision,
           attempt: (previous?.attempt ?? -1) + 1,
           ...(consentEpoch ? { consentEpoch } : {}),
+          ...(previous?.objectiveId ? { cleanupPending: true as const } : {}),
           ...(!consent.research ? { reason: "Public research permission is not enabled. Use flyd care enable-google-research." } : {}),
         }),
         ...(previous ? { createdAt: previous.createdAt } : {}),
@@ -400,7 +426,7 @@ export async function runGoogleMeetingPrep(deps: MeetingPrepDeps = {}): Promise<
       return status === "preparing" ? { ...next, objectiveId: meetingResearchObjectiveId(next) } : next;
     }, dir);
     if (!consent.research) { counts.blocked++; continue; }
-    if (!meetingAttemptIsCurrent(attempt, dir, source)) { counts.blocked++; continue; }
+    if (!finishResearchReservation(attempt, at, dir, source)) { counts.blocked++; continue; }
     try {
       // Safe after a crash or an earlier concurrent winner: creating this
       // exact source-derived Objective is idempotent. No duplicate spend.
@@ -466,7 +492,8 @@ export async function retryGoogleMeetingPrep(key: string, deps: MeetingPrepDeps 
     const next = {
       ...current, attempt: (current.attempt ?? 0) + 1, status: "preparing" as const,
       startsAt: event.startsAt, eventRevision: event.revision,
-      consentEpoch, reason: undefined, result: undefined, updatedAt: nowIso(at),
+      consentEpoch, cleanupPending: true, reason: undefined,
+      result: undefined, updatedAt: nowIso(at),
     };
     return { ...next, objectiveId: meetingResearchObjectiveId(next) };
   }, dir);
@@ -475,7 +502,7 @@ export async function retryGoogleMeetingPrep(key: string, deps: MeetingPrepDeps 
       ? "CoS is already preparing this meeting. No duplicate research was started."
       : "Meeting status changed during retry; no second research attempt was started.";
   }
-  if (!meetingAttemptIsCurrent(attempt, dir, deps.registry)) {
+  if (!finishResearchReservation(attempt, at, dir, deps.registry)) {
     return "Meeting consent or attempt changed during retry; no research was started.";
   }
   try {
