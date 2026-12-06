@@ -1,5 +1,5 @@
 /** Google-first meeting intelligence: one durable CoS-owned attempt and one Flyd-chat projection. */
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { commandDir, withFileLock, writeJsonFile, listDomainRuns, mutateDomainRun } from "../command/store.js";
@@ -25,6 +25,8 @@ export interface MeetingPrepRecord {
   objectiveId?: string;
   /** A new explicit retry gets a new CoS objective, while the chat card keeps its identity. */
   attempt?: number;
+  /** Immutable reservation ID; unlike the counter it never repeats after erasure. */
+  attemptId?: string;
   /** Exact consent generation that reserved this research attempt. */
   consentEpoch?: string;
   /** Source-owned crash-recoverable derivative cleanup, before new dispatch. */
@@ -190,15 +192,16 @@ export function meetingConsentEpoch(registry = new SourceContractRegistry()): st
 
 export function meetingAttemptIsCurrent(record: {
   key?: string; sourceKey?: string; target?: string; eventRevision?: string;
-  attempt?: number; consentEpoch?: string;
+  attempt?: number; attemptId?: string; consentEpoch?: string;
 }, dir = commandDir(), registry = new SourceContractRegistry()): boolean {
   const key = record.key ?? record.sourceKey;
   if (!key || !/^[a-f0-9]{40}$/.test(key)) return false;
   const current = readMeetingPrep(key, dir);
-  if (!record.consentEpoch || !current || current.cleanupPending ||
+  if (!record.consentEpoch || !record.attemptId || !current || current.cleanupPending ||
       current.status !== "preparing" ||
       current.target !== record.target || current.eventRevision !== record.eventRevision ||
       current.attempt !== record.attempt ||
+      current.attemptId !== record.attemptId ||
       current.consentEpoch !== record.consentEpoch ||
       meetingConsentEpoch(registry) !== record.consentEpoch) return false;
   // A cancelled/finished Objective cannot authorize a straggling public
@@ -216,9 +219,10 @@ export function meetingPrepConsent(registry = new SourceContractRegistry()): { c
   };
 }
 
-export function meetingResearchObjectiveId(record: Pick<MeetingPrepRecord, "key" | "eventRevision" | "attempt">): string {
+export function meetingResearchObjectiveId(record: Pick<MeetingPrepRecord, "key" | "eventRevision" | "attempt" | "attemptId" | "consentEpoch">): string {
   return "obj-meeting-" + createHash("sha256")
-    .update(record.key + ":" + record.eventRevision + ":" + (record.attempt ?? 0))
+    .update(JSON.stringify([record.key, record.eventRevision, record.attempt ?? 0,
+      record.attemptId ?? "legacy", record.consentEpoch ?? "legacy"]))
     .digest("hex").slice(0, 24);
 }
 
@@ -240,6 +244,7 @@ function finishResearchReservation(record: MeetingPrepRecord, at: Date, dir: str
     if (!current || current.objectiveId !== record.objectiveId ||
         current.attempt !== record.attempt ||
         current.consentEpoch !== record.consentEpoch ||
+        current.attemptId !== record.attemptId ||
         current.eventRevision !== record.eventRevision) return;
     matching = true;
     if (!current.cleanupPending) return;
@@ -407,7 +412,7 @@ export async function runGoogleMeetingPrep(deps: MeetingPrepDeps = {}): Promise<
     }
     if (existing && existing.eventRevision === event.revision &&
         (existing.status === "needs_permission" || !consent.research ||
-         (existing.consentEpoch && existing.consentEpoch === consentEpoch)) &&
+         (existing.attemptId && existing.consentEpoch && existing.consentEpoch === consentEpoch)) &&
         existing.status !== "cancelled") {
       if (existing.status !== "needs_permission" || !consent.research) {
         const next = updateFromObjective(existing, at, dir);
@@ -431,7 +436,8 @@ export async function runGoogleMeetingPrep(deps: MeetingPrepDeps = {}): Promise<
     const attempt = saveMeetingPrep(key, previous => {
       if (consentEpoch && previous?.status === "preparing" &&
           previous.eventRevision === event.revision &&
-          previous.target === target && previous.consentEpoch === consentEpoch) {
+          previous.target === target && previous.consentEpoch === consentEpoch &&
+          previous.attemptId) {
         return previous;
       }
       reserved = true;
@@ -439,6 +445,7 @@ export async function runGoogleMeetingPrep(deps: MeetingPrepDeps = {}): Promise<
         ...newRecord(key, status, clean(event.title, 180), at, {
           startsAt: event.startsAt, target, eventRevision: event.revision,
           attempt: (previous?.attempt ?? -1) + 1,
+          attemptId: randomUUID(),
           ...(consentEpoch ? { consentEpoch } : {}),
           ...(previous?.objectiveId ? { cleanupPending: true as const } : {}),
           ...(!consent.research ? { reason: "Public research permission is not enabled. Use flyd care enable-google-research." } : {}),
@@ -457,7 +464,8 @@ export async function runGoogleMeetingPrep(deps: MeetingPrepDeps = {}): Promise<
       if (!process.env.VITEST && reserved) void import("../command/cos/tick.js").then(({ cosTick }) => cosTick()).catch(() => undefined);
     } catch (error) {
       saveMeetingPrep(key, old => old && old.objectiveId === attempt.objectiveId &&
-          old.attempt === attempt.attempt && old.consentEpoch === attempt.consentEpoch
+          old.attempt === attempt.attempt && old.attemptId === attempt.attemptId &&
+          old.consentEpoch === attempt.consentEpoch
         ? { ...old, status: "failed",
           reason: clean("CoS dispatch failed: " + (error instanceof Error ? error.message : "unknown error"), 450),
           updatedAt: nowIso(at) } : old!, dir);
@@ -472,7 +480,8 @@ export async function runGoogleMeetingPrep(deps: MeetingPrepDeps = {}): Promise<
     if (Date.parse(row.startsAt) < at.getTime() + 48 * 3600_000) {
       saveMeetingPrep(row.key, old => {
         if (!old || old.status === "cancelled" ||
-            old.attempt !== row.attempt || old.consentEpoch !== row.consentEpoch ||
+            old.attempt !== row.attempt || old.attemptId !== row.attemptId ||
+            old.consentEpoch !== row.consentEpoch ||
             old.eventRevision !== row.eventRevision) return old!;
         retractMeetingPrepDerivatives(old, dir);
         return { ...old, status: "cancelled", result: undefined,
@@ -508,11 +517,12 @@ export async function retryGoogleMeetingPrep(key: string, deps: MeetingPrepDeps 
       return current!;
     }
     if (current.status === "preparing") return current;
-    if (current.attempt !== old.attempt || current.status !== old.status ||
-        current.consentEpoch !== old.consentEpoch) return current;
+    if (current.attempt !== old.attempt || current.attemptId !== old.attemptId ||
+        current.status !== old.status || current.consentEpoch !== old.consentEpoch) return current;
     reserved = true;
     const next = {
-      ...current, attempt: (current.attempt ?? 0) + 1, status: "preparing" as const,
+      ...current, attempt: (current.attempt ?? 0) + 1,
+      attemptId: randomUUID(), status: "preparing" as const,
       startsAt: event.startsAt, eventRevision: event.revision,
       consentEpoch, cleanupPending: true as const, reason: undefined,
       result: undefined, updatedAt: nowIso(at),
@@ -533,7 +543,8 @@ export async function retryGoogleMeetingPrep(key: string, deps: MeetingPrepDeps 
     return "A new CoS research attempt was started. The existing Flyd chat card will update with its result or failure.";
   } catch (error) {
     saveMeetingPrep(key, current => current && current.objectiveId === attempt.objectiveId &&
-        current.attempt === attempt.attempt && current.consentEpoch === consentEpoch
+        current.attempt === attempt.attempt && current.attemptId === attempt.attemptId &&
+        current.consentEpoch === consentEpoch
       ? { ...current, status: "failed", reason: "CoS could not retry: " +
           clean(error instanceof Error ? error.message : "unknown error", 400), updatedAt: nowIso(at) }
       : current!, dir);
