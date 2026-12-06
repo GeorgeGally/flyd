@@ -33,7 +33,12 @@ export function readCosObjectiveChat(sessionId: string, dir = commandDir(),
   const store = existsSync(defaultIntelligenceDbPath()) ? new IntelligenceEventStore() : null;
   try {
     const messages: ConversationMessage[] = [];
+    const chatErasedAt = store?.latestTombstone("chat.cognition")?.erasedAt;
     for (const objective of listObjectives(dir)) {
+      // Source-erased chat must not reappear through a newly derived card,
+      // even if the Objective file or an old rendering receipt survived.
+      if (chatErasedAt && ["chat", "view", "live"].includes(objective.origin.surface) &&
+          objective.createdAt <= chatErasedAt) continue;
       if (!["chat", "view", "live", "initiative", "agenda"].includes(objective.origin.surface) ||
           objective.contextRefs.some(ref => ref.startsWith("meeting-prep:")) ||
           objective.responsibilityId || !ownsSession(objective, sessionId, activeProject) ||
