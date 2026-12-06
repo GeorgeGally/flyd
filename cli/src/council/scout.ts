@@ -1125,7 +1125,7 @@ export async function runScout(deps: ScoutDependencies): Promise<ScoutRunResult>
     }
   }
   const items = blendEdition(ranked, seats);
-  const skips = judged.filter((item) => item.kind === "skip").map((item, index) => ({ ...item, n: items.length + index + 1 }));
+  const skips = judged.filter((item) => item.kind === "skip").map((item) => ({ ...item, n: 0 }));
   const rotating = items.filter((item) => item.media).map((item) => item.url);
   if (rotating.length) markShown(dir, rotating, now);
 

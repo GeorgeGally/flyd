@@ -1036,7 +1036,7 @@ describe("Hermes verdicts", () => {
     expect(prompt).not.toContain("never pick it and write that it is not worth including");
   });
 
-  it("keeps skips out of the stories every reader recommends, but on the brief and the news card, marked", async () => {
+  it("keeps skips out of the stories every reader recommends, but on the edition output and the news card, marked", async () => {
     onlySources([{ kind: "rss", name: "Waxy.org", target: "https://waxy.org/feed/" }]);
     const fetchFn = fakeFetch({ "waxy.org": rss([
       { title: "Every repository has a shape", link: "https://waxy.org/shape" },
@@ -1052,7 +1052,7 @@ describe("Hermes verdicts", () => {
     });
     const { edition } = await runScout({ complete, fetchFn, dir, redditSpacingMs: 0, now: () => at("2026-09-27T07:00:00Z") });
     expect(edition!.items.map((item) => [item.title, item.kind, item.section])).toEqual([["Every repository has a shape", "hot", "On-chain & generative art"]]);
-    expect(edition!.skips!.map((item) => [item.n, item.title, item.kind])).toEqual([[2, "Big company ships a robot standard", "skip"]]);
+    expect(edition!.skips!.map((item) => [item.n, item.title, item.kind])).toEqual([[0, "Big company ships a robot standard", "skip"]]);
     expect(latestEdition(dir)!.skips).toHaveLength(1);
     expect(formatEdition(edition!)).toEqual([
       "1. 🔥 Every repository has a shape — Codebase-as-landscape. (Waxy.org) https://waxy.org/shape",
