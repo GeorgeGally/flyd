@@ -1,7 +1,22 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { completionClient, meteredWorkerIdentity } from "../flyd-worker-process.js";
 
 describe("Flyd worker model fallback", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("refuses a paid coding model with missing price before executing a provider request", async () => {
+    vi.stubEnv("FLYD_TOTAL_METERED_MONTHLY_CAP_USD", "1");
+    vi.stubEnv("FLYD_METERED_PRICES_JSON", "{}");
+    const config = {
+      apiKey: "never-send", model: "gpt-6-luna",
+      baseURL: "https://opencode.ai/inference/go/v1", providerIdentity: "opencode.ai/gpt-6-luna",
+    };
+    const send = vi.fn(async () => ({ choices: [{ message: { content: "unsafe" } }] }));
+    await expect(completionClient([config], undefined, send).complete({ messages: [], tools: [] }))
+      .rejects.toThrow("Flyd coding model request failed");
+    expect(send).not.toHaveBeenCalled();
+  });
+
   it("tries the configured OpenCode model first and stays on the fallback after failover", async () => {
     const primary = {
       apiKey: "primary-secret", model: "gpt-6-luna",
