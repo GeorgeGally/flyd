@@ -26,7 +26,10 @@ export const SESSION_SCRIPT = `
   setInterval(loadPlan, 60000);
 
   function reset() {
-    nodes.forEach(function (el) { el.remove(); });
+    nodes.forEach(function (el) {
+      if (typeof renderedObserver !== "undefined" && renderedObserver) renderedObserver.unobserve(el);
+      el.remove();
+    });
     nodes.clear();
     usage.context = null;
     renderUsage();
