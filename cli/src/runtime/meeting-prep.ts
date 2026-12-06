@@ -177,13 +177,13 @@ export function meetingConsentEpoch(registry = new SourceContractRegistry()): st
 
 export function meetingAttemptIsCurrent(record: Pick<MeetingPrepRecord,
   "key" | "target" | "eventRevision" | "attempt" | "consentEpoch">,
-  dir = commandDir()): boolean {
+  dir = commandDir(), registry = new SourceContractRegistry()): boolean {
   const current = readMeetingPrep(record.key, dir);
   return !!record.consentEpoch && !!current && current.status === "preparing" &&
     current.target === record.target && current.eventRevision === record.eventRevision &&
     current.attempt === record.attempt &&
     current.consentEpoch === record.consentEpoch &&
-    meetingConsentEpoch() === record.consentEpoch;
+    meetingConsentEpoch(registry) === record.consentEpoch;
 }
 
 export function meetingPrepConsent(registry = new SourceContractRegistry()): { calendar: boolean; research: boolean } {
@@ -201,9 +201,10 @@ export function meetingResearchObjectiveId(record: Pick<MeetingPrepRecord, "key"
     .digest("hex").slice(0, 24);
 }
 
-function createResearchObjective(record: MeetingPrepRecord, at: Date, dir: string): string {
+function createResearchObjective(record: MeetingPrepRecord, at: Date, dir: string,
+  registry = new SourceContractRegistry()): string {
   const id = meetingResearchObjectiveId(record);
-  if (!meetingAttemptIsCurrent(record, dir)) return id; // Do not dispatch revoked/superseded attempt.
+  if (!meetingAttemptIsCurrent(record, dir, registry)) return id; // Do not dispatch revoked/superseded attempt.
   // Source-owned deterministic CoS objective. A replay or concurrent agenda runner cannot make a second one.
   mutateObjective(id, (current): Objective | null => current ? null : ({
     id, revision: 0, createdAt: nowIso(at), updatedAt: nowIso(at),
@@ -285,8 +286,8 @@ export async function runGoogleMeetingPrep(deps: MeetingPrepDeps = {}): Promise<
     // deterministic source-owned Objective is recreated on the next sweep,
     // without starting another provider request.
     if (previous.objectiveId && !readObjective(previous.objectiveId, dir) &&
-        meetingAttemptIsCurrent(previous, dir)) {
-      createResearchObjective(previous, at, dir);
+        meetingAttemptIsCurrent(previous, dir, source)) {
+      createResearchObjective(previous, at, dir, source);
     }
     let resolved = updateFromObjective(previous, at, dir);
     if (resolved.status === "preparing" && previous.startsAt && Date.parse(previous.startsAt) <= at.getTime()) {
@@ -393,11 +394,11 @@ export async function runGoogleMeetingPrep(deps: MeetingPrepDeps = {}): Promise<
       return status === "preparing" ? { ...next, objectiveId: meetingResearchObjectiveId(next) } : next;
     }, dir);
     if (!consent.research) { counts.blocked++; continue; }
-    if (!meetingAttemptIsCurrent(attempt, dir)) { counts.blocked++; continue; }
+    if (!meetingAttemptIsCurrent(attempt, dir, source)) { counts.blocked++; continue; }
     try {
       // Safe after a crash or an earlier concurrent winner: creating this
       // exact source-derived Objective is idempotent. No duplicate spend.
-      createResearchObjective(attempt, at, dir);
+      createResearchObjective(attempt, at, dir, source);
       if (reserved) counts.started++;
       if (!process.env.VITEST && reserved) void import("../command/cos/tick.js").then(({ cosTick }) => cosTick()).catch(() => undefined);
     } catch (error) {
@@ -468,11 +469,11 @@ export async function retryGoogleMeetingPrep(key: string, deps: MeetingPrepDeps 
       ? "CoS is already preparing this meeting. No duplicate research was started."
       : "Meeting status changed during retry; no second research attempt was started.";
   }
-  if (!meetingAttemptIsCurrent(attempt, dir)) {
+  if (!meetingAttemptIsCurrent(attempt, dir, deps.registry)) {
     return "Meeting consent or attempt changed during retry; no research was started.";
   }
   try {
-    createResearchObjective(attempt, at, dir);
+    createResearchObjective(attempt, at, dir, deps.registry);
     if (!process.env.VITEST) void import("../command/cos/tick.js").then(({ cosTick }) => cosTick()).catch(() => undefined);
     return "A new CoS research attempt was started. The existing Flyd chat card will update with its result or failure.";
   } catch (error) {
