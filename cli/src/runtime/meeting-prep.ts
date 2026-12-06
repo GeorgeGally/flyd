@@ -555,9 +555,15 @@ export function readMeetingPrepChat(sessionId: string, dir = commandDir(), now =
     calendar: source.status(GOOGLE_MEETING_PREP_CONTRACT.sourceId) === "enabled",
     research: source.status(GOOGLE_MEETING_RESEARCH_CONTRACT.sourceId) === "enabled",
   };
+  const currentEpoch = consent.research ? meetingConsentEpoch(source) : undefined;
   return listMeetingPrep(dir).filter((row) =>
     row.status !== "cancelled" &&
-    (row.key === "setup" || (consent.calendar && (!row.startsAt || Date.parse(row.startsAt) >= now.getTime() - 24 * 3600_000))))
+    (row.key === "setup" || (consent.calendar &&
+      (!row.startsAt || Date.parse(row.startsAt) >= now.getTime() - 24 * 3600_000) &&
+      // An old READY card must never reappear in the short interval after
+      // research consent was revoked then re-granted, before agenda sweep.
+      (!consent.research || row.status === "needs_permission" ||
+        (currentEpoch !== undefined && row.consentEpoch === currentEpoch)))))
     .map((row): ConversationMessage => {
       const name = row.key === "setup" ? "Google Calendar" : clean(row.title, 120);
       const body = row.key !== "setup" && !consent.research
