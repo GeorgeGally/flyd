@@ -7,7 +7,7 @@ body { margin: 0; overflow: hidden; font: 400 17px/1.55 var(--sans); }
 button { font: inherit; color: inherit; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
-.screen { display: grid; grid-template-columns: 76px minmax(0, 1fr) minmax(0, 2fr); height: 100vh; height: 100dvh; }
+.screen { display: grid; grid-template-columns: 76px minmax(0, 2fr) minmax(0, 3fr); height: 100vh; height: 100dvh; }
 .chat { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 
 .dock { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 14px 0 20px; }
