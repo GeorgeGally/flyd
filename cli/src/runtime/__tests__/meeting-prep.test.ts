@@ -230,6 +230,28 @@ describe("Google Calendar → CoS → Flyd chat preparation", () => {
     expect(readMeetingPrepChat("conversation", dir, now, registry)).toHaveLength(1);
   });
 
+  it("does not reuse an old CoS Objective ID after full source erasure resets the numeric attempt counter", async () => {
+    consentResearch();
+    const { purgeMeetingPrep, meetingAttemptIsCurrent } = await import("../meeting-prep.js");
+    const deps = { now, dir, registry, list: async () => [occurrence] };
+    await runGoogleMeetingPrep(deps);
+    const first = readMeetingPrep(meetingKey(occurrence), dir)!;
+    expect(first.attempt).toBe(0);
+    expect(first.attemptId).toMatch(/^[a-f0-9-]{36}$/);
+    expect(first.objectiveId).toMatch(/^obj-meeting-/);
+    expect(purgeMeetingPrep(dir, now, true)).toBe(1);
+    expect(readMeetingPrep(meetingKey(occurrence), dir)).toBeNull();
+    await runGoogleMeetingPrep(deps);
+    const next = readMeetingPrep(meetingKey(occurrence), dir)!;
+    expect(next.attempt).toBe(0); // Counter deliberately reused.
+    expect(next.consentEpoch).toBe(first.consentEpoch); // Grant unchanged.
+    expect(next.attemptId).not.toBe(first.attemptId);
+    expect(next.objectiveId).not.toBe(first.objectiveId);
+    expect(meetingAttemptIsCurrent(first, dir, registry)).toBe(false);
+    expect(meetingAttemptIsCurrent(next, dir, registry)).toBe(true);
+    expect(readObjective(next.objectiveId!, dir)).not.toBeNull();
+  });
+
   it("fences a stale attempt after consent is re-granted even when the meeting revision is unchanged", async () => {
     consentResearch();
     const deps = { now, dir, registry, list: async () => [occurrence] };
