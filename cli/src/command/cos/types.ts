@@ -136,6 +136,8 @@ export interface Objective {
   standingAcceptanceId?: string;
   /** Professional review before the independent final checker, tied to this exact result and brief revision. */
   leaderReview?: { reportId: string; briefRevision: number; lead: LeadId; met: boolean; checked: boolean; missing: string; decision: string; at: string };
+  /** Risk-tiered second-model pre-dispatch review. Not an action authorization. */
+  preflight?: import("./preflight.js").PreflightReview;
   /** Set once intake has decided; a restart dispatches it again by the same request id instead of asking again. */
   brief?: CosBrief;
   /** DomainRun ids, or "job:<id>" / "crew:<id>" for background jobs and the compatibility crew, as dispatched. */

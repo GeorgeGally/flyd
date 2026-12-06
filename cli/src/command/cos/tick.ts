@@ -145,7 +145,8 @@ async function report(objective: Objective, made: CosReport, deps: CosTickDeps, 
   // Record the report before any external delivery, so a crash cannot erase
   // the fact that this outcome was selected.
   recordCosReport(made, store, now);
-  const handover = status === "needs_george" && wait
+  const silentMeetingPrep = objective.origin.surface === "agenda" && objective.contextRefs.some((ref) => ref.startsWith("meeting-prep:"));
+  const handover = !silentMeetingPrep && status === "needs_george" && wait
     ? claimDecisionHandover(objective, {
       kind: wait.kind, question: wait.question ?? made.outcome, options,
       reportId: made.id, ...(wait.runId ? { runId: wait.runId } : {}),
@@ -168,7 +169,7 @@ async function report(objective: Objective, made: CosReport, deps: CosTickDeps, 
       const relevant = (status === "done" || status === "needs_george") && (!handover || handover.notify)
         && originalBriefSourcesAuthorized(objective, store);
       if (relevant) {
-        const sessionId = objective.origin.sessionId?.replace(/^view:/, "") ?? "";
+        const sessionId = objective.origin.sessionId?.replace(/^view:/, "") || "conversation";
         const text = finalOutcome === "accepted_as_is" ? made.outcome + " (accepted as is; not independently verified)"
           : made.outcome;
         const saved = recordEntourageChat({
@@ -176,13 +177,12 @@ async function report(objective: Objective, made: CosReport, deps: CosTickDeps, 
           briefRevision: objective.briefRevision ?? 0, kind: status === "needs_george" ? "decision" : "outcome",
           text, at: now.toISOString(),
         });
-        // With no attached chat session, CoS keeps the report and Flyd can
-        // retrieve it in work_status. Never fall back to an unrelated channel.
-        if (!saved && !sessionId) {
-          // Deliberately no notification and no UI projection.
-        }
+        // A standing responsibility without an originating window lands in Flyd's
+        // general chat, not a separate notification or an invisible backstage log.
+        // Source/brief authorization and report dedupe still gate the projection.
+        void saved;
       }
-    } else if ((!answering || status !== "done") && (!handover || handover.notify)) {
+    } else if (!silentMeetingPrep && (!answering || status !== "done") && (!handover || handover.notify)) {
       await tell();
     }
     if (handover?.token) acknowledgeHandover(handover.key, handover.token, now);
@@ -320,14 +320,36 @@ async function intake(objective: Objective, deps: CosTickDeps, store: Intelligen
     if ("refused" in read) return intakeFailed(claimed.id, read.refused, now);
     brief = read;
   }
-  // The plan is kept with the brief; the accountable lead is not an execution transport.
-  const made = brief;
+  // Optional, bounded independent review before any domain work is dispatched.
+  // It cannot grant permission or change the requested outcome; it only adds safe acceptance checks.
+  const reviewed = process.env.FLYD_COS_PREFLIGHT === "1" && !claimed.preflight
+    ? await (async () => {
+      const { reviewCoSPlan } = await import("./preflight.js");
+      const checker = deps.check ?? defaultCheck;
+      const { quickModelChain } = await import("../../lib/config.js");
+      return reviewCoSPlan(claimed, brief, prompt => checker(prompt, [quickModelChain()[0]!]), now);
+    })()
+    : null;
+  if (reviewed?.receipt.status === "blocked") {
+    mutateObjective(claimed.id, current => {
+      if (!current || current.status !== "intake") return null;
+      const { claim: _claim, ...rest } = current;
+      return { ...rest, preflight: reviewed.receipt, status: "cancelled",
+        intakeFailed: { at: now.toISOString(),
+          reason: "Independent plan review blocked dispatch: " + reviewed.receipt.issues.join("; ").slice(0, 400),
+          attempts: 1 } };
+    });
+    return;
+  }
+  const made = reviewed?.brief ?? brief;
   const owner = claimed.responsibilityId ? activeResponsibility(claimed.responsibilityId)?.leadId : undefined;
   const lead = owner ?? claimed.lead ?? (entourageEnabled() ? leadForWork(claimed.words, made) : undefined);
   mutateObjective(claimed.id, (current) => {
     if (!current || current.status !== "intake") return null;
     const { claim: _claim, ...rest } = current;
-    return { ...rest, lead, brief: made, ...planFromBrief({ brief: made, briefRevision: rest.briefRevision ?? 0 }), status: "working" };
+    return { ...rest, lead, brief: made,
+      ...(reviewed ? { preflight: reviewed.receipt } : {}),
+      ...planFromBrief({ brief: made, briefRevision: rest.briefRevision ?? 0 }), status: "working" };
   });
 }
 
@@ -1284,6 +1306,21 @@ export async function cosTick(deps: CosTickDeps = {}): Promise<void> {
     const now = deps.now?.() ?? new Date();
     for (const objective of listObjectives()) {
       try {
+        if (objective.contextRefs.some(ref => ref.startsWith("meeting-prep:"))) {
+          const { GOOGLE_MEETING_PREP_CONTRACT, GOOGLE_MEETING_RESEARCH_CONTRACT, SourceContractRegistry } =
+            await import("../../intelligence/sensors/source-contracts.js");
+          const source = new SourceContractRegistry();
+          const allowed = source.status(GOOGLE_MEETING_PREP_CONTRACT.sourceId) === "enabled" &&
+            source.status(GOOGLE_MEETING_RESEARCH_CONTRACT.sourceId) === "enabled";
+          if (!allowed) {
+            if (objective.status === "intake" || objective.status === "working" || objective.status === "needs_george") {
+              mutateObjective(objective.id, current => current &&
+                ({ ...current, status: "cancelled",
+                  parked: { at: now.toISOString(), reason: "Google meeting research consent absent or revoked." } }));
+            }
+            continue;
+          }
+        }
         if (objective.status === "intake") await intake(objective, deps, store, now);
         const current = readObjective(objective.id);
         if (current && (current.status === "working" || current.status === "needs_george")) {

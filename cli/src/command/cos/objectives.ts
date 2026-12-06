@@ -3,6 +3,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { commandDir, withFileLock, writeJsonFile } from "../store.js";
 import type { Objective } from "./types.js";
+import { signalWorkChange } from "../work-change.js";
 
 // Objectives: one JSON file each under ~/.flyd/command/objectives/, written only through the command store's
 // lock (the Phase 2 mutation helper), each write bumping `revision`.
@@ -40,19 +41,27 @@ export function listObjectives(dir = commandDir(), strict = false): Objective[] 
 /** Under the objective's lock: reads it as it is now, applies the change, bumps revision, replaces the file. Null writes nothing. */
 export function mutateObjective(id: string, change: (current: Objective | null) => Objective | null, dir = commandDir()): Objective | null {
   const path = objectivePath(id, dir);
-  return withFileLock(path, () => {
+  let attentionChanged = false;
+  const saved = withFileLock(path, () => {
     const current = readObjective(id, dir);
     const next = change(current);
     if (!next) return current;
-    const saved: Objective = { ...next, id, revision: (current?.revision ?? 0) + 1, updatedAt: new Date().toISOString() };
-    writeJsonFile(path, saved);
-    return saved;
+    const updated: Objective = { ...next, id, revision: (current?.revision ?? 0) + 1, updatedAt: new Date().toISOString() };
+    writeJsonFile(path, updated);
+    // Emit only source changes that might make CoS/ Flyd act. Claims and heartbeats are not wakes.
+    attentionChanged = !current || current.status !== updated.status ||
+      current.waitingOn?.reportId !== updated.waitingOn?.reportId ||
+      current.finalOutcome?.reportId !== updated.finalOutcome?.reportId;
+    return updated;
   });
+  if (attentionChanged) signalWorkChange({ kind: "objective", id });
+  return saved;
 }
 
 /** Opens an objective in intake, durably, and returns it. George's words are kept exactly as given. */
-export function openObjective(input: Pick<Objective, "words" | "flydNotes" | "origin"> & Partial<Pick<Objective, "contextRefs" | "urgency" | "project" | "general" | "answerTurn" | "lead" | "responsibilityId" | "standingAcceptanceId">>, dir = commandDir(), now = new Date()): Objective {
-  const id = `obj-${now.getTime().toString(36)}-${randomUUID().slice(0, 8)}`;
+export function openObjective(input: Pick<Objective, "words" | "flydNotes" | "origin"> & Partial<Pick<Objective, "contextRefs" | "urgency" | "project" | "general" | "answerTurn" | "lead" | "responsibilityId" | "standingAcceptanceId">>, dir = commandDir(), now = new Date(), idempotencyKey?: string): Objective {
+  const id = idempotencyKey ? "obj-handoff-" + createHash("sha256").update(idempotencyKey).digest("hex").slice(0, 24)
+    : `obj-${now.getTime().toString(36)}-${randomUUID().slice(0, 8)}`;
   const at = now.toISOString();
   const objective: Objective = {
     id, revision: 0, createdAt: at, updatedAt: at, origin: input.origin, ...(input.answerTurn ? { answerTurn: true } : {}), words: input.words, flydNotes: input.flydNotes,
@@ -62,7 +71,7 @@ export function openObjective(input: Pick<Objective, "words" | "flydNotes" | "or
     ...(input.standingAcceptanceId ? { standingAcceptanceId: input.standingAcceptanceId } : {}),
     status: "intake", runs: [], reportIds: [],
   };
-  return mutateObjective(id, () => objective, dir)!;
+  return mutateObjective(id, current => current ? null : objective, dir)!;
 }
 
 /** The first piece of work for ONE explicitly accepted standing remit.

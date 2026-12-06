@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { onWorkChange } from "./work-change.js";
 import { bossMessageKind, FENCE_HELD, HANDLE_IT_YOURSELF, HELD_FOR_ATTENTION, notesSentToBoss } from "../intelligence/executive/decision-step.js";
 import { recordHeld } from "../council/reply-review.js";
 import { FirstmateDomainTransport, syncFirstmateDomainRuns } from "./firstmate.js";
@@ -29,6 +30,22 @@ import { plainNote } from "../conversation-view/rail.js";
 let timer: ReturnType<typeof setInterval> | null = null;
 let running = false;
 let seeded = false;
+let pendingRerun = false;
+let wakeTimer: ReturnType<typeof setTimeout> | null = null;
+let stopWorkListener: (() => void) | null = null;
+let schedulerError: ((error: unknown) => void) | undefined;
+
+/** Coalesce wake hints; regular 15-second reconciliation remains loss recovery. */
+export function requestCommandWake(): void {
+  if (!timer) return;
+  if (running) { pendingRerun = true; return; }
+  if (wakeTimer) return;
+  wakeTimer = setTimeout(() => {
+    wakeTimer = null;
+    if (timer) void commandTick().catch(error => schedulerError?.(error));
+  }, 0);
+  wakeTimer.unref?.();
+}
 
 /** Says a line to George; what became of it, when it can tell (runtime/delivered.ts), or nothing for "shown". */
 type Notify = (title: string, message: string, kind?: GeorgeKind) => Promise<DeliveryOutcome | void>;
@@ -486,7 +503,7 @@ export async function settleReports(runs: DomainRun[] = listDomainRuns(), notify
 }
 
 export async function commandTick(): Promise<void> {
-  if (running) return;
+  if (running) { pendingRerun = true; return; }
   running = true;
   try {
     // Once ever, before anything is told: runs already finished when this shipped are recorded as told without ringing.
@@ -517,20 +534,32 @@ export async function commandTick(): Promise<void> {
     await tellHeld().catch(() => undefined);
   } finally {
     running = false;
+    if (pendingRerun) {
+      pendingRerun = false;
+      requestCommandWake();
+    }
   }
 }
 
 export function startCommandScheduler(options: { intervalMs?: number; onError?: (error: unknown) => void } = {}): () => void {
   stopCommandScheduler();
+  schedulerError = options.onError;
   const tick = () => void commandTick().catch((error) => options.onError?.(error));
   timer = setInterval(tick, options.intervalMs ?? 15_000);
   timer.unref?.();
+  stopWorkListener = onWorkChange(() => requestCommandWake());
   tick();
   return stopCommandScheduler;
 }
 
 export function stopCommandScheduler(): void {
   if (timer) clearInterval(timer);
+  if (wakeTimer) clearTimeout(wakeTimer);
+  stopWorkListener?.();
+  stopWorkListener = null;
+  wakeTimer = null;
   timer = null;
+  pendingRerun = false;
+  schedulerError = undefined;
   running = false;
 }

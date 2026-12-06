@@ -1,0 +1,155 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { SourceContractRegistry, GOOGLE_MEETING_PREP_CONTRACT, GOOGLE_MEETING_RESEARCH_CONTRACT } from "../../intelligence/sensors/source-contracts.js";
+import { mutateObjective, readObjective } from "../../command/cos/objectives.js";
+import {
+  meetingKey, publicMeetingTarget, readMeetingPrep, readMeetingPrepChat,
+  runGoogleMeetingPrep, meetingPrepConsent, retryGoogleMeetingPrep, purgeMeetingPrep,
+} from "../meeting-prep.js";
+import type { GoogleCalendarOccurrence } from "../../connectors/google-calendar.js";
+
+const now = new Date("2026-12-06T07:00:00Z");
+const occurrence: GoogleCalendarOccurrence = {
+  accountId: "personal", calendarId: "primary", id: "event-1",
+  title: "Call with Acme Labs",
+  startsAt: "2026-12-07T07:00:00Z", endsAt: "2026-12-07T08:00:00Z",
+  occurrence: "2026-12-07T07:00:00Z", revision: "first",
+};
+let dir: string;
+let registry: SourceContractRegistry;
+
+beforeEach(() => {
+  vi.stubEnv("FLYD_MEETING_INTELLIGENCE", "1");
+  dir = mkdtempSync(join(tmpdir(), "flyd-meeting-prep-"));
+  registry = new SourceContractRegistry({ path: join(dir, "consents.json") });
+  meetingPrepConsent(registry);
+});
+afterEach(() => { vi.unstubAllEnvs(); rmSync(dir, { recursive: true, force: true }); });
+
+function consentResearch() {
+  registry.setStatus(GOOGLE_MEETING_PREP_CONTRACT.sourceId, "enabled");
+  registry.setStatus(GOOGLE_MEETING_RESEARCH_CONTRACT.sourceId, "enabled");
+}
+
+describe("Google Calendar → CoS → Flyd chat preparation", () => {
+  it("does not read calendar events without explicit local consent, but shows a truthful setup card", async () => {
+    const list = vi.fn(async () => [occurrence]);
+    const result = await runGoogleMeetingPrep({ now, dir, registry, list });
+    expect(result.blocked).toBe(1);
+    expect(list).not.toHaveBeenCalled();
+    const shown = readMeetingPrepChat("conversation", dir, now, registry);
+    expect(shown).toHaveLength(1);
+    expect(shown[0]?.text).toContain("not authorized");
+  });
+
+  it("does not pretend missing public research permission is a successful attempt", async () => {
+    registry.setStatus(GOOGLE_MEETING_PREP_CONTRACT.sourceId, "enabled");
+    const run = await runGoogleMeetingPrep({ now, dir, registry, list: async () => [occurrence] });
+    expect(run.started).toBe(0);
+    expect(readMeetingPrep(meetingKey(occurrence), dir)?.status).toBe("needs_permission");
+    expect(readMeetingPrepChat("conversation", dir, now, registry)[0]?.text).toContain("permission");
+  });
+
+  it("creates exactly one source-owned CoS objective and one persistent chat item on replay/restart", async () => {
+    consentResearch();
+    const deps = { now, dir, registry, list: async () => [occurrence] };
+    expect((await runGoogleMeetingPrep(deps)).started).toBe(1);
+    expect((await runGoogleMeetingPrep(deps)).started).toBe(0);
+    const row = readMeetingPrep(meetingKey(occurrence), dir)!;
+    expect(row.status).toBe("preparing");
+    expect(row.objectiveId).toMatch(/^obj-meeting-/);
+    expect(readObjective(row.objectiveId!, dir)?.words).toContain("Acme Labs");
+    const chat = readMeetingPrepChat("conversation", dir, now, registry);
+    expect(chat).toHaveLength(1);
+    expect(chat[0]?.id).toBe("meeting-prep:" + meetingKey(occurrence));
+    expect(chat[0]?.text).toContain("Preparing");
+    expect(readMeetingPrepChat("window:random", dir, now, registry)).toEqual([]);
+    expect(readMeetingPrepChat("window:12345678", dir, now, registry)).toHaveLength(1);
+    expect(readMeetingPrepChat("window:12345678", dir, now, registry, "another project")).toEqual([]);
+  });
+
+  it("shows CoS failure instead of silently dropping the attempt", async () => {
+    consentResearch();
+    const deps = { now, dir, registry, list: async () => [occurrence] };
+    await runGoogleMeetingPrep(deps);
+    const row = readMeetingPrep(meetingKey(occurrence), dir)!;
+    mutateObjective(row.objectiveId!, current => current && ({
+      ...current, status: "cancelled", intakeFailed: { at: now.toISOString(), reason: "Research provider unavailable", attempts: 2 },
+    }), dir);
+    expect((await runGoogleMeetingPrep(deps)).updated).toBe(1);
+    expect(readMeetingPrepChat("conversation", dir, now, registry)[0]?.text).toContain("Research provider unavailable");
+    expect(readMeetingPrep(meetingKey(occurrence), dir)?.status).toBe("failed");
+  });
+
+  it("keeps a failed calendar-read diagnostic, with no invented meeting", async () => {
+    registry.setStatus(GOOGLE_MEETING_PREP_CONTRACT.sourceId, "enabled");
+    const response = await runGoogleMeetingPrep({ now, dir, registry, list: async () => { throw new Error("API 429"); } });
+    expect(response.blocked).toBe(1);
+    const chat = readMeetingPrepChat("conversation", dir, now, registry);
+    expect(chat).toHaveLength(1);
+    expect(chat[0]?.text).toContain("API 429");
+    expect(chat[0]?.text).not.toContain("Acme");
+  });
+
+  it("retracts a cancelled meeting and never crosses project/other sessions", async () => {
+    consentResearch();
+    const list = async () => [occurrence];
+    await runGoogleMeetingPrep({ now, dir, registry, list });
+    await runGoogleMeetingPrep({ now, dir, registry, list: async () => [] });
+    expect(readMeetingPrep(meetingKey(occurrence), dir)?.status).toBe("cancelled");
+    expect(readMeetingPrepChat("conversation", dir, now, registry)).toEqual([]);
+  });
+
+  it("turns unfinished preparation into a visible missed-meeting failure after an offline gap", async () => {
+    consentResearch();
+    await runGoogleMeetingPrep({ now, dir, registry, list: async () => [occurrence] });
+    const late = new Date("2026-12-07T07:01:00Z");
+    await runGoogleMeetingPrep({ now: late, dir, registry, list: async () => [] });
+    expect(readMeetingPrep(meetingKey(occurrence), dir)?.status).toBe("failed");
+    expect(readMeetingPrepChat("window:12345678", dir, late, registry)[0]?.text).toContain("before the meeting began");
+  });
+
+  it("requires an explicit retry and rechecks the real event before starting a new CoS attempt", async () => {
+    consentResearch();
+    const list = async () => [occurrence];
+    await runGoogleMeetingPrep({ now, dir, registry, list });
+    const row = readMeetingPrep(meetingKey(occurrence), dir)!;
+    mutateObjective(row.objectiveId!, current => current && ({
+      ...current, status: "cancelled", intakeFailed: { at: now.toISOString(), reason: "Research unavailable", attempts: 2 },
+    }), dir);
+    await runGoogleMeetingPrep({ now, dir, registry, list });
+    const started = await retryGoogleMeetingPrep(meetingKey(occurrence), { now, dir, registry, list });
+    expect(started).toContain("new CoS research attempt");
+    expect(readMeetingPrep(meetingKey(occurrence), dir)?.attempt).toBe(1);
+    expect(readMeetingPrep(meetingKey(occurrence), dir)?.objectiveId).not.toBe(row.objectiveId);
+    const second = await retryGoogleMeetingPrep(meetingKey(occurrence), { now, dir, registry, list });
+    expect(second).toContain("already preparing");
+    expect(readMeetingPrepChat("conversation", dir, now, registry)).toHaveLength(1);
+  });
+
+  it("purges calendar-derived meeting records on revoked source permission", async () => {
+    consentResearch();
+    await runGoogleMeetingPrep({ now, dir, registry, list: async () => [occurrence] });
+    expect(readMeetingPrep(meetingKey(occurrence), dir)).not.toBeNull();
+    registry.setStatus(GOOGLE_MEETING_PREP_CONTRACT.sourceId, "revoked");
+    await runGoogleMeetingPrep({ now, dir, registry, list: async () => [occurrence] });
+    expect(readMeetingPrep(meetingKey(occurrence), dir)).toBeNull();
+    expect(readMeetingPrepChat("conversation", dir, now, registry)[0]?.text).toContain("not authorized");
+  });
+
+  it("expires calendar attempt state after the retention window", async () => {
+    consentResearch();
+    await runGoogleMeetingPrep({ now, dir, registry, list: async () => [occurrence] });
+    expect(purgeMeetingPrep(dir, new Date("2026-12-23T00:00:00Z"))).toBe(1);
+    expect(readMeetingPrep(meetingKey(occurrence), dir)).toBeNull();
+  });
+
+  it("refuses ambiguous/private events and doesn't public-search a single first name", () => {
+    expect(publicMeetingTarget("Call with Acme Labs")).toBe("Acme Labs");
+    expect(publicMeetingTarget("Call with John")).toBeNull();
+    expect(publicMeetingTarget("Doctor appointment with John Smith")).toBeNull();
+    expect(publicMeetingTarget("School pickup")).toBeNull();
+  });
+});

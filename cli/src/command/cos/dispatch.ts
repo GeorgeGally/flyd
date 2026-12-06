@@ -51,7 +51,7 @@ export const briefDispatcher = (teams: DispatchTeams = {}): Dispatch => async (o
     ...(objective.answerTurn && objective.origin.sessionId ? { session: objective.origin.sessionId } : {}),
     ...(objective.answerTurn && objective.origin.turnId ? { turnId: objective.origin.turnId } : {}),
     // Scheduled entourage checks stay backstage; only CoS may surface a genuine result/decision in Flyd chat.
-    ...(objective.checkpointId ? { background: true } : {}),
+    ...(objective.checkpointId || (objective.origin.surface === "agenda" && objective.contextRefs.some(ref => ref.startsWith("meeting-prep:"))) ? { background: true } : {}),
     decisions: brief.decisions,
     ...(contextRefs.length ? { contextRefs } : {}),
   };
@@ -76,6 +76,25 @@ export const briefDispatcher = (teams: DispatchTeams = {}): Dispatch => async (o
     }
     case "knowledge": {
       const { dispatchKnowledgeDomain } = await import("../librarian.js");
+      const meetingRef = objective.origin.surface === "agenda"
+        ? objective.contextRefs.find(ref => /^meeting-prep:[a-f0-9]{40}$/.test(ref)) : undefined;
+      if (meetingRef) {
+        const key = meetingRef.slice("meeting-prep:".length);
+        const { readMeetingPrep } = await import("../../runtime/meeting-prep.js");
+        const current = readMeetingPrep(key);
+        if (!current || current.status !== "preparing" || !current.target || current.objectiveId !== objective.id) {
+          return { refused: "Meeting research attempt was cancelled, superseded, or lacks source authorization" };
+        }
+        return { ref: dispatchKnowledgeDomain({
+          ...common, publicOnly: true, publicTarget: current.target, publicSourceKey: key,
+          publicEventRevision: current.eventRevision,
+        }).id };
+      }
+      // Do not fall back to an unrestricted Librarian for malformed agenda meeting refs.
+      if (objective.origin.surface === "agenda" &&
+          objective.contextRefs.some(ref => ref.startsWith("meeting-prep:"))) {
+        return { refused: "Malformed meeting-preparation source identity" };
+      }
       return { ref: dispatchKnowledgeDomain(common).id };
     }
     case "creative": {

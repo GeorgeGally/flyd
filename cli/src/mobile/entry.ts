@@ -3,6 +3,8 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { acquireMobileOwner } from "./owner.js";
 import { MobileAuth } from "./auth.js";
+import { listMeetingPrep, readMeetingPrepChat } from "../runtime/meeting-prep.js";
+import { renderMarkdown as renderMeetingCard } from "../conversation-view/markdown.js";
 
 /** Separate adapter entry; no Rails, desktop Core launcher or FirstMate startup. */
 export async function runMobile(args: string[] = []): Promise<void> {
@@ -41,6 +43,23 @@ export async function runMobile(args: string[] = []): Promise<void> {
     const scout = await import("../council/scout.js");
     const server = new MobileServer({
       origin, auth, requests,
+      // A canonical-owner's Google meeting attempts also appear in mobile Flyd chat.
+      // On a separate remote host with no synchronized authority, this is empty rather than fake.
+      meetingCards: () => {
+        try {
+          const rows = new Map(listMeetingPrep().map(row => [row.key, row]));
+          return readMeetingPrepChat("conversation").flatMap(message => {
+            const key = message.id.replace(/^meeting-prep:/, "");
+            const row = rows.get(key);
+            if (!row) return [];
+            return [{
+              id: message.id, text: row.key === "setup" ? "Google Calendar preparation" : "Meeting prep: " + row.title,
+              html: renderMeetingCard(message.text), status: row.status, at: message.timestamp ?? row.createdAt,
+              kind: "meeting" as const, ...(row.target ? { target: row.target } : {}),
+            }];
+          });
+        } catch { return []; }
+      },
       // Today's news with the desktop's more/less: a local preference write, no tool or outward action.
       news: () => {
         const edition = scout.latestEdition();

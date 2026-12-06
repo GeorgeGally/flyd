@@ -68,6 +68,27 @@ describe("remote boundary", () => {
     expect((await request("/api/state")).status).toBe(401);
     auth.revokeAll(); expect((await request("/api/state", undefined, { Cookie: paired.headers.get("set-cookie")!.split(";")[0] })).status).toBe(401);
   });
+  it("projects a failed CoS meeting attempt into authenticated mobile Flyd chat without persisting a second task", async () => {
+    const meetingCards = vi.fn(() => [{
+      id: "meeting-prep:" + "a".repeat(40),
+      text: "Meeting prep: Call with Acme Labs",
+      html: "<p>Research failed: Reddit API unavailable.</p>",
+      status: "failed",
+      at: "2026-12-06T10:00:00Z",
+      kind: "meeting" as const,
+      target: "Acme Labs",
+    }]);
+    await start({ meetingCards });
+    expect((await request("/api/state", undefined, { Cookie: "" })).status).toBe(401);
+    const state = await (await request("/api/state")).json();
+    expect(meetingCards).toHaveBeenCalled();
+    expect(state.requests).toHaveLength(1);
+    expect(state.requests[0]).toMatchObject({
+      id: "meeting-prep:" + "a".repeat(40), kind: "meeting", status: "failed",
+    });
+    expect(state.requests[0].html).toContain("Reddit API unavailable");
+    expect(rows.list()).toHaveLength(0); // Read-only projection; no duplicate mobile task.
+  });
   it("never returns raw provider HTML as active code", async () => {
     await start(); const id = "escaped-result-123456"; rows.accept(id, "What happened?");
     rows.settle(id, "succeeded", '<script>wireFetch("/api/state")</script> [bad](javascript:alert(1))');

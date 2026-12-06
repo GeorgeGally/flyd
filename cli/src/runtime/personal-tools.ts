@@ -30,6 +30,17 @@ export const personalTools: AgentTool[] = [
     },
   },
   {
+    name: "last30days_research",
+    description: "Search current public social/community discussion about a PUBLIC company or professional name, using the versioned last30days supplier and native Evidence Engine fallback. Returns dated URLs, source coverage, and honest gaps; never pass private invitations, contacts, emails or full meeting titles. This is evidence, not verified advice.",
+    input_schema: {
+      type: "object",
+      properties: {
+        target: { type: "string", description: "Exact PUBLIC company or professional name only, not a private email, URL, invite or meeting description" },
+      },
+      required: ["target"],
+    },
+  },
+  {
     name: "remember",
     description: "Save a user-requested note (save), correct/reject an existing curated inference, undo the most recent automatic source-grounded memory addition (undo), or settle a held memory you checked with him (confirm with his version as text, or dismiss) using the held id as match. Only act on explicit user instruction or his direct answer. Corrections never edit USER.md or TASTE.md; undo does not erase the original conversation.",
     input_schema: {
@@ -102,8 +113,20 @@ export const personalTools: AgentTool[] = [
     },
   },
   {
+    name: "google_calendar_events",
+    description: "Read upcoming Google Calendar events from explicitly connected and authorized Google Calendar accounts (read-only). Use this instead of Apple Calendar for George's Google schedule. Do not guess an event if the connector or scope is missing.",
+    input_schema: {
+      type: "object",
+      properties: {
+        account: { type: "string", description: "Optional connected Google account ID" },
+        within_hours: { type: "number", description: "Hours ahead, 1–168 (default 48)" },
+      },
+      required: [],
+    },
+  },
+  {
     name: "calendar_events",
-    description: "Read George's Apple Calendar events between two local dates (read-only).",
+    description: "Read Apple Calendar events between two local dates; it does not read Google Calendar (read-only).",
     input_schema: {
       type: "object",
       properties: {
@@ -555,6 +578,42 @@ export async function runPersonalTool(
     }
     : run;
   switch (name) {
+    case "google_calendar_events": {
+      const { SourceContractRegistry, GOOGLE_MEETING_PREP_CONTRACT } =
+        await import("../intelligence/sensors/source-contracts.js");
+      if (new SourceContractRegistry().status(GOOGLE_MEETING_PREP_CONTRACT.sourceId) !== "enabled") {
+        return "Google Calendar reads need the separate Flyd Calendar source permission; no events were read.";
+      }
+      try {
+        const { calendarEnabledAccountIds, readUpcomingGoogleCalendar } = await import("../connectors/google-calendar.js");
+        const account = String(input.account ?? "").trim();
+        if (!calendarEnabledAccountIds().length) return "Google Calendar is not connected. A separate read-only Calendar OAuth grant is required.";
+        const events = await readUpcomingGoogleCalendar({
+          ...(account ? { accountId: account } : {}),
+          withinHours: Number(input.within_hours) || 48,
+        });
+        return events.length ? events.slice(0, 40).map(item =>
+          item.title + " — " + item.startsAt + " (" + item.accountId + ")").join("\n")
+          : "No upcoming Google Calendar events were found in the checked window.";
+      } catch (error) { return "Google Calendar read failed: " + (error instanceof Error ? error.message : "unknown error"); }
+    }
+    case "last30days_research": {
+      const target = String(input.target ?? "").trim();
+      const { publicDiscourseResearch, formatDiscoursePacket, validPublicResearchTarget } =
+        await import("./public-discourse.js");
+      if (!validPublicResearchTarget(target)) {
+        return "Error: use only an exact public professional/company name. Never send a calendar invite, email, private identifier or URL to research providers.";
+      }
+      if (deps.background) {
+        const { SourceContractRegistry, GOOGLE_MEETING_RESEARCH_CONTRACT } =
+          await import("../intelligence/sensors/source-contracts.js");
+        if (new SourceContractRegistry().status(GOOGLE_MEETING_RESEARCH_CONTRACT.sourceId) !== "enabled") {
+          return "Background public meeting research is not authorized; no external search was performed.";
+        }
+      }
+      const packet = await publicDiscourseResearch(target);
+      return formatDiscoursePacket(packet);
+    }
     case "web_search": {
       const query = String(input.query ?? "").trim();
       if (!query) return "Error: web_search needs a query";

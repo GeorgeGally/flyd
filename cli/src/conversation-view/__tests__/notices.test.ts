@@ -46,6 +46,23 @@ describe("NoticeBoard", () => {
     expect(board.ringing()?.id).toBe(second.id);
   });
 
+  it("refreshes the exact same source-owned decision without another ring, but never merges two approvals", () => {
+    let now = 1_000_000;
+    const board = new NoticeBoard(() => now);
+    const offer = { source: "CoS", session: "s1", kind: "attention", title: "Decision",
+      message: "Approve access for team A", report_id: "report-A" };
+    const first = board.add(offer)!;
+    now += 60_000;
+    const same = board.add(offer)!;
+    expect(same.id).toBe(first.id);
+    expect(same.at).toBe(first.at);
+    expect(same.count).toBe(2);
+    expect(board.list()).toHaveLength(1);
+    const newOffer = board.add({ ...offer, report_id: "report-B" })!;
+    expect(newOffer.id).not.toBe(first.id);
+    expect(board.ringing()?.id).toBe(newOffer.id);
+  });
+
   it("lets a session's newer notice replace its older one, and stops ringing once it is stale", () => {
     let now = 1_000_000;
     const board = new NoticeBoard(() => now);

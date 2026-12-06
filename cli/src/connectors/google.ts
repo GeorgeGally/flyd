@@ -4,6 +4,7 @@ import type { AddressInfo } from "node:net";
 import { accountId, getAccount, saveAccount, secret, type GoogleSecret } from "./accounts.js";
 
 export const GOOGLE_SCOPES = ["openid", "email", "https://www.googleapis.com/auth/gmail.readonly", "https://www.googleapis.com/auth/gmail.compose", "https://www.googleapis.com/auth/drive.readonly", "https://www.googleapis.com/auth/drive.file"];
+export const GOOGLE_CALENDAR_EVENTS_SCOPE = "https://www.googleapis.com/auth/calendar.events.readonly";
 export type Http = typeof fetch;
 const tokens = new Map<string, { token: string; until: number }>();
 const refreshing = new Map<string, Promise<string>>();
@@ -31,20 +32,26 @@ export async function accessToken(id: string, http: Http = fetch): Promise<strin
   refreshing.set(id, task);
   try { return await task; } finally { refreshing.delete(id); }
 }
-export async function googleRequest(id: string, service: "gmail" | "drive", path: string, init: RequestInit = {}, http: Http = fetch): Promise<Response> {
-  const base = service === "gmail" ? "https://gmail.googleapis.com/gmail/v1/users/me/" : "https://www.googleapis.com/drive/v3/";
+export async function googleRequest(id: string, service: "gmail" | "drive" | "calendar", path: string, init: RequestInit = {}, http: Http = fetch): Promise<Response> {
+  if (service === "calendar" && !secret<GoogleSecret>(id).scopes.includes(GOOGLE_CALENDAR_EVENTS_SCOPE)) {
+    throw new Error("Google Calendar read permission missing; connect with flyd accounts google-calendar <id>");
+  }
+  const base = service === "gmail" ? "https://gmail.googleapis.com/gmail/v1/users/me/" :
+    service === "drive" ? "https://www.googleapis.com/drive/v3/" : "https://www.googleapis.com/calendar/v3/";
   const run = async () => http(base + path, { ...init, headers: { ...init.headers, Authorization: `Bearer ${await accessToken(id, http)}` }, signal: AbortSignal.timeout(20_000) });
   let response = await run();
   if (response.status === 401) { tokens.delete(id); response = await run(); }
   if (!response.ok) throw new Error(`Google ${service} request failed (${response.status})${response.status === 403 ? "; check API enablement and reconnect for required scopes" : ""}`);
   return response;
 }
-export function authUrl(clientId: string, redirect: string, state: string, verifier: string): string {
-  const parameters = new URLSearchParams({ client_id: clientId, redirect_uri: redirect, response_type: "code", scope: GOOGLE_SCOPES.join(" "), state, code_challenge: createHash("sha256").update(verifier).digest("base64url"), code_challenge_method: "S256", access_type: "offline", prompt: "consent select_account" });
+export function authUrl(clientId: string, redirect: string, state: string, verifier: string, scopes: readonly string[] = GOOGLE_SCOPES): string {
+  const parameters = new URLSearchParams({ client_id: clientId, redirect_uri: redirect, response_type: "code", scope: scopes.join(" "), state, code_challenge: createHash("sha256").update(verifier).digest("base64url"), code_challenge_method: "S256", access_type: "offline", prompt: "consent select_account" });
   return `https://accounts.google.com/o/oauth2/v2/auth?${parameters}`;
 }
-export async function connectGoogle(id: string, clientId: string, clientSecret: string | undefined, announce: (url: string) => void, http: Http = fetch): Promise<void> {
+export async function connectGoogle(id: string, clientId: string, clientSecret: string | undefined, announce: (url: string) => void, http: Http = fetch, options: { calendar?: boolean } = {}): Promise<void> {
   accountId(id);
+  // Calendar is an explicit additional OAuth action; Gmail/Drive sign-in never grants it implicitly.
+  const requestedScopes = options.calendar ? [...GOOGLE_SCOPES, GOOGLE_CALENDAR_EVENTS_SCOPE] : GOOGLE_SCOPES;
   // A loopback callback is valid for Google's Desktop client type; never use Lovelybots' web client here.
   const state = randomBytes(24).toString("base64url"), verifier = randomBytes(32).toString("base64url");
   let redirect = "";
@@ -64,7 +71,7 @@ export async function connectGoogle(id: string, clientId: string, clientSecret: 
     server.listen(0, "127.0.0.1", () => {
       redirect = `http://127.0.0.1:${(server.address() as AddressInfo).port}/callback`;
       timer = setTimeout(() => { server.close(); reject(new Error("Google connection timed out")); }, 5 * 60_000);
-      try { announce(authUrl(clientId, redirect, state, verifier)); } catch (error) { clearTimeout(timer); server.close(); reject(error); }
+      try { announce(authUrl(clientId, redirect, state, verifier, requestedScopes)); } catch (error) { clearTimeout(timer); server.close(); reject(error); }
     });
   });
   const code = await codePromise;
@@ -73,7 +80,9 @@ export async function connectGoogle(id: string, clientId: string, clientSecret: 
   const data = await tokenResponse(body, http);
   if (!data.refresh_token) throw new Error("No offline refresh token returned; reconnect with consent");
   const granted = String(data.scope || "").split(" ");
-  if (GOOGLE_SCOPES.filter(s => s.startsWith("https://www.googleapis.com/")).some(s => !granted.includes(s))) throw new Error("Required mail/Drive permissions were declined; account was not saved");
+  if (requestedScopes.filter(s => s.startsWith("https://www.googleapis.com/")).some(s => !granted.includes(s))) {
+    throw new Error("Required Google permissions were declined; account was not changed");
+  }
   const response = await http("https://openidconnect.googleapis.com/v1/userinfo", { headers: { Authorization: `Bearer ${data.access_token}` }, signal: AbortSignal.timeout(20_000) });
   if (!response.ok) throw new Error("Could not verify Google account identity");
   const identity = await response.json() as { email?: string; email_verified?: boolean };

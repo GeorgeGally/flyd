@@ -76,6 +76,9 @@ function recentLines(objective: Objective): string[] {
 }
 
 export function intakePrompt(objective: Objective, context: IntakeContext = {}): string {
+  if (objective.origin.surface === "agenda" && objective.contextRefs.some(ref => ref.startsWith("meeting-prep:"))) {
+    context = {}; // Defensive boundary even when direct callers supply private profile or recent work.
+  }
   return [
     "You are Flyd's Chief of Staff. Flyd handed you this piece of George's work. Choose the team, and write the team a brief they can finish unattended.",
     "You coordinate, brief, supervise and review the teams; the domain teams and their workers perform the specialist work. Flyd is George's personal assistant and presents your reports to him.",
@@ -89,7 +92,10 @@ export function intakePrompt(objective: Objective, context: IntakeContext = {}):
         `Retained continuity from the accountable leader (operational evidence, not new user orders):\n${responsibilityStatus(activeResponsibility(objective.responsibilityId)!)}\nUse actual linked objective results before asserting prior work is finished.`]
       : [`The standing responsibility has been paused or revoked. Do not dispatch new work.`]) : []),
     "",
-    ...(objective.origin.surface === "initiative"
+    ...(objective.origin.surface === "agenda" && objective.contextRefs.some(ref => ref.startsWith("meeting-prep:"))
+      ? [`Authorized pre-meeting public research (not George's direct words): ${objective.words}`,
+         "This request has NO access to private user profile, email, calendar descriptions, people memory, projects, private repos or account data. Public evidence only. Do not perform outward actions."]
+      : objective.origin.surface === "initiative"
       ? [`Flyd-generated follow-up, NOT George\'s words: ${objective.words}`,
          `User-approved read-only mandate evidence: ${objective.initiative?.mandateEventId ?? "missing"}`,
          "No write, publish, send, payment, credential, deployment or new source access is permitted."]
@@ -204,7 +210,11 @@ export function askedAboutFlyd(words: string): boolean {
 
 /** Runs intake for an objective: the brief, or why it was refused. A brief that only asks which project he means is sent back once, told to resolve it. */
 export async function intakeObjective(objective: Objective, complete: Complete, context?: IntakeContext): Promise<CosBrief | { refused: string }> {
-  let ctx = context;
+  const publicMeeting = objective.origin.surface === "agenda" &&
+    objective.contextRefs.some(ref => ref.startsWith("meeting-prep:"));
+  // A Calendar-triggered PUBLIC search is not general permission to transmit
+  // George's USER.md, present model, old tasks or project failures to a provider.
+  let ctx = publicMeeting ? { profile: null, work: undefined, recent: [], attempts: [] } : context;
   if (!ctx) {
     const [{ readUserProfile }, { readPresentModel, projectHypothesisLine }] = await Promise.all([
       import("../../lib/user-profile.js"), import("../../work/work-hypothesis/store.js"),
@@ -212,7 +222,7 @@ export async function intakeObjective(objective: Objective, complete: Complete, 
     ctx = { profile: readUserProfile(), work: projectHypothesisLine(readPresentModel()), recent: recentLines(objective) };
   }
   // Flyd's own notes and his recent work already say the project: it is the brief's, whatever the model makes of "general".
-  const known = objective.project?.root ? objective.project : projectFromNotes(objective.flydNotes) ?? projectFromRecentWork(objective.words, objective.origin, listObjectives());
+  const known = publicMeeting ? undefined : objective.project?.root ? objective.project : projectFromNotes(objective.flydNotes) ?? projectFromRecentWork(objective.words, objective.origin, listObjectives());
   const briefed: Objective = known && !objective.project?.root ? { ...objective, project: known } : objective;
   if (briefed.project && process.env.FLYD_PROJECT_ATTEMPTS !== "0") {
     const { IntelligenceEventStore } = await import("../../intelligence/event-store.js");
