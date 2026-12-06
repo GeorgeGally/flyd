@@ -139,8 +139,10 @@ export function dispatchKnowledgeDomain(input: KnowledgeDispatchInput): DomainRu
   return createDomainRun(run).run;
 }
 
+// A specialist that stopped on an honest blocker is finished too: its report says what blocked it, and the run moves
+// on to the check and a result rather than waiting on it forever.
 const terminal = (job?: JobRecord): boolean =>
-  !!job && ["ok", "short", "failed", "interrupted"].includes(job.status);
+  !!job && ["ok", "short", "blocked", "failed", "interrupted"].includes(job.status);
 
 function output(role: string, job: JobRecord): SpecialistOutput {
   return {

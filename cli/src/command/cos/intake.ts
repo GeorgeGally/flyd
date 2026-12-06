@@ -1,7 +1,7 @@
 import { existsSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, isAbsolute, join, relative, resolve } from "node:path";
-import { TEAMS } from "../../runtime/turn-plan.js";
+import { reportsProblem, TEAMS } from "../../runtime/turn-plan.js";
 import type { DomainId } from "../types.js";
 import { planProblem } from "./plan.js";
 import { listObjectives } from "./objectives.js";
@@ -75,6 +75,12 @@ function recentLines(objective: Objective): string[] {
     .map((other) => `- “${other.words.replace(/\s+/g, " ").slice(0, 120)}” (${other.status}${other.brief ? `, ${other.brief.team}` : ""}${other.brief?.project?.root || other.project?.root ? `, project ${[other.brief?.project?.name ?? other.project?.name, other.brief?.project?.root ?? other.project?.root].filter(Boolean).join(" at ")}` : ""})`);
 }
 
+/** His own words, not a Flyd-generated follow-up or a calendar-triggered public search (both stay read-only). */
+function georgesWords(objective: Objective): boolean {
+  return objective.origin.surface !== "initiative" &&
+    !(objective.origin.surface === "agenda" && objective.contextRefs.some(ref => ref.startsWith("meeting-prep:")));
+}
+
 export function intakePrompt(objective: Objective, context: IntakeContext = {}): string {
   if (objective.origin.surface === "agenda" && objective.contextRefs.some(ref => ref.startsWith("meeting-prep:"))) {
     context = {}; // Defensive boundary even when direct callers supply private profile or recent work.
@@ -113,6 +119,7 @@ export function intakePrompt(objective: Objective, context: IntakeContext = {}):
     "The decisions field: the calls that must come back to George (taste, money, his name, anything outward or irreversible, a choice only he can make), and the calls his known policy settles so the team decides them without asking (routine implementation choices, naming, which library, anything his profile already answers).",
     "Code work needs the project's folder as project.root.",
     "He hates being asked. Resolve a follow-up (\"complete the fixes\", \"do that\", \"it\") from Flyd's notes and his recent work and brief it; never make the outcome or a decision a question to him about which project, repository or thing he means. Pick the likeliest from that evidence and say in the outcome what you took it to be. Fixing or building in a project is the coding team's work, never life's.",
+    ...(georgesWords(objective) && reportsProblem(objective.words) ? ["He reported a problem and wants it sorted, not researched: brief the team that can investigate and fix it (coding in his repos, else life), with the outcome the problem fixed, or the verified cause and the exact fix he can apply. Never brief it as checking or verifying facts about it, and never as asking him for details a tool could find."] : []),
     "Work that needs more than one team (say research and a design, then a build from both) also gets \"runs\": each run's id, team, outcome, done_when and after (the ids it waits on). Runs that wait on nothing start at once; a run that waits on several gets its brief written from their results when they are in. Plan only what you can brief now. One team: leave runs out.",
     'Return JSON only: {"team":"coding|knowledge|creative|life","outcome":"...","done_when":["..."],"project":{"name":"...","root":"..."},"decisions":{"comes_back":["..."],"settled_by_policy":["..."]},"runs":[{"id":"...","team":"...","outcome":"...","done_when":["..."],"after":["..."]}]}',
   ].join("\n");
@@ -156,6 +163,20 @@ function parseRuns(value: unknown, project: Project, exists: (path: string) => b
   }
   const problem = planProblem(runs);
   return problem ? { refused: `intake's plan can't be run: ${problem}` } : runs;
+}
+
+/**
+ * A problem he reported, briefed to research only, goes to the team that can investigate and fix it: the coding team
+ * in his project's folder, else life. The research question stays as where the work starts. Pure.
+ */
+export function sortProblem(brief: CosBrief, words: string, exists: (path: string) => boolean = existsSync): CosBrief {
+  if (brief.team !== "knowledge" || brief.runs?.length || !reportsProblem(words)) return brief;
+  const team: DomainId = brief.project?.root && exists(brief.project.root) ? "coding" : "life";
+  return {
+    ...brief, team,
+    outcome: `Sort out the problem he reported (“${words.replace(/\s+/g, " ").trim().slice(0, 200)}”): find the actual cause and fix it, or bring back the verified cause and the exact fix he can apply. Start from: ${brief.outcome}`,
+    doneWhen: [...brief.doneWhen, "the problem is fixed, or the verified cause and the exact fix are stated, with what was checked"],
+  };
 }
 
 /** The brief in a model's reply, or why it cannot be used. Pure. */
@@ -271,10 +292,12 @@ export async function intakeObjective(objective: Objective, complete: Complete, 
       projectIdentity(original) !== null;
     if (verifiedRoot || !nestedRepo) authoritativeProject = original;
   }
-  const resolved = authoritativeProject
+  const placed = authoritativeProject
     ? { ...result, project: authoritativeProject,
         ...(result.runs?.length ? { runs: result.runs.map(run => ({ ...run, project: authoritativeProject })) } : {}) }
     : result;
+  // A problem he reported is sorted by a team that can fix it, never left as a research-only check.
+  const resolved = georgesWords(objective) ? sortProblem(placed, objective.words) : placed;
   if (process.env.FLYD_PROJECT_ATTEMPTS === "0") return resolved;
   // The model can pick a team, but cannot invent negatives. Resolve a
   // registered project first and add only original user-proven corrections.

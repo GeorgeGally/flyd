@@ -3,6 +3,7 @@ import { parseRoom } from "../read-the-room.js";
 import { isShortReply, LIGHT_BUDGET, offCode, offRoute, planBrief, planBudget, planTurn, settleClarify, visibleTools, type TurnRoute } from "../turn-plan.js";
 import { readRoomStage } from "../turn-stages.js";
 import { contractError } from "../tool-contracts.js";
+import { sortProblem } from "../../command/cos/intake.js";
 
 const tools = ["read_file", "bash", "edit_file", "write_file", "web_search", "remember", "todos", "background_task", "start_coding_task", "start_knowledge_task", "speaking_style"].map((name) => ({ name }));
 const jev = (route: TurnRoute, domain?: "coding" | "knowledge" | "creative" | "life" | "general") => ({ route, source: "jev" as const, domain });
@@ -12,6 +13,34 @@ beforeEach(() => vi.stubEnv("FLYD_COS", "0"));
 afterEach(() => vi.unstubAllEnvs());
 
 describe("turn plan", () => {
+  it("sends a problem he reports to someone who investigates and fixes it, never a guess, a question back or a research-only check", async () => {
+    const message = "Infinitary won't download on my iPhone";
+    const stage = (said: string, route: TurnRoute) => readRoomStage({
+      message: said, unattended: false, sessionId: "problem", allowRoomRead: false,
+      fast: { decided: true, route, source: "jev", confidence: 0.9 } as unknown as Parameters<typeof readRoomStage>[0]["fast"],
+      roomInput: { message: said, history: [], now: new Date("2026-12-06T09:00:00Z"), core: "", knowledge: [], notes: [] },
+    });
+    vi.stubEnv("FLYD_ROUTING_LEARNING", "0");
+    expect((await stage(message, "answer")).reading?.route).toBe("act");
+    expect((await stage("the wifi won't connect", "clarify")).reading?.route).toBe("act");
+    expect((await stage(message, "delegate")).reading?.route).toBe("delegate");
+    expect((await stage("what time is it in Tokyo?", "answer")).reading?.route).toBe("answer");
+    expect((await stage("I can't wait to start the new project", "answer")).reading?.route).toBe("answer");
+    expect((await stage("should I not update yet", "answer")).reading?.route).toBe("answer");
+    expect((await stage("I can't get it to work", "answer")).reading?.route).toBe("act");
+    expect(planBrief(planTurn(jev("act"))!)).toMatch(/say what you checked and what you found/);
+
+    const research = { team: "knowledge" as const, outcome: "Verify the Infinitary listing's compatibility and availability", doneWhen: ["compatibility is confirmed"], decisions: { comesBack: [], settledByPolicy: [] } };
+    const sorted = sortProblem(research, message, () => false);
+    expect(sorted.team).toBe("life");
+    expect(sorted.outcome).toMatch(/^Sort out the problem he reported .*fix it.*Start from: Verify the Infinitary/);
+    expect(sorted.doneWhen).toContain("the problem is fixed, or the verified cause and the exact fix are stated, with what was checked");
+    expect(sortProblem({ ...research, project: { root: "/repo" } }, "the build is broken", () => true).team).toBe("coding");
+    expect(sortProblem(research, "what does Infinitary cost?")).toBe(research);
+    expect(sortProblem(research, "I'm not sure how to install it")).toBe(research);
+    expect(sortProblem(research, "don't forget to send it")).toBe(research);
+  });
+
   it("answers change nothing: change-only tools are out of sight and writes are gated", () => {
     const plan = planTurn(jev("answer"), ["tomorrow's calendar"]);
     expect(names(plan)).toEqual(["read_file", "bash", "web_search", "todos"]);
