@@ -367,31 +367,36 @@ function executionDependencies(job: JobRecord, deps: JobDependencies): JobDepend
 
 async function runJob(job: JobRecord, deps: JobDependencies): Promise<JobOutcome> {
   deps = executionDependencies(job, deps);
-  const save = async (update: Partial<JobRecord>) => {
-    if (job.contract.publicMeeting) {
-      // A worker may finish its remote call or independent checker after a
-      // source was retried, erased or re-granted. No stale result/check report
-      // may be persisted simply because an earlier lookup was authorized.
-      const { meetingAttemptIsCurrent } = await import("./meeting-prep.js");
-      if (!meetingAttemptIsCurrent(job.contract.publicMeeting)) {
-        throw new Error("Public meeting attempt/consent generation changed; evidence discarded");
-      }
+  // Ordinary jobs must start synchronously, before the first await: callers
+  // rely on immediate registration and a deterministic first run turn.
+  // Only source-owned Google research needs an extra asynchronous grant check.
+  const guardPublic = async () => {
+    if (!job.contract.publicMeeting) return;
+    const { meetingAttemptIsCurrent } = await import("./meeting-prep.js");
+    if (!meetingAttemptIsCurrent(job.contract.publicMeeting)) {
+      throw new Error("Public meeting attempt/consent generation changed; evidence discarded");
     }
+  };
+  const save = (update: Partial<JobRecord>) => {
     Object.assign(job, update, { updatedAt: new Date().toISOString() });
     saveJob(job, deps.dir);
   };
-  await save({ status: "running", pid: process.pid, progress: job.progress || "Building deliverable" });
+  if (job.contract.publicMeeting) await guardPublic();
+  save({ status: "running", pid: process.pid, progress: job.progress || "Building deliverable" });
   let report = await deps.run(job.prompt || jobMessage(job.contract), job.id, job.contract.background);
   for (;;) {
     // Nothing came back: that is a failed job, not a finished one to check.
     if (!report.trim()) throw new Error("the work came back empty");
-    await save({ status: "verifying", progress: "Checking the result", attempts: job.attempts + 1 });
+    if (job.contract.publicMeeting) await guardPublic();
+    save({ status: "verifying", progress: "Checking the result", attempts: job.attempts + 1 });
     const { checks, repairable } = await checkJob(job.contract, report, job.id, deps);
-    await save({ checks, progress: "Result checked" });
+    if (job.contract.publicMeeting) await guardPublic();
+    save({ checks, progress: "Result checked" });
     const unmet = unmetChecks(checks);
     if (!unmet.length || !repairable || job.contract.publicMeeting || job.attempts >= MAX_JOB_ATTEMPTS) return jobOutcome(report, checks);
     const prompt = repairMessage(job.contract, report, unmet);
-    await save({ status: "running", progress: "Repairing unmet requirements", prompt });
+    if (job.contract.publicMeeting) await guardPublic();
+    save({ status: "running", progress: "Repairing unmet requirements", prompt });
     report = await deps.run(prompt, job.id, job.contract.background);
   }
 }
