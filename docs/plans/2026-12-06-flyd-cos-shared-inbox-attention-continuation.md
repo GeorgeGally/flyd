@@ -5,6 +5,30 @@
 **Source baseline:** re-read current GitHub main at commit 01a0ed1432bb0c2c4275b3e416a5722de1a1d65b (6 Dec 2026), following earlier 21d4536. Source review only, not a local execution or installed-Mac audit. Open PR #417 was inspected but is **not merged**. **User acceptance corrections:** George reports never seeing pre-meeting notes, does not use Apple Calendar, and explicitly requires **a chat message/card for every actual meeting-preparation attempt even if it fails**, so he can understand what happened. Google Calendar is the required source. New R0a/R0b, in-chat attempt receipt and Google-first U3a contract are below.  
 **Authority:** AGENTS.md; docs/product/flyd-personal-intelligence-prd.md; docs/product/flyd-entourage.md; docs/product/flyd-command-architecture-prd.md; docs/plans/2026-12-01-cos-attention-and-flyd-live-routines.md; docs/plans/2026-12-04-flyd-operational-learning-loop.md; docs/plans/2026-12-05-flyd-entourage-r5-leadership-first-implementation.md.
 
+## Implementation record — 6 December 2026 (NOT a full release)
+
+**Branch / PR:** [PR #420](https://github.com/GeorgeGally/flyd/pull/420), `feat/google-calendar-meeting-intelligence`. This is a **feature branch**, not merged/released at the time of this record. Do not treat a source commit or a passing prior SHA as proof that the HEAD or installed Mac works.
+
+**Source changes authored in PR #420:**
+- Optional, separate read-only Google Calendar OAuth scope and API event occurrence reader; separate local meeting consent and public-research egress consent (never inferred from Gmail/Drive).
+- Source-owned, event-keyed preparation attempts with one stable chat item showing preparing, ready, partial, failed, blocked permission/connection, and recovery; expiry and cancellation behavior; explicit user-triggered retry.
+- Meeting chat projection for the main Flyd conversation, window sessions without active project, and authenticated local-canonical mobile server. A separate remote mobile host **does not** automatically receive desktop state; live cross-host synchronization is not solved by this projection.
+- CoS-led knowledge objectives with deterministic source IDs, source-owned public research target, existing last30days+Evidence Engine URL/date/coverage reporting and a dedicated source-only worker that bypasses the personal-memory/repository/other-account chat agent, even on worker restart.
+- Read-only Flyd↔CoS inbox derived from existing Objective/decision/outcome records; keyed one-off handoff deduplication; coalesced event-triggered continuation with 15s recovery poll; optional risk-gated independent plan checker (`FLYD_COS_PREFLIGHT=1`); notice dedupe only for source-identified offers, not identical text alone.
+- New focused suites for Google Calendar, explicit consent, meeting status and failures, retry, source and expiry, public search freshness/coverage, restricted worker, CoS inbox and plan checker, mobile card, privacy, and attention identity.
+
+**Still open / not accepted:**
+1. **HEAD CI and independent code review:** Run exact SHA lint, full Core tests and build; fix any failing job; compare against `main`, then merge and re-run integrated-tree verification. Never merge with unverified HEAD.
+2. **Real installed user path:** Complete OAuth consent on the actual connected Google account; confirm API access, chosen calendar, matching actual event instance, research source health, reader identity, CoS outcome and **both a successful and failed card visible in Flyd chat**. Source grants must be approved by the user. No blanket enabling.
+3. **Cross-host mobile continuity:** Authenticated mobile projection only works when running against the same canonical source; a separate Hetzner host needs an authorized, verified owner/transport path before claiming remote card delivery.
+4. **Provider budgets U6:** Existing Anthropic USD cap and cross-provider token tracking remain. A unified provider USD ceiling cannot honestly be called complete without provider-specific prices/billing and enforcement before paid failover. **Do not invent prices or claim a hard total budget.**
+5. **Operational learning U5:** Existing source-linked avoid/Skillify gated promotion mechanisms are retained, but no real-world proof of frustration→tested lesson→behavior change for this release. Keep the independent promotion and erasure gates.
+6. **Source erasure/retention audit:** Meeting attempt projection has expiry and revocation logic; prove all CoS and specialist derivatives obey canonical source erasure and do not leak private calendar metadata.
+7. **Provider/source evidence quality:** Test against real Reddit, X, YouTube and HN availability; the upstream last30days default subset omits X. A claimed “no discussion” is not evidence of completed coverage.
+8. **Release gate:** On merge/pull run `cd cli && npm run lint && npm run build && npm test`, focused CoS suites per `AGENTS.md`, `flyd council memory-audit`, `flyd council status` and installed-Core restart/surface tests on George's Mac. Provide receipts, not a “done” label.
+
+**Priority:** Finish actual HEAD CI; then prove the real Google Calendar → CoS public evidence → persistent Flyd chat card pipeline on the installed client. Only then expand untested autonomous spending and knowledge promotion.
+
 ## Required chat feedback for every meeting-preparation attempt (6 December 2026)
 
 **Explicit user decision:** Whenever Flyd/CoS actually attempts preparation for an eligible Google Calendar meeting, **create or update one persistent message/card inside Flyd chat even if the attempt fails**. Never silently skip, disappear, or claim success because an internal scheduled job ran. This supersedes earlier suggestions to show a briefing *only* if the research is valuable. **Visible in chat ≠ loud push notification:** persistent quiet visibility is mandatory; interruptive ringing still follows Flyd's attention gate.
