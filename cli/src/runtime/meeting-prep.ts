@@ -335,6 +335,8 @@ export async function runGoogleMeetingPrep(deps: MeetingPrepDeps = {}): Promise<
     const attempt = saveMeetingPrep(key, previous => ({
       ...newRecord(key, status, clean(event.title, 180), at, {
         startsAt: event.startsAt, target, eventRevision: event.revision,
+        // Never reuse the erased/failed CoS Objective after a re-grant or reschedule.
+        ...(existing?.objectiveId ? { attempt: (existing.attempt ?? 0) + 1 } : {}),
         ...(!consent.research ? { reason: "Public research permission is not enabled. Use flyd care enable-google-research." } : {}),
       }),
       ...(previous ? { createdAt: previous.createdAt } : {}),
