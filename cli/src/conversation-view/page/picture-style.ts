@@ -19,7 +19,21 @@ export const PICTURE_STYLE = `
   :root[data-layout="front"] :is(.rtabs, .jobs, .rail, .threads) { right: auto; left: var(--arts-left); }
   /* News and System use the whole width beside the rail: no narrow column pushed to one side. */
   :root[data-layout="front"][data-centre="news"]:not([data-job]) { --pad-x: max(clamp(32px, 4vw, 64px), calc((100vw - var(--irail-w) - 1280px) / 2)); }
-  :root[data-layout="front"][data-centre="news"]:not([data-job]) .news-page { left: var(--arts-left); right: var(--gut); padding: 24px var(--pad-x) 56px; }
+  /* The stories scroll with the page, like any page, and end clear of the message box under them. */
+  :root[data-layout="front"][data-centre="news"]:not([data-job]) .news-page {
+    position: static; margin: 0 var(--gut) 0 var(--arts-left); padding: 24px var(--pad-x) calc(var(--composer-h, 130px) + 32px);
+    overflow: visible; -webkit-mask-image: none; mask-image: none;
+  }
+  /* Scrolled stories fade out under the top line too, never cut by its edge. */
+  :root[data-layout="front"][data-centre="news"]:not([data-job]) header::before {
+    content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 24px; pointer-events: none;
+    background: linear-gradient(to bottom, var(--paper), color-mix(in srgb, var(--paper) 0%, transparent));
+  }
+  /* The message box sits under the stories at their full width, the stories fading out behind it. */
+  :root[data-layout="front"][data-centre="news"]:not([data-job]) .composer {
+    left: var(--arts-left); right: var(--gut); padding-top: 36px;
+    background: linear-gradient(to bottom, color-mix(in srgb, var(--paper) 0%, transparent), var(--paper) 30px);
+  }
   :root[data-layout="front"][data-centre="news"]:not([data-job]) .news-side { display: none !important; }
   /* The weather is one calm strip above the stories. */
   :root[data-layout="front"][data-centre="news"]:not([data-job]) .news-side-phone { display: block; margin: 0 0 48px; }
