@@ -101,7 +101,9 @@ until the 1st and he hears that once too.
 The shared model budget is off by default and does not alter model routing
 until `FLYD_TOTAL_METERED_MONTHLY_CAP_USD` is explicitly configured.
 When enabled, Flyd checks each API-model request *before* dispatch, including
-one-shot calls, agent turns, checks, probes and streaming transports.
+one-shot calls, agent turns, checks, probes, streaming transports,
+query expansion, typing predictions, dictation cleanup, reply summaries,
+and direct coding-worker API requests.
 
 Every eligible route needs an exact `provider:model` classification in
 `FLYD_METERED_PRICES_FILE` (or `FLYD_METERED_PRICES_JSON`). Unknown-price
