@@ -339,6 +339,26 @@ async function intake(objective: Objective, deps: CosTickDeps, store: Intelligen
         : Promise.reject(new Error("No independent checker family was configured; the preflight was not verified")), now);
     })()
     : null;
+  if (reviewed?.receipt.status === "unavailable") {
+    const explanation = "Independent pre-dispatch review was unavailable: " +
+      reviewed.receipt.issues.join("; ").slice(0, 380);
+    // When explicit preflight is enabled, never mark unavailable review as
+    // passed and quietly dispatch a high-impact plan. One automatic retry
+    // preserves autonomy; a second failure becomes a truthful blocked receipt.
+    if ((claimed.intakeAttempts ?? 0) < 1) {
+      intakeFailed(claimed.id, explanation, now);
+    } else {
+      mutateObjective(claimed.id, current => {
+        if (!current || current.status !== "intake") return null;
+        const { claim: _claim, ...rest } = current;
+        return { ...rest, preflight: reviewed.receipt, status: "cancelled",
+          intakeAttempts: (current.intakeAttempts ?? 0) + 1,
+          intakeFailed: { at: now.toISOString(), reason: explanation,
+            attempts: (current.intakeAttempts ?? 0) + 1 } };
+      });
+    }
+    return;
+  }
   if (reviewed?.receipt.status === "blocked") {
     mutateObjective(claimed.id, current => {
       if (!current || current.status !== "intake") return null;
