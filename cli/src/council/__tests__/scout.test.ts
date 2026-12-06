@@ -3,13 +3,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  BRIEF_MAX, EDITION_CANDIDATES, editionActivityRecord, editionTopics, evolveScout, reviveFailedSources, fitness, latestEdition, parseLast30days, parsePicks, poolCandidates, readSources, readTaste, recentFlashes, recordScoutFeedback,
+  BRIEF_MAX, blendEdition, CATEGORY_CAPS, EDITION_CANDIDATES, editionActivityRecord, formatEdition, HERMES_WHY_EXAMPLES, HOT_MAX, newsSection, SKIP_MAX, storyKind, editionTopics, evolveScout, reviveFailedSources, fitness, latestEdition, parseLast30days, parsePicks, poolCandidates, readSources, readTaste, recentFlashes, recordScoutFeedback,
   runScout, scoutTick, SEED_TASTE, seedSources, takeEvolutionNotes, TOPICS_PER_EDITION, watchScout, writeSources, type Edition, type ScoutCandidate, type ScoutSource,
 } from "../scout.js";
 import type { InspirationItem } from "../inspiration.js";
 import { activityFromRecords } from "../../conversation-view/activity.js";
 import { providerTrouble, readScoutRun } from "../scout-run.js";
 import { readSourceHealth } from "../scout-metrics.js";
+import { scoutEditorialScore } from "../scout-editorial.js";
 
 let dir: string;
 beforeEach(() => { dir = mkdtempSync(join(tmpdir(), "flyd-scout-")); });
@@ -141,7 +142,7 @@ describe("edition, feedback, and watch", () => {
     });
     const now = at("2026-09-27T07:00:00Z");
     const first = await runScout({ complete, fetchFn, dir, redditSpacingMs: 0, now: () => now });
-    expect(first.edition?.items.map((item) => item.kind)).toEqual(["relevant", "rabbit_hole"]);
+    expect(first.edition?.items.map((item) => item.kind)).toEqual(["worth", "rabbit_hole"]);
     expect(prompts[0]).toContain("crypto art, generative art, and creative tech");
     expect(await runScout({ complete, fetchFn, dir, redditSpacingMs: 0, now: () => now })).toMatchObject({ skipped: "already_today" });
 
@@ -195,15 +196,20 @@ describe("edition, feedback, and watch", () => {
     for (let hour = 4; hour <= 22; hour += 3) {
       await watchScout({ complete, fetchFn: refused, dir, redditSpacingMs: 0, now: () => at(`2026-09-27T${String(hour).padStart(2, "0")}:00:00Z`) });
     }
-    expect(readSources(dir).slice(0, 2).map((source) => [source.status, source.failures])).toEqual([["active", 7], ["active", 7]]);
+    // Seven watches of two visits each rotate through all three: no subreddit is retried while another waits.
+    const refusedSubs = readSources(dir).slice(0, 3);
+    expect(refusedSubs.every((source) => source.status === "active")).toBe(true);
+    expect(refusedSubs.every((source) => source.failures > 0)).toBe(true);
+    expect(refusedSubs.reduce((sum, source) => sum + source.failures, 0)).toBe(14);
     // r/one answers while r/two is still refused: r/two stays active all the same.
     const partial = (async (input: string | URL | Request) => String(input).includes("/r/two/")
       ? new Response(notFound, { status: 404 })
       : new Response(rss([{ title: `Post from ${String(input)}`, link: `${String(input)}post` }]), { status: 200 })) as typeof fetch;
-    await watchScout({ complete, fetchFn: partial, dir, redditSpacingMs: 0, now: () => at("2026-09-28T07:00:00Z") });
+    for (const hour of ["07", "10"]) await watchScout({ complete, fetchFn: partial, dir, redditSpacingMs: 0, now: () => at(`2026-09-28T${hour}:00:00Z`) });
     const [one, two] = readSources(dir);
     expect(one).toMatchObject({ status: "active", failures: 0 });
-    expect(two).toMatchObject({ status: "active", failures: 8 });
+    expect(two).toMatchObject({ status: "active" });
+    expect(two!.failures).toBeGreaterThan(1);
   });
 
   it("lets every source reach the ranker even when early feeds alone would fill the candidate cap", async () => {
@@ -254,6 +260,20 @@ describe("edition, feedback, and watch", () => {
     const partial = fakeFetch({ "one.test": rss([{ title: "Plotter drawing from a modem log", link: "https://one.test/a" }]), "two.test": rss([{ title: "A forgotten demoparty archive", link: "https://two.test/b" }]) });
     await watchScout({ complete, fetchFn: partial, dir, redditSpacingMs: 0, now: () => at("2026-09-27T22:00:00Z") });
     expect(readSources(dir)[2]).toMatchObject({ status: "paused", failures: 5 });
+  });
+
+  it("keeps the Reddit rotation where it was when a run failed only because the network was down", async () => {
+    onlySources([
+      { kind: "reddit", name: "r/one", target: "one" },
+      { kind: "reddit", name: "r/two", target: "two" },
+      { kind: "reddit", name: "r/three", target: "three" },
+      { kind: "rss", name: "Niche one", target: "https://one.test/feed" },
+    ]);
+    const offline = (async () => { throw new TypeError("fetch failed"); }) as typeof fetch;
+    const complete = vi.fn(async () => '{"picks": []}');
+    // Two Reddit visits per run plus the feed: three failures and no answer is an outage.
+    await watchScout({ complete, fetchFn: offline, dir, redditSpacingMs: 0, now: () => at("2026-09-27T07:00:00Z") });
+    expect(readSources(dir).slice(0, 4).map((source) => source.lastFetchedAt)).toEqual([undefined, undefined, undefined, undefined]);
   });
 
   it("reads the newest entries of a feed larger than the reader's size cap instead of failing it", async () => {
@@ -668,7 +688,7 @@ describe("the edition draws on the whole day", () => {
     const result = await runScout({ complete, fetchFn, dir, now: () => at("2026-11-14T07:00:00Z"), focus: [], inspiration, workNow: null });
     const items = result.edition!.items;
     expect(items.find((item) => item.title === "The lost BBS of a lighthouse keeper")?.kind).toBe("rabbit_hole");
-    expect(items.find((item) => item.title === "Thread on 64k demos")).toMatchObject({ kind: "relevant", media: "thread" });
+    expect(items.find((item) => item.title === "Thread on 64k demos")).toMatchObject({ kind: "worth", media: "thread" });
   });
 
   it("drops every seat the curator passes on, with no filler, and gives it the work-now brief", async () => {
@@ -734,7 +754,7 @@ describe("what reaches an edition", () => {
     expect(stats).toEqual({ picks: 2, junk: 0 });
   });
 
-  it("curates against obvious headlines story by story: his preferences reach the ranker, and no outlet is marked or ranked down", async () => {
+  it("curates against obvious headlines story by story: his preferences reach the ranker, and no story is labelled by its outlet", async () => {
     const indexOf = (prompt: string, title: string) => Number(prompt.split("\n").find((line) => line.includes(title))?.match(/^\[(\d+)\]/)?.[1]);
     onlySources([
       { kind: "rss", name: "Ars Technica", target: "https://feeds.arstechnica.com/arstechnica/index", category: "Technology" },
@@ -880,5 +900,191 @@ describe("freshStories", () => {
     const pooled = (title: string, url: string, published: string) => JSON.stringify({ id: url, url, title, source: "B", sourceId: "rss:b", topic: "t", summary: "", published, pooledAt: "2026-11-26T10:00:00.000Z" });
     writeFileSync(join(dir, "pool.jsonl"), [pooled("Today", "https://b.test/1", "2026-11-26"), pooled("Old", "https://b.test/2", "2026-11-10")].join("\n") + "\n");
     expect(freshStories(dir, now).map((story) => story.title)).toEqual(["Today", "Edition story"]);
+  });
+});
+
+describe("subreddits Reddit refuses", () => {
+  const notFound = '<?xml version="1.0" encoding="UTF-8"?><feed xmlns="http://www.w3.org/2005/Atom"><title>Not Found</title></feed>';
+
+  it("count as failed in source health and move the rotation on to the next subreddits", async () => {
+    onlySources([
+      { kind: "reddit", name: "r/one", target: "one" },
+      { kind: "reddit", name: "r/two", target: "two" },
+      { kind: "reddit", name: "r/three", target: "three" },
+    ]);
+    const asked: string[] = [];
+    const refused = (async (input: string | URL | Request) => { asked.push(String(input)); return new Response(notFound, { status: 404 }); }) as typeof fetch;
+    const complete = vi.fn(async () => '{"picks": []}');
+    await watchScout({ complete, fetchFn: refused, dir, redditSpacingMs: 0, now: () => at("2026-09-27T04:00:00Z") });
+    expect(readSourceHealth(dir, "watch")).toMatchObject({ failed: 2, failedNames: ["r/one", "r/two"] });
+    expect(readSources(dir).slice(0, 2).map((source) => source.lastFetchedAt)).toEqual(["2026-09-27T04:00:00.000Z", "2026-09-27T04:00:00.000Z"]);
+    asked.length = 0;
+    await watchScout({ complete, fetchFn: refused, dir, redditSpacingMs: 0, now: () => at("2026-09-27T07:00:00Z") });
+    // The never-visited r/three comes first, then the oldest of the refused pair, not the same two again.
+    expect(asked).toEqual(["https://www.reddit.com/r/three/.rss", "https://www.reddit.com/r/one/.rss"]);
+    // r/two was not visited this run, so its failure stands rather than resetting.
+    expect(readSources(dir).find((source) => source.target === "two")).toMatchObject({ failures: 1, lastFetchedAt: "2026-09-27T04:00:00.000Z" });
+  });
+});
+
+describe("Hermes verdicts", () => {
+  const candidate = (index: number, overrides: Partial<ScoutCandidate> = {}): ScoutCandidate => ({
+    id: `c${index}`, title: `Story number ${index}`, url: `https://s.test/${index}`, source: `Feed ${index}`, sourceId: `rss:feed${index}`, summary: "", topic: "Creative Coding", ...overrides,
+  });
+
+  it("parses hot, worth, skip and the rabbit hole, and reads older must/relevant answers as hot and worth", () => {
+    const candidates = Array.from({ length: 5 }, (_, index) => candidate(index));
+    const picks = parsePicks(JSON.stringify({ picks: [
+      { index: 0, kind: "hot", section: "On-chain & generative art", why: "Codebase-as-landscape." },
+      { index: 1, kind: "worth", section: "Creative tech / AI art", why: "This is the kind of local AI that matters." },
+      { index: 2, kind: "must", why: "Older ranker answer." },
+      { index: 3, kind: "relevant", why: "Another older answer." },
+      { index: 4, kind: "rabbit_hole", section: "Weird & niche", why: "A meditation on digital decay." },
+    ] }), candidates);
+    expect(picks.map((item) => [item.kind, item.section])).toEqual([
+      ["hot", "On-chain & generative art"],
+      ["worth", "Creative tech / AI art"],
+      ["hot", "Weird & niche"],
+      ["worth", "Weird & niche"],
+      ["rabbit_hole", "Rabbit hole"],
+    ]);
+  });
+
+  it("maps stored verdicts from either vocabulary", () => {
+    expect(["must", "hot", "relevant", "worth", "wildcard", "rabbit_hole", "skip", "other", undefined].map(storyKind))
+      .toEqual(["hot", "hot", "worth", "worth", "rabbit_hole", "rabbit_hole", "skip", undefined, undefined]);
+  });
+
+  it("reads a section loosely and sends anything off the list to Weird & niche", () => {
+    expect(newsSection("on-chain and generative art", "worth")).toBe("On-chain & generative art");
+    expect(newsSection("Creative Tech / AI Art", "hot")).toBe("Creative tech / AI art");
+    expect(newsSection("Politics", "worth")).toBe("Weird & niche");
+    expect(newsSection(undefined, "worth")).toBe("Weird & niche");
+    expect(newsSection("Rabbit hole", "worth")).toBe("Weird & niche");
+    expect(newsSection("Creative tech / AI art", "rabbit_hole")).toBe("Rabbit hole");
+  });
+
+  it("caps hot in code: past three, the curator's extra hot picks stay as worth a look", () => {
+    const candidates = Array.from({ length: 6 }, (_, index) => candidate(index));
+    const picks = parsePicks(JSON.stringify({ picks: candidates.map((_, index) => ({ index, kind: "hot", why: `Sharp take ${index}.` })) }), candidates);
+    expect(HOT_MAX).toBe(3);
+    expect(picks.map((item) => item.kind)).toEqual(["hot", "hot", "hot", "worth", "worth", "worth"]);
+  });
+
+  it("keeps skips that say why to skip, exempt from the junk check, outside the story count and at most four", () => {
+    const candidates = Array.from({ length: 8 }, (_, index) => candidate(index));
+    const stats = { picks: 0, junk: 0 };
+    const picks = parsePicks(JSON.stringify({ picks: [
+      { index: 0, kind: "worth", why: "A whole computer in a multimeter." },
+      { index: 7, kind: "worth", why: "Not worth including." },
+      { index: 1, kind: "skip", why: HERMES_WHY_EXAMPLES[1] },
+      { index: 2, kind: "skip", why: "Not worth his time: a press release." },
+      { index: 3, kind: "skip", why: "" },
+      { index: 4, kind: "skip", why: "Skip it — another phone launch." },
+      { index: 5, kind: "skip", why: "Pass. Earnings talk." },
+      { index: 6, kind: "skip", why: "One skip too many." },
+    ] }), candidates, 1, Infinity, stats);
+    expect(picks.filter((item) => item.kind !== "skip").map((item) => item.title)).toEqual(["Story number 0"]);
+    expect(picks.filter((item) => item.kind === "skip").map((item) => item.why)).toEqual([
+      HERMES_WHY_EXAMPLES[1], "Not worth his time: a press release.", "Skip it — another phone launch.", "Pass. Earnings talk.",
+    ]);
+    expect(SKIP_MAX).toBe(4);
+    // Only the kept story that argued against itself counts as junk; a skip with no reason is simply dropped.
+    expect(stats.junk).toBe(1);
+  });
+
+  it("keeps at most three picks from Hardware Hacking feeds, whichever feed they come from", () => {
+    const candidates = Array.from({ length: 5 }, (_, index) => candidate(index, { topic: "Hardware Hacking" }));
+    const picks = parsePicks(JSON.stringify({ picks: [
+      ...candidates.map((_, index) => ({ index, kind: "worth", why: `Hardware find ${index}.` })),
+      { index: 4, kind: "skip", why: "Another dev-board press release." },
+    ] }), [...candidates], 30, 3);
+    expect(CATEGORY_CAPS["Hardware Hacking"]).toBe(3);
+    expect(picks.filter((item) => item.kind !== "skip")).toHaveLength(3);
+    expect(picks.filter((item) => item.kind === "skip")).toHaveLength(1);
+  });
+
+  it("orders an edition by his priorities, hot first in each section, and closes with the rabbit hole", () => {
+    const item = (title: string, kind: "hot" | "worth" | "rabbit_hole", section: "On-chain & generative art" | "Creative tech / AI art" | "Weird & niche" | "Rabbit hole") =>
+      ({ n: 0, title, url: `https://s.test/${title}`, source: "Feed", topic: "x", why: "y", kind, section });
+    const find = { n: 0, title: "Find", url: "https://s.test/find", source: "Feed", topic: "x", why: "y", kind: "worth" as const, media: "stat" as const };
+    const edition = blendEdition([
+      item("weird", "worth", "Weird & niche"),
+      item("rabbit", "rabbit_hole", "Rabbit hole"),
+      item("creative", "worth", "Creative tech / AI art"),
+      item("onchain", "worth", "On-chain & generative art"),
+      item("creative-hot", "hot", "Creative tech / AI art"),
+    ], [find]);
+    expect(edition.map((entry) => entry.title)).toEqual(["onchain", "creative-hot", "creative", "Find", "weird", "rabbit"]);
+    expect(edition.map((entry) => entry.n)).toEqual([1, 2, 3, 4, 5, 6]);
+  });
+
+  it("asks for the Hermes contract: verdicts, sections, short opinionated fragments in his old briefing's voice", async () => {
+    onlySources([{ kind: "rss", name: "Waxy.org", target: "https://waxy.org/feed/" }]);
+    const fetchFn = fakeFetch({ "waxy.org": rss([{ title: "Story", link: "https://waxy.org/s" }]) });
+    const prompts: string[] = [];
+    const complete = vi.fn(async (prompt: string) => {
+      if (prompt.startsWith("Plan ")) return '{"topics": []}';
+      prompts.push(prompt);
+      return '{"picks": []}';
+    });
+    await runScout({ complete, fetchFn, dir, redditSpacingMs: 0, now: () => at("2026-09-27T07:00:00Z") });
+    const prompt = prompts[0]!;
+    expect(prompt).toContain('"kind": "hot|worth|skip|rabbit_hole"');
+    expect(prompt).toContain("'On-chain & generative art', 'Creative tech / AI art', 'Weird & niche'");
+    expect(prompt).toContain("at most 15 words");
+    expect(prompt).toContain(`at most ${HOT_MAX}`);
+    for (const line of HERMES_WHY_EXAMPLES) expect(prompt).toContain(line);
+    expect(prompt).not.toContain("never pick it and write that it is not worth including");
+  });
+
+  it("keeps skips out of the stories every reader recommends, but on the edition output and the news card, marked", async () => {
+    onlySources([{ kind: "rss", name: "Waxy.org", target: "https://waxy.org/feed/" }]);
+    const fetchFn = fakeFetch({ "waxy.org": rss([
+      { title: "Every repository has a shape", link: "https://waxy.org/shape" },
+      { title: "Big company ships a robot standard", link: "https://waxy.org/robot" },
+    ]) });
+    const indexOf = (prompt: string, title: string) => Number(prompt.split("\n").find((line) => line.includes(title))?.match(/^\[(\d+)\]/)?.[1]);
+    const complete = vi.fn(async (prompt: string) => {
+      if (prompt.startsWith("Plan ")) return '{"topics": []}';
+      return JSON.stringify({ picks: [
+        { index: indexOf(prompt, "Big company"), kind: "skip", why: HERMES_WHY_EXAMPLES[1] },
+        { index: indexOf(prompt, "repository has a shape"), kind: "hot", section: "On-chain & generative art", why: "Codebase-as-landscape." },
+      ] });
+    });
+    const { edition } = await runScout({ complete, fetchFn, dir, redditSpacingMs: 0, now: () => at("2026-09-27T07:00:00Z") });
+    expect(edition!.items.map((item) => [item.title, item.kind, item.section])).toEqual([["Every repository has a shape", "hot", "On-chain & generative art"]]);
+    expect(edition!.skips!.map((item) => [item.n, item.title, item.kind])).toEqual([[0, "Big company ships a robot standard", "skip"]]);
+    expect(latestEdition(dir)!.skips).toHaveLength(1);
+    expect(formatEdition(edition!)).toEqual([
+      "1. 🔥 Every repository has a shape — Codebase-as-landscape. (Waxy.org) https://waxy.org/shape",
+      `⏭️ Big company ships a robot standard — ${HERMES_WHY_EXAMPLES[1]} (Waxy.org) https://waxy.org/robot`,
+    ]);
+    const record = editionActivityRecord(edition!);
+    expect(record.line).toBe("1 story from your sources.");
+    expect(activityFromRecords([record], Date.parse(edition!.generatedAt) + 60_000).done[0]!.stories!.map((story) => story.mark)).toEqual(["Hot", "Skip"]);
+  });
+
+  it("shows older editions' must as Hot and new hot the same way on the news card", () => {
+    const edition: Edition = {
+      date: "2026-12-06", generatedAt: "2026-12-06T06:00:00.000Z", topics: ["x"],
+      items: [
+        { n: 1, title: "Old must", url: "https://s.test/old", source: "Feed", topic: "x", why: "Older edition.", kind: "must" },
+        { n: 2, title: "New hot", url: "https://s.test/new", source: "Feed", topic: "x", why: "New edition.", kind: "hot" },
+        { n: 3, title: "New worth", url: "https://s.test/worth", source: "Feed", topic: "x", why: "New edition.", kind: "worth" },
+      ],
+    };
+    const stories = activityFromRecords([editionActivityRecord(edition)], Date.parse(edition.generatedAt) + 60_000).done[0]!.stories!;
+    expect(stories.map((story) => story.mark)).toEqual(["Hot", "Hot", "Worth a look"]);
+    expect(formatEdition(edition).map((line) => line.split(" — ")[0])).toEqual(["1. 🔥 Old must", "2. 🔥 New hot", "3. New worth"]);
+  });
+
+  it("starts mass-tech outlets lower in the shortlist without dropping them", () => {
+    const now = at("2026-11-14T07:00:00Z");
+    const base = { id: "a", title: "A gadget", url: "https://s.test/a", sourceId: "rss:x", summary: "", topic: "Technology", published: "2026-11-14" };
+    const verge = scoutEditorialScore({ ...base, source: "The Verge" }, [], now);
+    const blog = scoutEditorialScore({ ...base, source: "Waxy.org" }, [], now);
+    expect(verge).toBeLessThan(blog);
+    expect(verge).toBeGreaterThan(-5);
   });
 });

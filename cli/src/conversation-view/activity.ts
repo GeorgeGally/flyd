@@ -69,9 +69,12 @@ export interface ActivityStory {
   clip?: string;
 }
 
-export type StoryMark = "Hot" | "Worth a look" | "Rabbit hole";
+export type StoryMark = "Hot" | "Worth a look" | "Skip" | "Rabbit hole";
 
-const STORY_MARKS: Record<string, StoryMark> = { must: "Hot", relevant: "Worth a look", rabbit_hole: "Rabbit hole", wildcard: "Rabbit hole" };
+// Editions before the hot/worth/skip verdicts said must and relevant; both vocabularies read the same.
+const STORY_MARKS: Record<string, StoryMark> = {
+  hot: "Hot", must: "Hot", worth: "Worth a look", relevant: "Worth a look", skip: "Skip", rabbit_hole: "Rabbit hole", wildcard: "Rabbit hole",
+};
 
 export interface ActivityItem {
   id: string;
