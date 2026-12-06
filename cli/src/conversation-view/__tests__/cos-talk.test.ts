@@ -156,6 +156,81 @@ describe("what the Chief of Staff tells Flyd on its own", () => {
     expect(JSON.stringify(entry)).not.toMatch(/obj-|1796337013/);
   });
 
+  it("reads every retry of one request as one thread: no repeated ask, each 'Trying again' once, each reply once", () => {
+    // The exact records behind the repeats George saw on 2026-12-04: one request tried three times (r1, r1-2, r1-3).
+    const objective = openObjective({ words: "fix the graph layout", flydNotes: "", origin: { surface: "chat" } });
+    const id = objective.id;
+    const brief = "In the Flyd project, fix the layout bug in the current graph in the conversation view’s right-side panel. First inspect the rendered UI and identify the actual cause of the overflow; then make the smallest targeted change that lets the complete graph view fit within one screen at the viewport where the issue occurs, without making the graph hard to read or use.";
+    const ask = (retry: boolean) => [
+      "FLYD DOMAIN REQUEST", "ORIGINAL REQUEST — preserve this wording as authority:", "fix the graph layout",
+      "CHIEF OF STAFF BRIEF:", brief, "",
+      ...(retry ? ["Your earlier result is attached as prior work; keep what still holds.", "", "Last attempt: Use the failure evidence to select a different internal approach, then verify against done_when."] : []),
+      "Flyd project hint: Flyd UI — /Users/radarboy3000/Documents/flyd. Resolve the canonical FirstMate project yourself; this is context, not permission or a binding.",
+      "DONE WHEN:", "1. The overflow cause is identified.",
+    ].join("\n");
+    const first = "The right-hand graph now fits on one screen. Cause: the graph SVG (.diagram, width 100%, height auto) in the two-thirds column grew taller than the viewport (reproduced at 1440x800, 1280x720 and 1512x860, page height 1110/988/1165 over the window). Fix in PR https://github.com/GeorgeGally/flyd/pull/409: max-height calc(100dvh - 181px) on the wide layout in cli/src/conversation-view/page/chat-style.ts. Merged; Flyd restarted on it.";
+    const second = "Independently re-checked on the live running Flyd (127.0.0.1:4818, restarted on merged main) in real Chrome at 1440x800: the graph (.diagram) spans y=108 to y=727 (619px tall), the key is present, and the page scroll height equals the window height (800 = 800), so nothing clips and nothing scrolls.";
+    const third = "Re-verified in the running Flyd (127.0.0.1:4818, merged main incl. PR https://github.com/GeorgeGally/flyd/pull/409) in real Chrome at 1440x800, measured from the page: graph svg bottom at 727px, document scrollHeight 800 = clientHeight 800 (no scroll, no clipping); tabs News, System, Week present; key reads Working, Waiting to start, Finished, Stuck; 20 graph dots drawn; reply-status element present.";
+    note("handled", "1796391942-lEKSPN", "2026-12-04T13:45:42Z", `${id}-r1`, ask(false));
+    reply("1796391942-lEKSPN", "2026-12-04T17:01:33Z", JSON.stringify({ status: "completed", brief: first }));
+    note("handled", "1796403707-gauxel", "2026-12-04T17:01:47Z", `${id}-r1-2`, ask(true));
+    reply("1796403707-gauxel", "2026-12-04T17:03:24Z", JSON.stringify({ status: "completed", brief: second }));
+    note("handled", "1796403825-5mtYuy", "2026-12-04T17:03:45Z", `${id}-r1-3`, ask(true));
+    reply("1796403825-5mtYuy", "2026-12-04T17:04:59Z", JSON.stringify({ status: "completed", brief: third }));
+    for (const runId of [`${id}-r1`, `${id}-r1-2`, `${id}-r1-3`]) run(runId, "completed", { result: { brief: third } });
+    mutateObjective(id, (current) => current && ({ ...current, told: [
+      told("ready:https://github.com/GeorgeGally/flyd/pull/409", "2026-12-04T17:01:38.051Z", "ready", "Ready: In the Flyd project, fix the layout bug in the current, https://github.com/GeorgeGally/flyd/pull/409"),
+      told("started:r1:2", "2026-12-04T17:01:47.387Z", "again", "Trying again: In the Flyd project, fix the layout bug in the current"),
+      told("started:r1:3", "2026-12-04T17:03:45.867Z", "again", "Trying again: In the Flyd project, fix the layout bug in the current"),
+      // The final report repeats the last reply word for word, with the earlier results after it.
+      told(`report:${id}:short:${id}-r1-3:completed:2026-12-04T17:04:59Z`, "2026-12-04T17:05:18.701Z", "stuck", `${third}\n\nEvidence references:\nhttps://github.com/GeorgeGally/flyd/pull/409\n\nEarlier results of the same request:\n${second}\n\n---\n\n${first}`),
+    ] }));
+
+    const entries = new CosTalkReader({ home, commandDir: commands, now: () => NOW + 86_400_000 }).entries();
+
+    expect(entries).toHaveLength(1);
+    const said = entries[0]!.turns.map((turn) => [turn.who, turn.words.text.slice(0, 40)]);
+    expect(said).toEqual([
+      ["flyd", brief.slice(0, 40)],
+      ["cos", first.slice(0, 40)],
+      ["cos", "Ready: In the Flyd project, fix the layo"],
+      ["cos", "Trying again: In the Flyd project, fix t"],
+      ["cos", second.slice(0, 40)],
+      ["cos", "Trying again: In the Flyd project, fix t"],
+      ["cos", third.slice(0, 40)],
+    ]);
+    // The last reply is shown once, and keeps the fuller words the report carried.
+    expect(entries[0]!.turns.filter((turn) => turn.words.text.startsWith("Re-verified"))).toHaveLength(1);
+    expect(entries[0]!.turns.at(-1)!.words.more).toContain("Earlier results of the same request");
+    expect(entries[0]!.outcome.state).toBe("done");
+  });
+
+  it("shows one reply recorded on several requests once, with the latest of them", () => {
+    // The exact shape on 2026-11-23: three requests answered at the same moment with the same reply file.
+    const answer = "status=completed. Done on 2026-11-19 in Flyd main (9d264828): the edition was capped at 8 and the ranker asked for 5-8 stories.";
+    const ask = (words: string) => `FLYD DOMAIN REQUEST\nORIGINAL REQUEST — preserve this wording as authority:\n${words}\nDONE WHEN:\n1. Done.`;
+    note("handled", "1795063515-OGQPun", "2026-11-19T04:45:15Z", "domain-e238b981-70bb-4cb9-aed5-25c84d5c90cc", ask("why so few news stories"));
+    note("handled", "1795064337-P1DD4P", "2026-11-19T04:58:57Z", "domain-8a614c9e-0f97-4563-acb0-e0f745a6a833", ask("I don't know yet whether the Reddit feeds are being read"));
+    note("handled", "1795068646-PU97c9", "2026-11-19T06:10:46Z", "domain-7e5aa50e-1ba2-4663-b87b-db12514461a7", ask("but why u say don't know"));
+    for (const id of ["1795063515-OGQPun", "1795064337-P1DD4P", "1795068646-PU97c9"]) reply(id, "2026-11-23T03:14:42Z", answer);
+
+    const entries = new CosTalkReader({ home, commandDir: commands, now: () => NOW }).entries();
+
+    const replies = entries.flatMap((entry) => entry.turns.filter((turn) => turn.who === "cos").map((turn) => [entry.turns[0]!.words.text, turn.words.text]));
+    expect(replies).toEqual([["but why u say don't know", answer.replace("status=completed. ", "")]]);
+  });
+
+  it("shows the same words said twice in a row once, with a count", () => {
+    const objective = openObjective({ words: "tidy", flydNotes: "", origin: { surface: "chat" } });
+    note("handled", "1796391942-aaaaaa", "2026-12-04T09:00:00Z", `${objective.id}-r1`, REQUEST);
+    mutateObjective(objective.id, (current) => current && ({ ...current, told: [1, 2, 3].map((n) => told(`started:r1:${n}`, `2026-12-04T09:0${n}:00Z`, "again", "Trying again: security sweep")) }));
+    const turns = new CosTalkReader({ home, commandDir: commands, now: () => NOW }).entries()[0]!.turns;
+    expect(turns.map((turn) => [turn.words.text, turn.count])).toEqual([
+      ["Complete a read-only security assessment of the CapFive project and give a verdict.", undefined],
+      ["Trying again: security sweep", 3],
+    ]);
+  });
+
   it("keeps work with no inbox note, and says nothing for work the captain put on hold or an answer to a question", () => {
     const loose = openObjective({ words: "look up the cheapest flight", flydNotes: "", origin: { surface: "chat" } });
     mutateObjective(loose.id, (current) => current && ({ ...current, createdAt: "2026-12-04T08:00:00Z", told: [told("started:r1:1", "2026-12-04T08:05:00Z", "started", "Started: cheapest flight")] }));
