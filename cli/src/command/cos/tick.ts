@@ -652,10 +652,27 @@ async function settle(objective: Objective, run: PlannedRun, deps: CosTickDeps, 
       ...question,
       previousResolution: run.operationalQuestionId === currentQuestionKey,
     });
+    const contextual = resolution.kind === "escalate" &&
+      run.operationalQuestionId !== currentQuestionKey &&
+      process.env.FLYD_COS_CONTEXT_QUESTIONS === "1"
+      ? await (async () => {
+        const { consultFlydUserContext } = await import("./context-question.js");
+        const originalRevision = objective.briefRevision ?? 0;
+        return consultFlydUserContext({
+          objective, question,
+          current: () => {
+            const latest = readObjective(objective.id);
+            return !!latest && latest.status === "working" &&
+              (latest.briefRevision ?? 0) === originalRevision;
+          },
+        });
+      })() : undefined;
     const strategic = resolution.kind === "reason"
       ? await (deps.strategicJudge ?? resolveStrategicQuestion)(question, resolution.reason)
       : undefined;
-    const internal = resolution.kind === "internal" ? resolution : strategic?.kind === "internal" ? strategic : null;
+    const internal = resolution.kind === "internal" ? resolution
+      : contextual?.kind === "internal" ? contextual
+      : strategic?.kind === "internal" ? strategic : null;
     if (internal) {
       const sent = await (deps.send ?? sendRunMessage)({ run: domain, kind: "decision", from: "flyd", body: internal.message })
         .catch(() => ({ delivered: false, run: undefined }));
