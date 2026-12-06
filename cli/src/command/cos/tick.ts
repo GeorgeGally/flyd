@@ -662,8 +662,11 @@ async function settle(objective: Objective, run: PlannedRun, deps: CosTickDeps, 
           objective, question,
           current: () => {
             const latest = readObjective(objective.id);
-            return !!latest && latest.status === "working" &&
-              (latest.briefRevision ?? 0) === originalRevision;
+            const latestDomain = readDomainRun(domain.id);
+            return !!latest && ["working", "needs_george"].includes(latest.status) &&
+              (latest.briefRevision ?? 0) === originalRevision &&
+              latestDomain?.status === domain.status &&
+              latestDomain?.updatedAt === domain.updatedAt;
           },
         });
       })() : undefined;
