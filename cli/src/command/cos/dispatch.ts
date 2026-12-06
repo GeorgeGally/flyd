@@ -76,7 +76,25 @@ export const briefDispatcher = (teams: DispatchTeams = {}): Dispatch => async (o
     }
     case "knowledge": {
       const { dispatchKnowledgeDomain } = await import("../librarian.js");
-      return { ref: dispatchKnowledgeDomain({ ...common, publicOnly: objective.origin.surface === "agenda" && objective.contextRefs.some(ref => ref.startsWith("meeting-prep:")) }).id };
+      const meetingRef = objective.origin.surface === "agenda"
+        ? objective.contextRefs.find(ref => /^meeting-prep:[a-f0-9]{40}$/.test(ref)) : undefined;
+      if (meetingRef) {
+        const key = meetingRef.slice("meeting-prep:".length);
+        const { readMeetingPrep } = await import("../../runtime/meeting-prep.js");
+        const current = readMeetingPrep(key);
+        if (!current || current.status !== "preparing" || !current.target) {
+          return { refused: "Meeting research attempt was cancelled, superseded, or lacks source authorization" };
+        }
+        return { ref: dispatchKnowledgeDomain({
+          ...common, publicOnly: true, publicTarget: current.target, publicSourceKey: key,
+        }).id };
+      }
+      // Do not fall back to an unrestricted Librarian for malformed agenda meeting refs.
+      if (objective.origin.surface === "agenda" &&
+          objective.contextRefs.some(ref => ref.startsWith("meeting-prep:"))) {
+        return { refused: "Malformed meeting-preparation source identity" };
+      }
+      return { ref: dispatchKnowledgeDomain(common).id };
     }
     case "creative": {
       const { dispatchDesignLab } = await import("../design.js");
