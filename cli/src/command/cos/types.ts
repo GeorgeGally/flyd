@@ -171,7 +171,16 @@ export interface Objective {
   /** Each milestone and report the Chief of Staff told Flyd, once each (by id), oldest first. */
   told?: Told[];
   /** Durable exclusive claim for one report delivery; lease allows recovery after process death. */
-  pendingReport?: { id: string; token: string; at: string };
+  pendingReport?: {
+    id: string;
+    token: string;
+    at: string;
+    /** Narrow intent for deterministic crash recovery, never a second task state. */
+    targetStatus?: ObjectiveStatus;
+    briefRevision?: number;
+    verifiedState?: "verified" | "short" | "unverified" | "accepted_as_is";
+    wait?: { kind: WaitKind; question: string; runId?: string; sourceVersion?: string };
+  };
   /** Independent acceptance recorded with the terminal report at the current brief revision. */
   finalOutcome?: { state: "verified" | "short" | "unverified" | "accepted_as_is"; reportId: string; briefRevision: number; at: string; evidenceRefs: string[] };
   /** Bounded delayed retry when the final reviewer cannot answer; never a false completed state. */
