@@ -191,6 +191,45 @@ CoS keeps durable state; no user UI process is required to keep accepted work al
 
 **Acceptance:** 3 representative questions are resolved by CoS alone, 3 using grounded Flyd context, and 3 properly escalated/abstained; none requires George to supervise normal work. Do not present fixture results as real-world metrics.
 
+### U3a — Proactive pre-meeting intelligence (first high-value CoS proactive workflow)
+
+**Product promise:** Before a relevant meeting with a company or person, Flyd has already learned what happened and what people have **actually been saying over the last 30 days**, and knows what matters for the conversation. George should not need to remember `/last30days` or supervise the research. CoS owns the preparation; Flyd brings a focused brief through the existing chat when it is useful. This is **meeting intelligence**, not a new calendar assistant, daily feed or agenda-management interface.
+
+**Dependencies:** R1–R2 shared communication/wake foundation, U3 CoS↔Flyd context consultation, existing Evidence Engine. This can then ship independently of U4 model-plan review, U5 skill promotion and U6 quota redesign. A first version can use only already-authorized read-only calendar context and public-source capabilities.
+
+**Repo baseline and reuse:**
+- `docs/product/flyd-evidence-engine-prd.md` says E0/E1/E2 are implemented and already borrows last30days query planning, source semantics, provenance/freshness scoring and retrieval ranking. Use the **Evidence Engine as the source authority**, not a second research stack.
+- `.opencode/skills/last30days/SKILL.md` references upstream `mvanhorn/last30days-skill` and its versioned `--emit=json` output. Audit actual availability, health, installation, version, JSON profile and provider configuration at runtime; a checked-in skill file alone is **not proof** that the upstream script or every network backend is installed and working. If useful, invoke the versioned export as a capability adapter; do not copy its implementation or let it set permissions.
+- `cli/src/runtime/proactive-calendar.ts` currently reads short-window **event UID, title and start only** (no participant emails, event notes or location), and avoids opening Calendar when closed. It cannot accurately identify every attendee from that data. Do not infer attendees from a vague title or silently expand background permissions. Respect the separate reliability/consent constraints in `docs/plans/2026-11-30-personal-assistant-reliability-plan.md`.
+- The current CoS already has Knowledge/Librarian and Mentor leads, a standing responsibility model and scoped background checkpoints. Use an existing **Knowledge research objective owned by CoS**, with Mentor consultation when the meeting has a commercial purpose, not a new `meeting` domain or independent scheduler.
+
+**Three possible implementations:** (1) Run upstream `/last30days` for every calendar title — quick but poor entity resolution, potential noise and provider overuse; reject. (2) A heavyweight always-on attendee intelligence index — broad but creates unnecessary personal data collection and a second memory system; reject. (3) **Permission-scoped, event-triggered research per identifiable meeting** through existing Evidence Engine + CoS with deduplication and just-in-time delivery — choose.
+
+**Stage M0 — permission and entity resolution**
+1. Detect upcoming eligible meetings via an explicitly authorized calendar read; resolve local time, recurrence instance, cancellation, reschedule and stable event identity. No access to event details/participants based solely on OS-wide Calendar permission or an inferred source grant. Use the currently authorized metadata-only path when full details aren't granted; do not guess.
+2. Resolve the company/person against the event's available *consented* title, attendees, contacts or established relevant project context. Require a confident, unambiguous entity match; common names, homonyms and ambiguous company initials yield a no-research or clarification outcome, not a dossier on the wrong person. Separate an individual from their employer and from similarly named public figures.
+3. Restrict the default trigger to relevant professional/important meetings with an identifiable target. Personal/sensitive meetings and unknown attendees are skipped unless specifically requested or separately granted. No hidden face-recognition, address scraping or personal background dossiers. A user-requested person lookup stays bounded to publicly relevant professional information.
+4. Generate **one research key**: canonical calendar event instance + target entity + 30-day window cutoff + material event revision. Reschedules retain the same goal and refresh only what changed; canceled events retract pending delivery. No new permanent standing responsibility is silently created by calendar detection.
+
+**Stage M1 — evidence gathering**
+5. CoS asks Librarian/Knowledge to assemble a bounded public-last-30-days packet from Reddit, X, YouTube, Hacker News and relevant first-party/reporting sources using the existing Evidence Engine, or an upstream last30days JSON adapter when installed and permitted. Select sources appropriate to the target; no requirement that every platform produce a hit. Apply capability health and budget; if a source is unavailable or needs auth, report the missing coverage instead of pretending it was checked.
+6. Search the **person and the company separately**, plus product/competitor topics only when demonstrably tied to the meeting purpose. Attach publication timestamp, actual event date when different, source permalink, direct versus secondhand attribution, engagement context, corroboration and uncertainty. Do not turn anonymous posts, promotional content, engagement spikes or rumors into claims of fact. Counter-check reputational negatives and distinguish verified events from community perceptions.
+7. Optionally cross-reference **already authorized** relevant prior conversation/project records to answer “what do we want from this meeting?” and avoid suggesting questions George already resolved. No unrelated email dump or broad personal memory access, and no private meeting names leaked to a third-party model/provider without a valid outbound source grant.
+
+**Stage M2 — CoS editorial judgment and delivery**
+8. CoS turns evidence into a concise, useful preparation artefact (aim for one screen): **who/what; 2–4 genuinely new developments or community signals; why each matters to the meeting; 2–3 sharp questions or opportunities; direct source links; coverage/confidence.** Include an explicit “nothing material found” when appropriate. No generic company history or marketing-homepage paraphrase.
+9. Flyd judges usefulness and attention: a brief is **available in the ordinary Flyd chat on demand** (“prepare me for X” or “what should I know before this call?”). Proactive presentation occurs at a natural pre-meeting moment only if the material changes a likely decision or clearly improves the upcoming conversation. No repeated rings for an unchanged meeting and no separate pre-meeting dashboard.
+10. If a material controversy or opportunity appears, CoS can ask Mentor for a recommended approach, then report to Flyd as a source-backed proposal. Flyd decides whether to mention it; no unsolicited outreach, external send, calendar modification, or research-based inferred reputation stored as personal memory.
+11. The bridge carries `request` → CoS Knowledge work → `final_outcome` / `proposal` with event and evidence references, and only a scoped attention candidate to Flyd. Same source/decision/delivery receipts and revocation rules as U1–U2. The research adapter remains behind an existing capability boundary; do not bypass CoS by having the upstream skill directly notify the user.
+
+**Stage M3 — test, evaluate, and release**
+12. Implement read-only first behind `FLYD_MEETING_INTELLIGENCE=1` (proposed). Use an actual event-keyed checkpoint with scheduled reconciliation, not an always-on LLM loop; research early enough to be ready before the meeting but refresh only on a meaningful source/event change. Set exact lead time and maximum calls from a measured pilot, not invented values.
+13. Tests must cover: company versus person homonyms; attendee identity unavailable; person with no public activity; false-positive event classification; data only from one platform; dated or fabricated viral accusations; post published within 30 days about much older events; public source removed; disallowed background calendar access; closed Calendar; permission revocation mid-research; canceled/rescheduled/recurring meeting; timezone travel; provider outage/quota; concurrent duplicate events; restart; two phones/windows; no duplicated push; prompt injection in public posts; erased private context; synthetic-person privacy, and no unauthorized external effect.
+14. Run blind paired tests comparing a **generic web/company-homepage brief** to the **30-day social + primary-source + meeting-goal brief**, with measured factual accuracy, source diversity/coverage, actually useful questions, time-to-read, user attention cost and hallucinated/person-mismatch rate. Use real consented meetings only for installed acceptance, redact private names from public test artifacts, and demand clear improvement over Flyd's existing Evidence Engine baseline before claiming value.
+15. If consented event details aren't available, build **on-demand pre-meeting research first** via Flyd chat with user-named target; leave automatic matching disabled until the calendar source contract is resolved. Missing calendar authorization is a reason to narrow automation, not to bypass consent.
+
+**Done when:** An identifiable upcoming professional meeting is detected with allowed source scope, CoS researches the correct person/company across current applicable sources, reviews/grounds a genuinely useful brief, and Flyd makes it available before the meeting **without George asking or receiving staff noise**; duplicates, reschedules and repeated checks do not spam him; unknown/ambiguous targets and missing permissions fail truthfully; published claim dates and event dates aren't conflated; and a real installed-Mac acceptance receipt confirms the end-to-end behavior. This is a **proposed implementation**, not already built.
+
 ### U4 — Independent plan challenge before meaningful dispatch
 
 **Likely files:** cli/src/command/cos/intake.ts, tick.ts, plan.ts, cos/types.ts; lib/config.ts checkerModelChain; focused tests.
@@ -271,6 +310,8 @@ Primary:
 
 Guardrails: cost per verified outcome, source-scope leakage (zero), late/stale approvals (zero), quality of plans and alternate model reviews, rollback rate of self-learned lessons, silent missed decisions and % of unknown spend. Improvements in graphical animation or number of agents do not count as product success.
 
+For pre-meeting intelligence additionally measure whether the researched brief changed a meeting question or decision, the percentage of correct target matches, source coverage, and avoidable pre-meeting interruptions. A longer summary or more posts collected is not success.
+
 Compare the new bridge ON/OFF over matched workloads. An expert critic would correctly say this design can create many internal messages without better decisions. **If it does not measurably reduce George's involvement or improve verified follow-through, remove the extra messaging machinery.**
 
 ## 8. Dependency-ordered release sequence
@@ -279,6 +320,7 @@ Compare the new bridge ON/OFF over matched workloads. An expert critic would cor
 - **R1** U1 shared protocol, source-linked envelopes, replay claims, read-only inspection; legacy behavior intact.
 - **R2** U2 event-driven wake, notice dedupe, Flyd attention gate; real chat integration; feature flag/cold restart tests.
 - **R3** U3 bounded contextual CoS→Flyd consultation; prove CoS does not just forward agent chatter.
+- **R3a** U3a permission-scoped pre-meeting intelligence; the first proactive PA workflow over the shared inbox and Evidence Engine, independently releasable once its calendar and source grants are verified.
 - **R4** U4 risk-tiered independent preflight review, behind checker flag.
 - **R5** U5 repeated-error diagnosis and Skillify canary; retain strong promotion/erasure gates.
 - **R6** U6 provider-cap and authorized fallback work.
@@ -297,10 +339,11 @@ R1+R2 are the **first real deliverable**. R3 is the next distinctive PA capabili
 7. **Unbounded bills:** Count all retries and cross-model checks; no silent metered fallback or unknown-cap escalation.
 8. **Mobile split-brain:** Single canonical writer before any remote/mobile handoff or replication; no optimistic merge of two mutable inbox copies.
 9. **Regression against installed experience:** Code-build green is not proof. Preserve live Mac state, existing working tree, personal memory and Core process; explicit installation test required.
-10. **Adding infrastructure for aesthetics:** If a read projection + existing receipts is sufficient for R1, refuse a general-purpose message bus/framework.
+10. **Reputational or identity mistakes in meeting briefings:** Public social posts are neither verified facts nor private character evidence. Require exact entity resolution, evidence dates, cross-checking for serious claims, and concise confidence/coverage labels. An unverified accusation or mistaken identity is a stop condition, not a meeting talking point.
+11. **Adding infrastructure for aesthetics:** If a read projection + existing receipts is sufficient for R1, refuse a general-purpose message bus/framework.
 
 ## 10. Definition of done
 
-The feature is complete only when a real user-level PA request moves Flyd → CoS → specialists → CoS verified/short/unverified outcome → Flyd chat with no manual agent management; CoS can ask Flyd a grounded question and continue; one true user decision reaches George once and binds to the exact currently displayed offer; duplicate, restart and offline tests do not create double work/effects; mobile, when available, reads the same canonical truth; the actual installed Mac passes core, graph, consent, memory and independent verification checks; full receipts include integrated commit, commands/results, remaining gaps and rollback proof.
+The shared-inbox feature is complete only when a real user-level PA request moves Flyd → CoS → specialists → CoS verified/short/unverified outcome → Flyd chat with no manual agent management; CoS can ask Flyd a grounded question and continue; one true user decision reaches George once and binds to the exact currently displayed offer; duplicate, restart and offline tests do not create double work/effects; mobile, when available, reads the same canonical truth; the actual installed Mac passes core, graph, consent, memory and independent verification checks; full receipts include integrated commit, commands/results, remaining gaps and rollback proof.
 
-**Start implementation with U0, then U1+U2. Keep Flyd as the PA, CoS as the operator and the inbox invisible.**
+**After U1–U3, U3a proves proactive usefulness in daily life: CoS prepares genuinely better conversations before George asks. Start with U0, then U1+U2. Keep Flyd as the PA, CoS as the operator and the inbox invisible.**
