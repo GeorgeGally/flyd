@@ -88,8 +88,11 @@ export function claimDecisionHandover(objective: Objective,
     // longer, the same wording on a later genuine new issue may be raised again.
     const recent = active && now.getTime() - Date.parse(active.updatedAt) < CLAIM_MS;
     const retained = active && (recent || stillWaiting) ? active : undefined;
-    const expired = retained?.claim && now.getTime() - Date.parse(retained.claim.at) >= CLAIM_MS;
-    const mayClaim = !retained?.notifiedAt && (!retained?.claim || expired);
+    // A crash after an external notification but before its ACK is
+    // ambiguous. Never auto-ring the identical unanswered decision again:
+    // its canonical Objective waitingOn remains visible in Flyd chat. Only
+    // explicit failure (releaseHandoverClaim) permits another attempt.
+    const mayClaim = !retained?.notifiedAt && !retained?.claim;
     if (mayClaim) token = randomUUID();
     const updated: DecisionHandover = {
       ...(retained ?? { key, state: "open", objectiveIds: [] }), updatedAt: now.toISOString(),
