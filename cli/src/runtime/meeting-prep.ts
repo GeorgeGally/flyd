@@ -183,6 +183,22 @@ export async function runGoogleMeetingPrep(deps: MeetingPrepDeps = {}): Promise<
     present.add(key);
     counts.detected++;
     const existing = readMeetingPrep(key, dir);
+    // A revoked research grant invalidates prior public-source claims and pending
+    // work; do not leave stale READY content in Flyd chat after authorization ends.
+    if (existing && !consent.research) {
+      if (existing.status !== "needs_permission") {
+        saveMeetingPrep(key, current => ({ ...current!, status: "needs_permission",
+          result: undefined, reason: "Public meeting research permission is disabled; no new searches are authorized.",
+          updatedAt: nowIso(at) }), dir);
+        if (existing.objectiveId) mutateObjective(existing.objectiveId, current =>
+          current && current.status !== "done" && current.status !== "cancelled"
+            ? { ...current, status: "cancelled", parked: { at: nowIso(at), reason: "Meeting research consent withdrawn." } }
+            : null, dir);
+        counts.updated++;
+      }
+      counts.blocked++;
+      continue;
+    }
     if (existing && existing.eventRevision === event.revision && existing.status !== "cancelled") {
       if (existing.status !== "needs_permission" || !consent.research) {
         const next = updateFromObjective(existing, at, dir);
@@ -266,13 +282,19 @@ export function readMeetingPrepChat(sessionId: string, dir = commandDir(), now =
   if (!/^(?:conversation|window:[A-Za-z0-9-]{8,64})$/.test(sessionId) || activeProject || process.env.FLYD_MEETING_INTELLIGENCE !== "1") return [];
   // Chat polling must never re-register source contracts and rewrite the consent file.
   const source = registry ?? new SourceContractRegistry();
-  const consent = { calendar: source.status(GOOGLE_MEETING_PREP_CONTRACT.sourceId) === "enabled" };
+  const consent = {
+    calendar: source.status(GOOGLE_MEETING_PREP_CONTRACT.sourceId) === "enabled",
+    research: source.status(GOOGLE_MEETING_RESEARCH_CONTRACT.sourceId) === "enabled",
+  };
   return listMeetingPrep(dir).filter((row) =>
     row.status !== "cancelled" &&
     (row.key === "setup" || (consent.calendar && (!row.startsAt || Date.parse(row.startsAt) >= now.getTime() - 24 * 3600_000))))
     .map((row): ConversationMessage => {
       const name = row.key === "setup" ? "Google Calendar" : clean(row.title, 120);
-      const body = row.status === "ready" ? "**Briefing ready** — " + name + "\n\n" + (row.result ?? "Sources confirmed.")
+      const body = row.key !== "setup" && !consent.research
+        ? "**Meeting preparation needs permission** — " + name +
+          "\n\nPublic research permission is disabled. I cannot show prior findings or continue research without it."
+        : row.status === "ready" ? "**Briefing ready** — " + name + "\n\n" + (row.result ?? "Sources confirmed.")
         : row.status === "partial" ? "**Briefing partially ready** — " + name + "\n\n" + (row.result ?? "") + "\n\n" + (row.reason ?? "Some evidence could not be verified.")
         : row.status === "preparing" ? "**Preparing for " + name + "**\n\nCoS is checking recent public discussion. This card will update with the briefing or a reason it failed."
         : row.status === "needs_connection" || row.status === "needs_permission" ? "**Meeting preparation needs access** — " + (row.reason ?? "Permission is missing.")
