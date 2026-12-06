@@ -219,7 +219,7 @@ export async function intakeObjective(objective: Objective, complete: Complete, 
     ctx = { profile: readUserProfile(), work: projectHypothesisLine(readPresentModel()), recent: recentLines(objective) };
   }
   // Flyd's own notes and his recent work already say the project: it is the brief's, whatever the model makes of "general".
-  const known = objective.project?.root ? objective.project : projectFromNotes(objective.flydNotes) ?? projectFromRecentWork(objective.words, objective.origin, listObjectives());
+  const known = publicMeeting ? undefined : objective.project?.root ? objective.project : projectFromNotes(objective.flydNotes) ?? projectFromRecentWork(objective.words, objective.origin, listObjectives());
   const briefed: Objective = known && !objective.project?.root ? { ...objective, project: known } : objective;
   if (briefed.project && process.env.FLYD_PROJECT_ATTEMPTS !== "0") {
     const { IntelligenceEventStore } = await import("../../intelligence/event-store.js");
