@@ -1,6 +1,6 @@
 import { usesOpenAITransport, defaultModel, getKey, quickModelChain } from "./config.js";
 import { openAITokens, recordTokenUsage } from "./token-usage.js";
-import { meteredCall } from "./metered-budget.js";
+import { meteredCall, meteredEnabled } from "./metered-budget.js";
 import { apiModelId } from "./config.js";
 
 export interface ExpandedQuery {
@@ -25,7 +25,7 @@ User question: "{query}"`;
 
 async function queryOpenAI(prompt: string, model: string): Promise<string> {
   const { default: OpenAI } = await import("openai");
-  const client = new OpenAI({ apiKey: getKey("OPENAI_API_KEY") });
+  const client = new OpenAI({ apiKey: getKey("OPENAI_API_KEY"), ...(meteredEnabled() ? { maxRetries: 0 } : {}) });
   const modelId = apiModelId(model);
   const res = await meteredCall("openai:" + modelId, "query-expansion",
     { prompt }, 400, () => client.chat.completions.create({
