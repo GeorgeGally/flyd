@@ -1,6 +1,6 @@
 /** Google-first meeting intelligence: one durable CoS-owned attempt and one Flyd-chat projection. */
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { commandDir, withFileLock, writeJsonFile } from "../command/store.js";
 import { mutateObjective, readObjective } from "../command/cos/objectives.js";
@@ -62,6 +62,19 @@ export function listMeetingPrep(dir = commandDir()): MeetingPrepRecord[] {
   if (!existsSync(folder)) return [];
   return readdirSync(folder).filter((name) => /^(?:[a-f0-9]{40}|setup)\.json$/.test(name))
     .flatMap((name) => { try { const item = readMeetingPrep(name.slice(0, -5), dir); return item ? [item] : []; } catch { return []; } });
+}
+
+/** Calendar-derived transport state is short-lived, unlike durable CoS execution receipts. */
+export function purgeMeetingPrep(dir = commandDir(), at = new Date(), all = false): number {
+  let deleted = 0;
+  const cutoff = at.getTime() - 14 * 86_400_000;
+  for (const row of listMeetingPrep(dir)) {
+    if (row.key === "setup") continue;
+    const ageReference = row.startsAt ?? row.createdAt;
+    if (!all && Date.parse(ageReference) >= cutoff) continue;
+    try { unlinkSync(sourcePath(row.key, dir)); deleted++; } catch { /* retried on a later sweep */ }
+  }
+  return deleted;
 }
 
 /** Fail closed: unrelated/private appointments and ambiguous single names are not public research targets. */
@@ -135,14 +148,17 @@ export async function runGoogleMeetingPrep(deps: MeetingPrepDeps = {}): Promise<
   const counts = { detected: 0, started: 0, updated: 0, blocked: 0 };
   if (process.env.FLYD_MEETING_INTELLIGENCE !== "1") return counts;
   const at = deps.now ?? new Date(), dir = deps.dir ?? commandDir();
+  purgeMeetingPrep(dir, at);
   const consent = meetingPrepConsent(deps.registry);
   if (!consent.calendar) {
+    purgeMeetingPrep(dir, at, true);
     recordSetup("needs_permission", "Google Calendar preparation is not authorized. Use flyd care enable-google after choosing your account.", at, dir);
     return { ...counts, blocked: 1 };
   }
   if (!deps.list) {
     try {
       if (!calendarEnabledAccountIds().length) {
+        purgeMeetingPrep(dir, at, true);
         recordSetup("needs_connection", "Google Calendar is not connected. Use flyd accounts google-calendar <id> for a read-only OAuth grant.", at, dir);
         return { ...counts, blocked: 1 };
       }
