@@ -139,7 +139,19 @@ async function report(objective: Objective, made: CosReport, deps: CosTickDeps, 
     const pending = current.pendingReport;
     if (pending && pending.id === made.id && now.getTime() - Date.parse(pending.at) < CLAIM_LEASE_MS) return null;
     acquired = true;
-    return { ...current, pendingReport: { id: made.id, token, at: now.toISOString() } };
+    return {
+      ...current,
+      pendingReport: {
+        id: made.id, token, at: now.toISOString(),
+        targetStatus: status, briefRevision: objective.briefRevision ?? 0,
+        ...(finalOutcome ? { verifiedState: finalOutcome } : {}),
+        ...(wait ? { wait: {
+          kind: wait.kind, question: wait.question ?? made.outcome,
+          ...(wait.runId ? { runId: wait.runId } : {}),
+          ...(wait.sourceVersion ? { sourceVersion: wait.sourceVersion } : {}),
+        } } : {}),
+      },
+    };
   });
   if (!acquired) return;
   // Record the report before any external delivery, so a crash cannot erase
@@ -1291,18 +1303,25 @@ let ticking = false;
  * Replays use the same immutable report and handover key; a delivered or
  * ambiguously attempted notification cannot create a new human decision.
  */
-async function retryPendingHumanReport(objective: Objective, deps: CosTickDeps,
+export async function recoverPendingCosReport(objective: Objective, deps: CosTickDeps,
   store: IntelligenceEventStore, now: Date): Promise<void> {
   const pending = objective.pendingReport;
-  const waiting = objective.waitingOn;
-  if (!pending || !waiting || objective.status !== "needs_george" ||
-      pending.id !== waiting.reportId ||
-      now.getTime() - Date.parse(pending.at) < CLAIM_LEASE_MS) return;
+  if (!pending || now.getTime() - Date.parse(pending.at) < CLAIM_LEASE_MS ||
+      (pending.briefRevision !== undefined &&
+       (objective.briefRevision ?? 0) !== pending.briefRevision) ||
+      objective.status === "cancelled") return;
   const archived = cosReports(objective.id, store).find(item => item.id === pending.id);
-  if (!archived) return; // No durable report evidence means no actionable replay.
+  if (!archived) return; // Aborted before report append: original path can retry.
+  const waiting = objective.waitingOn?.reportId === pending.id ? objective.waitingOn : pending.wait;
+  const targetStatus = pending.targetStatus ?? (waiting ? "needs_george" : undefined);
+  if (!targetStatus) return; // Legacy claim: do not guess a terminal transition.
+  // Retry from immutable source evidence, not by regenerating another report,
+  // dispatching the specialist again, or reconstructing permission from text.
   await report(objective, archived, deps, store,
-    async () => (deps.say ?? defaultSay)(archived), "needs_george",
-    { kind: waiting.kind, question: waiting.question, runId: waiting.runId, sourceVersion: waiting.sourceVersion });
+    async () => (deps.say ?? defaultSay)(archived), targetStatus,
+    waiting ? { kind: waiting.kind, question: waiting.question,
+      runId: waiting.runId, sourceVersion: waiting.sourceVersion } : undefined,
+    undefined, pending.verifiedState);
 }
 
 /** One pass over the open objectives. A no-op when rolled back with FLYD_COS=0 (unless a test passes its own deps). */
@@ -1332,17 +1351,18 @@ export async function cosTick(deps: CosTickDeps = {}): Promise<void> {
         }
         if (objective.status === "intake") await intake(objective, deps, store, now);
         const current = readObjective(objective.id);
-        if (current?.pendingReport && current.waitingOn) {
+        if (current?.pendingReport) {
           stage = "report-recovery";
-          await retryPendingHumanReport(current, deps, store, now);
+          await recoverPendingCosReport(current, deps, store, now);
         }
-        if (current && (current.status === "working" || current.status === "needs_george")) {
+        const ready = readObjective(objective.id);
+        if (ready && (ready.status === "working" || ready.status === "needs_george")) {
           // Accepted steering is durable; replay it before observing executor results.
           stage = "steering";
-          if (await flushPendingCorrections(current.id, deps.send ?? sendRunMessage)) {
-            const pendingRunId = await flushPendingDecision(current, deps.send ?? sendRunMessage, now);
+          if (await flushPendingCorrections(ready.id, deps.send ?? sendRunMessage)) {
+            const pendingRunId = await flushPendingDecision(ready, deps.send ?? sendRunMessage, now);
             stage = "advance";
-            await advance(current.id, deps, store, now, pendingRunId);
+            await advance(ready.id, deps, store, now, pendingRunId);
           }
         }
         stage = "watch";
