@@ -103,6 +103,28 @@ export function listJobs(dir = jobsDir()): JobRecord[] {
     .sort((a, b) => b.startedAt.localeCompare(a.startedAt));
 }
 
+/** Erase job-local meeting text after source expiry/revocation; keep an opaque marker so
+ * a stale queued job cannot resume as an unrestricted personal-memory agent. */
+export function retractPublicMeetingJobs(sourceKey: string, dir = jobsDir()): number {
+  if (!/^[0-9a-f]{40}$/.test(sourceKey)) return 0;
+  let changed = 0;
+  for (const job of listJobs(dir)) {
+    if (job.contract.publicMeeting?.sourceKey !== sourceKey) continue;
+    job.contract = {
+      ...job.contract, task: "[Source-erased meeting research]", doneWhen: [],
+      publicMeeting: { sourceKey, target: "", eventRevision: "" },
+    };
+    job.prompt = "[Source-erased; no work or model call authorized]";
+    job.status = "failed";
+    job.progress = "Source erased";
+    job.result = undefined; job.lastError = undefined;
+    job.checks = []; job.unresolved = undefined;
+    saveJob(job, dir);
+    changed++;
+  }
+  return changed;
+}
+
 export function checkpointBackgroundJobs(dir?: string): void {
   for (const { job, dir: jobDir } of activeJobs.values()) {
     if (dir && dir !== jobDir) continue;
@@ -399,6 +421,22 @@ async function executeJob(job: JobRecord, deps: JobDependencies): Promise<void> 
   running.delete(job.id);
   activeJobs.delete(job.id);
   jobGroups.delete(job.id);
+  // An in-flight public lookup can settle after its source was erased. Re-read
+  // the canonical source before writing a terminal job receipt to disk.
+  if (job.contract.publicMeeting) {
+    const { readMeetingPrep } = await import("./meeting-prep.js");
+    const original = readMeetingPrep(job.contract.publicMeeting.sourceKey);
+    if (!original || original.status !== "preparing" ||
+        original.target !== job.contract.publicMeeting.target ||
+        original.eventRevision !== job.contract.publicMeeting.eventRevision) {
+      Object.assign(job, {
+        contract: { ...job.contract, task: "[Source-erased meeting research]", doneWhen: [],
+          publicMeeting: { sourceKey: job.contract.publicMeeting.sourceKey, target: "", eventRevision: "" } },
+        prompt: "[Source-erased; no work or model call authorized]",
+      });
+      Object.assign(outcome, { status: "failed", result: "Meeting source erased or superseded; no research content retained" });
+    }
+  }
   Object.assign(job, {
     status: outcome.status,
     result: outcome.result,
