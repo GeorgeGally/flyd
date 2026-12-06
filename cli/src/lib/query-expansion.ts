@@ -74,7 +74,13 @@ export async function expandQuery(
     const prompt = EXPANSION_PROMPT.replace("{query}", query);
     const result = model
       ? await queryOpenAI(prompt, openai!)
-      : await (await import("./llm.js")).quickQuery(prompt, { source: "query-expansion" }).catch((error) => openai ? queryOpenAI(prompt, openai) : Promise.reject(error));
+      : await (await import("./llm.js")).quickQuery(prompt, { source: "query-expansion" }).catch(async (error) => {
+          const { classifyProviderFailure } = await import("./llm.js");
+          const reason = classifyProviderFailure(error);
+          if (openai && ["quota", "outage", "budget", "model_unavailable"].includes(reason))
+            return queryOpenAI(prompt, openai);
+          throw error; // Never route a safety refusal or invalid/auth request to a different model.
+        });
 
     const lines = result.trim().split("\n");
     const expanded: ExpandedQuery[] = [];
