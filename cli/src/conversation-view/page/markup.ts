@@ -54,7 +54,7 @@ export function pageMarkup(options: PageOptions, style: string, script: string):
         <button class="tab" id="tab-talk" type="button" role="tab" aria-selected="false" aria-controls="panel-talk" tabindex="-1">Chief of Staff</button>
         <button class="tab" id="tab-teams" type="button" role="tab" aria-selected="false" aria-controls="panel-teams" tabindex="-1">Teams</button>
       </div>
-      <div class="panel" id="panel-graph" role="tabpanel" aria-labelledby="tab-graph">
+      <div class="panel graph-panel" id="panel-graph" role="tabpanel" aria-labelledby="tab-graph">
       <div class="diagram" id="org-diagram" role="group" aria-label="Organisation" aria-describedby="org-list"></div>
       <ul class="key" id="org-key" aria-label="What the dots mean"><li><span class="dot" data-state="working" aria-hidden="true"></span>Working</li><li><span class="dot" data-state="queued" aria-hidden="true"></span>Waiting to start</li><li><span class="dot" data-state="done" aria-hidden="true"></span>Finished</li><li><span class="dot" data-state="failed" aria-hidden="true"></span>Stuck</li></ul>
       <ul class="sr" id="org-list"></ul>
