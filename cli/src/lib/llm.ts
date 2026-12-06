@@ -517,22 +517,25 @@ export async function probeChatModel(model: string, timeoutMs = 15_000): Promise
     if (usesOpenAITransport(model)) {
       const { default: OpenAI } = await import("openai");
       const client = new OpenAI(openAIClientOptions(connection.apiKey, connection.baseURL));
-      await client.chat.completions.create({
-        model: apiModelId(model),
-        ...openAICompletionLimit(16),
-        messages: [{ role: "user", content: "Reply with: ok" }],
-      }, { signal });
+      await meteredCall(model, "probe", { prompt: "Reply with: ok" }, 16,
+        () => client.chat.completions.create({
+          model: apiModelId(model),
+          ...openAICompletionLimit(16),
+          messages: [{ role: "user", content: "Reply with: ok" }],
+        }, { signal }), answer => openAITokens(answer.usage));
     } else {
       const { default: Anthropic } = await import("@anthropic-ai/sdk");
       const client = new Anthropic({ apiKey: connection.apiKey, baseURL: connection.baseURL, defaultHeaders: anthropicHeaders(connection) });
       const shape = claudeShape(model, connection, "quick");
-      const res = await client.messages.create({
-        model: apiModelId(model),
-        max_tokens: 64,
-        ...shape.params,
-        messages: [{ role: "user", content: "Reply with: ok" }],
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      } as any, { signal, headers: shape.headers }) as { usage?: ClaudeUsage };
+      const res = await meteredCall(model, "probe", { prompt: "Reply with: ok", shape: shape.params }, 64,
+        () => client.messages.create({
+          model: apiModelId(model),
+          max_tokens: 64,
+          ...shape.params,
+          messages: [{ role: "user", content: "Reply with: ok" }],
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        } as any, { signal, headers: shape.headers }) as Promise<{ usage?: ClaudeUsage }>,
+        answer => anthropicTokens(answer.usage));
       recordUsage(model, connection, res.usage, "probe");
     }
     return { model, provider, ok: true, latencyMs: Date.now() - started };
@@ -677,20 +680,27 @@ async function streamOpenAI(
   const messages: any[] = [];
   if (system) messages.push({ role: "system", content: system });
   messages.push({ role: "user", content: prompt });
-  const stream = await client.chat.completions.create({
-    model: apiModelId(model),
-    ...openAICompletionLimit(4096),
-    messages,
-    stream: true,
-  });
-  let full = "";
-  for await (const chunk of stream) {
-    const token = chunk.choices[0]?.delta?.content ?? "";
-    if (!token) continue;
-    full += token;
-    onToken(token);
-  }
-  return full;
+  const result = await meteredCall(model, "chat", { messages }, 4096,
+    async () => {
+      const stream = await client.chat.completions.create({
+        model: apiModelId(model),
+        ...openAICompletionLimit(4096),
+        messages,
+        stream: true,
+        ...(meteredEnabled() ? { stream_options: { include_usage: true } } : {}),
+      });
+      let full = "";
+      let usage: Parameters<typeof openAITokens>[0] | null = null;
+      for await (const chunk of stream) {
+        if (chunk.usage) usage = chunk.usage;
+        const token = chunk.choices[0]?.delta?.content ?? "";
+        if (!token) continue;
+        full += token;
+        onToken(token);
+      }
+      return { full, usage };
+    }, answer => openAITokens(answer.usage));
+  return result.full;
 }
 
 async function streamAnthropic(
@@ -702,25 +712,29 @@ async function streamAnthropic(
   const { default: Anthropic } = await import("@anthropic-ai/sdk");
   const connection = resolveModelConnection(model);
   const client = new Anthropic({ apiKey: connection.apiKey, baseURL: connection.baseURL, defaultHeaders: anthropicHeaders(connection) });
-  let full = "";
   const shape = claudeShape(model, connection, "quick");
-  const stream = client.messages
-    .stream({
-      model: apiModelId(model),
-      max_tokens: 4096,
-      ...shape.params,
-      system: system ? withoutCacheBreak(system) : system,
-      messages: [{ role: "user", content: prompt }],
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    } as any, { headers: shape.headers })
-    .on("text", (token) => {
-      full += token;
-      onToken(token);
-    });
-  const final = await stream.finalMessage();
-  recordUsage(model, connection, final.usage, "chat");
-  throwOnRefusal(final.stop_reason, model);
-  return full;
+  const outcome = await meteredCall(model, "chat", { system, prompt, shape: shape.params }, 4096,
+    async () => {
+      let full = "";
+      const stream = client.messages
+        .stream({
+          model: apiModelId(model),
+          max_tokens: 4096,
+          ...shape.params,
+          system: system ? withoutCacheBreak(system) : system,
+          messages: [{ role: "user", content: prompt }],
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        } as any, { headers: shape.headers })
+        .on("text", (token) => {
+          full += token;
+          onToken(token);
+        });
+      const final = await stream.finalMessage();
+      return { full, final };
+    }, answer => anthropicTokens(answer.final.usage));
+  recordUsage(model, connection, outcome.final.usage, "chat");
+  throwOnRefusal(outcome.final.stop_reason, model);
+  return outcome.full;
 }
 
 async function agentLoopAnthropic(
