@@ -6,7 +6,7 @@ import { SourceContractRegistry, GOOGLE_MEETING_PREP_CONTRACT, GOOGLE_MEETING_RE
 import { mutateObjective, readObjective } from "../../command/cos/objectives.js";
 import {
   meetingKey, publicMeetingTarget, readMeetingPrep, readMeetingPrepChat,
-  runGoogleMeetingPrep, meetingPrepConsent,
+  runGoogleMeetingPrep, meetingPrepConsent, retryGoogleMeetingPrep,
 } from "../meeting-prep.js";
 import type { GoogleCalendarOccurrence } from "../../connectors/google-calendar.js";
 
@@ -66,6 +66,8 @@ describe("Google Calendar → CoS → Flyd chat preparation", () => {
     expect(chat[0]?.id).toBe("meeting-prep:" + meetingKey(occurrence));
     expect(chat[0]?.text).toContain("Preparing");
     expect(readMeetingPrepChat("window:random", dir, now, registry)).toEqual([]);
+    expect(readMeetingPrepChat("window:12345678", dir, now, registry)).toHaveLength(1);
+    expect(readMeetingPrepChat("window:12345678", dir, now, registry, "another project")).toEqual([]);
   });
 
   it("shows CoS failure instead of silently dropping the attempt", async () => {
@@ -98,6 +100,33 @@ describe("Google Calendar → CoS → Flyd chat preparation", () => {
     await runGoogleMeetingPrep({ now, dir, registry, list: async () => [] });
     expect(readMeetingPrep(meetingKey(occurrence), dir)?.status).toBe("cancelled");
     expect(readMeetingPrepChat("conversation", dir, now, registry)).toEqual([]);
+  });
+
+  it("turns unfinished preparation into a visible missed-meeting failure after an offline gap", async () => {
+    consentResearch();
+    await runGoogleMeetingPrep({ now, dir, registry, list: async () => [occurrence] });
+    const late = new Date("2026-12-07T07:01:00Z");
+    await runGoogleMeetingPrep({ now: late, dir, registry, list: async () => [] });
+    expect(readMeetingPrep(meetingKey(occurrence), dir)?.status).toBe("failed");
+    expect(readMeetingPrepChat("window:12345678", dir, late, registry)[0]?.text).toContain("before the meeting began");
+  });
+
+  it("requires an explicit retry and rechecks the real event before starting a new CoS attempt", async () => {
+    consentResearch();
+    const list = async () => [occurrence];
+    await runGoogleMeetingPrep({ now, dir, registry, list });
+    const row = readMeetingPrep(meetingKey(occurrence), dir)!;
+    mutateObjective(row.objectiveId!, current => current && ({
+      ...current, status: "cancelled", intakeFailed: { at: now.toISOString(), reason: "Research unavailable", attempts: 2 },
+    }), dir);
+    await runGoogleMeetingPrep({ now, dir, registry, list });
+    const started = await retryGoogleMeetingPrep(meetingKey(occurrence), { now, dir, registry, list });
+    expect(started).toContain("new CoS research attempt");
+    expect(readMeetingPrep(meetingKey(occurrence), dir)?.attempt).toBe(1);
+    expect(readMeetingPrep(meetingKey(occurrence), dir)?.objectiveId).not.toBe(row.objectiveId);
+    const second = await retryGoogleMeetingPrep(meetingKey(occurrence), { now, dir, registry, list });
+    expect(second).toContain("already preparing");
+    expect(readMeetingPrepChat("conversation", dir, now, registry)).toHaveLength(1);
   });
 
   it("refuses ambiguous/private events and doesn't public-search a single first name", () => {
