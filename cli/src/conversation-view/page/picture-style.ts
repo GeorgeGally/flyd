@@ -44,10 +44,21 @@ export const PICTURE_STYLE = `
   .news-side-phone .wxcard .wx-deg { font-size: 52px; }
   .news-side-phone .wxcard .wx-ic.big { width: 44px; height: 44px; margin-left: 0; }
   .news-side-phone .wxcard .wx-days { flex: 1 1 420px; margin: 0; }
-  .news-side-phone .wxcard .wx-hours { display: none; }
+  /* The picked day's hours run under the week, in the same type as the days. */
+  /* Six columns always (a day never shows more), so this evening's last hour or two start at the left, not alone in the middle. */
+  .news-side-phone .wxcard .wx-hours { flex: 1 1 100%; margin: 0; padding: 20px 0 0; grid-template-columns: repeat(6, minmax(0, 1fr)) !important; }
+  .news-side-phone .wxcard .wx-hours .wx-ic { width: 26px; height: 26px; }
+  .news-side-phone .wxcard .wx-hours time { font-size: 13px; }
   /* System: the machines take the wide column, the tools, models and usage the narrower one beside them. */
   :root[data-layout="front"][data-centre="machines"]:not([data-job]) .mach-fleet { left: var(--arts-left); right: auto; width: calc((100vw - var(--irail-w) - 2 * var(--gut)) * .6); }
   :root[data-layout="front"][data-centre="machines"]:not([data-job]) .mach-tools { left: auto; right: var(--gut); width: calc((100vw - var(--irail-w) - 2 * var(--gut)) * .34); padding-left: 0; }
+}
+/* Wide enough for one line: place and now on the left, the week with the picked day's hours under it beside them. */
+@media (min-width: 1180px) {
+  .news-side-phone .wxcard { display: grid; grid-template-columns: auto auto minmax(0, 1fr); column-gap: 48px; row-gap: 0; }
+  .news-side-phone .wxcard :is(.wx-top, .wx-now) { grid-row: 1 / span 2; align-self: center; }
+  .news-side-phone .wxcard :is(.wx-days, .wx-hours) { grid-column: 3; }
+  .news-side-phone .wxcard .wx-hours { margin-top: 20px; }
 }
 
 /* The rail: places at the top, his own controls at the foot. */

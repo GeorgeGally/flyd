@@ -10,6 +10,7 @@ import { boxesOf } from "../boxes.js";
 import { jobsFrom, type JobRun } from "../jobs.js";
 import { RECEIVED } from "../living.js";
 import { renderRailPage as renderPage } from "../rail-page.js";
+import { PICTURE_STYLE } from "../page/picture-style.js";
 import { fillScreen } from "../screen/patterns.js";
 import type { ShowItem, ShowScreen } from "../show.js";
 
@@ -3882,6 +3883,31 @@ describe("the front page", () => {
     expect(card().querySelectorAll(".wx-hours li")).toHaveLength(1);
     // The phone's copy sits above the stories.
     expect(document.querySelector("#news-side-phone .wxcard")).not.toBeNull();
+  });
+
+  it("shows the picked day's hours in the weather strip above the stories", async () => {
+    const weather = {
+      place: "Canggu", tempC: 31, code: 61, read: "2026-12-06T13:00:00.000Z", localTime: "21:00", hours: [],
+      days: [
+        { date: "2026-12-06", code: 95, hiC: 32, loC: 25, hours: [{ at: "2026-12-06T22:00", tempC: 27, rainChance: 40, code: 95 }] },
+        { date: "2026-12-07", code: 95, hiC: 31, loC: 26, hours: ["06", "09", "12", "15", "18", "21"].map((hh, index) => ({ at: `2026-12-07T${hh}:00`, tempC: 25 + index, rainChance: 20, code: 61 })) },
+      ],
+    };
+    vi.mocked(fetch).mockImplementation(async (url: string | URL | Request) => json(String(url).startsWith("/api/weather?") ? { weather } : { assistantLabel: "Flyd", sessions: SESSIONS }));
+    await opened();
+    showNews();
+    await settle();
+    const strip = () => document.querySelector<HTMLElement>("#news-side-phone .wxcard")!;
+    const hours = () => [...strip().querySelectorAll(".wx-hours time")].map((time) => time.textContent);
+    expect(hours()).toEqual(["22:00"]);
+    strip().querySelector<HTMLElement>('[data-day="1"]')!.click();
+    expect(hours()).toEqual(["06:00", "09:00", "12:00", "15:00", "18:00", "21:00"]);
+    expect([...strip().querySelectorAll(".wx-hours b")].map((temp) => temp.textContent)).toEqual(["25°", "26°", "27°", "28°", "29°", "30°"]);
+    expect(strip().querySelectorAll(".wx-hours .wx-ic")).toHaveLength(6);
+    const sheet = document.createElement("style");
+    sheet.textContent = PICTURE_STYLE;
+    document.head.append(sheet);
+    expect(getComputedStyle(strip().querySelector(".wx-hours")!).display).not.toBe("none");
   });
 
   it("selects a displayed fallback hour without daily forecasts", async () => {
