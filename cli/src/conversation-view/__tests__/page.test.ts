@@ -853,12 +853,12 @@ describe("the organisation", () => {
     expect(texts("#org-detail p")).toContain("Sent: Everyone");
   });
 
-  it("opens News, System and Week from a slim left rail beside Chat, which is where it is", async () => {
+  it("opens News, System, Week and Settings from a slim left rail beside Chat, which is where it is", async () => {
     load();
     await settle();
     const links = Array.from(document.querySelectorAll(".screen > nav.dock a"));
-    expect(links.map((a) => a.textContent)).toEqual(["Chat", "News", "System", "Week"]);
-    expect(links.map((a) => a.getAttribute("href"))).toEqual(["/", "/more?place=news", "/more?place=machines", "/more?place=week"]);
+    expect(links.map((a) => a.textContent)).toEqual(["Chat", "News", "System", "Week", "Settings"]);
+    expect(links.map((a) => a.getAttribute("href"))).toEqual(["/", "/more?place=news", "/more?place=machines", "/more?place=week", "/settings"]);
     expect(links[0]!.getAttribute("aria-current")).toBe("page");
     expect(links.slice(1).every((a) => a.querySelector("svg") && !a.hasAttribute("aria-current"))).toBe(true);
   });

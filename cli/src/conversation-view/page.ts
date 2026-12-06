@@ -1,6 +1,7 @@
 import { BASE_STYLE } from "./page/base-style.js";
 import { CHAT_SCRIPT } from "./page/chat-script.js";
 import { CHAT_STYLE } from "./page/chat-style.js";
+import { DOCK_STYLE } from "./page/dock.js";
 import { pageMarkup, type PageOptions } from "./page/markup.js";
 
 // The whole screen is two things: the conversation with Flyd and its message box, and the live
@@ -10,5 +11,5 @@ import { pageMarkup, type PageOptions } from "./page/markup.js";
 export { BASE_STYLE };
 
 export function renderPage(options: PageOptions): string {
-  return pageMarkup(options, BASE_STYLE + CHAT_STYLE, CHAT_SCRIPT);
+  return pageMarkup(options, BASE_STYLE + CHAT_STYLE + DOCK_STYLE, CHAT_SCRIPT);
 }

@@ -6,6 +6,7 @@ import { RoutineArtefacts } from "./routines.js";
 import { appendConfirmedTodos } from "../work/work-hypothesis/confirmed-todos.js";
 import { MAX_TODO_CHARS, readTodos, tickTodo, type TodoRow } from "./todos.js";
 import { renderRoutinesPage } from "./routines-page.js";
+import { renderSettingsPage } from "./settings-page.js";
 import { renderWhatsAppPage } from "./whatsapp-page.js";
 import { boardUrls, isBoardKey, LieselLauncher } from "./liesel.js";
 import { renderOpenBoardPage } from "./open-board-page.js";
@@ -925,6 +926,8 @@ export class ConversationViewServer {
   inspirations: (terms: string[]) => Promise<Inspiration[]> = process.env.VITEST ? async () => [] : (terms) => findInspirations(terms);
   /** His light or dark choice, kept beside the view's other records so a port change never drops it; none under tests unless one sets it. */
   themeFile: string | undefined = process.env.VITEST ? undefined : join(FLYD_DIR, "view", "theme.json");
+  /** The scout's folder, where Settings reads and changes his feeds; none under tests unless one sets it. */
+  feedsDir: string | undefined = process.env.VITEST ? undefined : (process.env.FLYD_SCOUT_DIR?.trim() || join(FLYD_DIR, "scout"));
 
   constructor(
     private readonly source: ConversationSource,
@@ -1104,6 +1107,19 @@ export class ConversationViewServer {
     }
     if (url.pathname === "/api/routines") {
       await this.routineAction(req, res);
+      return;
+    }
+    if (url.pathname === "/api/feeds") {
+      await this.feedsAction(req, res);
+      return;
+    }
+    if (req.method === "GET" && url.pathname === "/settings") {
+      res.writeHead(200, {
+        "content-type": "text/html; charset=utf-8", "cache-control": "no-store",
+        "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'",
+        "referrer-policy": "no-referrer",
+      });
+      res.end(renderSettingsPage({ token: this.token, theme: readViewTheme(this.themeFile) }));
       return;
     }
     if (url.pathname === "/api/machines") {
@@ -2103,6 +2119,40 @@ export class ConversationViewServer {
   }
 
   /** Each run enters the existing router; definitions cannot dispatch tools directly. */
+  /** Settings → Feeds: list his feeds, or add, remove, pause or resume one, through the scout's own sources file. */
+  private async feedsAction(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const origin = req.headers.origin;
+    if ((origin !== undefined && !isLoopbackHost(origin.replace(/^http:\/\//, ""), this.port)) ||
+        !sameToken(req.headers["x-flyd-view-token"], this.token)) {
+      sendJson(res, 403, { error: "forbidden" });
+      return;
+    }
+    if (!this.feedsDir) { sendJson(res, 503, { error: "Feeds aren't available here." }); return; }
+    const feeds = await import("../council/scout-feeds.js");
+    if (req.method === "GET") { sendJson(res, 200, feeds.listFeeds(this.feedsDir)); return; }
+    if (req.method !== "POST") { sendJson(res, 405, { error: "method not allowed" }); return; }
+    try {
+      const payload = JSON.parse(await readBody(req, 8 * 1024)) as Record<string, unknown> | null;
+      if (!payload || typeof payload !== "object" || Array.isArray(payload)) throw new feeds.FeedError("That request wasn't understood.");
+      const id = typeof payload.id === "string" ? payload.id : "";
+      let feed;
+      if (payload.action === "add") {
+        feed = feeds.addFeed({
+          input: typeof payload.input === "string" ? payload.input : "",
+          ...(typeof payload.category === "string" ? { category: payload.category } : {}),
+          ...(typeof payload.name === "string" ? { name: payload.name } : {}),
+        }, this.feedsDir);
+      } else if (payload.action === "remove") feed = feeds.removeFeed(id, this.feedsDir);
+      else if (payload.action === "pause" || payload.action === "resume") feed = feeds.setFeedStatus(id, payload.action === "pause" ? "paused" : "active", this.feedsDir);
+      else throw new feeds.FeedError("That request wasn't understood.");
+      sendJson(res, 200, { feed, ...feeds.listFeeds(this.feedsDir) });
+    } catch (error) {
+      if (error instanceof feeds.FeedError) { sendJson(res, 400, { error: error.message }); return; }
+      if (error instanceof SyntaxError) { sendJson(res, 400, { error: "That request wasn't understood." }); return; }
+      sendJson(res, 500, { error: "The feeds couldn't be saved. Try again in a moment." });
+    }
+  }
+
   private async routineAction(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const origin = req.headers.origin;
     if ((origin !== undefined && !isLoopbackHost(origin.replace(/^http:\/\//, ""), this.port)) ||

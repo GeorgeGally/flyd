@@ -55,6 +55,8 @@ export interface ScoutSource {
   addedBy: "seed" | "evolution" | "george";
   addedAt: string;
   note?: string;
+  /** When George last paused or resumed it in Settings; a scout write still holding an older copy keeps his choice. */
+  editedAt?: string;
 }
 
 export interface ScoutCandidate {
@@ -94,7 +96,7 @@ export function scoutDir(): string {
 
 export function last30daysScript(): string { return last30daysPath(); }
 
-function atomicWrite(path: string, content: string): void {
+export function atomicWrite(path: string, content: string): void {
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
   const temporary = `${path}.${process.pid}.${Math.random().toString(36).slice(2, 6)}.tmp`;
   writeFileSync(temporary, content, { encoding: "utf8", mode: 0o600 });
@@ -203,16 +205,16 @@ const MORE_RSS: Array<[string, string, string]> = [
   ["TechRadar", "https://www.techradar.com/feeds.xml", "Technology"],
 ];
 
-function sourceId(kind: SourceKind, target: string): string {
+export function sourceId(kind: SourceKind, target: string): string {
   return `${kind}:${target.toLowerCase().replace(/^https?:\/\//, "").replace(/\/+$/, "")}`;
 }
 
 /** A subreddit is always shown as r/<name>, however it was added. */
-function redditName(target: string): string {
+export function redditName(target: string): string {
   return `r/${target.replace(/^\/?r\//i, "")}`;
 }
 
-function newSource(kind: SourceKind, name: string, target: string, category: string | undefined, status: SourceStatus, addedBy: ScoutSource["addedBy"], now: Date, note?: string): ScoutSource {
+export function newSource(kind: SourceKind, name: string, target: string, category: string | undefined, status: SourceStatus, addedBy: ScoutSource["addedBy"], now: Date, note?: string): ScoutSource {
   return { id: sourceId(kind, target), kind, name, target, ...(category ? { category } : {}), status, shown: 0, likes: 0, dislikes: 0, failures: 0, addedBy, addedAt: now.toISOString(), ...(note ? { note } : {}) };
 }
 
@@ -224,10 +226,10 @@ export function seedSources(now = new Date()): ScoutSource[] {
   ];
 }
 
-/** Union today's defaults into George's managed population, additively, without reordering his own. */
-function withSeedDefaults(sources: ScoutSource[], now: Date): ScoutSource[] {
+/** Union today's defaults into George's managed population, additively, without reordering his own or bringing back one he removed. */
+function withSeedDefaults(sources: ScoutSource[], now: Date, removed: ReadonlySet<string>): ScoutSource[] {
   const have = new Set(sources.map((source) => source.id));
-  return [...sources, ...seedSources(now).filter((source) => !have.has(source.id))];
+  return [...sources, ...seedSources(now).filter((source) => !have.has(source.id) && !removed.has(source.id))];
 }
 
 /**
@@ -248,21 +250,61 @@ function migrated(source: ScoutSource): ScoutSource {
 export function readSources(dir = scoutDir(), now = new Date()): ScoutSource[] {
   const path = join(dir, "sources.json");
   if (!existsSync(path)) {
-    const seeded = seedSources(now);
+    const removed = removedSourceIds(dir);
+    const seeded = seedSources(now).filter((source) => !removed.has(source.id));
     atomicWrite(path, `${JSON.stringify(seeded, null, 2)}\n`);
     return seeded;
   }
   const stored = readJson<ScoutSource[] | null>(path, null);
   if (!Array.isArray(stored)) return [];
+  const removed = removedSourceIds(dir);
+  const kept = stored.filter((source) => !removed.has(source.id));
   // Subreddits added before names were normalised keep their target but read as r/<name>.
-  const named = stored.map((source) => migrated(source.kind === "reddit" && source.name !== redditName(source.target) ? { ...source, name: redditName(source.target) } : source));
-  const merged = withSeedDefaults(named, now);
+  const named = kept.map((source) => migrated(source.kind === "reddit" && source.name !== redditName(source.target) ? { ...source, name: redditName(source.target) } : source));
+  const merged = withSeedDefaults(named, now, removed);
   if (merged.length !== stored.length || named.some((source, index) => source !== stored[index])) atomicWrite(path, `${JSON.stringify(merged, null, 2)}\n`);
   return merged;
 }
 
+/** Feeds George removed in Settings, by id: never seeded again, and dropped from any write still holding them. */
+export const REMOVED_SOURCES_FILE = "removed-sources.json";
+
+export function removedSourceIds(dir = scoutDir()): Set<string> {
+  const stored = readJson<unknown>(join(dir, REMOVED_SOURCES_FILE), null);
+  if (!Array.isArray(stored)) return new Set();
+  return new Set(stored.flatMap((entry) => entry && typeof entry === "object" && typeof (entry as { id?: unknown }).id === "string" ? [(entry as { id: string }).id] : []));
+}
+
+/** George's latest pause or resume, laid over a copy that predates it. */
+function withEdit(source: ScoutSource, edited: ScoutSource): ScoutSource {
+  const { pausedAt: _pausedAt, note: _note, ...rest } = source;
+  return {
+    ...rest, status: edited.status, failures: edited.failures, editedAt: edited.editedAt,
+    ...(edited.pausedAt ? { pausedAt: edited.pausedAt } : {}), ...(edited.note ? { note: edited.note } : {}),
+  };
+}
+
+/**
+ * A run reads the sources, works for minutes, then writes them back; George may have changed them in Settings
+ * meanwhile. His changes win: a feed he removed stays removed, one he added stays, and his newer pause or resume stands.
+ */
+function reconciled(sources: ScoutSource[], dir: string): ScoutSource[] {
+  const removed = removedSourceIds(dir);
+  const stored = readJson<unknown>(join(dir, "sources.json"), null);
+  const onDisk = new Map((Array.isArray(stored) ? stored : [])
+    .filter((source): source is ScoutSource => Boolean(source) && typeof source === "object" && typeof (source as ScoutSource).id === "string")
+    .map((source) => [source.id, source]));
+  const kept = sources.filter((source) => !removed.has(source.id)).map((source) => {
+    const latest = onDisk.get(source.id);
+    return latest?.editedAt && latest.editedAt > (source.editedAt ?? "") ? withEdit(source, latest) : source;
+  });
+  const have = new Set(kept.map((source) => source.id));
+  const added = [...onDisk.values()].filter((source) => source.addedBy === "george" && !have.has(source.id) && !removed.has(source.id));
+  return [...kept, ...added];
+}
+
 export function writeSources(sources: ScoutSource[], dir = scoutDir()): void {
-  atomicWrite(join(dir, "sources.json"), `${JSON.stringify(sources, null, 2)}\n`);
+  atomicWrite(join(dir, "sources.json"), `${JSON.stringify(reconciled(sources, dir), null, 2)}\n`);
 }
 
 export function readTaste(dir = scoutDir()): string {
