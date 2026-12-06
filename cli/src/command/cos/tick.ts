@@ -145,7 +145,8 @@ async function report(objective: Objective, made: CosReport, deps: CosTickDeps, 
   // Record the report before any external delivery, so a crash cannot erase
   // the fact that this outcome was selected.
   recordCosReport(made, store, now);
-  const handover = status === "needs_george" && wait
+  const silentMeetingPrep = objective.origin.surface === "agenda" && objective.contextRefs.some((ref) => ref.startsWith("meeting-prep:"));
+  const handover = !silentMeetingPrep && status === "needs_george" && wait
     ? claimDecisionHandover(objective, {
       kind: wait.kind, question: wait.question ?? made.outcome, options,
       reportId: made.id, ...(wait.runId ? { runId: wait.runId } : {}),
@@ -182,7 +183,7 @@ async function report(objective: Objective, made: CosReport, deps: CosTickDeps, 
           // Deliberately no notification and no UI projection.
         }
       }
-    } else if ((!answering || status !== "done") && (!handover || handover.notify)) {
+    } else if (!silentMeetingPrep && (!answering || status !== "done") && (!handover || handover.notify)) {
       await tell();
     }
     if (handover?.token) acknowledgeHandover(handover.key, handover.token, now);
