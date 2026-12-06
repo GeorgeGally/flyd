@@ -3,6 +3,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { commandDir, withFileLock, writeJsonFile } from "../store.js";
 import type { Objective } from "./types.js";
+import { signalWorkChange } from "../work-change.js";
 
 // Objectives: one JSON file each under ~/.flyd/command/objectives/, written only through the command store's
 // lock (the Phase 2 mutation helper), each write bumping `revision`.
@@ -40,14 +41,21 @@ export function listObjectives(dir = commandDir(), strict = false): Objective[] 
 /** Under the objective's lock: reads it as it is now, applies the change, bumps revision, replaces the file. Null writes nothing. */
 export function mutateObjective(id: string, change: (current: Objective | null) => Objective | null, dir = commandDir()): Objective | null {
   const path = objectivePath(id, dir);
-  return withFileLock(path, () => {
+  let attentionChanged = false;
+  const saved = withFileLock(path, () => {
     const current = readObjective(id, dir);
     const next = change(current);
     if (!next) return current;
-    const saved: Objective = { ...next, id, revision: (current?.revision ?? 0) + 1, updatedAt: new Date().toISOString() };
-    writeJsonFile(path, saved);
-    return saved;
+    const updated: Objective = { ...next, id, revision: (current?.revision ?? 0) + 1, updatedAt: new Date().toISOString() };
+    writeJsonFile(path, updated);
+    // Emit only source changes that might make CoS/ Flyd act. Claims and heartbeats are not wakes.
+    attentionChanged = !current || current.status !== updated.status ||
+      current.waitingOn?.reportId !== updated.waitingOn?.reportId ||
+      current.finalOutcome?.reportId !== updated.finalOutcome?.reportId;
+    return updated;
   });
+  if (attentionChanged) signalWorkChange({ kind: "objective", id });
+  return saved;
 }
 
 /** Opens an objective in intake, durably, and returns it. George's words are kept exactly as given. */
