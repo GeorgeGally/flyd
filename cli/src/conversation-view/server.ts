@@ -12,6 +12,7 @@ import { boardUrls, isBoardKey, LieselLauncher } from "./liesel.js";
 import { renderOpenBoardPage } from "./open-board-page.js";
 import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { recordRenderReceipt, renderRevision } from "./render-receipts.js";
 import { existsSync } from "node:fs";
 import { readFile, realpath } from "node:fs/promises";
 import type { AddressInfo } from "node:net";
@@ -152,6 +153,8 @@ export const EARLIER_EXCHANGES = 100;
 
 export interface RenderedMessage {
   id: string;
+  /** Source-validated revision used only for foreground desktop render telemetry. */
+  renderRevision?: string;
   role: ConversationMessage["role"];
   html: string;
   /** Image ids; the page loads each from /api/image. */
@@ -689,6 +692,8 @@ export class SnapshotDiffer {
       changed.push({
         id: message.id,
         role: message.role,
+        ...(message.role === "assistant" && /^(?:cos:offer:|cos:outcome:|meeting-prep:)/.test(message.id)
+          ? { renderRevision: renderRevision(message) } : {}),
         // His first read is Flyd's briefing; firstmate's own words, links and all, wait behind "more".
         html: message.form ? answerHtml(message.form) : message.role === "user" ? renderCaptainMarkdown(parts.body) : parts.summary || parts.whole ? renderMarkdown(parts.body) : renderBriefing(parts.body, {}, handled),
         ...(message.images?.length ? { images: message.images } : {}),
@@ -1227,6 +1232,10 @@ export class ConversationViewServer {
     }
     if (req.method === "POST" && url.pathname === "/api/notice") {
       await this.notice(req, res);
+      return;
+    }
+    if (req.method === "POST" && url.pathname === "/api/cos-render") {
+      await this.acknowledgeObjectiveRender(req, res);
       return;
     }
     if (req.method === "POST" && url.pathname === "/api/send") {
@@ -1983,6 +1992,40 @@ export class ConversationViewServer {
   private viewPost(req: IncomingMessage): boolean {
     const origin = req.headers.origin;
     return (origin === undefined || isLoopbackHost(origin.replace(/^http:\/\//, ""), this.port)) && sameToken(req.headers["x-flyd-view-token"], this.token);
+  }
+
+  /** Authenticated render evidence, never a user read receipt or approval. */
+  private async acknowledgeObjectiveRender(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    if (!this.viewPost(req)) { sendJson(res, 403, { error: "forbidden" }); return; }
+    if (!(req.headers["content-type"] ?? "").startsWith("application/json")) {
+      sendJson(res, 415, { error: "expected JSON" }); return;
+    }
+    let input: { session?: unknown; id?: unknown; revision?: unknown };
+    try {
+      input = JSON.parse(await readBody(req, 2048)) as typeof input;
+    } catch { sendJson(res, 400, { error: "invalid render receipt" }); return; }
+    if (!input || typeof input.session !== "string" || typeof input.id !== "string" ||
+        typeof input.revision !== "string" ||
+        !/^(?:conversation|window:[A-Za-z0-9-]{8,64})$/.test(input.session) ||
+        !/^(?:cos:offer:|cos:outcome:|meeting-prep:)/.test(input.id) ||
+        !/^[a-f0-9]{32}$/.test(input.revision)) {
+      sendJson(res, 400, { error: "invalid render identity" }); return;
+    }
+    try {
+      const snapshot = await this.source.read(input.session);
+      const message = this.cleared.visible(input.session, snapshot.messages)
+        .find(item => item.id === input.id && item.role === "assistant");
+      if (!message || renderRevision(message) !== input.revision) {
+        sendJson(res, 409, { error: "stale or unauthorized projection" }); return;
+      }
+    } catch {
+      sendJson(res, 409, { error: "projection unavailable" }); return;
+    }
+    recordRenderReceipt({
+      sessionId: input.session, messageId: input.id, revision: input.revision,
+      client: "desktop-view", renderedAt: new Date().toISOString(),
+    });
+    sendJson(res, 200, { ok: true });
   }
 
   /** "More like this" or "less like this" on a story in today's news: the same verdict `flyd scout more|less` records. */
