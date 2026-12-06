@@ -638,7 +638,16 @@ export async function runAssistantTool(
         const { cosEnabled } = await import("../command/cos/objectives.js");
         if (!cosEnabled()) return "Error: work_status is not available";
         const { workStatus } = await import("../command/cos/steer.js");
-        return workStatus(input.objective_id ? String(input.objective_id) : undefined);
+        const current = workStatus(input.objective_id ? String(input.objective_id) : undefined);
+        if (input.objective_id) return current;
+        const { readFlydCosInbox } = await import("../command/cos/bridge.js");
+        const exchange = readFlydCosInbox();
+        const pending = exchange.filter(item => item.direction === "cos_to_flyd" && item.handling === "input");
+        return current + "\n\nPrivate CoS↔Flyd exchange (derived from CoS, not a new task queue): " +
+          exchange.filter(item => item.direction === "flyd_to_cos").length + " in CoS hands, " +
+          pending.length + " decisions awaiting triage, " +
+          exchange.filter(item => item.kind === "outcome").length + " retained outcomes. " +
+          "Do not recite operational noise to George; give only verified outcomes or real decisions.";
       }
       case "start_coding_task": {
         const outcome = String(input.outcome ?? "").replace(/\s+/g, " ").trim();
