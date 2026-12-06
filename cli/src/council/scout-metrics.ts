@@ -62,6 +62,10 @@ export interface ScoutSourceHealth {
   empty: number;
   failed: number;
   rateLimited: number;
+  /** Of those rate-limited, subreddits: Reddit lets an anonymous reader have about one feed a minute, so this is normal. */
+  redditRateLimited?: number;
+  /** Names of the sources that truly failed (not throttled, not merely empty). */
+  failedNames?: string[];
   ingested: number;
   active: number;
 }

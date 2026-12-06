@@ -822,13 +822,36 @@ describe("what reaches an edition", () => {
       ? new Response("slow down", { status: 429 })
       : new Response(rss([{ title: "A clamp meter runs DOOM", link: "https://hackaday.test/doom", date: recent }]), { status: 200 })) as typeof fetch;
     await runScout({ complete: vi.fn(async (prompt: string) => prompt.startsWith("Plan ") ? '{"topics": []}' : '{"picks": []}'), fetchFn, dir, redditSpacingMs: 0, now: () => at("2026-11-14T07:00:00Z") });
-    expect(readSourceHealth(dir)).toMatchObject({ attempted: 3, answered: 1, rateLimited: 2, failed: 0, ingested: 1, active: 3 });
+    expect(readSourceHealth(dir)).toMatchObject({ attempted: 2, answered: 1, rateLimited: 1, redditRateLimited: 1, failed: 0, failedNames: [], ingested: 1, active: 3 });
     const downFetch = (async () => new Response("nope", { status: 500 })) as typeof fetch;
     await watchScout({ complete: vi.fn(async () => '{"picks": []}'), fetchFn: downFetch, dir, redditSpacingMs: 0, now: () => at("2026-11-14T09:00:00Z") });
-    expect(readSourceHealth(dir)).toMatchObject({ attempted: 3, answered: 1, rateLimited: 2, failed: 0, ingested: 1, active: 3 });
+    expect(readSourceHealth(dir)).toMatchObject({ attempted: 2, answered: 1, rateLimited: 1, redditRateLimited: 1, failed: 0, failedNames: [], ingested: 1, active: 3 });
     const watch = readSourceHealth(dir, "watch");
     expect(watch?.answered).toBe(0);
     expect(watch?.failed).toBeGreaterThan(0);
+  });
+
+  it("counts only the feeds a watch actually tried, and names the ones that truly failed", async () => {
+    onlySources([
+      { kind: "reddit", name: "r/one", target: "one" },
+      { kind: "reddit", name: "r/two", target: "two" },
+      { kind: "reddit", name: "r/three", target: "three" },
+      { kind: "reddit", name: "r/four", target: "four" },
+      { kind: "reddit", name: "r/five", target: "five" },
+      { kind: "rss", name: "Hackaday", target: "https://hackaday.test/feed" },
+      { kind: "rss", name: "Rhizome", target: "https://rhizome.test/feed" },
+    ]);
+    const fetchFn = (async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url.includes("rhizome.test")) return new Response("blocked", { status: 403 });
+      // Reddit lets the first subreddit through, then throttles.
+      if (url.includes("/r/one/")) return new Response(rss([{ title: "One post", link: "https://reddit.test/one", date: recent }]), { status: 200 });
+      if (url.includes("reddit.com")) return new Response("slow down", { status: 429 });
+      return new Response(rss([{ title: "A clamp meter runs DOOM", link: "https://hackaday.test/doom", date: recent }]), { status: 200 });
+    }) as typeof fetch;
+    await watchScout({ complete: vi.fn(async () => '{"picks": []}'), fetchFn, dir, redditSpacingMs: 0, now: () => at("2026-11-14T09:00:00Z") });
+    // Two subreddits are due this watch (r/one read, r/two throttled); r/three to r/five were not visited and are not counted at all.
+    expect(readSourceHealth(dir, "watch")).toMatchObject({ attempted: 4, answered: 2, empty: 0, failed: 1, rateLimited: 1, redditRateLimited: 1, failedNames: ["Rhizome"] });
   });
 });
 

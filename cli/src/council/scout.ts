@@ -465,8 +465,10 @@ export async function gatherCandidates(sources: ScoutSource[], options: FetchOpt
         candidates.push(...items);
         source.lastFetchedAt = options.now.toISOString();
       } catch (error) {
+        // Reddit's limit stops this run's visits. Only the subreddit actually tried counts; the
+        // rest were never read, so they are neither attempted nor unanswered, and stay first in the rotation.
         if (error instanceof RateLimited) {
-          for (const unread of subs.slice(index)) outcomes.set(unread.id, "rate-limited");
+          outcomes.set(source.id, "rate-limited");
           break;
         }
         failed.push(source.id);
@@ -489,6 +491,8 @@ export async function gatherCandidates(sources: ScoutSource[], options: FetchOpt
     }
   }
   const counted = [...outcomes.values()];
+  const byId = new Map(sources.map((source) => [source.id, source]));
+  const named = (outcome: string) => [...outcomes].filter(([, said]) => said === outcome).map(([id]) => byId.get(id));
   const health: ScoutSourceHealth = {
     at: options.now.toISOString(),
     attempted: counted.length,
@@ -496,6 +500,8 @@ export async function gatherCandidates(sources: ScoutSource[], options: FetchOpt
     empty: counted.filter((outcome) => outcome === "empty").length,
     failed: counted.filter((outcome) => outcome === "failed").length,
     rateLimited: counted.filter((outcome) => outcome === "rate-limited").length,
+    redditRateLimited: named("rate-limited").filter((source) => source?.kind === "reddit").length,
+    failedNames: named("failed").map((source) => source?.name).filter((name): name is string => Boolean(name)),
     ingested: candidates.length,
     active: sources.filter((source) => source.status === "active").length,
   };
