@@ -72,7 +72,7 @@ interface ConversationInput {
   source?: ConversationTurnSource;
   onPreparation?: (id: string) => void;
   /** Called when the turn handed its answer off: the result lands in the conversation when it is ready, and this turn returns nothing. */
-  onDeferred?: () => void;
+  onDeferred?: (replyKept?: boolean) => void;
   onInteraction?: (kind: "conversation" | "work_status" | "decision" | "deliverable") => void;
   /** Server adapter: never exposes desktop, shell or coding capabilities. */
   surface?: "mobile";
@@ -1423,6 +1423,7 @@ export async function respondToConversation(
   const evidence = projectTurn ? gatherProjectEvidence(projectRoot) : "";
   const prompt = `${facts ? facts : ""}${evidence}\n${request.prompt}`;
   let deferredAnswer = false;
+  let replyKept = false;
   const toolCalls: TurnToolCall[] = [];
   const toolOutputs: string[] = [];
   let describedAnswer: CommunicationContent | null = null;
@@ -1443,7 +1444,8 @@ export async function respondToConversation(
     ...(input.targetTaskId ? { targetTaskId: input.targetTaskId } : {}),
     ...(input.jobComment ? { jobComment: input.jobComment } : {}),
     ...(source?.turnId ? { turnId: source.turnId } : {}),
-    answerTurn: Boolean(input.onDeferred) && plan?.route === "answer" && source?.surface === "view",
+    // Every hand-off from his window is answered under the message that asked for it, whatever the route.
+    answerTurn: Boolean(input.onDeferred) && source?.surface === "view",
     skill: skill ? { name: skill.name, body: skill.body } : null,
     onCodingHandoff: input.onCodingHandoff,
     background: Boolean(personalToolDeps.background),
@@ -1504,7 +1506,7 @@ export async function respondToConversation(
       const succeeded = !TOOL_FAILURE.test(result);
       toolCalls.push({ name, input: toolInput, succeeded, ...(succeeded ? {} : { error: result }) });
       if (succeeded) toolOutputs.push(result);
-      if (succeeded && name === "hand_off" && input.onDeferred && plan?.route === "answer" && source?.surface === "view") deferredAnswer = true;
+      if (succeeded && name === "hand_off" && input.onDeferred && source?.surface === "view") deferredAnswer = true;
       // Only a real change makes an old failure stale; `ls` or `git status` doesn't.
       const changedWorld = name === "bash" ? !isReadOnlyCommand(String(toolInput.command ?? "")) : isMutatingToolCall(name, toolInput);
       if (succeeded && changedWorld) repeats.changed();
@@ -1575,7 +1577,10 @@ export async function respondToConversation(
       },
       dependencies.runAgentLoop ?? agentLoop,
     );
-    if (deferredAnswer) { input.onDeferred?.(); return ""; }
+    if (deferredAnswer) {
+      if (isPureGiveUp(extractFinal(answer))) { input.onDeferred?.(); return ""; }
+      replyKept = true;
+    }
     const connection = connectionFor(usedModel);
     // Grounding is demanded of claims about code and work state, not of a
     // conversation that happens to name a project (or Flyd itself).
@@ -1600,7 +1605,10 @@ export async function respondToConversation(
       const route = await handOnQuestion(handler, input.message, found);
       if (route) {
         toolCalls.push({ name: route, input: { words: input.message }, succeeded: true });
-        if (route === "hand_off" && isPureGiveUp(final) && input.onDeferred && plan?.route === "answer" && source?.surface === "view") { input.onDeferred(); return ""; }
+        if (route === "hand_off" && input.onDeferred && source?.surface === "view") {
+          if (isPureGiveUp(final)) { input.onDeferred(); return ""; }
+          replyKept = true;
+        }
         final = repliedAsAsked(final);
       }
     }
@@ -1657,6 +1665,7 @@ export async function respondToConversation(
       void import("../council/advisors.js").then(({ confirmVisibleAdvisory }) =>
         confirmVisibleAdvisory(raisedAdvisory, final)).catch(() => undefined);
     }
+    if (replyKept) input.onDeferred?.(true);
     return final;
   } catch (error) {
     if (deferredAnswer) { input.onDeferred?.(); return ""; }

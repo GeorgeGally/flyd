@@ -212,6 +212,8 @@ interface AskRecord {
   handedOff?: true;
   /** Set once the handed-off work was cancelled: nothing more will arrive, so it is no longer looked for. */
   handedOffEnded?: true;
+  /** `answer` is Flyd's own reply, shown at once; the handed-off work still owes its one result, appended under it. */
+  replied?: true;
   /** Where he asked it: a project's conversation or the general chat, kept so asking it again reads it the same way. */
   scope?: ChatScope;
   targetTaskId?: string;
@@ -225,7 +227,7 @@ interface AskRecord {
 
 /** Flyd's own answer to a question, given the window's earlier questions and answers; `onStep` says what it is doing as it goes. */
 /** The turn handed its answer to work in hand: it lands in the conversation when ready, so nothing is shown meanwhile. */
-export interface AnswerDeferred { deferred: true }
+export interface AnswerDeferred { deferred: true; /** Flyd's own substantive reply, shown at once while the work in hand still owes its result. */ reply?: string }
 
 export type Answerer = (question: string, history: Array<{ role: "user" | "assistant"; content: string }>, onStep?: (step: string, tool?: InFlightTool) => void, turn?: { source: ConversationTurnSource; turnNumber: number; onPreparation(id: string): void; onInteraction(kind: "conversation" | "work_status" | "decision" | "deliverable"): void; onUnderstanding(turn: TurnUnderstanding): void; onArtefact(body: string): void; onMutation(): void; askUser?(prompt: string): Promise<boolean | "always">; outside?: boolean; attached?: string; attachmentRefs?: string[]; scope?: ChatScope; targetTaskId?: string; jobComment?: true }) => Promise<string | AnswerBody | AnswerDeferred>;
 
@@ -621,7 +623,8 @@ export class FlydDesk {
     void answering
       .then((answer) => {
         if (typeof answer === "object" && "deferred" in answer) {
-          if (live()) this.write({ ...record, handedOff: true });
+          const reply = answer.reply?.trim();
+          if (live()) this.write(reply ? { ...record, handedOff: true, replied: true, answer: reply, status: finishedStatus(this.reached.get(id)).text, answeredAt: new Date().toISOString() } : { ...record, handedOff: true });
           settle();
           return;
         }
@@ -728,11 +731,22 @@ export class FlydDesk {
       this.resumeInterrupted();
     }
     const shown = sessionId === undefined ? this.records() : this.recordsForSession(sessionId);
-    const waitingOn = shown.some((record) => record.handedOff && !record.handedOffEnded && !record.answer);
+    const waitingOn = shown.some((record) => record.handedOff && !record.handedOffEnded && (!record.answer || record.replied));
     const answers = waitingOn ? this.deferredAnswers() : [];
     const handed = new Map(waitingOn ? listObjectives().filter((objective) => objective.answerTurn && objective.origin.turnId).map((objective) => [objective.origin.turnId!, objective] as const) : []);
-    return shown.map((record) => {
+    return shown.map((shownRecord) => {
+      let record = shownRecord;
       const question: ConversationMessage = { id: `ask:${record.id}`, role: "user", text: record.text, timestamp: record.at, ...(record.images?.length ? { images: record.images } : {}), ...(record.files?.length ? { files: record.files } : {}) };
+      if (record.replied && !record.handedOffEnded) {
+        const result = answers.find((answer) => answer.turnId === question.id && (answer.sessionId === conversationOf(record) || answer.sessionId === record.sessionId));
+        const stopped = handed.get(question.id);
+        const closing = result?.text ?? (stopped?.status === "cancelled" ? (stopped.intakeFailed ? "I couldn't get that started, so nothing ran." : `Stopped: ${stopped.brief?.outcome ?? stopped.words}`) : "");
+        if (closing) {
+          const { replied: _replied, ...rest } = record;
+          record = { ...rest, answer: `${record.answer}\n\n${closing}`, answeredAt: result?.at ?? stopped!.updatedAt, handedOffEnded: true };
+          this.write(record);
+        }
+      }
       const delivered = !record.handedOff || record.answer ? undefined : answers.find((answer) => answer.turnId === question.id && (answer.sessionId === conversationOf(record) || answer.sessionId === record.sessionId));
       if (delivered) {
         this.write({ ...record, answer: delivered.text, answeredAt: delivered.at });
@@ -754,11 +768,16 @@ export class FlydDesk {
       }
       if (record.handedOff) {
         const objective = record.handedOffEnded ? undefined : handed.get(question.id);
-        if (record.handedOffEnded || objective?.status === "cancelled") {
-          if (!record.handedOffEnded) this.write({ ...record, handedOffEnded: true });
-          return { question, waiting: "" };
+        if (record.handedOffEnded) return { question, waiting: "" };
+        if (objective?.status === "cancelled") {
+          // Stopped work still gets its one closing line under his message, never silence.
+          const closing = objective.intakeFailed ? "I couldn't get that started, so nothing ran." : `Stopped: ${objective.brief?.outcome ?? objective.words}`;
+          const at = objective.updatedAt;
+          this.write({ ...record, answer: closing, answeredAt: at, handedOffEnded: true });
+          return { question, answer: { id: `answer:${record.id}`, role: "assistant" as const, text: inFlydsVoice(closing), timestamp: at, answers: question.id }, waiting: "" };
         }
-        if (objective?.status === "intake" || objective?.status === "working") return { question, waiting: "" };
+        // Where the work stands, as the Chief of Staff last said it, under his message until the answer lands.
+        if (objective?.status === "intake" || objective?.status === "working") return { question, waiting: objective.told?.at(-1)?.line ?? "Working on it" };
         if (objective?.status === "needs_george") return { question, waiting: `waiting on you: ${objective.waitingOn?.question ?? objective.brief?.outcome ?? objective.words}` };
       }
       if (this.inFlight.has(record.id) && !record.error) {

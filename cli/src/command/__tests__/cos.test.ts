@@ -186,7 +186,7 @@ describe("Chief of Staff reports", () => {
     store.close();
   });
 
-  it("tells a short job by what it is short on, and a failed one without its error text", async () => {
+  it("ends a short job with what it is short on and what it found, and a failed one without its error text", async () => {
     const store = new IntelligenceEventStore({ path: join(home, "intelligence.sqlite") });
     process.env.FLYD_BACKGROUND_JOBS_DIR = join(home, "jobs");
     mkdirSync(join(home, "jobs"));
@@ -201,7 +201,10 @@ describe("Chief of Staff reports", () => {
     }
     await cosTick({ store, dispatch: (async () => ({ refused: "no" })) as Dispatch, say: async (report: CosReport) => { said.push(report); } });
     delete process.env.FLYD_BACKGROUND_JOBS_DIR;
-    expect(said.map((report) => report.outcome).sort()).toEqual(["book the table could not be completed.", "import the deck could not be completed: the deck is editable."]);
+    expect(said.map((report) => report.outcome).sort()).toEqual([
+      "I couldn't finish “book the table”: it hit a problem the team could not get past.\n\nNothing came back that I can show you.",
+      "I couldn't finish “import the deck”: the deck is editable.\n\nHere's what I found:\n\nImported the deck as design DAGk3x9QbZ1.\n\nI checked it against what you wanted and it's still short on: the deck is editable.",
+    ]);
     store.close();
   });
 

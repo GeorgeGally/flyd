@@ -698,14 +698,7 @@ export function workStatus(objectiveId?: string, now = new Date()): string {
     if (plan.length > 1) {
       lines.push("Plan:", ...plan.map((run) => {
         const waits = objective.after?.[run.key] ?? [];
-        const feedsDependent = Object.values(objective.after ?? {}).some((deps) => deps.includes(run.key));
-        const currentCheck = run.dependencyAcceptance?.reviewed === run.reviewed ? run.dependencyAcceptance : undefined;
-        const stage = run.state === "queued" && waits.length ? `waiting on ${waits.join(", ")}`
-          : run.state === "completed" && feedsDependent && currentCheck?.status !== "accepted"
-            ? currentCheck?.status === "rejected" ? "prerequisite review failed"
-              : currentCheck?.status === "unknown" ? "reported complete; prerequisite not verified"
-              : "reported complete; prerequisite review pending"
-            : RUN_STAGE[run.state];
+        const stage = run.state === "queued" && waits.length ? `waiting on ${waits.join(", ")}` : RUN_STAGE[run.state];
         return `- ${run.key} (${run.team}): ${short(run.outcome, 80)} — ${stage}`;
       }));
     }
@@ -715,12 +708,6 @@ export function workStatus(objectiveId?: string, now = new Date()): string {
     if (objective.ongoing) lines.push("Meant to keep running");
     const runStatus = plan.flatMap((run) => { const said = plainStatus(run, objective); return said ? [`${plan.length > 1 ? `${run.key}: ` : ""}${said}`] : []; });
     if (runStatus.length) lines.push(`How it went: ${runStatus.join("; ")}`);
-    for (const run of plan) {
-      const check = run.dependencyAcceptance;
-      if (!check || check.reviewed !== run.reviewed) continue;
-      if (check.status === "unknown") lines.push(`${run.key}: reported complete, but prerequisite verification is unavailable (last checked ${check.checkedAt ?? "unknown"})`);
-      if (check.status === "rejected") lines.push(`${run.key}: prerequisite verification did not pass${check.missing ? `: ${check.missing}` : ""}`);
-    }
     for (const item of objective.corrections ?? []) lines.push(`He corrected (${item.run}): ${item.text}`);
     for (const item of objective.adaptations ?? []) lines.push(`Adapted ${item.run}: ${item.reason}`);
     for (const ref of objective.runs) {

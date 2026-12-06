@@ -3,7 +3,7 @@ import type { Objective, Told, ToldKind } from "./types.js";
 
 // What the Chief of Staff tells Flyd on its own, kept as one plain line each on the objective so the Chief of Staff
 // tab can read it back. Each is recorded once, by id; every one is told through the existing report/notification flow
-// (`report()` in tick.ts, which also puts a done or stuck report in the chat) or is a milestone that only the tab shows.
+// (`report()` in tick.ts; work from his window gets one closing answer under his message) or is a milestone that only the tab shows.
 
 const MAX_TOLD = 40;
 const PR_LINK = /https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+/;

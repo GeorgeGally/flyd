@@ -119,78 +119,18 @@ describe("chains with parallel joins", () => {
     h.store.close();
   });
 
-  it("does not release a coding dependency when an upstream completion cannot be checked", async () => {
-    const h = harness(crossTeamPlan(), { acceptance: ["not json", "also not json"] });
-    const { id } = openObjective({ words: "build a pricing page from verified research and design", flydNotes: "", origin: { surface: "chat" } });
+  it("releases the build as soon as its upstreams complete: no model gate between steps, so nothing stalls behind one", async () => {
+    const h = harness(crossTeamPlan(), { acceptance: ["not json", JSON.stringify({ met: false, missing: "No evidence-backed timeline" })] });
+    const { id } = openObjective({ words: "build a pricing page from the research and design", flydNotes: "", origin: { surface: "chat" } });
     await cosTick(h.deps);
     h.finishRun(`${id}-r1`, "completed", "I found three pricing pages (no sources provided).");
     h.finishRun(`${id}-r2`, "completed", "Picked design direction.");
     await cosTick(h.deps);
-    await cosTick(h.deps);
-    expect(h.ids()).toEqual([`${id}-r1`, `${id}-r2`]);
-    const saved = readObjective(id)!;
-    expect(saved.status).toBe("working");
-    expect(saved.plan?.find((run) => run.key === "r1")?.dependencyAcceptance).toMatchObject({ status: "unknown" });
-    expect(saved.parked?.reason).toContain("verify a prerequisite");
-    expect(workStatus(id)).toContain("reported complete; prerequisite not verified");
-    expect(h.told).toEqual([]);
+    expect(h.ids()).toEqual([`${id}-r1`, `${id}-r2`, `${id}-r3`]);
+    expect(h.asked.filter((prompt) => prompt.includes("check the finished result"))).toEqual([]);
+    expect(workStatus(id)).not.toContain("prerequisite");
     h.store.close();
   });
-
-  it("rechecks an unknown prerequisite once after cooldown and recovers without another user request", async () => {
-    const h = harness(crossTeamPlan(), { acceptance: ["not json", "still not json", JSON.stringify({ met: true }), JSON.stringify({ met: true })] });
-    const { id } = openObjective({ words: "research and design before implementation", flydNotes: "", origin: { surface: "chat" } });
-    let now = Date.now();
-    const deps = { ...h.deps, now: () => new Date(now) };
-    await cosTick(deps);
-    h.finishRun(`${id}-r1`);
-    h.finishRun(`${id}-r2`);
-    await cosTick(deps);
-    expect(h.ids()).toHaveLength(2);
-    expect(readObjective(id)?.parked).toBeDefined();
-    const firstChecks = h.asked.filter((prompt) => prompt.includes("check the finished result")).length;
-    await cosTick(deps);
-    expect(h.asked.filter((prompt) => prompt.includes("check the finished result"))).toHaveLength(firstChecks);
-    now += 10 * 60_000 + 1;
-    await cosTick(deps);
-    expect(h.ids()).toContain(`${id}-r3`);
-    expect(readObjective(id)?.parked).toBeUndefined();
-    expect(readObjective(id)?.plan?.find((run) => run.key === "r1")?.dependencyAcceptance).toMatchObject({ status: "accepted", attempts: 2 });
-    h.store.close();
-  });
-
-  it("does not let a failed upstream acceptance unlock implementation", async () => {
-    const h = harness(crossTeamPlan(), { acceptance: [JSON.stringify({ met: false, missing: "No sourced competitor examples" })] });
-    const { id } = openObjective({ words: "build from sourced competitor research", flydNotes: "", origin: { surface: "chat" } });
-    await cosTick(h.deps);
-    h.finishRun(`${id}-r1`, "completed", "Research claimed done without sources.");
-    h.finishRun(`${id}-r2`, "completed", "A design exists.");
-    await cosTick({ ...h.deps, recoveryJudge: async () => ({ action: "hold" as const, reason: "Evidence missing" }) });
-    expect(h.ids()).not.toContain(`${id}-r3`);
-    expect(readObjective(id)?.parked?.reason).toContain("Evidence missing");
-    expect(readObjective(id)?.plan?.find((run) => run.key === "r1")?.dependencyAcceptance?.status).toBe("rejected");
-    expect(h.said.map((report) => report.kind)).toEqual(["blocked"]);
-    h.store.close();
-  });
-
-  it("accepts each upstream result once, retains its review receipt across ticks, then releases the build", async () => {
-    const h = harness(crossTeamPlan());
-    const { id } = openObjective({ words: "build pricing", flydNotes: "", origin: { surface: "chat" } });
-    await cosTick(h.deps);
-    h.finishRun(`${id}-r1`);
-    await cosTick(h.deps);
-    h.finishRun(`${id}-r2`);
-    await cosTick(h.deps);
-    const saved = readObjective(id)!;
-    expect(h.ids()).toContain(`${id}-r3`);
-    expect(saved.plan?.find((run) => run.key === "r1")?.dependencyAcceptance).toMatchObject({ status: "accepted" });
-    expect(saved.plan?.find((run) => run.key === "r2")?.dependencyAcceptance).toMatchObject({ status: "accepted" });
-    const count = h.asked.filter((prompt) => prompt.includes("check the finished result")).length;
-    await cosTick(h.deps);
-    expect(h.asked.filter((prompt) => prompt.includes("check the finished result"))).toHaveLength(count);
-    h.store.close();
-  });
-
   it("with one run active at a time, runs the same plan one by one and still tells George once", async () => {
     process.env.FLYD_COS_MAX_ACTIVE = "1";
     const h = harness(crossTeamPlan());
@@ -359,7 +299,7 @@ describe("corrections", () => {
 });
 
 describe("adapting before escalating", () => {
-  it("recovers failed internal work within a bounded budget, then parks the problem without asking George", async () => {
+  it("recovers failed internal work within a bounded budget, then ends it with one plain answer without asking George", async () => {
     const h = harness(JSON.stringify({ team: "knowledge", outcome: "Compare Stripe and Paddle", done_when: ["sourced"] }));
     const once = openObjective({ words: "stripe or paddle?", flydNotes: "", origin: { surface: "chat" } }).id;
     await cosTick(h.deps);
@@ -382,8 +322,8 @@ describe("adapting before escalating", () => {
     await cosTick(h.deps);
     expect(h.ids().filter((item) => item.startsWith(twice))).toEqual([`${twice}-r1`, `${twice}-r1-2`, `${twice}-r1-3`]);
     expect(h.said.map((report) => report.kind)).toEqual(["blocked"]);
-    expect(readObjective(twice)?.status).toBe("working");
-    expect(readObjective(twice)?.parked).toBeDefined();
+    expect(h.said[0]!.outcome).toMatch(/^I couldn't finish “Compare Stripe and Paddle”: the source site was down\./);
+    expect(readObjective(twice)?.status).toBe("done");
     expect(readObjective(twice)?.waitingOn).toBeUndefined();
     h.store.close();
   });
@@ -415,53 +355,22 @@ describe("adapting before escalating", () => {
     h.store.close();
   });
 
-  it("retries an unavailable final verifier once, then retains uncertainty without claiming done", async () => {
+  it("says the result at once as unverified when the final check can't be read, never holding it back", async () => {
     const h = harness(JSON.stringify({ team: "knowledge", outcome: "Compare Stripe and Paddle", done_when: ["both fee tables are sourced"] }), {
-      acceptance: ["not json", JSON.stringify({ verdict: "looks fine" }), "still not json", "no verdict"],
+      acceptance: ["not json", JSON.stringify({ verdict: "looks fine" })],
     });
-    let now = Date.now();
-    const deps = { ...h.deps, now: () => new Date(now) };
     const { id } = openObjective({ words: "stripe or paddle?", flydNotes: "", origin: { surface: "chat" } });
-    await cosTick(deps);
+    await cosTick(h.deps);
     h.finishRun(`${id}-r1`, "completed", "Stripe 2.9%, Paddle 5%.");
-    await cosTick(deps);
-    await cosTick(deps);
+    await cosTick(h.deps);
     expect(h.asked.filter((prompt) => prompt.includes("check the finished result"))).toHaveLength(2);
-    expect(h.said).toEqual([]);
-    expect(readObjective(id)?.status).toBe("working");
-    expect(readObjective(id)?.verificationRetry?.attempts).toBe(1);
-    now += 5 * 60_000 + 1;
-    await cosTick(deps);
-    expect(h.asked.filter((prompt) => prompt.includes("check the finished result"))).toHaveLength(4);
     expect(h.told).toEqual([]);
     expect(h.said).toHaveLength(1);
     expect(h.said[0]).toMatchObject({ kind: "blocked", detail: "Stripe 2.9%, Paddle 5%." });
     expect(h.said[0]!.outcome).toContain("was reported finished, but I couldn't verify it");
-    expect(readObjective(id)?.status).toBe("done");
-    expect(readObjective(id)?.waitingOn).toBeUndefined();
+    expect([readObjective(id)?.status, outcomeOf(readObjective(id)!)]).toEqual(["done", "unverified"]);
     h.store.close();
   });
-
-  it("completes after the delayed final verifier recovers without another user request", async () => {
-    const h = harness(JSON.stringify({ team: "knowledge", outcome: "Compare Stripe and Paddle", done_when: ["both fee tables are sourced"] }), {
-      acceptance: ["bad", "still bad", JSON.stringify({ met: true })],
-    });
-    let now = Date.now();
-    const deps = { ...h.deps, now: () => new Date(now) };
-    const { id } = openObjective({ words: "stripe or paddle?", flydNotes: "", origin: { surface: "chat" } });
-    await cosTick(deps);
-    h.finishRun(`${id}-r1`);
-    await cosTick(deps);
-    expect(readObjective(id)?.verificationRetry?.attempts).toBe(1);
-    expect(h.told).toEqual([]);
-    now += 5 * 60_000 + 1;
-    await cosTick(deps);
-    expect(readObjective(id)?.status).toBe("done");
-    expect(readObjective(id)?.verificationRetry).toBeUndefined();
-    expect(h.told).toHaveLength(1);
-    h.store.close();
-  });
-
   it("keeps acceptance failures backstage, recovers within budget, then parks a genuine shortfall", async () => {
     const short = JSON.stringify({ met: false, missing: "Paddle's fee table has no source" });
     const h = harness(JSON.stringify({ team: "knowledge", outcome: "Compare Stripe and Paddle", done_when: ["both fee tables are sourced"] }), { acceptance: [short, short, short] });

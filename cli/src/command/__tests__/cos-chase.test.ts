@@ -6,7 +6,7 @@ import { IntelligenceEventStore } from "../../intelligence/event-store.js";
 import type { Dispatch } from "../cos/dispatch.js";
 import { asksWhichProject, intakeObjective, parseIntake, projectFromNotes, projectFromRecentWork } from "../cos/intake.js";
 import { mutateObjective, openObjective, readObjective } from "../cos/objectives.js";
-import { CHASE_MS, cosTick } from "../cos/tick.js";
+import { cosTick } from "../cos/tick.js";
 import type { CosReport, Objective } from "../cos/types.js";
 
 let home: string;
@@ -105,59 +105,36 @@ function parkedAsBefore(at: string): Objective {
   }))!;
 }
 
-describe("Flyd's own tick chases parked work", () => {
-  it("says nothing before the quiet time, then tells him plainly and sends it back to be briefed properly", async () => {
+describe("parked work ends with one plain answer", () => {
+  it("ends failed parked work on the next pass with what stopped it, never a silent re-brief", async () => {
     const run = harness();
     const parked = parkedAsBefore(run.at());
-    run.later(CHASE_MS - 60_000);
-    await cosTick({ ...run.deps, complete: async () => ASKS_GEORGE });
-    expect(run.said).toHaveLength(0);
-    expect(readObjective(parked.id)?.parked).toBeDefined();
-
-    run.later(2 * 60_000);
     await cosTick({ ...run.deps, complete: async () => ASKS_GEORGE });
     expect(run.said).toHaveLength(1);
     const line = run.said[0]!.outcome;
-    expect(line).toContain("stalled");
-    expect(line).toContain("sent it back");
+    expect(line).toMatch(/^I couldn't finish “complete the security fixes”: /);
     expect(line).not.toContain("…");
     expect(line).not.toMatch(/needs you/i);
-    expect(run.said[0]!.kind).toBe("blocked");
-    const again = readObjective(parked.id)!;
-    expect(again.triage?.at(-1)?.choice).toBe("chase");
-    expect(again.flydNotes).toContain("do not ask George what he means");
+    expect(readObjective(parked.id)?.status).toBe("done");
+    await cosTick(run.deps);
+    expect(run.said).toHaveLength(1);
   });
 
-  it("then briefs it as coding work in the project, and never chases the same stall twice over", async () => {
-    const run = harness();
-    const parked = parkedAsBefore(run.at());
-    run.later(CHASE_MS + 60_000);
-    await cosTick(run.deps);
-    await cosTick(run.deps);
-    const after = readObjective(parked.id)!;
-    expect(after.brief?.team).toBe("coding");
-    expect(after.status).toBe("working");
-    await cosTick(run.deps);
-    expect(run.said.filter((report) => report.id.includes(":chase:"))).toHaveLength(1);
-  });
-
-  it("hands over a result the check held back, once it has sat quiet", async () => {
+  it("hands over a result the check held back, with why it fell short", async () => {
     const run = harness();
     const objective = openObjective({ words: "do a security sweep of cap5", flydNotes: NOTES, origin: { surface: "chat", sessionId: "view:window:45467b" }, general: true });
     const key = "r1:completed:2026-12-03T22:37:41Z";
     mutateObjective(objective.id, (current) => current && ({
       ...current, status: "working", runs: ["job:aaa"], progressAt: run.at(),
       brief: SWEEP.brief, plan: [{ key: "r1", team: "coding", outcome: "Security sweep", doneWhen: ["verdict"], state: "completed", attempt: 1, validFor: 0, ref: "job:aaa", reviewed: key }],
+      reportIds: [`${current.id}:short:${key}`],
       parked: { at: run.at(), reason: "Acceptance shortfall: F2–F4 lack their descriptions, evidence, impacts, and fixes", failure: true },
     }));
-    run.later(CHASE_MS + 60_000);
     await cosTick(run.deps);
     expect(run.said).toHaveLength(1);
-    expect(run.said[0]!.outcome).toMatch(/held (?:this|it) back because F2–F4 lack their descriptions, evidence, impacts, and fixes/);
+    expect(run.said[0]!.outcome).toContain("F2–F4 lack their descriptions, evidence, impacts, and fixes");
     expect(run.said[0]!.outcome).not.toContain("…");
     expect(readObjective(objective.id)?.status).toBe("done");
-    expect(readObjective(objective.id)?.parked).toBeUndefined();
-    run.later(CHASE_MS + 60_000);
     await cosTick(run.deps);
     expect(run.said).toHaveLength(1);
   });
@@ -171,18 +148,16 @@ describe("Flyd's own tick chases parked work", () => {
       brief: SWEEP.brief, plan: [{ key: "r1", team: "coding", outcome: "Security sweep", doneWhen: ["verdict"], state: "completed", attempt: 1, validFor: 0, ref: "job:aaa", reviewed: key }],
       reportIds: [`${current.id}:short:${key}`], parked: { at: run.at(), reason: "Acceptance shortfall: F2 lacks evidence", failure: true },
     }));
-    run.later(CHASE_MS + 60_000);
     await cosTick(run.deps);
     expect(run.said).toHaveLength(0);
   });
 
-  it("never chases work he parked himself", async () => {
+  it("leaves work he parked himself alone", async () => {
     const run = harness();
     const parked = parkedAsBefore(run.at());
-    mutateObjective(parked.id, (current) => current && ({ ...current, parked: { at: run.at(), reason: "he parked it" } }));
-    run.later(CHASE_MS + 60_000);
+    mutateObjective(parked.id, (current) => current && ({ ...current, parked: { at: run.at(), reason: "he parked it" }, triage: [{ at: run.at(), choice: "park", reason: "his call" }] }));
+    run.later(7 * 24 * 60 * 60_000);
     await cosTick(run.deps);
-    expect(run.said.filter((report) => report.id.includes(":chase:"))).toHaveLength(0);
-    expect(readObjective(parked.id)?.triage?.some((entry) => entry.choice === "chase")).toBeFalsy();
+    expect([run.said, readObjective(parked.id)?.status]).toEqual([[], "working"]);
   });
 });
