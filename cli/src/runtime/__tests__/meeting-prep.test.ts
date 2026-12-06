@@ -6,7 +6,7 @@ import { SourceContractRegistry, GOOGLE_MEETING_PREP_CONTRACT, GOOGLE_MEETING_RE
 import { mutateObjective, readObjective } from "../../command/cos/objectives.js";
 import {
   meetingKey, publicMeetingTarget, readMeetingPrep, readMeetingPrepChat,
-  runGoogleMeetingPrep, meetingPrepConsent, retryGoogleMeetingPrep,
+  runGoogleMeetingPrep, meetingPrepConsent, retryGoogleMeetingPrep, purgeMeetingPrep,
 } from "../meeting-prep.js";
 import type { GoogleCalendarOccurrence } from "../../connectors/google-calendar.js";
 
@@ -127,6 +127,23 @@ describe("Google Calendar → CoS → Flyd chat preparation", () => {
     const second = await retryGoogleMeetingPrep(meetingKey(occurrence), { now, dir, registry, list });
     expect(second).toContain("already preparing");
     expect(readMeetingPrepChat("conversation", dir, now, registry)).toHaveLength(1);
+  });
+
+  it("purges calendar-derived meeting records on revoked source permission", async () => {
+    consentResearch();
+    await runGoogleMeetingPrep({ now, dir, registry, list: async () => [occurrence] });
+    expect(readMeetingPrep(meetingKey(occurrence), dir)).not.toBeNull();
+    registry.setStatus(GOOGLE_MEETING_PREP_CONTRACT.sourceId, "revoked");
+    await runGoogleMeetingPrep({ now, dir, registry, list: async () => [occurrence] });
+    expect(readMeetingPrep(meetingKey(occurrence), dir)).toBeNull();
+    expect(readMeetingPrepChat("conversation", dir, now, registry)[0]?.text).toContain("not authorized");
+  });
+
+  it("expires calendar attempt state after the retention window", async () => {
+    consentResearch();
+    await runGoogleMeetingPrep({ now, dir, registry, list: async () => [occurrence] });
+    expect(purgeMeetingPrep(dir, new Date("2026-12-23T00:00:00Z"))).toBe(1);
+    expect(readMeetingPrep(meetingKey(occurrence), dir)).toBeNull();
   });
 
   it("refuses ambiguous/private events and doesn't public-search a single first name", () => {
