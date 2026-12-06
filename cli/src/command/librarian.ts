@@ -33,6 +33,8 @@ export interface KnowledgeDispatchInput {
   publicTarget?: string;
   publicSourceKey?: string;
   publicEventRevision?: string;
+  publicAttempt?: number;
+  publicConsentEpoch?: string;
   /** A stable id for this request: dispatching it again returns its run instead of starting the work twice. */
   requestId?: string;
   objectiveId?: string;
@@ -60,7 +62,8 @@ export function dispatchKnowledgeDomain(input: KnowledgeDispatchInput): DomainRu
   if (available < required) {
     throw new Error(`Librarian needs ${required} specialist slot(s) to start safely; ${available} available`);
   }
-  if (input.publicOnly && (!input.publicTarget || !input.publicSourceKey || !input.publicEventRevision)) {
+  if (input.publicOnly && (!input.publicTarget || !input.publicSourceKey || !input.publicEventRevision ||
+      !Number.isInteger(input.publicAttempt) || !input.publicConsentEpoch)) {
     throw new Error("Public meeting dispatch requires an authorized source-owned target and key");
   }
   const request: DomainRequest = {
@@ -90,7 +93,8 @@ export function dispatchKnowledgeDomain(input: KnowledgeDispatchInput): DomainRu
       background: true,
       objectiveId: input.objectiveId,
       requestId: input.requestId,
-      publicMeeting: { sourceKey: input.publicSourceKey!, target: input.publicTarget!, eventRevision: input.publicEventRevision! },
+      publicMeeting: { sourceKey: input.publicSourceKey!, target: input.publicTarget!, eventRevision: input.publicEventRevision!,
+        attempt: input.publicAttempt!, consentEpoch: input.publicConsentEpoch! },
     }, { run: runJobTurn, verify: verifyJobTurn });
     return createDomainRun({
       id: request.id, request, owner: "Librarian", status: "working", phase: "gathering",
