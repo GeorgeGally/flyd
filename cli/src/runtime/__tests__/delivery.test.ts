@@ -50,10 +50,18 @@ describe("chooseShape", () => {
 });
 
 describe("leadLine", () => {
-  it("holds the lead to 120 characters, outcome first", () => {
-    const lead = leadLine(`Sir, ${"the pricing comparison is done and Stripe is the cheapest at your volume once Billing and tax are counted ".repeat(2)}`);
+  it("holds a notification's lead to 120 characters, outcome first", () => {
+    const lead = leadLine(`Sir, ${"the pricing comparison is done and Stripe is the cheapest at your volume once Billing and tax are counted ".repeat(2)}`, "notification");
     expect(lead.length).toBeLessThanOrEqual(120);
     expect(lead).toMatch(/^The pricing comparison is done/);
+  });
+
+  it("never cuts a long first sentence in the window", () => {
+    const first = "Then compatibility probably isn't the issue: Infinitary supports iPhone on iOS 18+, and its App Store listing is free with no regional limit.";
+    const ask = "What exact message do you see when you try to download it?";
+    expect(first.length).toBeGreaterThan(120);
+    expect(leadLine(`${first} ${ask}`)).toBe(first);
+    expect(answerLead(`${first} ${ask}`)!.split("\n")).toEqual([first, ask]);
   });
 });
 
@@ -94,13 +102,13 @@ describe("deliver", () => {
     expect(deliver(lab, "notification").text).toBe("Your hero lab is ready to look at.");
     const long = "The pricing comparison of every provider at your volume is in the [report](http://127.0.0.1:4818/lab/pricing-comparison-of-every-provider).";
     expect(deliver(report({ outcome: long }), "window").text).toBe(long);
-    // A lead cut past 120 characters keeps the link its kept words carry, and the notification still drops it.
-    const cut = report({ outcome: "Your [hero lab](http://127.0.0.1:4818/lab/hero) is ready to look at, with three versions side by side and the one I would pick marked at the top of the page." });
-    const shown = deliver(cut, "window").text!;
-    expect(shown.startsWith("Your [hero lab](http://127.0.0.1:4818/lab/hero) is ready")).toBe(true);
-    expect(shown.endsWith("…")).toBe(true);
-    expect(shown.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").length).toBeLessThanOrEqual(120);
-    expect(deliver(cut, "notification").text).not.toContain("http");
+    // A lead past 120 characters is shown whole with its link in the window; the notification cuts it and drops the link.
+    const whole = "Your [hero lab](http://127.0.0.1:4818/lab/hero) is ready to look at, with three versions side by side and the one I would pick marked at the top of the page.";
+    expect(deliver(report({ outcome: whole }), "window").text).toBe(whole);
+    const notified = deliver(report({ outcome: whole }), "notification").text!;
+    expect(notified.endsWith("…")).toBe(true);
+    expect(notified.length).toBeLessThanOrEqual(120);
+    expect(notified).not.toContain("http");
   });
 
   it("reads dates, phone numbers and model names as words, not task ids", () => {

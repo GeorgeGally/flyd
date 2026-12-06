@@ -140,9 +140,17 @@ export function shownShape(report: Report): DeliveryShape {
   }
 }
 
-/** One line he reads first: at most 120 characters, outcome first, no address or preamble; the window keeps its links. Pure. */
+/**
+ * One line he reads first, outcome first, no address or preamble. A
+ * notification holds it to 120 characters; the window keeps its links and
+ * never cuts a sentence: a first sentence past 120 characters is shown whole. Pure.
+ */
 export function leadLine(text: string, surface: DeliverySurface = "window"): string {
-  return text.trim() ? notificationLine(text, LINE_CHARS, surface === "window") : "";
+  if (!text.trim()) return "";
+  const line = notificationLine(text, LINE_CHARS, surface === "window");
+  if (surface === "notification" || !line.endsWith("…")) return line;
+  const first = sentencesOf(notificationLine(text, Number.MAX_SAFE_INTEGER, true))[0] ?? line;
+  return first.charAt(0).toUpperCase() + first.slice(1);
 }
 
 /** Why a line is not fit to show him, if it is not: backstage names, paths, ids, staff words, talk about him. Pure. */
@@ -164,7 +172,7 @@ function detailLines(report: Report, lead: string): string[] {
   const candidates = [...(report.recommendation ? [report.recommendation] : []), ...proseOf(report.detail)];
   const fit = (line: string) => line && !said.includes(line.toLowerCase()) && unfitForHim(line).length === 0;
   // A line that had to be cut is left for "more", never shown half-said.
-  const lines = [...new Set(candidates.map((line) => leadLine(line)).filter((line) => fit(line) && !line.endsWith("…")))].slice(0, MAX_LINES - 1);
+  const lines = [...new Set(candidates.map((line) => notificationLine(line, LINE_CHARS, true)).filter((line) => fit(line) && !line.endsWith("…")))].slice(0, MAX_LINES - 1);
   // What waits on him takes the last line whole, as condense keeps it, cut only past what the lead leaves of the glance.
   const ask = candidates.map((line) => notificationLine(line, Math.max(80, MAX_CHARS - lead.length - 1), true)).find((line) => fit(line) && ASKS_HIM.test(line));
   if (ask && !lines.includes(ask)) lines.splice(Math.min(lines.length, MAX_LINES - 2), lines.length, ask);
