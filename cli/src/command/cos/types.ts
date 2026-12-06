@@ -190,6 +190,8 @@ export interface Objective {
   /** Intake taken by a process, so two ticks never brief it twice; a claim older than the lease is taken over. */
   claim?: { pid: number; at: string };
   /** Intake attempts that failed; one retry, then the objective is closed with `intakeFailed` rather than asking George. */
+  /** Redacted error-recovery telemetry; never raw exception text or secrets. */
+  recoveryFailures?: { stage: string; count: number; firstAt: string; lastAt: string };
   intakeAttempts?: number;
   /** Why it was closed unstarted: a record for the history, never a card that waits on him. */
   intakeFailed?: { at: string; reason: string; attempts: number };
