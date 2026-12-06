@@ -207,6 +207,7 @@ function openAIClientOptions(apiKey: string, baseURL?: string) {
   return {
     apiKey,
     baseURL: baseURL || undefined,
+    ...(meteredEnabled() ? { maxRetries: 0 } : {}),
     ...(Object.keys(opencodeHeaders(baseURL)).length ? { defaultHeaders: opencodeHeaders(baseURL) } : {}),
   };
 }
@@ -526,7 +527,7 @@ export async function probeChatModel(model: string, timeoutMs = 15_000): Promise
         }, { signal }), answer => openAITokens(answer.usage));
     } else {
       const { default: Anthropic } = await import("@anthropic-ai/sdk");
-      const client = new Anthropic({ apiKey: connection.apiKey, baseURL: connection.baseURL, defaultHeaders: anthropicHeaders(connection) });
+      const client = new Anthropic({ apiKey: connection.apiKey, baseURL: connection.baseURL, defaultHeaders: anthropicHeaders(connection), ...(meteredEnabled() ? { maxRetries: 0 } : {}) });
       const shape = claudeShape(model, connection, "quick");
       const res = await meteredCall(model, "probe", { prompt: "Reply with: ok", shape: shape.params }, 64,
         () => client.messages.create({
@@ -646,7 +647,7 @@ async function queryOpenAI(prompt: string, model: string, system?: string, optio
 async function queryAnthropic(prompt: string, model: string, system?: string, options: QueryOptions = {}): Promise<string> {
   const { default: Anthropic } = await import("@anthropic-ai/sdk");
   const connection = resolveModelConnection(model);
-  const client = new Anthropic({ apiKey: connection.apiKey, baseURL: connection.baseURL, defaultHeaders: anthropicHeaders(connection) });
+  const client = new Anthropic({ apiKey: connection.apiKey, baseURL: connection.baseURL, defaultHeaders: anthropicHeaders(connection), ...(meteredEnabled() ? { maxRetries: 0 } : {}) });
   const shape = claudeShape(model, connection, "quick");
   const res = await meteredCall(model, options.source ?? "quick",
     { prompt, system, images: options.images, shape: shape.params },
@@ -712,7 +713,7 @@ async function streamAnthropic(
 ): Promise<string> {
   const { default: Anthropic } = await import("@anthropic-ai/sdk");
   const connection = resolveModelConnection(model);
-  const client = new Anthropic({ apiKey: connection.apiKey, baseURL: connection.baseURL, defaultHeaders: anthropicHeaders(connection) });
+  const client = new Anthropic({ apiKey: connection.apiKey, baseURL: connection.baseURL, defaultHeaders: anthropicHeaders(connection), ...(meteredEnabled() ? { maxRetries: 0 } : {}) });
   const shape = claudeShape(model, connection, "quick");
   const outcome = await meteredCall(model, "chat", { system, prompt, shape: shape.params }, 4096,
     async () => {
@@ -749,7 +750,7 @@ async function agentLoopAnthropic(
 ): Promise<string> {
   const { default: Anthropic } = await import("@anthropic-ai/sdk");
   const connection = resolveModelConnection(model);
-  const client = new Anthropic({ apiKey: connection.apiKey, baseURL: connection.baseURL, defaultHeaders: anthropicHeaders(connection) });
+  const client = new Anthropic({ apiKey: connection.apiKey, baseURL: connection.baseURL, defaultHeaders: anthropicHeaders(connection), ...(meteredEnabled() ? { maxRetries: 0 } : {}) });
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const messages: any[] = [{ role: "user", content: userMessage }];
