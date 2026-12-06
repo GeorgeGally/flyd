@@ -173,6 +173,7 @@ async function report(objective: Objective, made: CosReport, deps: CosTickDeps, 
       committed = true;
       return {
         ...current, status: "needs_george",
+        pendingReport: { ...current.pendingReport!, committedWait: true },
         waitingOn: {
           reportId: made.id, kind: wait.kind,
           ...(wait.runId ? { runId: wait.runId } : {}),
