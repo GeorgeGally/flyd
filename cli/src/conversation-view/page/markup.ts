@@ -1,7 +1,8 @@
 import { escapeHtml } from "../markdown.js";
 import { PLACE_ICONS } from "./front-markup.js";
+import { themeBootScript, type ViewTheme } from "../view-theme.js";
 
-export interface PageOptions { assistantLabel: string; sendToken?: string; newSession?: string }
+export interface PageOptions { assistantLabel: string; sendToken?: string; newSession?: string; theme?: ViewTheme }
 
 /**
  * The whole screen: the conversation with its message box, and the live organisation beside it.
@@ -17,6 +18,7 @@ export function pageMarkup(options: PageOptions, style: string, script: string):
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>${label}</title>
+${themeBootScript(options.theme)}
 <style>${style}</style>
 </head>
 <body${token}>

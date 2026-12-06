@@ -36,6 +36,7 @@ import { listObjectives, readObjective } from "../command/cos/objectives.js";
 import type { CosReport } from "../command/cos/types.js";
 import { activeDomainRuns, messageId, sendRunMessage } from "../command/messages.js";
 import { renderTastePage } from "./taste-page.js";
+import { isViewTheme, readViewTheme, writeViewTheme } from "./view-theme.js";
 import type { PlanUsageReader } from "./plan-usage.js";
 import { IslandRung, islandStatusOf, statusOf } from "./status.js";
 import { authorSummary, digestReply, isActionable, isRoutine, isRoutineAnswer, askedForArtefact, replyArtefact, ReplySummarizer, SUMMARY_MIN_CHARS, type ReplyArtefact, type SummarySource } from "./summaries.js";
@@ -922,6 +923,8 @@ export class ConversationViewServer {
   lieselBoards = new LieselLauncher();
   /** "For this chat": one Evidence Engine lookup for the chat's terms; nothing under tests unless one sets it. */
   inspirations: (terms: string[]) => Promise<Inspiration[]> = process.env.VITEST ? async () => [] : (terms) => findInspirations(terms);
+  /** His light or dark choice, kept beside the view's other records so a port change never drops it; none under tests unless one sets it. */
+  themeFile: string | undefined = process.env.VITEST ? undefined : join(FLYD_DIR, "view", "theme.json");
 
   constructor(
     private readonly source: ConversationSource,
@@ -1218,6 +1221,10 @@ export class ConversationViewServer {
       await this.clear(req, res);
       return;
     }
+    if (req.method === "POST" && url.pathname === "/api/theme") {
+      await this.saveTheme(req, res);
+      return;
+    }
     if (req.method === "POST" && url.pathname === "/api/earlier") {
       await this.earlier(req, res);
       return;
@@ -1276,7 +1283,7 @@ export class ConversationViewServer {
       try { key = decodeURIComponent(url.pathname.slice("/open-board/".length)); } catch { /* not a key */ }
       if (!isBoardKey(key)) { sendJson(res, 404, { error: "not found" }); return; }
       res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'", "referrer-policy": "no-referrer" });
-      res.end(renderOpenBoardPage(key, this.token));
+      res.end(renderOpenBoardPage(key, this.token, readViewTheme(this.themeFile)));
       return;
     }
     if (url.pathname === "/api/open-board") {
@@ -1305,6 +1312,7 @@ export class ConversationViewServer {
       const lasting = this.source.newSession ? await this.lastingSession() : undefined;
       res.end(renderPage({
         assistantLabel: this.source.assistantLabel,
+        theme: readViewTheme(this.themeFile),
         ...(this.source.canSend ? { sendToken: this.token } : {}),
         ...(this.source.newSession ? { newSession: lasting ?? `window:${randomBytes(16).toString("hex")}` } : {}),
       }));
@@ -1322,6 +1330,7 @@ export class ConversationViewServer {
       res.end(renderRailPage({
         assistantLabel: this.source.assistantLabel,
         workCanvas: workCanvasEnabled(),
+        theme: readViewTheme(this.themeFile),
         ...(this.source.canSend ? { sendToken: this.token } : {}),
         ...(this.source.newSession ? { newSession: lasting ?? `window:${randomBytes(16).toString("hex")}` } : {}),
       }));
@@ -1337,7 +1346,7 @@ export class ConversationViewServer {
         "cache-control": "no-store",
         "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'",
       });
-      res.end(renderTastePage(readTaste(), { token: this.token, projects: readProjects() }));
+      res.end(renderTastePage(readTaste(), { token: this.token, projects: readProjects(), theme: readViewTheme(this.themeFile) }));
       return;
     }
     if (url.pathname === "/api/sessions") {
@@ -1929,6 +1938,30 @@ export class ConversationViewServer {
       return;
     }
     sendJson(res, 200, { ok: true });
+  }
+
+  /** Light or dark, chosen in Preferences (or handed over from a browser's own storage): kept on disk for every page. */
+  private async saveTheme(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    if (!this.viewPost(req)) {
+      sendJson(res, 403, { error: "forbidden" });
+      return;
+    }
+    const theme = await readBody(req, 1024).then((body) => (JSON.parse(body || "{}") as { theme?: unknown }).theme).catch(() => undefined);
+    if (!isViewTheme(theme)) {
+      sendJson(res, 400, { error: "theme must be light or dark" });
+      return;
+    }
+    if (!this.themeFile) {
+      sendJson(res, 200, { ok: true, kept: false });
+      return;
+    }
+    try {
+      writeViewTheme(this.themeFile, theme);
+      sendJson(res, 200, { ok: true, kept: true });
+    } catch (error) {
+      console.warn(`[view] theme not saved: ${error instanceof Error ? error.message : String(error)}`);
+      sendJson(res, 500, { error: "theme not saved" });
+    }
   }
 
   private viewPost(req: IncomingMessage): boolean {

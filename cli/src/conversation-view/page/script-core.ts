@@ -1,3 +1,6 @@
+import { THEME_SAVE_SNIPPET } from "../view-theme.js";
+
+
 /** The page script's opening: shared state, preferences, theme and scroll keeping.
  * It opens the one IIFE the later parts run inside; script-boot.ts closes it. */
 // Core runs under tsx/esbuild with keepNames, so a function inlined with
@@ -48,13 +51,13 @@ var __name = function (f) { return f; };
   function store(key, value) {
     try { if (value === undefined) return localStorage.getItem(key); localStorage.setItem(key, value); } catch (e) { return null; }
   }
-  function applyTheme(theme) {
-    document.documentElement.setAttribute("data-theme", theme);
-    themeBtn.setAttribute("aria-checked", String(theme === "light"));
-    // Inside Flyd.app the window's title bar follows the page.
-    try { window.webkit.messageHandlers.flyd.postMessage({ theme: theme }); } catch (e) { /* in a browser */ }
-  }
-  applyTheme(store("flyd-view-theme") === "dark" ? "dark" : "light");
+  // Light or dark: his choice, else the Mac's appearance (set in <head>; see view-theme.ts).
+  ${THEME_SAVE_SNIPPET}
+  function currentTheme() { return window.flydTheme ? window.flydTheme.current() : (document.documentElement.getAttribute("data-theme") || "light"); }
+  function showTheme() { themeBtn.setAttribute("aria-checked", String(currentTheme() === "light")); }
+  showTheme();
+  window.addEventListener("flyd-theme", showTheme);
+  if (window.flydTheme && window.flydTheme.unsaved) saveTheme(currentTheme(), VIEW_TOKEN);
   var modeBtn = document.getElementById("mode");
   // One switch, FULL: off is Flyd's reading of every reply, on is everything as it was written.
   function applyMode(mode) {
@@ -73,9 +76,10 @@ var __name = function (f) { return f; };
   document.getElementById("routines-link").addEventListener("click", function () { location.href = "/routines?session=" + encodeURIComponent(current || "latest"); });
   document.getElementById("taste-link").addEventListener("click", function () { location.href = "/taste?token=" + encodeURIComponent(VIEW_TOKEN); });
   themeBtn.addEventListener("click", function () {
-    var next = document.documentElement.getAttribute("data-theme") === "light" ? "dark" : "light";
-    store("flyd-view-theme", next);
-    applyTheme(next);
+    var next = currentTheme() === "light" ? "dark" : "light";
+    if (window.flydTheme) window.flydTheme.set(next); else document.documentElement.setAttribute("data-theme", next);
+    showTheme();
+    saveTheme(next, VIEW_TOKEN);
   });
   // Preferences: a small panel under the header, closed by Escape or a click elsewhere.
   var prefs = document.getElementById("prefs");
