@@ -574,6 +574,10 @@ export function readMeetingPrepChat(sessionId: string, dir = commandDir(), now =
       // An old READY card must never reappear in the short interval after
       // research consent was revoked then re-granted, before agenda sweep.
       (!consent.research || row.status === "needs_permission" ||
+        // Purely local "could not identify the public target" diagnostics
+        // carry no research result, Objective or prior consent generation.
+        // Keep these useful failure cards without reviving any old brief.
+        (row.status === "failed" && !row.result && !row.objectiveId && !row.consentEpoch) ||
         (currentEpoch !== undefined && row.consentEpoch === currentEpoch)))))
     .map((row): ConversationMessage => {
       const name = row.key === "setup" ? "Google Calendar" : clean(row.title, 120);
