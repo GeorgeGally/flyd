@@ -1157,19 +1157,14 @@ async function watch(id: string, deps: CosTickDeps, store: IntelligenceEventStor
   if (quiet >= 4 * window) {
     const stalled = out[0]!;
     for (const run of out) {
-      // A one-off job has no stop; it is left as it is, never recorded as stopped.
-      if (run.ref?.startsWith("job:")) continue;
-      if (run.ref?.startsWith("crew:")) {
-        const discarded = await (await import("../../crew/crew.js")).discardCrewTask(run.ref.slice(5)).then(() => true, () => false);
-        if (discarded) changeRun(id, run.key, (current) => OUT.has(current.state) ? { state: "cancelled" } : null);
-        continue;
-      }
+      if (run.ref?.startsWith("job:") || run.ref?.startsWith("crew:")) continue;
       const domain = run.ref && !run.ref.includes(":") ? readDomainRun(run.ref) : null;
       if (domain && isAtWork(domain.status)) await (deps.send ?? sendRunMessage)({ run: domain, kind: "cancel", body: `No update for ${spoken(quiet)}; Flyd closed this with what was found so far.` }).catch(() => undefined);
       changeRun(id, run.key, (current) => OUT.has(current.state) ? { state: "cancelled" } : null);
     }
+    const running = [out.some((run) => run.ref?.startsWith("crew:")) && "the crew work", out.some((run) => run.ref?.startsWith("job:")) && "the background job"].filter(Boolean).join(" and ");
     const owner = stalled.ref && !stalled.ref.includes(":") ? readDomainRun(stalled.ref)?.owner : undefined;
-    return close(readObjective(id) ?? objective, plan, `it stalled at “${plainWork(stalled.outcome, objective.words)}”, with no update${owner ? ` from ${owner}` : ""} for ${spoken(quiet)}, so I closed it`, deps, store);
+    return close(readObjective(id) ?? objective, plan, `it stalled at “${plainWork(stalled.outcome, objective.words)}”, with no update${owner ? ` from ${owner}` : ""} for ${spoken(quiet)}, so I stopped waiting on it${running ? `; I did not stop ${running}, which may still be running` : ""}`, deps, store);
   }
   if (quiet < window || (Number.isFinite(nudged) && nudged >= quietSince)) return;
   for (const run of out) {

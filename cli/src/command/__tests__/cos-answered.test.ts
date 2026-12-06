@@ -27,6 +27,12 @@ vi.mock("../../runtime/delivered.js", () => ({
   },
 }));
 
+const crewStops = vi.hoisted(() => ({ discarded: [] as string[] }));
+vi.mock("../../crew/crew.js", async (original) => ({
+  ...(await original<typeof import("../../crew/crew.js")>()),
+  discardCrewTask: async (id: string) => { crewStops.discarded.push(id); throw new Error("must not be discarded"); },
+}));
+
 let home: string;
 beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), "flyd-cos-answered-"));
@@ -268,6 +274,33 @@ describe("nothing stalls silently", () => {
     expect(answers[0]!.text).toMatch(/^I couldn't finish/);
     expect(readObjective(id)?.status).toBe("done");
     expect(sent.some((item) => item.kind === "cancel")).toBe(true);
+    h.store.close();
+  });
+
+  it("T5b: a stall close leaves a running crew task and job alone and says so plainly", async () => {
+    const sent: Array<{ run: string; kind: string }> = [];
+    const h = harness(ONE_RUN, { sent });
+    const { id } = chatObjective("is the horoscope feed working?", "now");
+    await cosTick(h.deps);
+    mutateObjective(id, (current) => current && {
+      ...current, runs: [...current.runs, "crew:t9", "job:j9"],
+      plan: [...planOf(current),
+        { key: "c9", team: "coding", outcome: "Fix the footer", doneWhen: ["fixed"], state: "dispatched", attempt: 1, validFor: 0, ref: "crew:t9" },
+        { key: "j9", team: "knowledge", outcome: "Look it up", doneWhen: ["found"], state: "dispatched", attempt: 1, validFor: 0, ref: "job:j9" }],
+    });
+    h.advance(31 * 60_000);
+    await cosTick(h.deps);
+    h.advance(31 * 60_000);
+    await cosTick(h.deps);
+    h.advance(60 * 60_000);
+    await cosTick(h.deps);
+    const answers = h.answers();
+    expect(answers).toHaveLength(1);
+    expect(answers[0]!.text).toContain("I did not stop the crew work and the background job");
+    expect(answers[0]!.text).not.toMatch(/I closed it/);
+    expect(crewStops.discarded).toEqual([]);
+    const plan = planOf(readObjective(id)!);
+    expect(plan.filter((run) => run.ref?.includes(":")).map((run) => run.state)).toEqual(["dispatched", "dispatched"]);
     h.store.close();
   });
 
