@@ -113,8 +113,20 @@ export const personalTools: AgentTool[] = [
     },
   },
   {
+    name: "google_calendar_events",
+    description: "Read upcoming Google Calendar events from explicitly connected and authorized Google Calendar accounts (read-only). Use this instead of Apple Calendar for George's Google schedule. Do not guess an event if the connector or scope is missing.",
+    input_schema: {
+      type: "object",
+      properties: {
+        account: { type: "string", description: "Optional connected Google account ID" },
+        within_hours: { type: "number", description: "Hours ahead, 1–168 (default 48)" },
+      },
+      required: [],
+    },
+  },
+  {
     name: "calendar_events",
-    description: "Read George's Apple Calendar events between two local dates (read-only).",
+    description: "Read Apple Calendar events between two local dates; it does not read Google Calendar (read-only).",
     input_schema: {
       type: "object",
       properties: {
@@ -566,6 +578,27 @@ export async function runPersonalTool(
     }
     : run;
   switch (name) {
+    case "google_calendar_events": {
+      if (deps.background) {
+        const { SourceContractRegistry, GOOGLE_MEETING_PREP_CONTRACT } =
+          await import("../intelligence/sensors/source-contracts.js");
+        if (new SourceContractRegistry().status(GOOGLE_MEETING_PREP_CONTRACT.sourceId) !== "enabled") {
+          return "Background Google Calendar reads are not authorized.";
+        }
+      }
+      try {
+        const { calendarEnabledAccountIds, readUpcomingGoogleCalendar } = await import("../connectors/google-calendar.js");
+        const account = String(input.account ?? "").trim();
+        if (!calendarEnabledAccountIds().length) return "Google Calendar is not connected. A separate read-only Calendar OAuth grant is required.";
+        const events = await readUpcomingGoogleCalendar({
+          ...(account ? { accountId: account } : {}),
+          withinHours: Number(input.within_hours) || 48,
+        });
+        return events.length ? events.slice(0, 40).map(item =>
+          item.title + " — " + item.startsAt + " (" + item.accountId + ")").join("\n")
+          : "No upcoming Google Calendar events were found in the checked window.";
+      } catch (error) { return "Google Calendar read failed: " + (error instanceof Error ? error.message : "unknown error"); }
+    }
     case "last30days_research": {
       const target = String(input.target ?? "").trim();
       const { publicDiscourseResearch, formatDiscoursePacket, validPublicResearchTarget } =
