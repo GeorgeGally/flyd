@@ -35,14 +35,16 @@ ${themeBootScript(options.theme)}
     </div>
     <p class="problem" id="problem" role="status"></p>
     <form class="composer" id="composer" hidden autocomplete="off">
-      <div class="replying" id="replying" hidden><span class="replying-quote" aria-hidden="true">“</span><p class="replying-to" id="replying-title"></p><button class="replying-clear" type="button" id="replying-clear" aria-label="Clear reply">✕</button></div>
-      <div class="attachments" id="attachments" hidden></div>
-      <ul class="commands" id="commands" role="listbox" aria-label="Commands" hidden></ul>
       <div class="field">
-        <button class="attach" id="attach" type="button" aria-label="Attach images or documents">+</button>
-        <input type="file" id="attach-input" multiple hidden tabindex="-1">
+        <ul class="commands" id="commands" role="listbox" aria-label="Commands" hidden></ul>
+        <div class="replying" id="replying" hidden><span class="replying-quote" aria-hidden="true">“</span><p class="replying-to" id="replying-title"></p><button class="replying-clear" type="button" id="replying-clear" aria-label="Clear reply">✕</button></div>
+        <div class="attachments" id="attachments" hidden></div>
         <textarea id="input" rows="1" placeholder="Write a message..." aria-label="Message"></textarea>
-        <button class="send" id="send" type="submit" disabled aria-label="Send message">↑</button>
+        <div class="tools">
+          <button class="attach" id="attach" type="button" aria-label="Attach images or documents">+</button>
+          <input type="file" id="attach-input" multiple hidden tabindex="-1">
+          <button class="send" id="send" type="submit" disabled aria-label="Send message">↑</button>
+        </div>
       </div>
       <button class="clear" id="clear" type="button" hidden>Clear chat</button>
     </form>
