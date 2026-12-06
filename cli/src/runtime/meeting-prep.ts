@@ -487,7 +487,12 @@ export async function retryGoogleMeetingPrep(key: string, deps: MeetingPrepDeps 
 
 /** One stable chat item per actual attempt; no new notifications and no separate inbox. */
 export function readMeetingPrepChat(sessionId: string, dir = commandDir(), now = new Date(), registry?: SourceContractRegistry, activeProject?: string): ConversationMessage[] {
-  if (!/^(?:conversation|window:[A-Za-z0-9-]{8,64})$/.test(sessionId) || activeProject || process.env.FLYD_MEETING_INTELLIGENCE === "0") return [];
+  // A general, source-authorized Google briefing remains visible while a
+  // user is in a project thread. It never grants project access or changes
+  // source scope. The cards use the same canonical Google authorization gate
+  // below, and stay in Flyd chat rather than a separate activity panel.
+  if (!/^(?:conversation|window:[A-Za-z0-9-]{8,64})$/.test(sessionId) ||
+      process.env.FLYD_MEETING_INTELLIGENCE === "0") return [];
   // Chat polling must never re-register source contracts and rewrite the consent file.
   const source = registry ?? new SourceContractRegistry();
   const consent = {
