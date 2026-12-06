@@ -211,6 +211,14 @@ export async function runGoogleMeetingPrep(deps: MeetingPrepDeps = {}): Promise<
       // Research consent was granted *after* a blocked attempt. Start it once
       // instead of leaving the user with a permanently stale "needs permission" card.
     }
+    // An updated meeting replaces the old attempt, never two active research runs.
+    if (existing?.objectiveId && existing.eventRevision !== event.revision) {
+      mutateObjective(existing.objectiveId, current =>
+        current && !["done", "cancelled"].includes(current.status)
+          ? { ...current, status: "cancelled",
+            parked: { at: nowIso(at), reason: "Google Calendar meeting revision superseded this research." } }
+          : null, dir);
+    }
     const status: MeetingPrepStatus = consent.research ? "preparing" : "needs_permission";
     // First persist the *attempt* before research or model dispatch. A crash leaves an honest status.
     const attempt = saveMeetingPrep(key, previous => ({
@@ -240,6 +248,11 @@ export async function runGoogleMeetingPrep(deps: MeetingPrepDeps = {}): Promise<
     if (Date.parse(row.startsAt) < at.getTime() + 48 * 3600_000) {
       saveMeetingPrep(row.key, old => ({ ...old!, status: "cancelled", result: undefined,
         reason: "Meeting removed or no longer in the calendar.", updatedAt: nowIso(at) }), dir);
+      if (row.objectiveId) mutateObjective(row.objectiveId, current =>
+        current && !["done", "cancelled"].includes(current.status)
+          ? { ...current, status: "cancelled",
+            parked: { at: nowIso(at), reason: "Google Calendar meeting cancelled or removed." } }
+          : null, dir);
       counts.updated++;
     }
   }
