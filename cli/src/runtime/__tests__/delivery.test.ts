@@ -72,6 +72,15 @@ describe("deliver", () => {
     expect(deliver(long, "notification").text).toBe("The pricing comparison is done: Stripe is cheapest.");
   });
 
+  it("shows a long lead, its question and a long detail sentence whole in the window", () => {
+    const outcome = `Then compatibility probably isn't the issue: ${"Infinitary supports iPhone on iOS 18 and later and its App Store listing says so plainly ".repeat(3).trim()}.`;
+    const question = "What exact message do you see when you try to download it from the App Store on your phone today?";
+    const detail = `The listing was last updated in November and ${"it still names the same minimum version for every device ".repeat(2).trim()}.`;
+    const text = deliver(report({ outcome, detail: `${detail} ${question}` }), "window").text!;
+    expect(text.split("\n")).toEqual([outcome, detail, question]);
+    expect(text).not.toContain("…");
+  });
+
   it("shows the lead and at most two more lines in the window", () => {
     const text = deliver(long, "window").text!;
     expect(text.split("\n")).toEqual(["The pricing comparison is done: Stripe is cheapest.", "Paddle handles tax for you.", "Lemon Squeezy costs more."]);
