@@ -29,6 +29,9 @@ export interface KnowledgeDispatchInput {
   background?: boolean;
   /** A scoped meeting research task: no personal memory, contacts, repo or private file retrieval. */
   publicOnly?: boolean;
+  /** Read from an authorized CoS-owned meeting attempt, never model-extracted. */
+  publicTarget?: string;
+  publicSourceKey?: string;
   /** A stable id for this request: dispatching it again returns its run instead of starting the work twice. */
   requestId?: string;
   objectiveId?: string;
@@ -52,8 +55,12 @@ export function dispatchKnowledgeDomain(input: KnowledgeDispatchInput): DomainRu
   if (replayed) return replayed;
   const now = input.now ?? new Date();
   const available = MAX_RUNNING_JOBS - runningJobs().length;
-  if (available < 2) {
-    throw new Error(`Librarian needs two specialist slots to start safely; ${available} available`);
+  const required = input.publicOnly ? 1 : 2;
+  if (available < required) {
+    throw new Error(`Librarian needs ${required} specialist slot(s) to start safely; ${available} available`);
+  }
+  if (input.publicOnly && (!input.publicTarget || !input.publicSourceKey)) {
+    throw new Error("Public meeting dispatch requires an authorized source-owned target and key");
   }
   const request: DomainRequest = {
     id: input.requestId ?? `domain-${randomUUID()}`,
@@ -71,6 +78,26 @@ export function dispatchKnowledgeDomain(input: KnowledgeDispatchInput): DomainRu
     ...(input.objectiveId ? { objectiveId: input.objectiveId } : {}),
     ...(input.decisions ? { decisions: input.decisions } : {}),
   };
+
+  if (input.publicOnly) {
+    // The standard Librarian specialists load personal Flyd context, so a mere
+    // "do not read memory" prompt is not a privacy boundary. This job is
+    // guaranteed source-only by background-jobs.ts, including crash recovery.
+    const researcher = startBackgroundJob({
+      task: "Gather dated public discussion evidence for " + input.publicTarget,
+      doneWhen: ["public discussion includes source URLs and explicit platform coverage"],
+      background: true,
+      objectiveId: input.objectiveId,
+      requestId: input.requestId,
+      publicMeeting: { sourceKey: input.publicSourceKey!, target: input.publicTarget! },
+    }, { run: runJobTurn, verify: verifyJobTurn });
+    return createDomainRun({
+      id: request.id, request, owner: "Librarian", status: "working", phase: "gathering",
+      specialists: [{ role: "Researcher", jobId: researcher }],
+      createdAt: request.createdAt, updatedAt: request.createdAt,
+      transport: { kind: "native", requestId: request.id },
+    }).run;
+  }
 
   const retriever = startSpecialist(
     "Retriever",
@@ -168,6 +195,31 @@ export async function syncLibrarianDomainRuns(options: {
   for (const run of runs) {
     const specialists = run.specialists ?? [];
     if (run.phase === "gathering") {
+      if (run.request.contextRefs?.some(ref => ref.startsWith("meeting-prep:"))) {
+        const publicJob = specialists.find(item => item.role === "Researcher");
+        const result = publicJob ? jobs.get(publicJob.jobId) : undefined;
+        if (!terminal(result)) continue;
+        const reports = result ? [output("Researcher", result)] : [];
+        // The source-only worker has no access to memory, chat or project tools.
+        // A failed/short retrieval must never become a plausible fabricated
+        // model synthesis. CoS receives a blocked source report instead.
+        if (!result || result.status !== "ok") {
+          const next = commitDomainRun(run, {
+            ...run, status: "failed", phase: "done",
+            result: { brief: result?.result ?? "Public research did not return verified evidence.",
+              raw: result?.result ?? "No verified evidence.", specialistOutputs: reports },
+            updatedAt: new Date().toISOString(), report: dueReport("failed", new Date().toISOString()),
+            failure: result?.lastError ?? "Public source check failed",
+          });
+          changed.push(next);
+          await options.onChanged?.(next);
+          continue;
+        }
+        const next = await synthesize(run, reports);
+        changed.push(next);
+        await options.onChanged?.(next);
+        continue;
+      }
       const retrieval = specialists.find((item) => item.role === "Retriever");
       const research = specialists.find((item) => item.role === "Researcher");
       const retrievalJob = retrieval ? jobs.get(retrieval.jobId) : undefined;
