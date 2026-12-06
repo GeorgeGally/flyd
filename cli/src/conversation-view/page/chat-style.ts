@@ -17,25 +17,14 @@ button { font: inherit; color: inherit; }
 .dock svg { display: block; flex: none; }
 .stream { flex: 1; min-height: 0; overflow-y: auto; padding: 36px var(--pad) 12px; display: flex; flex-direction: column; gap: 22px; scrollbar-width: thin; }
 .stream > * { width: 100%; max-width: 44rem; margin-inline: auto; flex: none; }
+/* A short conversation sits at the bottom, just above the message box, and grows upward; the spacer takes no room (and cancels its gap) once the messages fill the column. */
+.stream::before { content: ""; flex: 1 0 0; margin-bottom: -22px; }
 
 .msg { min-width: 0; overflow-wrap: anywhere; }
 .msg.user { align-self: flex-start; max-width: 36rem; width: fit-content; margin-inline: 0 auto; padding: 10px 16px; border-radius: 16px; background: var(--tint); color: var(--strong); }
 .stream > .msg.user { margin-inline-end: auto; margin-inline-start: max(0px, calc((100% - 44rem) / 2)); }
 .msg.assistant { align-self: flex-end; max-width: 36rem; width: fit-content; margin-inline: auto 0; }
 .stream > .msg.assistant { margin-inline-start: auto; margin-inline-end: max(0px, calc((100% - 44rem) / 2)); }
-.composer { position: relative; }
-.commands { position: absolute; left: 0; right: 0; bottom: calc(100% + 10px); z-index: 6; max-height: 40vh; overflow-y: auto; margin: 0; padding: 6px; list-style: none; background: var(--tint); border-radius: 12px; box-shadow: 0 10px 30px rgba(0,0,0,.2); }
-.commands[hidden] { display: none; }
-.commands li { display: flex; gap: 14px; align-items: baseline; padding: 8px 12px; border-radius: 8px; cursor: pointer; }
-.commands li.selected { background: color-mix(in srgb, var(--accent) 16%, transparent); }
-.commands .name { font: 500 14px/1.3 var(--mono); color: var(--strong); white-space: nowrap; }
-.commands .about { font: 400 13px/1.3 var(--sans); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.composer .replying { display: flex; align-items: center; gap: 6px; min-width: 0; margin: 0 0 6px; padding: 5px 8px; border-radius: 7px; background: color-mix(in srgb, var(--strong) 6%, transparent); }
-.composer .replying[hidden] { display: none; }
-.composer .replying-quote { flex: none; color: var(--muted); font: 500 18px/1 var(--sans); }
-.composer .replying-to { flex: 1; min-width: 0; margin: 0; font: 400 13px/1.4 var(--sans); color: var(--strong); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.composer .replying-clear { flex: none; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 5px; background: none; cursor: pointer; font: 400 12px/22px var(--sans); color: var(--muted); }
-.composer .replying-clear:hover { color: var(--strong); background: var(--faint); }
 .reply-menu { position: fixed; z-index: 40; min-width: 110px; padding: 4px; border: 1px solid color-mix(in srgb, var(--strong) 14%, transparent); border-radius: 10px; background: var(--tint); box-shadow: 0 8px 28px rgba(0, 0, 0, 0.22); }
 .reply-menu[hidden] { display: none; }
 .reply-menu button { display: block; width: 100%; text-align: left; padding: 8px 12px; border: 0; border-radius: 7px; background: none; color: var(--strong); font: 500 14px/1 var(--sans); cursor: pointer; }
@@ -89,25 +78,45 @@ button { font: inherit; color: inherit; }
 .problem { margin: 0; padding: 0 var(--pad); min-height: 0; font-size: 13px; color: var(--bad); text-align: center; }
 .problem:empty { display: none; }
 
-.composer { flex: none; padding: 8px var(--pad) 20px; }
+/* The message box is one framed sheet: the command list, what he is replying to and his files sit inside it above his words, with + and send on their own row underneath. */
+.composer { position: relative; flex: none; padding: 8px var(--pad) 24px; }
 .composer > * { max-width: 44rem; margin-inline: auto; }
-.attachments { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
-.attachment { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 4px 6px 4px 8px; border-radius: 10px; background: var(--tint); font-size: 13px; color: var(--muted); }
-.attachment img { display: block; height: 36px; max-width: 120px; border-radius: 6px; object-fit: contain; }
-.attachment button { width: 28px; height: 28px; border: 0; border-radius: 50%; background: transparent; color: var(--muted); cursor: pointer; }
-.field { display: flex; align-items: flex-end; gap: 6px; padding: 6px 6px 6px 8px; border: 1px solid var(--faint); border-radius: 22px; background: var(--tint); transition: border-color 160ms ease; }
-.field:focus-within, .composer.listening .field { border-color: var(--accent); }
+.field { display: flex; flex-direction: column; border: 1px solid var(--faint); border-radius: 14px; background: var(--tint); overflow: hidden; transition: border-color 160ms ease; }
+:root[data-theme="light"] .field { border-color: #d6d3cb; background: #fff; }
+.composer.listening .field { border-color: var(--accent); animation: listen 1.4s ease-in-out infinite; }
 .composer.transcribing .field { opacity: 0.7; }
-.composer.listening .field { animation: listen 1.4s ease-in-out infinite; }
 @keyframes listen { 50% { border-color: color-mix(in srgb, var(--accent) 40%, var(--faint)); } }
-textarea { flex: 1; min-width: 0; max-height: 40vh; padding: 8px 4px; border: 0; outline: 0; resize: none; background: transparent; color: var(--strong); font: 400 17px/1.45 var(--sans); }
-textarea::placeholder { color: var(--muted); }
-.attach, .send { flex: none; width: 36px; height: 36px; border: 0; border-radius: 50%; cursor: pointer; font-size: 20px; line-height: 1; }
-.attach { background: transparent; color: var(--muted); }
-.attach:hover { color: var(--fg); }
-.send { background: var(--accent); color: var(--bg); }
-.send:disabled { background: transparent; color: var(--muted); opacity: 0.5; cursor: default; }
 .composer.dropping .field { border-style: dashed; border-color: var(--accent); }
+.commands { max-height: 40vh; overflow-y: auto; margin: 0; padding: 6px; list-style: none; border-bottom: 1px solid var(--faint); }
+.commands[hidden] { display: none; }
+.commands li { display: grid; grid-template-columns: 136px 1fr; gap: 12px; align-items: baseline; padding: 10px; border-radius: 9px; cursor: pointer; }
+.commands li.selected { background: color-mix(in srgb, var(--strong) 7%, transparent); }
+.commands .name { overflow: hidden; text-overflow: ellipsis; font: 400 14px/1.4 var(--mono); color: var(--muted); white-space: nowrap; }
+.commands .name b { font-weight: 500; color: var(--strong); }
+.commands .about { font: 400 14px/1.4 var(--sans); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.composer .replying { display: flex; align-items: center; gap: 8px; min-width: 0; margin: 16px 16px 0; }
+.composer .replying[hidden] { display: none; }
+.composer .replying-quote { display: none; }
+.composer .replying-to { flex: 1; min-width: 0; margin: 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font: 400 15px/1.45 var(--sans); color: color-mix(in srgb, var(--fg) 72%, var(--bg)); }
+.composer .replying-clear { flex: none; width: 28px; height: 28px; margin: -6px -6px -6px 0; padding: 0; border: 0; border-radius: 7px; background: none; cursor: pointer; font: 400 12px/28px var(--sans); color: var(--muted); }
+.composer .replying-clear:hover { color: var(--strong); background: var(--faint); }
+.attachments { display: grid; grid-template-columns: repeat(auto-fill, 132px); gap: 8px; margin: 16px 16px 0; }
+.attachments[hidden] { display: none; }
+.attachment { position: relative; display: flex; flex-direction: column; font-size: 13px; color: var(--fg); }
+.attachment img { display: block; width: 132px; height: 84px; padding: 8px; border-radius: 10px; object-fit: cover; background: color-mix(in srgb, var(--strong) 6%, var(--bg)); }
+.attachment.doc { justify-content: flex-end; height: 84px; padding: 10px; border-radius: 10px; overflow-wrap: anywhere; line-height: 1.35; background: color-mix(in srgb, var(--strong) 6%, var(--bg)); }
+.attachment button { position: absolute; top: 4px; right: 4px; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 6px; background: var(--bg); color: var(--muted); font-size: 10px; cursor: pointer; }
+@media (hover: hover) { .attachment button { opacity: 0; } .attachment:hover button, .attachment button:focus-visible { opacity: 1; } }
+textarea { display: block; width: 100%; max-height: 40vh; padding: 16px 16px 0; border: 0; outline: 0; resize: none; background: transparent; color: var(--strong); font: 400 17px/1.5 var(--sans); }
+textarea::placeholder { color: var(--muted); }
+/* The caret already shows where he is typing; the sheet itself draws no focus ring. */
+.field textarea:focus-visible { outline: 0; }
+.tools { display: flex; align-items: center; justify-content: space-between; padding: 16px 10px 10px 16px; }
+.attach, .send { flex: none; height: 36px; border: 0; cursor: pointer; font-size: 20px; line-height: 1; }
+.attach { width: 24px; padding: 0; text-align: left; background: transparent; color: var(--fg); }
+.attach:hover { color: var(--strong); }
+.send { width: 36px; border-radius: 50%; background: var(--accent); color: var(--bg); font-weight: 600; }
+.send:disabled { background: var(--faint); color: var(--muted); cursor: default; }
 
 .org { --g-line: #34373d; --g-hair: #2a2d32; --g-rest: #5b5f67; min-width: 0; min-height: 0; overflow-y: auto; padding: 36px var(--pad) 36px; border-left: 1px solid var(--faint); background: var(--bg); color: var(--fg); font-size: 14px; scrollbar-width: thin; }
 :root[data-theme="light"] .org { --bg: #fff; --fg: #2b2b2e; --strong: #111; --muted: #8b8b90; --faint: #e6e6e8; --tint: #f4f4f5; --accent: #2f6fed; --g-line: #d9d9de; --g-hair: #e6e6ea; --g-rest: #b4b4ba; }
@@ -275,6 +284,9 @@ textarea::placeholder { color: var(--muted); }
 
 @media (max-width: 760px) {
   body { font-size: 16px; }
+  .attachments { grid-template-columns: repeat(2, 1fr); }
+  .attachment img { width: 100%; }
+  .commands li { grid-template-columns: 1fr; gap: 2px; }
   .screen { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr); }
   .dock { grid-row: 1; flex-direction: row; justify-content: flex-start; gap: 0; padding: 0 calc(var(--pad) - 10px); overflow-x: auto; scrollbar-width: none; border-bottom: 1px solid var(--faint); }
   .dock::-webkit-scrollbar { display: none; }

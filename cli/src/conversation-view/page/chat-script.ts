@@ -389,13 +389,19 @@ var __name = function (f) { return f; };
   var matches = [];
   var matchAt = 0;
   var menuRevision = 0;
+  var menuQuery = "";
   function closeMenu() { menuRevision += 1; commandsEl.hidden = true; matches = []; }
   function drawMenu() {
     commandsEl.textContent = "";
     matches.forEach(function (command, at) {
       var item = el("li", at === matchAt ? "selected" : "");
       item.setAttribute("role", "option");
-      item.appendChild(el("span", "name", "/" + command.name));
+      // The part he has typed reads stronger than the rest of the name.
+      var name = el("span", "name");
+      var typedAt = command.name.toLowerCase().indexOf(menuQuery);
+      if (menuQuery && typedAt === 0) { name.appendChild(el("b", "", "/" + command.name.slice(0, menuQuery.length))); name.appendChild(document.createTextNode(command.name.slice(menuQuery.length))); }
+      else name.textContent = "/" + command.name;
+      item.appendChild(name);
       item.appendChild(el("span", "about", command.description));
       item.addEventListener("mousedown", function (event) { event.preventDefault(); pickCommand(at); });
       commandsEl.appendChild(item);
@@ -416,6 +422,7 @@ var __name = function (f) { return f; };
     if (!typed) { closeMenu(); return; }
     var request = ++menuRevision;
     var query = typed[1].toLowerCase();
+    menuQuery = query;
     loadCommands().then(function (list) {
       if (request !== menuRevision) return;
       var clearable = !!current && current.indexOf("project:") !== 0;
@@ -464,7 +471,7 @@ var __name = function (f) { return f; };
     attachmentsEl.replaceChildren();
     attachmentsEl.hidden = attachments.length === 0;
     attachments.forEach(function (attachment) {
-      var chip = el("span", "attachment");
+      var chip = el("span", attachment.url ? "attachment image" : "attachment doc");
       if (attachment.url) { var img = el("img"); img.src = attachment.url; img.alt = ""; chip.appendChild(img); }
       else chip.appendChild(document.createTextNode(attachment.name));
       var remove = el("button", "", "✕");
