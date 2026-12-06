@@ -205,6 +205,7 @@ export function classifyToolCall(name: string, input: Record<string, unknown>): 
     case "schedule": return input.action === "list" ? "read" : "local";
     case "todos": return input.action === "list" ? "read" : "local";
     case "domain_work": return input.action === "ask" ? "local" : "read";
+    case "meeting_preparation": return input.action === "retry" ? "local" : "read";
     // Building and pushing landed work are routine: George always works on main and keeps
     // GitHub in sync with ~/Documents, so a push is never his call. Only a step that goes
     // live (deploy) waits for him, and even then the build starts without it.
