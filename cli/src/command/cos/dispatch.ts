@@ -89,6 +89,7 @@ export const briefDispatcher = (teams: DispatchTeams = {}): Dispatch => async (o
         return { ref: dispatchKnowledgeDomain({
           ...common, publicOnly: true, publicTarget: current.target, publicSourceKey: key,
           publicEventRevision: current.eventRevision, publicAttempt: current.attempt,
+          publicAttemptId: current.attemptId,
           publicConsentEpoch: current.consentEpoch,
         }).id };
       }
