@@ -23,7 +23,7 @@ describe("source-isolated meeting worker", () => {
       const id = startBackgroundJob({
         task: "Read public evidence for Acme Labs", doneWhen: ["Public evidence includes URL"],
         objectiveId: "obj-public-fixture", background: true,
-        publicMeeting: { sourceKey: "0".repeat(40), target: "Acme Labs" },
+        publicMeeting: { sourceKey: "0".repeat(40), target: "Acme Labs", eventRevision: "revision-1" },
       }, { dir, run: generalAgent, verify: generalChecker });
       const result = await job;
       expect(result.id).toBe(id);
@@ -52,7 +52,7 @@ describe("source-isolated meeting worker", () => {
       startBackgroundJob({
         task: "Public discussion for Acme Labs", doneWhen: ["Source coverage"],
         objectiveId: "obj-public-fixture", background: true,
-        publicMeeting: { sourceKey: "0".repeat(40), target: "Acme Labs" },
+        publicMeeting: { sourceKey: "0".repeat(40), target: "Acme Labs", eventRevision: "revision-1" },
       }, { dir, run: generalAgent });
       await previous;
       // The persisted contract keeps the privacy marker. A replay sees the same marker;
