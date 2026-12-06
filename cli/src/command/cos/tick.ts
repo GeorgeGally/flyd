@@ -195,6 +195,17 @@ async function report(objective: Objective, made: CosReport, deps: CosTickDeps, 
       reportId: made.id, ...(wait.runId ? { runId: wait.runId } : {}),
       ...(wait.sourceVersion ? { sourceVersion: wait.sourceVersion } : {}),
     }) : null;
+  // Guard every derived presentation against corrections, cancellation,
+  // user replies and source erasure occurring after the report was selected.
+  // A cancelled/revoked Objective must never be revived by a late model.
+  const stillCurrent = (): boolean => {
+    const latest = readObjective(objective.id);
+    return !!latest && latest.pendingReport?.token === token &&
+      latest.status !== "cancelled" &&
+      (latest.briefRevision ?? 0) === (objective.briefRevision ?? 0) &&
+      (!wait || latest.waitingOn?.reportId === made.id) &&
+      (!objective.responsibilityId || originalBriefSourcesAuthorized(latest, store));
+  };
   try {
     // Work asked for in his window is answered once, under the message that asked for it, when it ends: the result, or
     // what was found and why it stopped. Progress before that is a status line under his message (`told`), never a reply.
@@ -206,6 +217,7 @@ async function report(objective: Objective, made: CosReport, deps: CosTickDeps, 
       const refs = planOf(objective).filter((run) => run.ref).map((run) => run.ref!);
       // A result that fell short is already said whole, as one thread, in its own outcome.
       const said = made.kind === "blocked" ? made.outcome : await answerFrom(objective, refs.map((ref) => resultText(ref)).filter(Boolean).join("\n\n") || made.detail || made.outcome, deps);
+      if (!stillCurrent()) return; // Source changed while the wording model ran.
       const { deliverDeferredAnswer } = await import("../../conversation-view/deferred-answer.js");
       deliverDeferredAnswer({ runId: refs.at(-1) ?? objective.id, sessionId: objective.origin.sessionId!.replace(/^view:/, ""), turnId: objective.origin.turnId!, text: answerNote ? `${said}\n\n${answerNote}` : said, at: now.toISOString() }, deps.answerDir);
     }
@@ -215,7 +227,7 @@ async function report(objective: Objective, made: CosReport, deps: CosTickDeps, 
       // conversation owns the result/decision; unrelated worker chatter is silent.
       const relevant = (status === "done" || status === "needs_george") && (!handover || handover.notify)
         && originalBriefSourcesAuthorized(objective, store);
-      if (relevant) {
+      if (relevant && stillCurrent()) {
         const sessionId = objective.origin.sessionId?.replace(/^view:/, "") || "conversation";
         const text = finalOutcome === "accepted_as_is" ? made.outcome + " (accepted as is; not independently verified)"
           : made.outcome;
@@ -231,7 +243,7 @@ async function report(objective: Objective, made: CosReport, deps: CosTickDeps, 
       }
     } else if (!silentMeetingPrep && !answering && !(status === "working" && made.kind === "blocked") && (!handover || handover.notify)) {
       // Where work stands while it carries on is its status line, not a message; the watchdog in `watch` ends it.
-      await tell();
+      if (stillCurrent()) await tell();
     }
     if (handover?.token) acknowledgeHandover(handover.key, handover.token, now);
   } catch (error) {
