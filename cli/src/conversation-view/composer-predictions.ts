@@ -6,6 +6,8 @@ import { qualifiedModelProvider } from "../runtime/flyd-worker-config.js";
 import { opencodeHeaders } from "../runtime/opencode-headers.js";
 import { claudeHeaders, recordClaudeUsage, recordCompatibleClaudeUsage, type ClaudeUsage } from "../lib/claude-spend.js";
 import { EgressPolicyGateway } from "../intelligence/egress-policy-gateway.js";
+import { anthropicTokens, openAITokens } from "../lib/token-usage.js";
+import { meteredCall } from "../lib/metered-budget.js";
 import type { ConversationMessage } from "./types.js";
 
 export const DEFAULT_PREDICTION_MODEL = "opencode-go:gpt-6-luna";
@@ -90,17 +92,20 @@ async function completeWithClaude(model: string, input: PredictionInput, signal:
   const { default: Anthropic } = await import("@anthropic-ai/sdk");
   const client = new Anthropic({ apiKey, maxRetries: 0, defaultHeaders: claudeHeaders() });
   const id = apiModelId(model);
-  const res = await client.messages.create({
-    model: id,
-    max_tokens: 96,
-    ...(/^claude-haiku-(?:[5-9]|\d{2})/.test(id) ? { thinking: { type: "disabled" } } : {}),
-    system: [
-      { type: "text", text: SYSTEM },
-      { type: "text", text: predictionContext(input), cache_control: { type: "ephemeral" } },
-    ],
-    messages: [{ role: "user", content: JSON.stringify({ unfinished_user_message: input.draft }) }],
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  } as any, { signal }) as import("@anthropic-ai/sdk").default.Message;
+  const res = await meteredCall(model, "prediction",
+    { system: SYSTEM, context: predictionContext(input), draft: input.draft }, 96,
+    () => client.messages.create({
+      model: id,
+      max_tokens: 96,
+      ...(/^claude-haiku-(?:[5-9]|\d{2})/.test(id) ? { thinking: { type: "disabled" } } : {}),
+      system: [
+        { type: "text", text: SYSTEM },
+        { type: "text", text: predictionContext(input), cache_control: { type: "ephemeral" } },
+      ],
+      messages: [{ role: "user", content: JSON.stringify({ unfinished_user_message: input.draft }) }],
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    } as any, { signal }) as Promise<import("@anthropic-ai/sdk").default.Message>,
+    answer => anthropicTokens(answer.usage));
   const usage = res.usage as ClaudeUsage;
   const cost = recordClaudeUsage(id, usage, "prediction");
   const text = res.content.map((block) => (block.type === "text" ? block.text : "")).join("");
@@ -120,14 +125,19 @@ export async function completePrediction(prompt: string, model: string, signal: 
   if (!connection.baseURL && !model.startsWith("openai:")) throw new Error("Prediction model needs an OpenAI-compatible connection");
   const url = (connection.baseURL ?? "https://api.openai.com/v1").replace(/\/$/, "") + "/chat/completions";
   const outbound = checkEgress(prompt, connection.providerIdentity);
-  const response = await fetch(url, {
-    method: "POST", signal, headers: { "content-type": "application/json", authorization: `Bearer ${connection.apiKey}`, ...opencodeHeaders(connection.baseURL) },
-    body: JSON.stringify({ model: apiModelId(model), messages: [{ role: "system", content: SYSTEM }, { role: "user", content: outbound }], max_tokens: 96, temperature: 0.1,
-      ...(model.startsWith("openrouter:") ? { reasoning: { effort: "none", exclude: true }, provider: { sort: "latency", allow_fallbacks: false, data_collection: "deny" } } : {}),
-    }),
-  });
-  if (!response.ok) throw new Error(`Prediction provider HTTP ${response.status}`);
-  const body = await response.json() as { choices?: Array<{ message?: { content?: string } }>; usage?: { prompt_tokens?: number; completion_tokens?: number; cost?: number } };
+  const requestBody = { model: apiModelId(model), messages: [
+    { role: "system", content: SYSTEM }, { role: "user", content: outbound },
+  ], max_tokens: 96, temperature: 0.1,
+    ...(model.startsWith("openrouter:") ? { reasoning: { effort: "none", exclude: true }, provider: { sort: "latency", allow_fallbacks: false, data_collection: "deny" } } : {}),
+  };
+  const body = await meteredCall(model, "prediction", requestBody, 96, async () => {
+    const response = await fetch(url, {
+      method: "POST", signal, headers: { "content-type": "application/json", authorization: `Bearer ${connection.apiKey}`, ...opencodeHeaders(connection.baseURL) },
+      body: JSON.stringify(requestBody),
+    });
+    if (!response.ok) throw Object.assign(new Error(`Prediction provider HTTP ${response.status}`), { status: response.status });
+    return response.json() as Promise<{ choices?: Array<{ message?: { content?: string } }>; usage?: { prompt_tokens?: number; completion_tokens?: number; cost?: number } }>;
+  }, answer => openAITokens(answer.usage));
   try { recordCompatibleClaudeUsage(model, connection.baseURL, body.usage, "prediction"); } catch { /* bookkeeping never breaks a call */ }
   const { suffix, confidence } = parseSuggestion(body.choices?.[0]?.message?.content);
   return { text: suffix, ...(confidence !== undefined ? { confidence } : {}), inputTokens: body.usage?.prompt_tokens, outputTokens: body.usage?.completion_tokens, cost: body.usage?.cost };
