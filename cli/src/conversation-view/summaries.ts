@@ -558,8 +558,14 @@ export class ReplySummarizer {
             this.cache[key] = { summary, provider: provider.name, at: new Date().toISOString() };
             this.save();
             return summary;
-          } catch {
-            // Try the next provider.
+          } catch (error) {
+            // A provider's safety refusal or invalid/auth-denied request cannot
+            // be laundered through the next summarization model.
+            const { classifyProviderFailure } = await import("../lib/llm.js");
+            const kind = classifyProviderFailure(error);
+            if (kind === "refusal" || kind === "invalid_request" || kind === "auth") break;
+            // Outages, quota, configured budget denials and transient failures
+            // may use another already-configured provider for this read-only view.
           } finally {
             clearTimeout(timer);
           }
