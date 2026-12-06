@@ -1306,6 +1306,21 @@ export async function cosTick(deps: CosTickDeps = {}): Promise<void> {
     const now = deps.now?.() ?? new Date();
     for (const objective of listObjectives()) {
       try {
+        if (objective.contextRefs.some(ref => ref.startsWith("meeting-prep:"))) {
+          const { GOOGLE_MEETING_PREP_CONTRACT, GOOGLE_MEETING_RESEARCH_CONTRACT, SourceContractRegistry } =
+            await import("../../intelligence/sensors/source-contracts.js");
+          const source = new SourceContractRegistry();
+          const allowed = source.status(GOOGLE_MEETING_PREP_CONTRACT.sourceId) === "enabled" &&
+            source.status(GOOGLE_MEETING_RESEARCH_CONTRACT.sourceId) === "enabled";
+          if (!allowed) {
+            if (objective.status === "intake" || objective.status === "working" || objective.status === "needs_george") {
+              mutateObjective(objective.id, current => current &&
+                ({ ...current, status: "cancelled",
+                  parked: { at: now.toISOString(), reason: "Google meeting research consent absent or revoked." } }));
+            }
+            continue;
+          }
+        }
         if (objective.status === "intake") await intake(objective, deps, store, now);
         const current = readObjective(objective.id);
         if (current && (current.status === "working" || current.status === "needs_george")) {
