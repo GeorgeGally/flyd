@@ -240,15 +240,20 @@ function finishResearchReservation(record: MeetingPrepRecord, at: Date, dir: str
 function createResearchObjective(record: MeetingPrepRecord, at: Date, dir: string,
   registry = new SourceContractRegistry()): string {
   const id = meetingResearchObjectiveId(record);
-  if (!meetingAttemptIsCurrent(record, dir, registry)) return id; // Do not dispatch revoked/superseded attempt.
-  // Source-owned deterministic CoS objective. A replay or concurrent agenda runner cannot make a second one.
-  mutateObjective(id, (current): Objective | null => current ? null : ({
+  // Make source validation + Objective creation indivisible relative to
+  // source-local cleanup, cancellation and purge. Otherwise an eraser can
+  // miss an Objective created just after its derivative scan.
+  withFileLock(sourcePath(record.key, dir), () => {
+    if (!meetingAttemptIsCurrent(record, dir, registry)) return;
+    // Source-owned deterministic CoS objective: replay never duplicates it.
+    mutateObjective(id, (current): Objective | null => current ? null : ({
     id, revision: 0, createdAt: nowIso(at), updatedAt: nowIso(at),
     origin: { surface: "agenda", sessionId: "conversation" },
     words: "Research publicly available discussion about " + record.target + " from the last 30 days, for a concise professional meeting briefing. Include Reddit, Hacker News, YouTube and X if actually available; clearly list unavailable sources. Cite real URLs, distinguish publication dates from underlying event dates, and recommend three informed questions. This is read-only; no outreach.",
     flydNotes: "A separately authorized, automatically scheduled pre-meeting PUBLIC identity research objective. CoS owns research and independent checking. Do not disclose calendar event title, date, invite, attendee email or other private meeting metadata to external providers. Return sourced facts or a candid partial/failed outcome. Flyd chat owns the only user-facing result.",
     contextRefs: ["meeting-prep:" + record.key], general: true, status: "intake", runs: [], reportIds: [],
-  }), dir);
+    }), dir);
+  });
   return id;
 }
 
