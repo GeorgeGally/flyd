@@ -160,6 +160,27 @@ describe("runWithModelFailover", () => {
     expect(response.model).toBe("included-b");
   });
 
+  it("does not retry active cooldown routes when every provider exhausted capacity", async () => {
+    const attempted: string[] = [];
+    for (let n = 0; n < 2; n++) {
+      await expect(runWithModelFailover(["quota-a", "quota-b"], async model => {
+        attempted.push(model);
+        throw providerError(429, "quota exhausted");
+      })).rejects.toThrow(n === 0 ? "quota exhausted" : "cooldown");
+    }
+    expect(attempted).toEqual(["quota-a", "quota-b"]);
+  });
+
+  it("fails over a missing model deployment, but not a generic missing endpoint", async () => {
+    expect(classifyProviderFailure(providerError(404, "model deployment not found"))).toBe("model_unavailable");
+    expect(classifyProviderFailure(providerError(404, "resource not found"))).toBe("unknown");
+    const result = await runWithModelFailover(["missing", "working"], async model => {
+      if (model === "missing") throw providerError(404, "model deployment not found");
+      return "ready";
+    });
+    expect(result.model).toBe("working");
+  });
+
   it("never fails over a cancelled turn", async () => {
     const controller = new AbortController();
     controller.abort();
