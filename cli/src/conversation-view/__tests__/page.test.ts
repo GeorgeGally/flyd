@@ -364,6 +364,87 @@ describe("the Switchboard tab", () => {
   });
 });
 
+describe("the Switchboard never shows a blank board", () => {
+  const now = Date.now();
+  const at = (hoursAgo: number): string => new Date(now - hoursAgo * 3_600_000).toISOString();
+  const objective = (id: string, words: string, fields: Partial<Objective>): Objective => ({
+    id, revision: 1, createdAt: at(30), updatedAt: at(2), origin: { surface: "view" }, words, flydNotes: "", contextRefs: [],
+    status: "done", runs: [], reportIds: [], ...fields,
+  } as Objective);
+  const recent = (): Switchboard => switchboard([objective("obj-new", "tidy the sidebar", { status: "cancelled" })], [], now);
+  // The switchboard read answers per token; everything else goes to the shared fake server.
+  const serve = (answer: (token: string) => Response, token = "a".repeat(48)): string[] => {
+    const asked: string[] = [];
+    const shared = globalThis.fetch;
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      asked.push(String(url));
+      if (String(url).startsWith("/api/switchboard")) return answer(new URL(String(url), "http://x").searchParams.get("token") ?? "");
+      if (url === "/api/token") return json({ token });
+      return shared(url, init);
+    }));
+    return asked;
+  };
+  const openBoard = async (): Promise<void> => {
+    load();
+    await settle();
+    open("s1", []);
+    await settle();
+    const box = mounted("board");
+    Object.defineProperty(box, "clientWidth", { configurable: true, value: 1000 });
+    Object.defineProperty(box, "clientHeight", { configurable: true, value: 520 });
+    (mounted("tab-board") as HTMLElement).click();
+    await settle();
+  };
+  afterEach(() => { board = { requests: [] }; });
+
+  it("says nothing is in flight and lists the latest finished requests when the week is empty", async () => {
+    board = switchboard([
+      objective("obj-month", "clear the chat window", { createdAt: at(24 * 20), closedNote: "Closed by Firstmate: shipped", runs: ["r1"] }),
+      objective("obj-waiting", "deploy it?", { createdAt: at(24 * 30), status: "needs_george" }),
+    ], [], now);
+    expect(board.requests).toEqual([]);
+    await openBoard();
+    expect(mounted("board-title").textContent).toBe("Nothing in flight right now");
+    expect(mounted("board-empty").hidden).toBe(false);
+    expect(mounted("board-empty").querySelector("p")!.textContent).toBe("No requests in the last week. The latest to finish:");
+    expect(texts("#board-empty .board-finished b")).toEqual(["Clear the chat window"]);
+    expect(texts("#board-empty .board-finished span")[0]).toMatch(/^Closed by FirstMate as shipped, asked /);
+    expect(document.querySelector("#board svg")).toBeNull();
+  });
+
+  it("shows an error with a Reload button when the read fails, and the board once it answers again", async () => {
+    let down = true;
+    serve(() => (down ? json({ error: "boom" }, 500) : json(recent())));
+    await openBoard();
+    expect(mounted("board-empty").hidden).toBe(false);
+    expect(mounted("board-empty").querySelector("p")!.textContent).toBe("Couldn't reach Flyd to read the requests. Trying again.");
+    expect(texts("#board-empty .board-reload")).toEqual(["Reload"]);
+    down = false;
+    (mounted("tab-graph") as HTMLElement).click();
+    (mounted("tab-board") as HTMLElement).click();
+    await settle();
+    expect(mounted("board-empty").hidden).toBe(true);
+    expect(mounted("board-title").textContent).toBe("Where 1 request went");
+    expect(document.querySelectorAll("#board .cord")).toHaveLength(1);
+  });
+
+  it("fetches a fresh token when Flyd restarted with a new one, and says so with Reload when that fails", async () => {
+    const fresh = "b".repeat(48);
+    const asked = serve((token) => (token === fresh ? json(recent()) : json({ error: "missing or wrong token" }, 403)), fresh);
+    await openBoard();
+    expect(asked).toContain("/api/token");
+    expect(asked.filter((url) => url.startsWith("/api/switchboard")).at(-1)).toContain("token=" + fresh);
+    expect(mounted("board-empty").hidden).toBe(true);
+    expect(mounted("board-title").textContent).toBe("Where 1 request went");
+
+    serve(() => json({ error: "missing or wrong token" }, 403), "a".repeat(48));
+    await openBoard();
+    expect(mounted("board-empty").querySelector("p")!.textContent).toBe("This page is older than Flyd's last restart, so it can't read the requests.");
+    expect(texts("#board-empty .board-reload")).toEqual(["Reload"]);
+    expect(mounted("board-title").textContent).toBe("");
+  });
+});
+
 describe("the one screen", () => {
   it("is the conversation, its message box and the organisation, and nothing else", () => {
     const html = renderPage({ assistantLabel: "Flyd", sendToken: "a".repeat(48) });

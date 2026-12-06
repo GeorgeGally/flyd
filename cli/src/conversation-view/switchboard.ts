@@ -44,11 +44,17 @@ export interface BoardRequest {
   /** The same shape the team picture opens, so a request opens the same detail. */
   node: OrgNode;
 }
-export interface Switchboard { requests: BoardRequest[] }
+export interface Switchboard {
+  requests: BoardRequest[];
+  /** Only when the last week holds no requests: the latest ones that finished before it, newest first, so the empty board still says something. */
+  finished?: BoardRequest[];
+}
 
 /** Requests from the last week, newest first, at most this many: the picture fits one screen. */
 export const BOARD_DAYS = 7;
 export const MAX_REQUESTS = 24;
+/** How many finished requests an empty board lists. */
+export const MAX_FINISHED = 5;
 
 export const END_WORDS: Record<BoardEnd, string> = {
   done: "Done and checked",
@@ -150,6 +156,7 @@ function resultOf(objective: Objective, runsById: Map<string, DomainRun>, jobsBy
 /**
  * Every request George made in the last week (newest first, at most MAX_REQUESTS) and where it went.
  * Requests made by tests are left out; a request still waiting on him carries its question, as in the team picture.
+ * A week with no requests at all carries the latest requests that finished before it instead.
  */
 export function switchboard(
   objectives: readonly Objective[],
@@ -161,14 +168,13 @@ export function switchboard(
   const runsById = new Map(domainRuns.map((run) => [run.id, run]));
   const jobsById = new Map(jobs.map((job) => [job.id, job]));
   const since = now - BOARD_DAYS * 24 * 60 * 60_000;
-  const recent = objectives
+  const real = objectives
     .filter((objective) => {
       const at = Date.parse(objective.createdAt);
-      return Number.isFinite(at) && at >= since && at <= now + 60_000 && !looksLikeTest(objective.words, objective.brief?.outcome);
+      return Number.isFinite(at) && at <= now + 60_000 && !looksLikeTest(objective.words, objective.brief?.outcome);
     })
-    .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id))
-    .slice(0, MAX_REQUESTS);
-  const requests = recent.map((objective): BoardRequest => {
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id));
+  const requestOf = (objective: Objective): BoardRequest => {
     const attempts = (objective.runs ?? []).length;
     const team = attempts ? teamOf(objective) : "none";
     const check = checkOf(objective, attempts);
@@ -208,6 +214,14 @@ export function switchboard(
         ...(waiting && question ? { decision: { question, options: (waiting.options ?? []).map(safeQuestion).filter(Boolean).slice(0, 6), reportId: waiting.reportId } } : {}),
       },
     };
-  });
-  return { requests };
+  };
+  const requests = real.filter((objective) => Date.parse(objective.createdAt) >= since).slice(0, MAX_REQUESTS).map(requestOf);
+  if (requests.length) return { requests };
+  const finished: BoardRequest[] = [];
+  for (const objective of real) {
+    if (finished.length >= MAX_FINISHED) break;
+    const request = requestOf(objective);
+    if (request.end !== "out" && request.end !== "you") finished.push(request);
+  }
+  return { requests, finished };
 }

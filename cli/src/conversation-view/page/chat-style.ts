@@ -202,6 +202,13 @@ textarea::placeholder { color: var(--muted); }
 .board-finding:empty { display: none; }
 .board-finding b { color: var(--sb-ok); font-weight: 600; }
 .board-panel .talk-empty { margin-top: 12px; }
+.board-empty p { margin: 0; }
+.board-reload { margin-top: 12px; min-height: 36px; padding: 0 16px; border: 1px solid var(--sb-hair); border-radius: 18px; background: none; color: var(--sb-ink); font: 500 14px/1 var(--sans); cursor: pointer; }
+.board-reload:hover, .board-reload:focus-visible { border-color: var(--sb-soft); outline: none; }
+.board-finished { margin: 16px 0 0; padding: 0; list-style: none; }
+.board-finished li { padding: 12px 0; border-top: 1px solid var(--sb-hair); }
+.board-finished b { display: block; color: var(--sb-ink); font-weight: 600; }
+.board-finished span { display: block; margin-top: 2px; color: var(--sb-soft); }
 .board { flex: 1; min-height: 0; margin-top: 28px; }
 .board svg { display: block; width: 100%; height: 100%; overflow: visible; }
 .board text { font-family: var(--sans); }

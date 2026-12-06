@@ -5,6 +5,8 @@
  * the rest; clicking it keeps it lit and opens the same detail the team picture opens. On a phone it is a plain list,
  * grouped by where each request stands. It runs inside the chat script's closure and uses its el(), svg(),
  * orgDetailFill(), withToken() and VIEW_TOKEN. Read-only, except an answer typed into a waiting question's detail.
+ * It never shows a blank board: a week with no requests says so and lists the latest finished ones, and a read
+ * that fails says why with a Reload button. A token gone stale because Flyd restarted is fetched afresh first.
  */
 export const SWITCHBOARD_SCRIPT = `
   var boardBox = document.getElementById("board");
@@ -21,6 +23,9 @@ export const SWITCHBOARD_SCRIPT = `
   var boardItemOpen = "";
   var boardOn = false;
   var boardTimer = 0;
+  var boardProblem = "";
+  var BOARD_STALE = "This page is older than Flyd's last restart, so it can't read the requests.";
+  var BOARD_UNREACHABLE = "Couldn't reach Flyd to read the requests. Trying again.";
   var BOARD_ENDS = ["done", "shipped", "out", "you", "shelved", "unsent", "dropped"];
   var BOARD_END_WORDS = { done: "Done and checked", shipped: "Closed by FirstMate as shipped", out: "With the team", you: "Waiting on you", shelved: "Shelved", unsent: "Never sent", dropped: "Dropped" };
   var BOARD_TEAMS = [["coding", "FirstMate"], ["creative", "Design Mate"], ["knowledge", "Librarian"], ["life", "Life"], ["none", "No team"]];
@@ -46,7 +51,7 @@ export const SWITCHBOARD_SCRIPT = `
     var checked = shown.filter(function (r) { return r.check !== "none" && r.check !== "open"; }).length;
     var accepted = shown.filter(function (r) { return r.check === "accepted"; }).length;
     var shipped = shown.filter(function (r) { return r.end === "shipped"; }).length;
-    boardTitle.textContent = "Where " + shown.length + (shown.length === 1 ? " request went" : " requests went");
+    boardTitle.textContent = shown.length ? "Where " + shown.length + (shown.length === 1 ? " request went" : " requests went") : "Nothing in flight right now";
     boardFinding.replaceChildren();
     if (!shown.length) return;
     boardFinding.appendChild(document.createTextNode(checked
@@ -118,11 +123,39 @@ export const SWITCHBOARD_SCRIPT = `
     return [text];
   }
 
+  // What the board says above the picture: why a read failed, or that nothing is in flight and what finished last.
+  function boardNotice() {
+    boardEmpty.replaceChildren();
+    if (boardProblem) {
+      boardEmpty.appendChild(el("p", "", boardProblem));
+      var again = el("button", "board-reload", "Reload");
+      again.type = "button";
+      again.addEventListener("click", function () { location.reload(); });
+      boardEmpty.appendChild(again);
+      boardEmpty.hidden = false;
+      return;
+    }
+    var finished = boardData && !(boardData.requests || []).length ? boardData.finished || [] : null;
+    boardEmpty.hidden = !finished;
+    if (!finished) return;
+    boardEmpty.appendChild(el("p", "", finished.length ? "No requests in the last week. The latest to finish:" : "No requests in the last week."));
+    if (!finished.length) return;
+    var list = el("ol", "board-finished");
+    finished.forEach(function (r) {
+      var item = el("li");
+      item.appendChild(el("b", "", r.label));
+      var day = new Date(r.askedAt);
+      var when = isNaN(day.getTime()) ? "" : ", asked " + day.toLocaleDateString(undefined, { day: "numeric", month: "short" });
+      item.appendChild(el("span", "", BOARD_END_WORDS[r.end] + when));
+      list.appendChild(item);
+    });
+    boardEmpty.appendChild(list);
+  }
+
   function boardDraw() {
+    boardNotice();
     if (!boardData || !boardOn) return;
     var all = boardSorted(boardData.requests || []);
-    boardEmpty.hidden = all.length > 0;
-    boardEmpty.textContent = all.length ? "" : "No requests in the last week.";
     var W = Math.round(boardBox.clientWidth), H = Math.round(boardBox.clientHeight);
     var key = JSON.stringify([boardData, W, H]);
     if (key === boardDrawn) return;
@@ -271,20 +304,41 @@ export const SWITCHBOARD_SCRIPT = `
     boardList.replaceChildren.apply(boardList, items);
   }
 
+  // A refused token means Flyd restarted with a new one: ask the server for it once and read again.
+  function boardRead(fresh) {
+    return fetch(withToken("/api/switchboard")).then(function (response) {
+      if (response.status !== 403 || !fresh) return response;
+      return fetch("/api/token").then(function (r) { return r.json(); }).then(function (data) {
+        if (!data || !data.token || data.token === VIEW_TOKEN) return response;
+        VIEW_TOKEN = data.token;
+        return boardRead(false);
+      }, function () { return response; });
+    });
+  }
+  function boardFailed(problem) {
+    if (!boardOn) return;
+    boardProblem = problem;
+    boardNotice();
+    // Unreachable usually means a restart in progress: look again soon rather than in twenty seconds.
+    clearInterval(boardTimer);
+    boardTimer = setInterval(boardLoad, problem === BOARD_UNREACHABLE ? 5000 : 20000);
+  }
   function boardLoad() {
-    if (!VIEW_TOKEN || !boardOn) return;
-    fetch(withToken("/api/switchboard"))
-      .then(function (response) { if (!response.ok) throw new Error("not read"); return response.json(); })
-      .then(function (data) {
-        if (!boardOn) return;
-        boardData = { requests: data.requests || [] };
-        boardDraw();
+    if (!boardOn) return;
+    boardRead(true)
+      .then(function (response) {
+        if (response.status === 403) { boardFailed(BOARD_STALE); return; }
+        if (!response.ok) { boardFailed(BOARD_UNREACHABLE); return; }
+        return response.json().then(function (data) {
+          if (!boardOn) return;
+          var recovered = boardProblem === BOARD_UNREACHABLE;
+          boardProblem = "";
+          boardData = { requests: data.requests || [], finished: data.finished || [] };
+          boardDraw();
+          if (recovered) { clearInterval(boardTimer); boardTimer = setInterval(boardLoad, 20000); }
+        });
       })
-      .catch(function () {
-        if (!boardOn || boardData) return;
-        boardEmpty.hidden = false;
-        boardEmpty.textContent = "Couldn't read the requests just now. It will try again.";
-      });
+      .catch(function () { boardFailed(BOARD_UNREACHABLE); });
   }
   function boardShow(on) {
     boardOn = on;
