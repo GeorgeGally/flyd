@@ -60,7 +60,10 @@ export const TODAY_STYLE = `
 /* The lead: the first story with a picture, large, with the next three stories stacked beside it. */
 .story.lead { grid-column: 1 / span 7; grid-row: 1; }
 .news-beside { grid-column: 8 / span 5; grid-row: 1; display: flex; flex-direction: column; gap: 48px; min-width: 0; }
-.story.lead img { height: clamp(220px, 22vw, 330px); margin-bottom: 24px; }
+/* The lead's headline comes before its picture, level with the stories beside it, so it is whole on the first screen. */
+.story.lead { display: flex; flex-direction: column; align-items: flex-start; }
+.story.lead > h2 { order: -1; margin-bottom: 24px; }
+.story.lead img { height: clamp(220px, 22vw, 330px); margin-bottom: 0; }
 .story.lead h2 { font-size: clamp(30px, 3vw, 42px); line-height: 1.12; letter-spacing: -.022em; }
 .story.lead > p { margin-top: 16px; font-size: 19px; line-height: 1.5; }
 .story.aside { width: 100%; }
@@ -78,6 +81,8 @@ export const TODAY_STYLE = `
 :root[data-layout="front"][data-centre="news"]:not([data-job]) .composer .scope-line { display: none; }
 :root[data-layout="front"][data-centre="news"]:not([data-job]) .composer { padding-top: 18px; }
 :root[data-layout="front"][data-centre="news"]:not([data-job]) .composer .field { padding-top: 10px; padding-bottom: 10px; }
+/* The box's words stay on one line, never wrapped down a narrow box. */
+:root[data-layout="front"][data-centre="news"]:not([data-job]) .composer textarea:placeholder-shown { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* The story the box is about: its name in the box, removable. */
 .composer .story-chip { display: inline-flex; flex: none; align-items: center; gap: 2px; max-width: 45%; min-width: 0; padding: 3px 3px 3px 10px; border-radius: 7px; background: var(--well-on, var(--tint)); font: 500 14px/1.3 var(--sans); color: var(--ink, var(--fg)); }
 .composer .story-chip[hidden] { display: none; }
