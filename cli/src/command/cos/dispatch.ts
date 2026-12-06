@@ -76,7 +76,7 @@ export const briefDispatcher = (teams: DispatchTeams = {}): Dispatch => async (o
     }
     case "knowledge": {
       const { dispatchKnowledgeDomain } = await import("../librarian.js");
-      return { ref: dispatchKnowledgeDomain(common).id };
+      return { ref: dispatchKnowledgeDomain({ ...common, publicOnly: objective.origin.surface === "agenda" && objective.contextRefs.some(ref => ref.startsWith("meeting-prep:")) }).id };
     }
     case "creative": {
       const { dispatchDesignLab } = await import("../design.js");
