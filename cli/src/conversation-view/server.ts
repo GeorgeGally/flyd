@@ -619,6 +619,9 @@ export class SnapshotDiffer {
     const lines = new Set<string>();
     for (const message of [...snapshot.messages].reverse()) {
       if (message.role !== "assistant" || !message.aside) continue;
+      // Two independent permissions/results may have identical prose.
+      // Text-based staff dedupe must NEVER merge source-owned Objective cards.
+      if (/^(?:cos:offer:|cos:outcome:|meeting-prep:)/.test(message.id)) continue;
       const said = staffLine(message.text, handledOf(message));
       if (said.kind === "absorbed") continue;
       const key = `${said.kind} ${said.kind === "landed" ? said.url ?? "" : ""} ${said.line.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()}`;
