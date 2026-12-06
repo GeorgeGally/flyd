@@ -179,6 +179,8 @@ export interface Objective {
     targetStatus?: ObjectiveStatus;
     briefRevision?: number;
     verifiedState?: "verified" | "short" | "unverified" | "accepted_as_is";
+    /** Set only in the same Objective write that first makes this wait actionable. */
+    committedWait?: true;
     wait?: { kind: WaitKind; question: string; runId?: string; sourceVersion?: string };
   };
   /** Independent acceptance recorded with the terminal report at the current brief revision. */
