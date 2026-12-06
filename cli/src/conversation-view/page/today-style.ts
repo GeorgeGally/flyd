@@ -44,9 +44,8 @@ export const TODAY_STYLE = `
 .news-status { margin: 0 0 16px; }
 .news-status[hidden] { display: none; }
 .news-status p { margin: 0; font: 400 15px/1.45 var(--sans); color: var(--mute); text-wrap: pretty; }
-/* A feed trouble note is said calmly, in the page's quiet grey: only its small dot carries the signal colour. */
-.news-status .news-status-warn { margin-top: 4px; font-size: 14px; color: var(--mute); }
-.news-status .news-status-warn::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 8px; border-radius: 50%; background: var(--hot); vertical-align: 2px; }
+.news-status .news-status-warn { margin-top: 4px; color: var(--hot); }
+.news-status .news-status-warn::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 8px; border-radius: 50%; background: currentColor; vertical-align: 1px; }
 .news-status .news-status-warn[hidden] { display: none; }
 .news-when { margin: 0 0 12px; font: 400 14px/1.4 var(--sans); color: var(--mute); }
 .news-when[hidden] { display: none; }

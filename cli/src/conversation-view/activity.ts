@@ -206,7 +206,7 @@ export function newsStatus(inputs: NewsStatusInputs, now: number): NewsStatus {
     && inputs.health.attempted - inputs.health.answered >= inputs.health.attempted / 3) {
     const silent = inputs.health.attempted - inputs.health.answered;
     const limited = inputs.health.rateLimited ? ` (${inputs.health.rateLimited} rate-limited)` : "";
-    warnings.push(`${silent} of ${inputs.health.attempted} news sources didn't answer last time${limited}, so some stories may be missing.`);
+    warnings.push(`${silent} of the ${inputs.health.attempted} news sources it read didn't answer last time${limited}, so some of your feeds are being missed.`);
   }
   if (inputs.enabled && !briefToday && new Date(now).getHours() >= BRIEF_LATE_HOUR) warnings.push("This morning's brief hasn't run.");
   return { running, line, ...(warnings.length ? { warning: warnings.join(" ") } : {}) };

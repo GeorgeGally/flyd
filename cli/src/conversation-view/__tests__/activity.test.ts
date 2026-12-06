@@ -458,7 +458,7 @@ describe("news status", () => {
     const health = { at: iso(12, 0), attempted: 39, answered: 22, empty: 1, failed: 4, rateLimited: 12, ingested: 402, active: 61 };
     const status = newsStatus({ ...healthy, health }, now);
     expect(status.line).toBe("News feeds answered from 22 of 39 sources. Today's edition came in at 12:19 with 3 stories, and your morning brief was ready at 07:02.");
-    expect(status.warning).toBe("17 of 39 news sources didn't answer last time (12 rate-limited), so some stories may be missing.");
+    expect(status.warning).toBe("17 of the 39 news sources it read didn't answer last time (12 rate-limited), so some of your feeds are being missed.");
     expect(newsStatus({ ...healthy, health: { ...health, answered: 33, failed: 4, rateLimited: 1 } }, now).warning).toBeUndefined();
     expect(newsStatus({ ...healthy, health, enabled: false }, now).warning).toBeUndefined();
   });
@@ -489,7 +489,7 @@ describe("news status", () => {
       expect(panel.news).toMatchObject({
         running: true,
         line: "News feeds answered from 22 of 39 sources. Today's edition came in at 12:19 with 3 stories, and your morning brief was ready at 07:02.",
-        warning: "The news writer's model account is out of credit, so the news has stopped updating. 17 of 39 news sources didn't answer last time (12 rate-limited), so some stories may be missing.",
+        warning: "The news writer's model account is out of credit, so the news has stopped updating. 17 of the 39 news sources it read didn't answer last time (12 rate-limited), so some of your feeds are being missed.",
       });
     } finally {
       rmSync(dir, { recursive: true, force: true });
