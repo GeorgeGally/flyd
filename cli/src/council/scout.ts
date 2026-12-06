@@ -100,7 +100,7 @@ export interface Edition {
   date: string; generatedAt: string; topics: string[]; items: EditionItem[];
   /**
    * Stories the curator says to pass on, each with why. Kept apart from items so no reader that
-   * recommends stories (greeting, Muse, references) ever offers one; the brief and the news card list them last.
+   * recommends stories (greeting, Muse, references) ever offers one; only the edition output (/brief, flyd scout show) and the news activity card list them, unnumbered, last. The morning brief does not.
    */
   skips?: EditionItem[];
 }
@@ -514,6 +514,7 @@ export async function gatherCandidates(sources: ScoutSource[], options: FetchOpt
   // Publisher feeds in parallel; Reddit one at a time, politely, stopping at the first rate limit.
   const queue = sources.filter((source) => source.status === "active" && source.kind === "rss");
   const retry: ScoutSource[] = [];
+  const advancedOnFailure = new Map<ScoutSource, string | undefined>();
   const workers = Array.from({ length: 6 }, async () => {
     for (let source = queue.shift(); source; source = queue.shift()) {
       try {
@@ -555,6 +556,7 @@ export async function gatherCandidates(sources: ScoutSource[], options: FetchOpt
         failed.push(source.id);
         outcomes.set(source.id, "failed");
         // A refused subreddit was still visited: the rotation moves past it instead of retrying the same few every run.
+        advancedOnFailure.set(source, source.lastFetchedAt);
         source.lastFetchedAt = options.now.toISOString();
       }
     }
@@ -588,6 +590,7 @@ export async function gatherCandidates(sources: ScoutSource[], options: FetchOpt
     ingested: candidates.length,
     active: sources.filter((source) => source.status === "active").length,
   };
+  if (networkOutage(health)) for (const [source, previous] of advancedOnFailure) source.lastFetchedAt = previous;
   return { candidates, failed, health };
 }
 
@@ -1384,7 +1387,8 @@ export function verdictMark(kind: string | undefined): string {
 
 export function formatEdition(edition: Edition | null): string[] {
   if (!edition || edition.items.length === 0) return [];
-  return [...edition.items, ...(edition.skips ?? [])].map((item) => `${item.n}. ${verdictMark(item.kind)}${item.title} — ${item.why} (${item.source}) ${item.url}`);
+  const line = (item: EditionItem, number: string) => `${number}${verdictMark(item.kind)}${item.title} — ${item.why} (${item.source}) ${item.url}`;
+  return [...edition.items.map((item) => line(item, `${item.n}. `)), ...(edition.skips ?? []).map((item) => line(item, ""))];
 }
 
 /** Edition once a day after 06:00, so the 08:00 brief carries it. */

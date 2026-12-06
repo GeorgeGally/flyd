@@ -262,6 +262,18 @@ describe("edition, feedback, and watch", () => {
     expect(readSources(dir)[2]).toMatchObject({ status: "paused", failures: 5 });
   });
 
+  it("keeps the Reddit rotation where it was when a run failed only because the network was down", async () => {
+    onlySources([
+      { kind: "reddit", name: "r/one", target: "one" },
+      { kind: "reddit", name: "r/two", target: "two" },
+      { kind: "reddit", name: "r/three", target: "three" },
+    ]);
+    const offline = (async () => { throw new TypeError("fetch failed"); }) as typeof fetch;
+    const complete = vi.fn(async () => '{"picks": []}');
+    await watchScout({ complete, fetchFn: offline, dir, redditSpacingMs: 0, now: () => at("2026-09-27T07:00:00Z") });
+    expect(readSources(dir).map((source) => source.lastFetchedAt)).toEqual([undefined, undefined, undefined]);
+  });
+
   it("reads the newest entries of a feed larger than the reader's size cap instead of failing it", async () => {
     const long = "x".repeat(120_000);
     const entries = Array.from({ length: 24 }, (_, index) => `<entry><title>Restoring a terminal, part ${index}</title><link href="https://vcr.test/${index}"/><published>2026-09-26T10:00:00Z</published><content>${long}</content></entry>`);
@@ -1044,7 +1056,7 @@ describe("Hermes verdicts", () => {
     expect(latestEdition(dir)!.skips).toHaveLength(1);
     expect(formatEdition(edition!)).toEqual([
       "1. 🔥 Every repository has a shape — Codebase-as-landscape. (Waxy.org) https://waxy.org/shape",
-      `2. ⏭️ Big company ships a robot standard — ${HERMES_WHY_EXAMPLES[1]} (Waxy.org) https://waxy.org/robot`,
+      `⏭️ Big company ships a robot standard — ${HERMES_WHY_EXAMPLES[1]} (Waxy.org) https://waxy.org/robot`,
     ]);
     const record = editionActivityRecord(edition!);
     expect(record.line).toBe("1 story from your sources.");
