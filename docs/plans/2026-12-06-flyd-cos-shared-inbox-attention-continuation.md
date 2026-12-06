@@ -2,8 +2,31 @@
 
 **Date:** 6 December 2026  
 **Status:** adversarially re-evaluated implementation plan; no new bridge or meeting-intelligence feature implemented, tested or deployed  
-**Source baseline:** re-read current GitHub main at commit 01a0ed1432bb0c2c4275b3e416a5722de1a1d65b (6 Dec 2026), following earlier 21d4536. Source review only, not a local execution or installed-Mac audit. Open PR #417 was inspected but is **not merged**.  
+**Source baseline:** re-read current GitHub main at commit 01a0ed1432bb0c2c4275b3e416a5722de1a1d65b (6 Dec 2026), following earlier 21d4536. Source review only, not a local execution or installed-Mac audit. Open PR #417 was inspected but is **not merged**. **User acceptance correction:** George reports never seeing meeting-preparation notes; detailed opt-in/gating analysis and new R0a proof are recorded below.  
 **Authority:** AGENTS.md; docs/product/flyd-personal-intelligence-prd.md; docs/product/flyd-entourage.md; docs/product/flyd-command-architecture-prd.md; docs/plans/2026-12-01-cos-attention-and-flyd-live-routines.md; docs/plans/2026-12-04-flyd-operational-learning-loop.md; docs/plans/2026-12-05-flyd-entourage-r5-leadership-first-implementation.md.
+
+## User acceptance correction — “I've never seen a pre-meeting note” (6 December 2026)
+
+**This is direct negative product evidence. Stop treating existing `proactive-care` source code or synthetic tests as evidence that meeting preparation is usable, enabled, seen, or deployed.** A conditional Activity card is not an effective personal-assistant briefing, and it is NOT Van Horn's /last30days workflow.
+
+Verified from current source:
+
+1. `docs/product/flyd-proactive-personal-care.md` explicitly states Calendar preparation is **disabled by default**, opt-in is `flyd care enable`, and GitHub CI does **not** prove real Mac Calendar/TCC access or actual installed UI visibility.
+2. `runProactiveCare()` checks `FLYD_PROACTIVE_CARE`, `FLYD_PERSONAL_BRIEFING`, and `calendar.meeting-prep` source consent. Without an explicit enabled contract, it creates **no** meeting record. Actual user consent state and flags **have not been read from the installed Mac**.
+3. `defaultEvents()` checks for a macOS host and an **already running** Calendar app; it does not open Calendar; its AppleScript returns only UID, event title and start, scanning the next two hours.
+4. `meetingCard()` only accepts meetings in the next **90 minutes**, with a title that isn't filtered, and `matchingPeople()` requires a unique name found in recently dated, eligible People memory (30-day freshness gate). Generic meeting titles or no fresh People memory yield **no card**.
+5. An accepted note is a local `care:meeting` **Activity-panel record**, not a notification or Flyd-chat message, and it expires when the meeting begins. On-source-revocation display filters can hide it. It does no public Reddit/X/HN/YouTube research.
+6. `flyd care status` exists and reports opt-in, Calendar limitations and quiet card destination; `flyd care run` runs the local sweep. Neither a configured status nor a `meetings=1` log proves George actually saw a note.
+7. The user says he has **never seen** this feature. Until instrumented Mac/desktop real evidence contradicts it, mark its end-user status **UNVERIFIED / NOT ACCEPTED**, not “already done” or “working”.
+
+### Product correction — one useful researched brief, reliably shown
+
+- **First check the installed reality, not just config:** On the Mac, inspect `flyd care status`, Core and agenda running state, actual consent, Calendar already-running status, upcoming eligible events and permitted People-memory match; inspect local activity records and the **actual displayed Flyd UI**. Record missing preconditions separately. Do not silently enable sensitive Calendar access or alter personal source consent to make a demo pass.
+- **Immediate product proof:** With a user-named company or person, run existing Evidence Engine / last30days via CoS Knowledge and show the **sourced briefing in Flyd's normal chat**. This tests the value proposition without relying on Calendar, source-contract expansion, fresh People memory or the old Activity panel.
+- **Automated version:** On explicit permission for calendar-title and externally submitted entity searches, reuse the current Calendar/care tick as a signal, but do not require a fresh People-memory entry for a correctly identified company. Resolve identities safely; store one event-keyed result and show it in chat early enough to read *before* the call. Do not use Activity-panel creation as a substitute for actual delivery. Respect `reachesGeorge` by treating a researched, meeting-relevant briefing as a useful deliverable, not routine noise; only trigger proactive speech for genuinely relevant, valuable content and defer if interrupted.
+- **Non-negotiable end-to-end acceptance:** One real opted-in, clearly identified upcoming meeting; research across currently healthy/authorized sources (disclose per-source gaps); CoS independently validates source freshness and entity identity; Flyd visibly presents a concise briefing in user chat before start time on the actual installed client (desktop and mobile if connected); user can ask a follow-up; the result survives restart, does not duplicate or return after cancellation; revoking grants retracts it; missing consent fails closed and visibly explains the disabled feature when George asks about it.
+- **Evidence receipt:** Record exact installed commit/Core version; current flags and grants (without secrets); event and entity *redacted* identifiers, trace of scan→match→CoS objective→research→verification→chat projection→render/seen; test verdict and failure mode. A unit test, mocked Calendar, activity-record append or CI status alone cannot mark acceptance. Do not claim the user has been briefed until there is delivery evidence.
+- **Delivery priority:** Promote this to a named P0 **acceptance failure and pilot**, not a future “nice to have” after the core inbox. Keep its on-demand version independent of R1/R2; allow calendar-based automation only when explicit source/egress consent and core delivery are ready.
 
 ## Adversarial code review — 6 December 2026
 
@@ -357,6 +380,7 @@ Compare the new bridge ON/OFF over matched workloads. An expert critic would cor
 - **R1** U1 minimal *derived* shared protocol, source-linked identity and receipt repair, sessionless-result continuity, read-only inspection; legacy behavior intact. Do not build a separate durable queue without a failing test.
 - **R2** U2 event-driven **continuation** for completions, replies and accepted decisions (intake already wakes), pending-rerun drain, notice dedupe and Flyd attention gate; chat integration and cold-restart tests.
 - **R3** U3 bounded contextual CoS→Flyd consultation, invoked as a governed decision/research function rather than an always-running Flyd agent; prove CoS does not just forward agent chatter.
+- **R0a (P0 acceptance pilot)** U3a on-demand, researched meeting briefing for an explicitly named public target, delivered **in Flyd chat** with real installed-UI proof. This addresses the user's report of never having seen a pre-meeting note; no claim of existing user acceptance.
 - **R3a** U3a public-target **on-demand research can pilot immediately**; consented automatic pre-meeting intelligence follows R1–R2 and independently verified calendar-to-public-query egress grants, reusing proactive-care and Evidence Engine. It does not depend on U3.
 - **R4** U4 risk-tiered independent preflight review, behind checker flag.
 - **R5** U5 repeated-error diagnosis and Skillify canary; retain strong promotion/erasure gates.
