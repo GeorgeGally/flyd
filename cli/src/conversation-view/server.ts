@@ -669,8 +669,19 @@ export class SnapshotDiffer {
                 : ownAnswer(message.text);
       if (!parts) continue;
       // A question the staff put to him mid-reply is answerable where it stands too, until he has spoken since.
-      const choice = open?.message === message ? { ...open.choice, replyTo: choiceTarget(message) }
-        : relay?.kind === "decision" && !open && index > lastSaid ? { question: inFlydsVoice(relay.line), options: relay.options, replyTo: choiceTarget(message) } : undefined;
+      // Exact CoS card actions use the real waiting report, not inferred
+      // question text or whatever work the model guessed was underway.
+      const offer = /^cos:offer:(obj-[a-zA-Z0-9-]{1,80}):(.+)$/.exec(message.id);
+      const origin = offer ? readObjective(offer[1]!) : null;
+      const exact = origin?.status === "needs_george" && !origin.snooze &&
+        origin.waitingOn?.reportId === offer?.[2];
+      const canonicalChoice = exact && origin?.waitingOn ? {
+        question: origin.waitingOn.question, options: origin.waitingOn.options ?? [],
+        replyTo: message.id, objectiveId: origin.id,
+        expectedReportId: origin.waitingOn.reportId,
+      } : undefined;
+      const choice = canonicalChoice ?? (open?.message === message ? { ...open.choice, replyTo: choiceTarget(message) }
+        : relay?.kind === "decision" && !open && index > lastSaid ? { question: inFlydsVoice(relay.line), options: relay.options, replyTo: choiceTarget(message) } : undefined);
       // The card under the reply asks its question; Flyd's briefing does not say it again.
       if (choice && parts.summary?.source === "brief") parts.summary = briefOf(stripCommitIds(withoutClosingAsk(message.text)), false);
       if (parts.summary?.source === "brief" && parts.summary.html === renderMarkdown(parts.body)) delete parts.summary;
