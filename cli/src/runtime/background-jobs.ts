@@ -39,7 +39,7 @@ export interface JobContract {
   /** The Chief of Staff run's request id, so a restart can find the job it started instead of starting another. */
   requestId?: string;
   /** Only CoS's source-verified public meeting research path may set this. */
-  publicMeeting?: { sourceKey: string; target: string };
+  publicMeeting?: { sourceKey: string; target: string; eventRevision: string };
 }
 
 export type JobCheck = AcceptanceCheck;
@@ -303,7 +303,7 @@ async function sourceOnlyPublicMeetingResearch(job: JobRecord): Promise<string> 
     throw new Error("Source-owned meeting research identity is invalid");
   }
   const attempt = readMeetingPrep(scoped.sourceKey);
-  if (!attempt || attempt.status !== "preparing" || attempt.target !== scoped.target) {
+  if (!attempt || attempt.status !== "preparing" || attempt.target !== scoped.target || attempt.eventRevision !== scoped.eventRevision) {
     throw new Error("Meeting attempt is stale, cancelled, or its public target changed");
   }
   const evidence = await publicDiscourseResearch(scoped.target);
