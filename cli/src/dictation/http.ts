@@ -3,7 +3,7 @@ import { apiModelId, getKey, resolveModelConnection, usesOpenAITransport } from 
 import { qualifiedModelProvider } from "../runtime/flyd-worker-config.js";
 import { opencodeHeaders } from "../runtime/opencode-headers.js";
 import { openAITokens, recordTokenUsage } from "../lib/token-usage.js";
-import { meteredCall } from "../lib/metered-budget.js";
+import { meteredCall, meteredEnabled } from "../lib/metered-budget.js";
 
 // Dictation latency is dominated by round trips, so its requests share one
 // keep-alive pool. fn down warms it (TLS to the transcription and cleanup
@@ -24,7 +24,7 @@ export async function dictationFetch(url: string, init: RequestInit = {}, send: 
   try {
     return await send(url, { ...init, dispatcher } as RequestInit);
   } catch (error) {
-    if (init.signal?.aborted || !(error instanceof TypeError)) throw error;
+    if (init.signal?.aborted || !(error instanceof TypeError) || (meteredEnabled() && init.method === "POST")) throw error;
     const cause = (error as { cause?: { code?: string; message?: string } }).cause;
     console.warn(`[Flyd Core] Dictation request failed (${cause?.code ?? cause?.message ?? error.message}); retrying on a fresh connection`);
     return send(url, init);
