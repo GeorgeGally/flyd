@@ -111,12 +111,12 @@ describe("Claude request shape", () => {
     expect(state.calls[0].params.thinking).toBeUndefined();
   });
 
-  it("fails over to the next model when Claude declines", async () => {
+  it("does not bypass a model's explicit refusal by switching providers", async () => {
     state.replies.push({ stop_reason: "refusal", content: [], usage: { input_tokens: 10, output_tokens: 0 } });
-    const result = await agentLoopWithFailover(
+    await expect(agentLoopWithFailover(
       ["anthropic:claude-sonnet-5-5", "anthropic:claude-sonnet-4-6"], "system", "hi", [tool], async () => "r", 3,
-    );
-    expect(result).toEqual({ answer: "final answer", model: "anthropic:claude-sonnet-4-6" });
+    )).rejects.toThrow("declined this request");
+    expect(state.calls.map(call => call.params.model)).toEqual(["claude-sonnet-5-5"]);
   });
 
   it("stops calling Claude for quick jobs once the month's cap is spent", async () => {
