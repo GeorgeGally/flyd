@@ -96,7 +96,7 @@ export function completionClient(
   const performRequest: CompletionRequest = request ?? (async (config, input) => {
     let client = clients.get(config.providerIdentity);
     if (!client) {
-      client = new OpenAI({ apiKey: config.apiKey, baseURL: config.baseURL, defaultHeaders: { ...opencodeHeaders(config.baseURL), ...compatibleClaudeHeaders(config.baseURL) } });
+      client = new OpenAI({ apiKey: config.apiKey, baseURL: config.baseURL, defaultHeaders: { ...opencodeHeaders(config.baseURL), ...compatibleClaudeHeaders(config.baseURL) }, ...(meteredEnabled() ? { maxRetries: 0 } : {}) });
       clients.set(config.providerIdentity, client);
     }
     return client.chat.completions.create({
