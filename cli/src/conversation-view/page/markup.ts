@@ -64,7 +64,7 @@ ${themeBootScript(options.theme)}
       </div>
       <div class="panel board-panel" id="panel-board" role="tabpanel" aria-labelledby="tab-board" hidden>
         <div class="board-head"><h2 class="board-title" id="board-title"></h2><p class="board-finding" id="board-finding"></p></div>
-        <p class="talk-empty" id="board-empty" hidden></p>
+        <div class="talk-empty board-empty" id="board-empty" role="status" hidden></div>
         <div class="board" id="board"></div>
         <div class="detail board-foot" id="board-detail" aria-live="polite"></div>
         <ol class="board-list" id="board-list" aria-label="Where each request went"></ol>
