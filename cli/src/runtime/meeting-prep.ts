@@ -195,12 +195,16 @@ export function meetingAttemptIsCurrent(record: {
   const key = record.key ?? record.sourceKey;
   if (!key || !/^[a-f0-9]{40}$/.test(key)) return false;
   const current = readMeetingPrep(key, dir);
-  return !!record.consentEpoch && !!current && !current.cleanupPending &&
-    current.status === "preparing" &&
-    current.target === record.target && current.eventRevision === record.eventRevision &&
-    current.attempt === record.attempt &&
-    current.consentEpoch === record.consentEpoch &&
-    meetingConsentEpoch(registry) === record.consentEpoch;
+  if (!record.consentEpoch || !current || current.cleanupPending ||
+      current.status !== "preparing" ||
+      current.target !== record.target || current.eventRevision !== record.eventRevision ||
+      current.attempt !== record.attempt ||
+      current.consentEpoch !== record.consentEpoch ||
+      meetingConsentEpoch(registry) !== record.consentEpoch) return false;
+  // A cancelled/finished Objective cannot authorize a straggling public
+  // worker even if the Calendar source row has not yet been reconciled.
+  const objective = current.objectiveId ? readObjective(current.objectiveId, dir) : null;
+  return !objective || !["done", "cancelled"].includes(objective.status);
 }
 
 export function meetingPrepConsent(registry = new SourceContractRegistry()): { calendar: boolean; research: boolean } {
