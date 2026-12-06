@@ -150,6 +150,30 @@ function dayAt(at: number): string {
   return new Date(at).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });
 }
 
+/** "A", "A and B", "A, B and C", "A, B and C, and 2 more": at most three names. */
+function someNames(names: string[], total: number): string {
+  const shown = names.slice(0, 3);
+  const listed = shown.length > 1 ? `${shown.slice(0, -1).join(", ")} and ${shown[shown.length - 1]}` : shown[0] ?? "";
+  const more = total - shown.length;
+  return more > 0 ? `${listed}, and ${more} more` : listed;
+}
+
+/**
+ * A warning only for feeds that truly failed: a feed that answered with
+ * nothing recent answered, and Reddit's throttling (about one subreddit a
+ * minute for an anonymous reader) is its normal limit, never a warning alone.
+ */
+export function failingFeedsWarning(health: ScoutSourceHealth): string | undefined {
+  const failed = health.failed ?? 0;
+  if (health.attempted < 4 || failed === 0 || failed < health.attempted / 3) return undefined;
+  const names = Array.isArray(health.failedNames) ? health.failedNames.filter((name) => typeof name === "string" && name) : [];
+  const which = names.length ? ` (${someNames(names, failed)})` : "";
+  const throttled = health.redditRateLimited
+    ? ` Reddit also held back ${health.redditRateLimited === 1 ? "1 subreddit" : `${health.redditRateLimited} subreddits`}, which is its normal limit, not a fault.`
+    : "";
+  return `${failed} of the ${health.attempted} news sources it read failed last time${which}, so those feeds are being missed.${throttled}`;
+}
+
 /** Feeds on or off, the last edition and morning brief, and what stopped, from the records Flyd keeps. Pure. */
 export function newsStatus(inputs: NewsStatusInputs, now: number): NewsStatus {
   const today = localDay(new Date(now));
@@ -202,12 +226,8 @@ export function newsStatus(inputs: NewsStatusInputs, now: number): NewsStatus {
   }
   const warnings: string[] = [];
   if (inputs.enabled && trouble && failed > worked) warnings.push(TROUBLE_SAID[trouble]);
-  if (inputs.enabled && inputs.health && inputs.health.attempted >= 4
-    && inputs.health.attempted - inputs.health.answered >= inputs.health.attempted / 3) {
-    const silent = inputs.health.attempted - inputs.health.answered;
-    const limited = inputs.health.rateLimited ? ` (${inputs.health.rateLimited} rate-limited)` : "";
-    warnings.push(`${silent} of the ${inputs.health.attempted} news sources it read didn't answer last time${limited}, so some of your feeds are being missed.`);
-  }
+  const feedsWarning = inputs.enabled && inputs.health ? failingFeedsWarning(inputs.health) : undefined;
+  if (feedsWarning) warnings.push(feedsWarning);
   if (inputs.enabled && !briefToday && new Date(now).getHours() >= BRIEF_LATE_HOUR) warnings.push("This morning's brief hasn't run.");
   return { running, line, ...(warnings.length ? { warning: warnings.join(" ") } : {}) };
 }

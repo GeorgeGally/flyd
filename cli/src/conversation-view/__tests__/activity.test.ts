@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { kindVisual } from "../cards.js";
-import { ActivityReader, asksHowFlydWorks, activityFromJob, activityFromLogLine, activityFromRecords, activityRecordPath, composeActivity, editionStories, flashStories, LAB_REVIEW_WINDOW_MS, labReviews, MAX_RECENT, monitorsFromActivityRecords, newsStatus, recordActivity } from "../activity.js";
+import { ActivityReader, asksHowFlydWorks, activityFromJob, activityFromLogLine, activityFromRecords, activityRecordPath, composeActivity, editionStories, flashStories, LAB_REVIEW_WINDOW_MS, labReviews, MAX_RECENT, monitorsFromActivityRecords, failingFeedsWarning, newsStatus, recordActivity } from "../activity.js";
 import { needsGeorge } from "../semantic.js";
 import { saveDomainRun } from "../../command/store.js";
 import type { DomainRun } from "../../command/types.js";
@@ -454,13 +454,29 @@ describe("news status", () => {
     expect(newsStatus({ ...healthy, run: { at: iso(15, 0), ok: false, trouble: "usage_limit" } }, now).warning).toBe("The news writer has hit its model usage limit, so the news has stopped updating.");
   });
 
-  it("shows how many sources returned stories and warns when many did not", () => {
-    const health = { at: iso(12, 0), attempted: 39, answered: 22, empty: 1, failed: 4, rateLimited: 12, ingested: 402, active: 61 };
+  it("shows how many sources returned stories and warns, naming them, when many truly failed", () => {
+    const health = { at: iso(12, 0), attempted: 12, answered: 6, empty: 1, failed: 5, rateLimited: 0, failedNames: ["Rhizome", "r/netart", "Hackaday", "Wired", "Ars"], ingested: 40, active: 61 };
     const status = newsStatus({ ...healthy, health }, now);
-    expect(status.line).toBe("News feeds answered from 22 of 39 sources. Today's edition came in at 12:19 with 3 stories, and your morning brief was ready at 07:02.");
-    expect(status.warning).toBe("17 of the 39 news sources it read didn't answer last time (12 rate-limited), so some of your feeds are being missed.");
-    expect(newsStatus({ ...healthy, health: { ...health, answered: 33, failed: 4, rateLimited: 1 } }, now).warning).toBeUndefined();
+    expect(status.line).toBe("News feeds answered from 6 of 12 sources. Today's edition came in at 12:19 with 3 stories, and your morning brief was ready at 07:02.");
+    expect(status.warning).toBe("5 of the 12 news sources it read failed last time (Rhizome, r/netart and Hackaday, and 2 more), so those feeds are being missed.");
     expect(newsStatus({ ...healthy, health, enabled: false }, now).warning).toBeUndefined();
+  });
+
+  it("does not count feeds that answered with nothing recent as failing", () => {
+    // The live case: 17 feeds answered with no news in the window and 3 failed. Nothing is being missed.
+    const health = { at: iso(12, 0), attempted: 50, answered: 30, empty: 17, failed: 3, rateLimited: 0, failedNames: ["r/creativecode", "r/netart", "Rhizome"], ingested: 178, active: 105 };
+    expect(newsStatus({ ...healthy, health }, now).warning).toBeUndefined();
+  });
+
+  it("never warns about Reddit's ordinary throttling alone, and tells it apart from failing feeds", () => {
+    const throttled = { at: iso(12, 0), attempted: 5, answered: 2, empty: 0, failed: 0, rateLimited: 3, redditRateLimited: 3, ingested: 9, active: 61 };
+    expect(failingFeedsWarning(throttled)).toBeUndefined();
+    expect(newsStatus({ ...healthy, health: throttled }, now).warning).toBeUndefined();
+    const both = { ...throttled, attempted: 6, answered: 1, failed: 2, rateLimited: 3, redditRateLimited: 1, failedNames: ["Rhizome", "Wired"] };
+    expect(failingFeedsWarning(both)).toBe("2 of the 6 news sources it read failed last time (Rhizome and Wired), so those feeds are being missed. Reddit also held back 1 subreddit, which is its normal limit, not a fault.");
+    // A health record written before names were kept still reads plainly.
+    expect(failingFeedsWarning({ at: iso(12, 0), attempted: 9, answered: 5, empty: 0, failed: 4, rateLimited: 0, ingested: 9, active: 61 })).toBe("4 of the 9 news sources it read failed last time, so those feeds are being missed.");
+    expect(failingFeedsWarning({ ...both, failedNames: ["Rhizome"], failed: 2 })).toContain("(Rhizome, and 1 more)");
   });
 
   it("warns when this morning's brief has not run, and says when the last ones were", () => {
@@ -482,14 +498,14 @@ describe("news status", () => {
       mkdirSync(join(dir, "scout"), { recursive: true });
       writeFileSync(join(dir, "scout", "sources.json"), JSON.stringify(sources));
       writeFileSync(join(dir, "scout", "edition-latest.json"), JSON.stringify(healthy.edition));
-      writeFileSync(join(dir, "scout", "source-health.json"), JSON.stringify({ at: iso(12, 0), attempted: 39, answered: 22, empty: 1, failed: 4, rateLimited: 12, ingested: 402, active: 61 }));
+      writeFileSync(join(dir, "scout", "source-health.json"), JSON.stringify({ at: iso(12, 0), attempted: 39, answered: 22, empty: 1, failed: 14, rateLimited: 2, redditRateLimited: 2, failedNames: ["Rhizome"], ingested: 402, active: 61 }));
       writeFileSync(join(dir, "morning.json"), JSON.stringify(healthy.morning));
       writeFileSync(join(dir, "scout", "run-state.json"), JSON.stringify({ at: iso(15, 0), ok: false, trouble: "out_of_credit" }));
       const panel = new ActivityReader({ dir, now: () => now }).current();
       expect(panel.news).toMatchObject({
         running: true,
         line: "News feeds answered from 22 of 39 sources. Today's edition came in at 12:19 with 3 stories, and your morning brief was ready at 07:02.",
-        warning: "The news writer's model account is out of credit, so the news has stopped updating. 17 of the 39 news sources it read didn't answer last time (12 rate-limited), so some of your feeds are being missed.",
+        warning: "The news writer's model account is out of credit, so the news has stopped updating. 14 of the 39 news sources it read failed last time (Rhizome, and 13 more), so those feeds are being missed. Reddit also held back 2 subreddits, which is its normal limit, not a fault.",
       });
     } finally {
       rmSync(dir, { recursive: true, force: true });
