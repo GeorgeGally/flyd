@@ -126,6 +126,33 @@ describe("chat is the delivery surface for chat-origin work", () => {
     expect([reply, deferred, listObjectives().map((objective) => objective.answerTurn)]).toEqual(["", true, [true]]);
   }, 20_000);
 
+  it("T0b: a substantive reply plus a hand-off is kept, and the result later appears under the same turn", async () => {
+    vi.stubEnv("FLYD_COS", "1");
+    vi.stubEnv("FLYD_ROOM", "0");
+    vi.stubEnv("FLYD_FIRSTMATE", "0");
+    const { respondToConversation } = await import("../../runtime/conversation-responder.js");
+    const kept: Array<boolean | undefined> = [];
+    const question = "why won't the app download on my iPhone?";
+    const reply = await respondToConversation({
+      message: question, history: [], memory: { verdict: "insufficient", matches: [] }, situation: null, onToken: () => undefined,
+      onDeferred: (replyKept) => { kept.push(replyKept); },
+      source: { turnId: "ask:1", sessionId: "window:abcdefgh", surface: "view", text: question, revision: 0, consentRef: "test", final: true, retention: "local_default" },
+      sessionId: "window:abcdefgh",
+    }, {
+      routeTurn: async () => ({ route: "delegate", source: "jev", confidence: 0.99, decided: true, needsCode: false, domain: "general" }),
+      runAgentLoop: async (_system, _prompt, _tools, onToolCall) => {
+        await onToolCall("hand_off", { words: question });
+        return "<final>The usual cause is a store region mismatch: the app is only listed on some storefronts, so an Apple ID on another store cannot see it. I've asked for the exact cause on your account and will report back here.</final>";
+      },
+    });
+    vi.unstubAllEnvs();
+    process.env.FLYD_COMMAND_DIR = join(home, "command");
+    const { listObjectives } = await import("../cos/objectives.js");
+    expect(reply).toContain("store region mismatch");
+    expect(kept).toEqual([true]);
+    expect(listObjectives().map((objective) => objective.answerTurn)).toEqual([true]);
+  }, 20_000);
+
   it("T1: a result the checker rejects is written under his message whole, never screened", async () => {
     const h = harness(ONE_RUN, { acceptance: [JSON.stringify({ met: false, missing: "The cause is asserted but not independently verified" })] });
     const { id } = chatObjective("why won't the app download on my iPhone?");
@@ -137,6 +164,20 @@ describe("chat is the delivery surface for chat-origin work", () => {
     expect(answers[0]!.text).toContain("South African store");
     expect(readObjective(id)?.status).toBe("done");
     expect(delivered.kinds).toEqual([]);
+    h.store.close();
+  });
+
+  it("T1b: a final check that cannot be read still gives one plain answer, said as unverified", async () => {
+    const h = harness(ONE_RUN, { acceptance: ["not json", "not json"] });
+    const { id } = chatObjective("why won't the app download on my iPhone?");
+    await cosTick(h.deps);
+    h.finishRun(`${id}-r1`, "completed", "The app is limited to the UK storefront.");
+    await cosTick(h.deps);
+    const answers = h.answers();
+    expect(answers).toHaveLength(1);
+    expect(answers[0]!.text).toContain("UK storefront");
+    expect(answers[0]!.text).toMatch(/couldn't verify/);
+    expect(readObjective(id)?.status).toBe("done");
     h.store.close();
   });
 

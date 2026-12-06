@@ -1157,6 +1157,13 @@ async function watch(id: string, deps: CosTickDeps, store: IntelligenceEventStor
   if (quiet >= 4 * window) {
     const stalled = out[0]!;
     for (const run of out) {
+      // A one-off job has no stop; it is left as it is, never recorded as stopped.
+      if (run.ref?.startsWith("job:")) continue;
+      if (run.ref?.startsWith("crew:")) {
+        const discarded = await (await import("../../crew/crew.js")).discardCrewTask(run.ref.slice(5)).then(() => true, () => false);
+        if (discarded) changeRun(id, run.key, (current) => OUT.has(current.state) ? { state: "cancelled" } : null);
+        continue;
+      }
       const domain = run.ref && !run.ref.includes(":") ? readDomainRun(run.ref) : null;
       if (domain && isAtWork(domain.status)) await (deps.send ?? sendRunMessage)({ run: domain, kind: "cancel", body: `No update for ${spoken(quiet)}; Flyd closed this with what was found so far.` }).catch(() => undefined);
       changeRun(id, run.key, (current) => OUT.has(current.state) ? { state: "cancelled" } : null);
