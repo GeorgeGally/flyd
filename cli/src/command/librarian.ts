@@ -204,11 +204,18 @@ export async function syncLibrarianDomainRuns(options: {
         // A failed/short retrieval must never become a plausible fabricated
         // model synthesis. CoS receives a blocked source report instead.
         if (!result || result.status !== "ok") {
+          const message = result?.result ?? "Public research did not return independently checked evidence.";
+          const parsed = parseDomainResult(JSON.stringify({
+            status: "failed", brief: message.slice(0, 1200), detailed_report: message,
+            decisions_made: [], unresolved_questions: [], risks: ["Source coverage or verification incomplete"],
+            evidence: [], artifacts: [], specialist_outputs: reports,
+            information_loss_risk: "high",
+          }));
+          const at = new Date().toISOString();
           const next = commitDomainRun(run, {
             ...run, status: "failed", phase: "done",
-            result: { brief: result?.result ?? "Public research did not return verified evidence.",
-              raw: result?.result ?? "No verified evidence.", specialistOutputs: reports },
-            updatedAt: new Date().toISOString(), report: dueReport("failed", new Date().toISOString()),
+            result: { ...parsed.result, specialistOutputs: reports, raw: [message] },
+            updatedAt: at, report: dueReport("failed", at),
             failure: result?.lastError ?? "Public source check failed",
           });
           changed.push(next);
