@@ -102,8 +102,8 @@ export const GOOGLE_MEETING_RESEARCH_CONTRACT: SourceContract = {
   scopes: ["google.calendar.public-research"],
   retentionClass: "local_default",
   retentionDays: 14,
-  egressDestinations: ["evidence:public"],
-  purpose: "Search public websites by a minimally extracted public company/professional name from explicitly consented Google Calendar events; no private meeting details.",
+  egressDestinations: ["evidence:public", "configured.background.model"],
+  purpose: "Transmit a minimal PUBLIC professional/company name extracted from a consented Google Calendar event to public search providers and Flyd's configured research model; never transmit invitation text, attendee email, notes, private URLs, personal memory or private calendar metadata.",
 };
 
 export const TRANSITION_OVERLAY_CONTRACT: SourceContract = {
