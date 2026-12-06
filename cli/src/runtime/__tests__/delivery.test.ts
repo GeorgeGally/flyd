@@ -86,9 +86,11 @@ describe("deliver", () => {
     expect(text.split("\n")).toEqual(["The pricing comparison is done: Stripe is cheapest.", "Paddle handles tax for you.", "Lemon Squeezy costs more."]);
   });
 
-  it("leaves a line too long to show whole for \"more\", never cut", () => {
-    const text = deliver(report({ outcome: "Stripe is the pick.", detail: `${"Paddle costs more but handles sales tax for you as the merchant of record in every country you sell to ".repeat(2)}. Lemon Squeezy costs more.` }), "window").text!;
-    expect(text.split("\n")).toEqual(["Stripe is the pick.", "Lemon Squeezy costs more."]);
+  it("shows a detail sentence past 120 characters whole, never cut or dropped", () => {
+    const long = `${"Paddle costs more but handles sales tax for you as the merchant of record in every country you sell to ".repeat(2)}.`;
+    const text = deliver(report({ outcome: "Stripe is the pick.", detail: `${long} Lemon Squeezy costs more.` }), "window").text!;
+    expect(text.split("\n")).toEqual(["Stripe is the pick.", long, "Lemon Squeezy costs more."]);
+    expect(text).not.toContain("…");
   });
 
   it("never shows a line in the staff's words; finished work falls back to its own name", () => {
