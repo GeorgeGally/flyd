@@ -38,6 +38,8 @@ export interface JobContract {
   objectiveId?: string;
   /** The Chief of Staff run's request id, so a restart can find the job it started instead of starting another. */
   requestId?: string;
+  /** Only CoS's source-verified public meeting research path may set this. */
+  publicMeeting?: { sourceKey: string; target: string };
 }
 
 export type JobCheck = AcceptanceCheck;
@@ -279,7 +281,56 @@ async function checkJob(contract: JobContract, report: string, id: string, deps:
   }
 }
 
+/** Hard separation: public meeting research never enters Flyd's personal conversation compiler, memory, tools or repo context. */
+async function sourceOnlyPublicMeetingResearch(job: JobRecord): Promise<string> {
+  const scoped = job.contract.publicMeeting;
+  if (!scoped) throw new Error("Not a public meeting research job");
+  const [
+    { readMeetingPrep },
+    { GOOGLE_MEETING_PREP_CONTRACT, GOOGLE_MEETING_RESEARCH_CONTRACT, SourceContractRegistry },
+    { publicDiscourseResearch, formatDiscoursePacket, validPublicResearchTarget },
+  ] = await Promise.all([
+    import("./meeting-prep.js"),
+    import("../intelligence/sensors/source-contracts.js"),
+    import("./public-discourse.js"),
+  ]);
+  const grants = new SourceContractRegistry();
+  if (grants.status(GOOGLE_MEETING_PREP_CONTRACT.sourceId) !== "enabled" ||
+      grants.status(GOOGLE_MEETING_RESEARCH_CONTRACT.sourceId) !== "enabled") {
+    throw new Error("Meeting research consent revoked or missing; no remote call made");
+  }
+  if (!/^[a-f0-9]{40}$/.test(scoped.sourceKey) || !validPublicResearchTarget(scoped.target)) {
+    throw new Error("Source-owned meeting research identity is invalid");
+  }
+  const attempt = readMeetingPrep(scoped.sourceKey);
+  if (!attempt || attempt.status !== "preparing" || attempt.target !== scoped.target) {
+    throw new Error("Meeting attempt is stale, cancelled, or its public target changed");
+  }
+  const evidence = await publicDiscourseResearch(scoped.target);
+  if (!evidence.sources.length) throw new Error(
+    "No independently date-verified public discussion was retrieved. " + evidence.gaps.join("; ").slice(0, 480)
+  );
+  return formatDiscoursePacket(evidence);
+}
+
+/** A bounded independent check sees only the public name and retrieved packet, not private Flyd context. */
+async function verifyPublicMeetingEvidence(prompt: string): Promise<string> {
+  const [{ quickQuery }, { checkerModelChain, quickModelChain }] = await Promise.all([
+    import("../lib/llm.js"), import("../lib/config.js"),
+  ]);
+  return quickQuery(prompt, { json: true, chain: checkerModelChain([quickModelChain()[0]], quickModelChain),
+    source: "runtime/public-meeting-check" });
+}
+
+function executionDependencies(job: JobRecord, deps: JobDependencies): JobDependencies {
+  return job.contract.publicMeeting ? {
+    ...deps, run: () => sourceOnlyPublicMeetingResearch(job),
+    verify: prompt => verifyPublicMeetingEvidence(prompt),
+  } : deps;
+}
+
 async function runJob(job: JobRecord, deps: JobDependencies): Promise<JobOutcome> {
+  deps = executionDependencies(job, deps);
   const save = (update: Partial<JobRecord>) => {
     Object.assign(job, update, { updatedAt: new Date().toISOString() });
     saveJob(job, deps.dir);
@@ -293,7 +344,7 @@ async function runJob(job: JobRecord, deps: JobDependencies): Promise<JobOutcome
     const { checks, repairable } = await checkJob(job.contract, report, job.id, deps);
     save({ checks, progress: "Result checked" });
     const unmet = unmetChecks(checks);
-    if (!unmet.length || !repairable || job.attempts >= MAX_JOB_ATTEMPTS) return jobOutcome(report, checks);
+    if (!unmet.length || !repairable || job.contract.publicMeeting || job.attempts >= MAX_JOB_ATTEMPTS) return jobOutcome(report, checks);
     const prompt = repairMessage(job.contract, report, unmet);
     save({ status: "running", progress: "Repairing unmet requirements", prompt });
     report = await deps.run(prompt, job.id, job.contract.background);
