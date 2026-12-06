@@ -90,8 +90,7 @@ function load(search: string, html = renderPage({ assistantLabel: "firstmate", s
   if (fresh) document.body.setAttribute("data-new-session", fresh);
   else document.body.removeAttribute("data-new-session");
   document.body.innerHTML = body[2]!.replace(/<script>[\s\S]*<\/script>/, "");
-  const script = /<script>([\s\S]*)<\/script>/.exec(html)![1]!;
-  new Function(script)();
+  for (const [, code] of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) new Function(code!)();
 }
 
 function open(sessionId: string, messages: Array<{ id: string; role: string; html: string; timestamp?: string }>): FakeEventSource {
