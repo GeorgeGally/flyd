@@ -99,8 +99,8 @@ function recordSetup(status: "needs_connection" | "needs_permission" | "failed",
 }
 
 export function meetingPrepConsent(registry = new SourceContractRegistry()): { calendar: boolean; research: boolean } {
-  registry.register(GOOGLE_MEETING_PREP_CONTRACT);
-  registry.register(GOOGLE_MEETING_RESEARCH_CONTRACT);
+  if (!registry.status(GOOGLE_MEETING_PREP_CONTRACT.sourceId)) registry.register(GOOGLE_MEETING_PREP_CONTRACT);
+  if (!registry.status(GOOGLE_MEETING_RESEARCH_CONTRACT.sourceId)) registry.register(GOOGLE_MEETING_RESEARCH_CONTRACT);
   return {
     calendar: registry.status(GOOGLE_MEETING_PREP_CONTRACT.sourceId) === "enabled",
     research: registry.status(GOOGLE_MEETING_RESEARCH_CONTRACT.sourceId) === "enabled",
@@ -146,10 +146,17 @@ function updateFromObjective(record: MeetingPrepRecord, at: Date, dir: string): 
 /** Reconciles eligible Google meetings; dispatch is durable, actual model work belongs to existing CoS ticks. */
 export async function runGoogleMeetingPrep(deps: MeetingPrepDeps = {}): Promise<{ detected: number; started: number; updated: number; blocked: number }> {
   const counts = { detected: 0, started: 0, updated: 0, blocked: 0 };
-  if (process.env.FLYD_MEETING_INTELLIGENCE !== "1") return counts;
+  if (process.env.FLYD_MEETING_INTELLIGENCE === "0") return counts;
   const at = deps.now ?? new Date(), dir = deps.dir ?? commandDir();
+  const source = deps.registry ?? new SourceContractRegistry();
+  // Default-off until at least one separate opt-in, but once authorized Flyd
+  // needs no extra environment flag or manual scheduling command.
+  if (process.env.FLYD_MEETING_INTELLIGENCE !== "1" &&
+      source.status(GOOGLE_MEETING_PREP_CONTRACT.sourceId) !== "enabled" &&
+      source.status(GOOGLE_MEETING_RESEARCH_CONTRACT.sourceId) !== "enabled" &&
+      !listMeetingPrep(dir).length) return counts;
   purgeMeetingPrep(dir, at);
-  const consent = meetingPrepConsent(deps.registry);
+  const consent = meetingPrepConsent(source);
   if (!consent.calendar) {
     purgeMeetingPrep(dir, at, true);
     recordSetup("needs_permission", "Google Calendar preparation is not authorized. Use flyd care enable-google after choosing your account.", at, dir);
@@ -308,7 +315,7 @@ export async function retryGoogleMeetingPrep(key: string, deps: MeetingPrepDeps 
 
 /** One stable chat item per actual attempt; no new notifications and no separate inbox. */
 export function readMeetingPrepChat(sessionId: string, dir = commandDir(), now = new Date(), registry?: SourceContractRegistry, activeProject?: string): ConversationMessage[] {
-  if (!/^(?:conversation|window:[A-Za-z0-9-]{8,64})$/.test(sessionId) || activeProject || process.env.FLYD_MEETING_INTELLIGENCE !== "1") return [];
+  if (!/^(?:conversation|window:[A-Za-z0-9-]{8,64})$/.test(sessionId) || activeProject || process.env.FLYD_MEETING_INTELLIGENCE === "0") return [];
   // Chat polling must never re-register source contracts and rewrite the consent file.
   const source = registry ?? new SourceContractRegistry();
   const consent = {
