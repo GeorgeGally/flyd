@@ -7,7 +7,7 @@ import { plainLine } from "../../lib/reaches-george.js";
 import { clipAtThought } from "../../lib/clip-text.js";
 import { TEAMS } from "../../runtime/turn-plan.js";
 import { sendRunMessage } from "../messages.js";
-import { readDomainRun } from "../store.js";
+import { listDomainRuns, mutateDomainRun, readDomainRun } from "../store.js";
 import { judgeOperationalQuestion, operationalQuestionKey, type OperationalQuestion, type OperationalDisposition } from "./operational-judgment.js";
 import { judgeRecovery, type RecoveryInput, type RecoveryDisposition } from "./recovery.js";
 import { recordDslRollout } from "./decision-workflows/rollout-audit.js";
@@ -153,14 +153,15 @@ async function report(objective: Objective, made: CosReport, deps: CosTickDeps, 
       ...(wait.sourceVersion ? { sourceVersion: wait.sourceVersion } : {}),
     }) : null;
   try {
-    const answering = objective.answerTurn && objective.origin.turnId && objective.origin.sessionId && (status === "done" || status === "working");
+    // Work asked for in his window is answered once, under the message that asked for it, when it ends: the result, or
+    // what was found and why it stopped. Progress before that is a status line under his message (`told`), never a reply.
+    const answering = Boolean(objective.answerTurn && objective.origin.turnId && objective.origin.sessionId && status === "done");
     if (answering) {
       const refs = planOf(objective).filter((run) => run.ref).map((run) => run.ref!);
-      const finished = status === "done";
       // A result that fell short is already said whole, as one thread, in its own outcome.
-      const said = finished ? (made.kind === "blocked" ? made.outcome : await answerFrom(objective, refs.map((ref) => resultText(ref)).filter(Boolean).join("\n\n") || made.detail || made.outcome, deps)) : made.outcome;
+      const said = made.kind === "blocked" ? made.outcome : await answerFrom(objective, refs.map((ref) => resultText(ref)).filter(Boolean).join("\n\n") || made.detail || made.outcome, deps);
       const { deliverDeferredAnswer } = await import("../../conversation-view/deferred-answer.js");
-      deliverDeferredAnswer({ runId: finished ? refs.at(-1) ?? objective.id : `${objective.id}:${made.id}`, sessionId: objective.origin.sessionId!.replace(/^view:/, ""), turnId: objective.origin.turnId!, text: finished && answerNote ? `${said}\n\n${answerNote}` : said, at: now.toISOString() }, deps.answerDir);
+      deliverDeferredAnswer({ runId: refs.at(-1) ?? objective.id, sessionId: objective.origin.sessionId!.replace(/^view:/, ""), turnId: objective.origin.turnId!, text: answerNote ? `${said}\n\n${answerNote}` : said, at: now.toISOString() }, deps.answerDir);
     }
     const chatOnly = Boolean(objective.responsibilityId && !objective.answerTurn);
     if (chatOnly) {
@@ -182,7 +183,8 @@ async function report(objective: Objective, made: CosReport, deps: CosTickDeps, 
         // Source/brief authorization and report dedupe still gate the projection.
         void saved;
       }
-    } else if (!silentMeetingPrep && (!answering || status !== "done") && (!handover || handover.notify)) {
+    } else if (!silentMeetingPrep && !answering && !(status === "working" && made.kind === "blocked") && (!handover || handover.notify)) {
+      // Where work stands while it carries on is its status line, not a message; the watchdog in `watch` ends it.
       await tell();
     }
     if (handover?.token) acknowledgeHandover(handover.key, handover.token, now);
@@ -681,7 +683,7 @@ async function failed(objective: Objective, run: PlannedRun, key: string, why: s
     ...plainReport(objective, "blocked", outcome, key), detail,
     evidenceRefs: run.ref ? [linkOf(run.ref)] : [],
   };
-  changeRun(objective.id, run.key, () => ({ state: "failed", reviewed: key }));
+  changeRun(objective.id, run.key, () => ({ state: "failed", reviewed: key, ...(reason ? { failure: reason } : {}) }));
   // The result remains inspectable in Jobs. There is no "Try another way?"
   // prompt: the safe recovery budget is exhausted, not George's judgment.
   await report(objective, made, deps, store, async () => (deps.say ?? defaultSay)(made), "working");
@@ -756,69 +758,6 @@ async function foundBefore(objective: Objective, run: PlannedRun, deps: CosTickD
   return { synthesis, refs, cancel, add };
 }
 
-/**
- * FirstMate-style supervision at the CoS/domain boundary: a domain saying
- * "completed" is not yet evidence that its result is safe to build on.
- * Check each upstream result against that *run's* doneWhen before releasing
- * a dependent run. The receipt lives on the existing planned run and is
- * fenced by its reviewed result identity, not in a second orchestration store.
- */
-async function verifiedDependencies(objective: Objective, candidate: PlannedRun, deps: CosTickDeps, store: IntelligenceEventStore, now: Date): Promise<boolean> {
-  for (const key of objective.after?.[candidate.key] ?? []) {
-    const latest = readObjective(objective.id);
-    if (!latest || !["working", "needs_george"].includes(latest.status)) return false;
-    const upstream = planOf(latest).find((run) => run.key === key);
-    if (!upstream || !isValid(upstream, latest) || !upstream.reviewed) return false;
-    const previous = upstream.dependencyAcceptance?.reviewed === upstream.reviewed
-      ? upstream.dependencyAcceptance : undefined;
-    if (previous?.status === "accepted") continue;
-    if (previous?.status === "rejected") return false;
-    // One bounded, delayed recheck after a verifier outage, never every scheduler tick.
-    if (previous?.status === "unknown" && (previous.attempts ?? 1) >= 2) return false;
-    if (previous?.status === "unknown" && Number.isFinite(Date.parse(previous.checkedAt ?? "")) &&
-        now.getTime() - Date.parse(previous.checkedAt!) < 10 * 60_000) return false;
-    const scoped: Objective = {
-      ...latest,
-      ...(latest.brief ? { brief: { ...latest.brief, outcome: upstream.outcome, doneWhen: upstream.doneWhen } } : {}),
-    };
-    const verdict = await accept(scoped, [upstream], deps);
-    const receipt = {
-      reviewed: upstream.reviewed,
-      status: !verdict.checked ? "unknown" as const : verdict.met ? "accepted" as const : "rejected" as const,
-      ...(verdict.missing ? { missing: verdict.missing } : {}),
-      checkedAt: now.toISOString(),
-      attempts: (previous?.attempts ?? 0) + 1,
-    };
-    let recorded = false;
-    mutatePlan(objective.id, (current, plan) => {
-      const run = plan.find((entry) => entry.key === key);
-      if (!run || run.state !== "completed" || !run.reviewed ||
-          run.reviewed !== upstream.reviewed || run.validFor !== (current.briefRevision ?? 0)) return null;
-      run.dependencyAcceptance = receipt;
-      recorded = true;
-      return {};
-    });
-    if (!recorded) return false;
-    if (!verdict.checked) {
-      // No duplicate work and no fabricated success when the reviewer is down.
-      mutateObjective(objective.id, (current) => current && !current.parked
-        ? { ...current, parked: { at: new Date().toISOString(), reason: "I cannot yet verify a prerequisite for the next team." } }
-        : null);
-      return false;
-    }
-    if (verdict.met && previous?.status === "unknown") {
-      mutateObjective(objective.id, (current) => current?.parked?.reason === "I cannot yet verify a prerequisite for the next team."
-        ? { ...current, parked: undefined } : null);
-    }
-    if (!verdict.met) {
-      // The ordinary CoS recovery policy owns bounded rebriefing and parking.
-      await failed(latest, upstream, upstream.reviewed, verdict.missing || "A prerequisite did not meet its acceptance criteria.", "", deps, store, !upstream.ref?.includes(":"));
-      return false;
-    }
-  }
-  return true;
-}
-
 /** Dispatches queued runs whose dependencies are done, while fewer than the limit are active. Each by its own request id. */
 async function release(id: string, deps: CosTickDeps, store: IntelligenceEventStore, now: Date): Promise<void> {
   const initial = readObjective(id);
@@ -827,18 +766,16 @@ async function release(id: string, deps: CosTickDeps, store: IntelligenceEventSt
     const objective = readObjective(id);
     if (!objective || !["working", "needs_george"].includes(objective.status)) return;
     if (activeNow() >= maxActive()) return;
-    if (!(await verifiedDependencies(objective, candidate, deps, store, now))) continue;
     const join = await foundBefore(readObjective(id) ?? objective, candidate, deps);
     // Written `dispatching` before the executor is called, with the brief it is sent: a restart replays exactly this.
     const claimed = mutatePlan(id, (current, plan) => {
       const run = plan.find((found) => found.key === candidate.key);
       if (!run || run.state !== "queued" || !["working", "needs_george"].includes(current.status)) return null;
       const byKey = new Map(plan.map((entry) => [entry.key, entry]));
+      // A completed step releases the steps after it; their brief carries its result.
       if (!(current.after?.[run.key] ?? []).every((key) => {
         const parent = byKey.get(key);
-        return Boolean(parent && isValid(parent, current) &&
-          parent.reviewed && parent.dependencyAcceptance?.reviewed === parent.reviewed &&
-          parent.dependencyAcceptance.status === "accepted");
+        return Boolean(parent && isValid(parent, current));
       })) return null;
       const attempt = run.attempt + 1;
       // Revalidate at the actual outbound boundary. An erasure or changed
@@ -990,8 +927,6 @@ async function finish(id: string, deps: CosTickDeps, store: IntelligenceEventSto
   const finalsKey = finals.map((run) => run.reviewed).join("+");
   const shortKey = `short:${finalsKey}`;
   if (objective.reportIds.includes(reportId)) return;
-  const retry = objective.verificationRetry?.reportId === reportId ? objective.verificationRetry : undefined;
-  if (retry && (retry.attempts >= 2 || now.getTime() < Date.parse(retry.after))) return;
   // He took a result that fell short as it is: delivered without asking the check again.
   const taken = objective.takenAsIs === finalsKey;
   if (!taken && objective.reportIds.includes(`${id}:${shortKey}`)) return;
@@ -1001,19 +936,8 @@ async function finish(id: string, deps: CosTickDeps, store: IntelligenceEventSto
     : leader && !leader.met ? { met: false, missing: leader.missing || "The accountable leader rejected the quality of the result", checked: true }
     : await accept(objective, finals, deps);
   if (!verdict.checked) {
-    // The model checker itself may be temporarily down. Give it one later
-    // chance, without hammering it on every 15-second CoS tick or bothering
-    // George with an internal verifier outage.
-    if ((retry?.attempts ?? 0) < 1) {
-      mutateObjective(id, (current) => current && ["working", "needs_george"].includes(current.status)
-        ? { ...current, verificationRetry: { reportId, attempts: 1, after: new Date(now.getTime() + 5 * 60_000).toISOString() } }
-        : null);
-      return;
-    }
-    // Twice unreadable is a retained, inspectable *unverified* outcome, not done.
-    mutateObjective(id, (current) => current && current.verificationRetry?.reportId === reportId
-      ? { ...current, verificationRetry: { reportId, attempts: 2, after: now.toISOString() } }
-      : null);
+    // The checker could not be read (`accept` already asked it twice): the result is his now, said as unverified,
+    // never held back for a later check.
     const { listJobs } = await import("../../runtime/background-jobs.js");
     const jobs = finals.some((run) => run.ref?.startsWith("job:")) ? listJobs() : [];
     const crew = await crewTasks(finals);
@@ -1027,10 +951,6 @@ async function finish(id: string, deps: CosTickDeps, store: IntelligenceEventSto
     };
     await report(objective, made, deps, store, async () => told ? undefined : (deps.say ?? defaultSay)(made), "done", undefined, undefined, "unverified");
     return;
-  }
-  if (retry) {
-    mutateObjective(id, (current) => current && current.verificationRetry?.reportId === reportId
-      ? { ...current, verificationRetry: undefined } : null);
   }
   if (!verdict.met) {
     const missing = verdict.missing || "it does not yet meet what done means";
@@ -1129,97 +1049,32 @@ async function advance(id: string, deps: CosTickDeps, store: IntelligenceEventSt
   await attend(id, deps, store, now);
 }
 
-/** How long parked work sits before Flyd's own tick chases it, and how many times it chases before it stops. */
-export const CHASE_MS = 30 * 60_000;
-const MAX_CHASES = 2;
-/** Work parked longer ago than this is history, not something to start chasing now. */
-const CHASE_WINDOW_MS = 72 * 60 * 60_000;
-
-/** Why work is parked, in a sentence he can read: never a status code, never cut off mid-thought. */
+/** Why work stopped, in a sentence he can read: never a status code, never cut off mid-thought. */
 function plainWhy(reason: string): string {
   if (/recoveries exhausted|cannot be safely repeated/i.test(reason)) return "it hit a problem the team could not get past";
   const said = plainLine(reason.replace(/^acceptance shortfall:\s*/i, "")).replace(/\s+/g, " ").trim();
   return said && !unfitForHim(said).length ? clipAtThought(said, 200).replace(/[.!?]+$/, "") : "it stopped without a result";
 }
 
-/**
- * Parked work that has sat quiet is chased by Flyd's own tick, not left for George to notice: a result the check held
- * back is handed to him as it stands; work whose team failed internally is briefed again once; anything else is asked
- * about again. He is told plainly what is stuck and what is being done (a status line, never a question). True when
- * this pass chased it.
- */
-async function chase(objective: Objective, deps: CosTickDeps, store: IntelligenceEventStore, now: Date): Promise<boolean> {
-  const parked = objective.parked;
-  if (!parked?.failure || objective.ongoing || objective.snooze) return false;
-  const chases = (objective.triage ?? []).filter((entry) => entry.choice === "chase");
-  if (chases.length >= MAX_CHASES) return false;
-  const since = Math.max(Date.parse(parked.at) || 0, Date.parse(chases.at(-1)?.at ?? "") || 0);
-  if (now.getTime() - since < CHASE_MS || now.getTime() - (Date.parse(parked.at) || 0) > CHASE_WINDOW_MS) return false;
-  const work = workOf(objective);
-  const why = plainWhy(parked.reason);
-  const at = now.toISOString();
-  const plan = planOf(objective);
-  const finals = sinks(objective);
-  const key = `chase:${chases.length + 1}`;
-  const say = (outcome: string, detail = ""): CosReport => ({ ...plainReport(objective, "blocked", outcome, key), detail });
-  const note = (action: string, settled = false) => mutateObjective(objective.id, (current) => current && ({
-    ...current, ...(settled ? { parked: undefined } : {}), progressAt: at, triage: [...(current.triage ?? []), { at, choice: "chase" as const, reason: action }],
-  }));
-
-  // The result is in and only the check held it back: it is his, as it stands.
-  if (finals.length && finals.every((run) => run.state === "completed")) {
-    if (objective.reportIds.some((id) => id.startsWith(`${objective.id}:short:`))) return false;
-    const said = await heldResult(finals);
-    const made = say(said ? `${said}\n\nI held this back because ${why}; it is the result as it stands.` : `${work} finished, but I held it back because ${why}. It is in Jobs as it stands.`, said);
-    await report(objective, made, deps, store, async () => (deps.say ?? defaultSay)(made), "done");
-    note("told the held result", true);
-    return true;
-  }
-  // A team failed on its own and nothing it did reached outside: briefed again, once, from what Flyd already knew.
-  const failedRuns = plan.filter((run) => run.state === "failed");
-  if (!chases.length && failedRuns.length && plan.every((run) => ["failed", "completed", "dropped", "cancelled"].includes(run.state)) && failedRuns.every((run) => !run.ref || run.ref.startsWith("job:"))) {
-    const made = say(`${work} stalled: ${why}. I've sent it back to be set up again and will tell you when it moves.`);
-    await report(objective, made, deps, store, async () => (deps.say ?? defaultSay)(made), "working");
-    mutateObjective(objective.id, (current) => {
-      if (!current || current.status !== "working" || !current.parked) return null;
-      const { parked: _parked, brief: _brief, plan: _plan, after: _after, claim: _claim, ...rest } = current;
-      return {
-        ...rest, status: "intake", runs: [], after: {}, intakeAttempts: 0, progressAt: at,
-        flydNotes: `${current.flydNotes}\nAn earlier try stalled (${why}). Brief it properly this time from the project Flyd names above; do not ask George what he means.`.trim(),
-        triage: [...(current.triage ?? []), { at, choice: "chase" as const, reason: "briefed again" }],
-      };
-    });
-    return true;
-  }
-  // Otherwise the teams still holding it are asked where it stands.
-  let asked = "";
-  for (const run of plan.filter((entry) => entry.state === "dispatched" && entry.ref && !entry.ref.includes(":"))) {
-    const domain = readDomainRun(run.ref!);
-    if (!domain || domain.status === "needs_decision" || domain.transport.kind === "firstmate") continue;
-    const sent = await (deps.send ?? sendRunMessage)({ run: domain, kind: "question", from: "flyd", body: "Where does this stand? It has been stuck." }).catch(() => ({ delivered: false }));
-    if (sent.delivered) asked = domain.owner;
-  }
-  const made = say(`${work} is still stuck: ${why}. ${asked ? `I've asked ${asked} where it stands.` : `I'm keeping an eye on it${chases.length + 1 < MAX_CHASES ? " and will chase it again" : ""}.`}`);
-  await report(objective, made, deps, store, async () => (deps.say ?? defaultSay)(made), "working");
-  note(asked ? `asked ${asked}` : "kept watch");
-  return true;
+/** What the work was, whole enough to recognise: the brief when it is fit to show him, else his own words. */
+function plainWork(outcome: string | undefined, words: string): string {
+  const said = plainLine(outcome ?? "").replace(/\s+/g, " ").trim();
+  const line = said && !unfitForHim(said).length ? said : words.replace(/\s+/g, " ").trim();
+  return clipAtThought(line, 200).replace(/[.!?]+$/, "");
 }
 
-/** Work with no progress this long is settled by the Chief of Staff: chased, parked, or put to George when it can't tell. */
-export const STUCK_MS = 24 * 60 * 60_000;
-
-/** When anything last moved on it: its own record, the last triage, or its teams' runs. */
-function lastProgress(objective: Objective): number {
-  const marks = [objective.progressAt ?? objective.createdAt, objective.triage?.at(-1)?.at ?? "",
-    ...planOf(objective).flatMap((run) => (run.ref && !run.ref.includes(":") ? [readDomainRun(run.ref)?.updatedAt ?? ""] : []))];
+/** When the work last moved: its own plan, its teams' runs, or its one-off jobs. Flyd checking on it is not the work moving. */
+function lastProgress(objective: Objective, jobs: Array<{ id: string; updatedAt: string }> = []): number {
+  const marks = [objective.progressAt ?? objective.createdAt,
+    ...planOf(objective).flatMap((run) => (!run.ref ? []
+      : run.ref.startsWith("job:") ? [jobs.find((job) => job.id === run.ref!.slice(4))?.updatedAt ?? ""]
+      : run.ref.includes(":") ? [] : [readDomainRun(run.ref)?.updatedAt ?? ""]))];
   return Math.max(...marks.map((mark) => Date.parse(mark)).filter(Number.isFinite));
 }
 
 /**
- * What waits on George, and what has gone quiet (v8 Phase 7). A snoozed wait raises nothing until its time, then comes
- * back once. A wait with no question gets one ("X is waiting on you for Y"). Work quiet for a day is settled here:
- * nudged (FirstMate's runs are chased by the fleet monitor; the Librarian gets a note), parked when it waits on
- * something outside, or, when that can't be told, one decision for George. Staff silence alone never reaches him.
+ * What waits on George (v8 Phase 7). A snoozed wait raises nothing until its time, then comes back once. A wait with no
+ * question gets one ("X is waiting on you for Y"). Work that has gone quiet is `watch`'s.
  */
 async function attend(id: string, deps: CosTickDeps, store: IntelligenceEventStore, now: Date): Promise<void> {
   const objective = readObjective(id);
@@ -1256,45 +1111,89 @@ async function attend(id: string, deps: CosTickDeps, store: IntelligenceEventSto
     const made = plainReport(objective, "decision", `“${work}” is waiting on you for ${question && !unfitForHim(question).length ? question.replace(/[.?!]+$/, "") : "a decision"}.`, `waiting:${objective.progressAt ?? objective.updatedAt}`);
     return report(objective, made, deps, store, async () => (deps.say ?? defaultSay)(made), "needs_george", { kind: asked ? "run" : "question", runId: asked?.id, sourceVersion: asked ? decisionSourceVersion(asked) : undefined });
   }
-  if (await chase(objective, deps, store, now)) return;
-  if (objective.parked || objective.ongoing || now.getTime() - lastProgress(objective) < STUCK_MS) return;
-  // An unconfirmed run has its own bound (`confirm`), so it is never chased here.
-  const out = planOf(objective).filter((run) => ["dispatching", "dispatched"].includes(run.state));
-  if (!out.length) return;
-  let cannotTell = "";
-  let nudged = "";
-  let parked = "";
+}
+
+/** How long work may go without an update before it is checked on, by how soon he wants it. */
+const WINDOW_MS: Record<NonNullable<Objective["urgency"]>, number> = { now: 30 * 60_000, today: 4 * 60 * 60_000, whenever: 24 * 60 * 60_000 };
+/** Runs still out with a team. */
+const OUT = new Set<PlannedRun["state"]>(["dispatching", "dispatched", "unknown"]);
+
+/** The objective's window: by its urgency, and at least an hour while coding is out. */
+export function windowOf(objective: Objective): number {
+  const base = WINDOW_MS[objective.urgency ?? "whenever"];
+  return planOf(objective).some((run) => run.team === "coding" && OUT.has(run.state)) ? Math.max(base, 60 * 60_000) : base;
+}
+
+function spoken(ms: number): string {
+  const minutes = Math.round(ms / 60_000);
+  return minutes < 120 ? `${minutes} minutes` : `${Math.round(minutes / 60)} hours`;
+}
+
+/**
+ * The one watchdog: no working objective sits silent. Nothing left out with a team and nothing ready to start: it ends
+ * now, with whatever came back. Out with no update for its window: checked on once (the run is asked, or FirstMate's
+ * fleet monitor chases it) and the status line says so. Four windows without an update: the runs are stopped and it ends
+ * with what was found and where it stalled. Either way he gets one plain answer (`report`). Waits on him are not its.
+ */
+async function watch(id: string, deps: CosTickDeps, store: IntelligenceEventStore, now: Date): Promise<void> {
+  const objective = readObjective(id);
+  if (!objective || objective.status !== "working" || objective.ongoing || !standingAuthorized(objective)) return;
+  // He parked it himself: his call stands.
+  const last = objective.triage?.at(-1);
+  if (objective.parked && last?.choice === "park" && last.reason === "his call") return;
+  const plan = planOf(objective);
+  if (!plan.length) return;
+  const out = plan.filter((run) => OUT.has(run.state));
+  if (!out.length && !releasable(objective).length) return close(objective, plan, "", deps, store);
+  // A crew task has its own supervisor and no progress mark here: it settles itself (`settle`).
+  if (out.every((run) => run.ref?.startsWith("crew:"))) return;
+  const window = windowOf(objective);
+  const nudged = Date.parse(objective.triage?.filter((entry) => entry.choice === "nudge").at(-1)?.at ?? "");
+  const jobs = out.some((run) => run.ref?.startsWith("job:")) ? (await import("../../runtime/background-jobs.js")).listJobs() : [];
+  const moved = lastProgress(objective, jobs);
+  // Asking a run where it stands touches it; only an update after that counts as the work moving.
+  const quietSince = Number.isFinite(nudged) && moved <= nudged + 60_000 ? nudged - window : moved;
+  const quiet = now.getTime() - quietSince;
+  if (quiet >= 4 * window) {
+    const stalled = out[0]!;
+    for (const run of out) {
+      const domain = run.ref && !run.ref.includes(":") ? readDomainRun(run.ref) : null;
+      if (domain && isAtWork(domain.status)) await (deps.send ?? sendRunMessage)({ run: domain, kind: "cancel", body: `No update for ${spoken(quiet)}; Flyd closed this with what was found so far.` }).catch(() => undefined);
+      changeRun(id, run.key, (current) => OUT.has(current.state) ? { state: "cancelled" } : null);
+    }
+    const owner = stalled.ref && !stalled.ref.includes(":") ? readDomainRun(stalled.ref)?.owner : undefined;
+    return close(readObjective(id) ?? objective, plan, `it stalled at “${plainWork(stalled.outcome, objective.words)}”, with no update${owner ? ` from ${owner}` : ""} for ${spoken(quiet)}, so I closed it`, deps, store);
+  }
+  if (quiet < window || (Number.isFinite(nudged) && nudged >= quietSince)) return;
   for (const run of out) {
-    if (run.state !== "dispatched" || !run.ref) { cannotTell = "a team never confirmed it has the work"; continue; }
-    if (run.ref.startsWith("job:")) { cannotTell = "a one-off job has been running for a day"; continue; }
-    if (run.ref.startsWith("crew:")) { parked = "the crew's outcome will be reviewed when it is ready"; continue; }
-    const domain = readDomainRun(run.ref);
-    if (!domain) { cannotTell = "a run's record is missing"; continue; }
-    if (domain.status === "needs_decision") continue;
-    if (domain.transport.kind === "firstmate") { nudged = "FirstMate is being chased for it"; continue; }
-    const sent = await (deps.send ?? sendRunMessage)({ run: domain, kind: "question", from: "flyd", body: "Where does this stand? It has been quiet for a day." }).catch(() => ({ delivered: false }));
-    if (sent.delivered) nudged = `${domain.owner} was asked where it stands`;
-    else cannotTell = `${domain.owner} can't be asked where it stands`;
+    const domain = run.state === "dispatched" && run.ref && !run.ref.includes(":") ? readDomainRun(run.ref) : null;
+    // FirstMate's own runs are chased by its fleet monitor.
+    if (!domain || domain.status === "needs_decision" || domain.transport.kind === "firstmate") continue;
+    await (deps.send ?? sendRunMessage)({ run: domain, kind: "question", from: "flyd", body: `Where does this stand? There has been no update for ${spoken(quiet)}.` }).catch(() => undefined);
   }
   const at = now.toISOString();
-  if (cannotTell) {
-    // An unknown lifecycle is an operator problem, not a choice for George.
-    // Park the specific uncertainty for investigation; never re-dispatch an
-    // action whose external effect might already have happened.
-    const made: CosReport = { ...plainReport(objective, "blocked", `“${work}” is held up while I verify its status.`, `stuck:${at}`), detail: cannotTell };
-    await report(objective, made, deps, store, async () => (deps.say ?? defaultSay)(made), "working");
-    mutateObjective(id, (current) => current && ({
-      ...current, triage: [...(current.triage ?? []), { at, choice: "park", reason: cannotTell }],
-      parked: { at, reason: cannotTell },
-    }));
-    return;
-  }
-  const choice = nudged ? "nudge" : parked ? "park" : null;
-  if (!choice) return;
-  const reason = nudged || parked;
-  mutateObjective(id, (current) => current && {
-    ...current, triage: [...(current.triage ?? []), { at, choice, reason }], ...(choice === "park" ? { parked: { at, reason } } : {}),
+  mutateObjective(id, (current) => current && ({
+    ...current, triage: [...(current.triage ?? []), { at, choice: "nudge" as const, reason: `no update for ${spoken(quiet)}` }],
+    ...toldWith(current, `nudge:${at}`, "review", `Checking on it: no update for ${spoken(quiet)}`, now),
+  }));
+}
+
+/** Ends a working objective with one plain answer: what came back, and why it stopped when it did not finish. */
+async function close(objective: Objective, plan: PlannedRun[], stalled: string, deps: CosTickDeps, store: IntelligenceEventStore): Promise<void> {
+  const work = plainWork(objective.brief?.outcome, objective.words);
+  const failures = planOf(objective).filter((run) => run.state === "failed").map((run) => {
+    const domain = run.ref && !run.ref.includes(":") ? readDomainRun(run.ref) : null;
+    return plainWhy(run.failure ?? domain?.failure ?? "");
   });
+  const why = stalled || failures.find((line) => line !== "it stopped without a result") || (failures.length || objective.parked ? plainWhy(objective.parked?.reason ?? "") : "");
+  // A failed one-off job or crew task leaves only its error behind; a team's failed run leaves what it found.
+  const found = await heldResult([...plan].reverse().filter((run) => run.ref && !(run.state === "failed" && run.ref.includes(":") && run.reviewed?.endsWith(":failed"))));
+  const outcome = why
+    ? `I couldn't finish “${work}”: ${why}.\n\n${found ? `Here's what I found:\n\n${found}` : "Nothing came back that I can show you."}`
+    : `Here's what came back for “${work}”:\n\n${found || "nothing I can show you."}`;
+  const key = `closed:${plan.map((run) => `${run.key}.${run.state}.${run.attempt}`).join("+")}`;
+  const made: CosReport = { ...plainReport(objective, "blocked", outcome, key), detail: found, evidenceRefs: plan.filter((run) => run.ref).map((run) => linkOf(run.ref!)) };
+  await report(objective, made, deps, store, async () => (deps.say ?? defaultSay)(made), "done", undefined, undefined, "short");
 }
 
 const defaultComplete: Complete = async (prompt) => (await import("../../lib/llm.js")).quickQuery(prompt, { json: true, source: "command/cos/tick" });
@@ -1319,10 +1218,28 @@ const defaultCheck = async (prompt: string, builtBy: string[]): Promise<string> 
 const defaultDecide = async (run: DomainRun): Promise<ExecutiveDecisionRecord> => (await import("../scheduler.js")).decideRun(run, sendRunMessage);
 const defaultTell = async (run: DomainRun, decision: ExecutiveDecisionRecord, key: string): Promise<unknown> => (await import("../scheduler.js")).tellRun(run, decision, { key });
 
-/** A report with no run behind it, told once as its own line. */
+/** A report with no run behind it, told once as its own line: a call to make, or the result as it ended. */
 const defaultSay = async (made: CosReport): Promise<unknown> => (await import("../../runtime/delivered.js")).deliverOnce([{
-  key: `cos:${made.id}`, line: made.outcome, kind: made.kind === "done" ? "deliverable" : made.kind === "blocked" ? "status" : "decision", evidenceRefs: made.evidenceRefs,
+  key: `cos:${made.id}`, line: made.outcome, kind: made.kind === "decision" || made.options?.length ? "decision" : "deliverable", evidenceRefs: made.evidenceRefs,
 }]);
+
+/** A domain run nothing open follows and nothing has moved this long is abandoned work, not work in flight. */
+export const ORPHANED_MS = 7 * 24 * 60 * 60_000;
+
+/** Marks the abandoned runs so (no open objective follows them, no update for ORPHANED_MS); logs how many. */
+export function sweepOrphanedRuns(now = new Date()): number {
+  const followed = new Set(listObjectives().filter((objective) => OPEN.has(objective.status))
+    .flatMap((objective) => [...objective.runs, ...planOf(objective).flatMap((run) => (run.ref ? [run.ref] : []))]));
+  let swept = 0;
+  for (const run of listDomainRuns()) {
+    if (!isAtWork(run.status) || followed.has(run.id) || !(now.getTime() - Date.parse(run.updatedAt) >= ORPHANED_MS)) continue;
+    const saved = mutateDomainRun(run.id, (current) => current && isAtWork(current.status) && current.updatedAt === run.updatedAt
+      ? { ...current, status: "cancelled", failure: "Abandoned: no update for a week and no open request follows it.", updatedAt: now.toISOString() } : null);
+    if (saved?.status === "cancelled" && saved.updatedAt === now.toISOString()) swept += 1;
+  }
+  if (swept) console.warn(`[cos] marked ${swept} orphaned domain runs abandoned`);
+  return swept;
+}
 
 let ticking = false;
 
@@ -1334,6 +1251,7 @@ export async function cosTick(deps: CosTickDeps = {}): Promise<void> {
   try {
     const now = deps.now?.() ?? new Date();
     for (const objective of listObjectives()) {
+      let stage = "intake";
       try {
         if (objective.contextRefs.some(ref => ref.startsWith("meeting-prep:"))) {
           const { GOOGLE_MEETING_PREP_CONTRACT, GOOGLE_MEETING_RESEARCH_CONTRACT, SourceContractRegistry } =
@@ -1354,12 +1272,21 @@ export async function cosTick(deps: CosTickDeps = {}): Promise<void> {
         const current = readObjective(objective.id);
         if (current && (current.status === "working" || current.status === "needs_george")) {
           // Accepted steering is durable; replay it before observing executor results.
-          if (!(await flushPendingCorrections(current.id, deps.send ?? sendRunMessage))) continue;
-          const pendingRunId = await flushPendingDecision(current, deps.send ?? sendRunMessage, now);
-          await advance(current.id, deps, store, now, pendingRunId);
+          stage = "steering";
+          if (await flushPendingCorrections(current.id, deps.send ?? sendRunMessage)) {
+            const pendingRunId = await flushPendingDecision(current, deps.send ?? sendRunMessage, now);
+            stage = "advance";
+            await advance(current.id, deps, store, now, pendingRunId);
+          }
         }
-      } catch {
-        // One objective's failure never stops the others; it is tried again next tick.
+        stage = "watch";
+        await watch(objective.id, deps, store, now);
+      } catch (error) {
+        // One objective's failure never stops the others; it is tried again next tick. Said where and what, never the
+        // error's words (they can carry his content). An objective that fails every pass still ends by its window,
+        // since `watch` runs on its own when `advance` threw.
+        console.warn(`[cos] objective ${objective.id} failed at ${stage}: ${error instanceof Error ? error.name : typeof error}`);
+        if (stage !== "watch") await watch(objective.id, deps, store, now).catch(() => undefined);
       }
     }
   } finally {

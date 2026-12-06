@@ -754,11 +754,16 @@ export class FlydDesk {
       }
       if (record.handedOff) {
         const objective = record.handedOffEnded ? undefined : handed.get(question.id);
-        if (record.handedOffEnded || objective?.status === "cancelled") {
-          if (!record.handedOffEnded) this.write({ ...record, handedOffEnded: true });
-          return { question, waiting: "" };
+        if (record.handedOffEnded) return { question, waiting: "" };
+        if (objective?.status === "cancelled") {
+          // Stopped work still gets its one closing line under his message, never silence.
+          const closing = objective.intakeFailed ? "I couldn't get that started, so nothing ran." : `Stopped: ${objective.brief?.outcome ?? objective.words}`;
+          const at = objective.updatedAt;
+          this.write({ ...record, answer: closing, answeredAt: at, handedOffEnded: true });
+          return { question, answer: { id: `answer:${record.id}`, role: "assistant" as const, text: inFlydsVoice(closing), timestamp: at, answers: question.id }, waiting: "" };
         }
-        if (objective?.status === "intake" || objective?.status === "working") return { question, waiting: "" };
+        // Where the work stands, as the Chief of Staff last said it, under his message until the answer lands.
+        if (objective?.status === "intake" || objective?.status === "working") return { question, waiting: objective.told?.at(-1)?.line ?? "Working on it" };
         if (objective?.status === "needs_george") return { question, waiting: `waiting on you: ${objective.waitingOn?.question ?? objective.brief?.outcome ?? objective.words}` };
       }
       if (this.inFlight.has(record.id) && !record.error) {

@@ -8,7 +8,7 @@ import { dispatchBrief, type Dispatch } from "../cos/dispatch.js";
 import { mutateObjective, openObjective, readObjective } from "../cos/objectives.js";
 import { planOf } from "../cos/plan.js";
 import { plainStatus, tellWork, workStatus } from "../cos/steer.js";
-import { cosTick, STUCK_MS, UNCONFIRMED_MS } from "../cos/tick.js";
+import { cosTick, UNCONFIRMED_MS } from "../cos/tick.js";
 import type { CosReport, PlannedRun } from "../cos/types.js";
 import type { sendRunMessage } from "../messages.js";
 import { createDomainRun, readDomainRun, updateDomainRun } from "../store.js";
@@ -106,28 +106,31 @@ describe("snooze", () => {
 });
 
 describe("stuck work", () => {
-  it("chases responsive teams but parks a genuinely unknown quiet job without a user retry choice", async () => {
+  it("checks on quiet work once, then ends work still silent at four times its window with one plain answer", async () => {
     const h = harness(JSON.stringify({ team: "knowledge", outcome: "Compare Stripe and Paddle", done_when: ["sourced"] }));
+    const day = 24 * 60 * 60_000;
     const chased = openObjective({ words: "stripe or paddle?", flydNotes: "", origin: { surface: "chat" } }).id;
     await cosTick(h.deps);
-    h.later(STUCK_MS + 60_000);
+    h.later(day + 60_000);
     await cosTick(h.deps);
     await cosTick(h.deps);
     expect([h.said, h.asked.map((message) => [message.run, message.kind]), readObjective(chased)?.triage?.map((item) => item.choice)])
       .toEqual([[], [[`${chased}-r1`, "question"]], ["nudge"]]);
+    expect(readObjective(chased)?.told?.at(-1)?.line).toMatch(/^Checking on it/);
     mutateObjective(chased, (current) => current && { ...current, status: "done" });
 
     const quiet = openObjective({ words: "book the table", flydNotes: "", origin: { surface: "chat" } }).id;
     mutateObjective(quiet, (current) => current && { ...current, status: "working", runs: ["job:j9"] });
-    h.later(STUCK_MS + 60_000);
+    h.later(day + 60_000);
+    await cosTick(h.deps);
+    await cosTick(h.deps);
+    expect([h.said, readObjective(quiet)?.status, readObjective(quiet)?.triage?.map((item) => item.choice)]).toEqual([[], "working", ["nudge"]]);
+    h.later(3 * day);
     await cosTick(h.deps);
     await cosTick(h.deps);
     expect(h.said.map((report) => [report.kind, report.options])).toEqual([["blocked", undefined]]);
-    expect(readObjective(quiet)?.status).toBe("working");
-    expect(readObjective(quiet)?.waitingOn).toBeUndefined();
-    expect(readObjective(quiet)?.parked?.reason).toContain("one-off job");
-    await cosTick(h.deps);
-    expect(h.said).toHaveLength(1);
+    expect(h.said[0]?.outcome).toMatch(/^I couldn't finish “book the table”: it stalled at/);
+    expect([readObjective(quiet)?.status, readObjective(quiet)?.waitingOn]).toEqual(["done", undefined]);
     h.store.close();
   });
 
@@ -258,7 +261,7 @@ describe("a result that fell short", () => {
 });
 
 describe("a hand-over that was never confirmed", () => {
-  it("looks up unknown handoffs, then parks without automatically repeating side effects", async () => {
+  it("looks up unknown handoffs, holds them on the status line without repeating side effects, then ends them in their window", async () => {
     const h = harness("{}");
     const replays: string[] = [];
     const dispatch: Dispatch = async (objective, brief, requestId, options) => {
@@ -276,10 +279,15 @@ describe("a hand-over that was never confirmed", () => {
     h.later(UNCONFIRMED_MS + 1_000);
     await cosTick(deps);
     await cosTick(deps);
-    expect(h.said.map((report) => [report.kind, report.options])).toEqual([["blocked", undefined]]);
+    expect(h.said).toEqual([]);
+    expect(readObjective(id)?.told?.at(-1)?.line).toContain("could not verify whether");
     expect([readObjective(id)?.status, readObjective(id)?.waitingOn]).toEqual(["working", undefined]);
     expect(readObjective(id)?.parked?.reason).toContain("Unconfirmed handoff");
     expect(planOf(readObjective(id)!)[0]?.state).toBe("unknown");
+    h.later(4 * 24 * 60 * 60_000);
+    await cosTick(deps);
+    expect([readObjective(id)?.status, h.said.length, h.said[0]?.outcome]).toEqual(["done", 1, expect.stringMatching(/^I couldn't finish “Book the table”: it stalled at/)]);
+    expect(replays.length).toBeGreaterThan(3);
     h.store.close();
   });
 
@@ -373,7 +381,7 @@ describe("a run handed to the crew", () => {
     h.store.close();
   });
 
-  it("parks an unverified failed crew task without rerunning it", async () => {
+  it("ends a failed crew task with one plain answer without rerunning it", async () => {
     const h = harness("{}");
     const id = openObjective({ words: "fix the footer", flydNotes: "", origin: { surface: "chat" } }).id;
     const plan: PlannedRun[] = [{ key: "r1", team: "coding", outcome: "Fix the footer", doneWhen: ["footer fixed"], state: "dispatched", attempt: 1, validFor: 0, ref: "crew:t3" }];
@@ -383,7 +391,7 @@ describe("a run handed to the crew", () => {
     await cosTick(h.deps);
     const run = planOf(readObjective(id)!)[0];
     expect([readObjective(id)?.status, readObjective(id)?.waitingOn?.kind, run?.state, run?.attempt, h.said.map((report) => report.options)])
-      .toEqual(["working", undefined, "failed", 1, [undefined]]);
+      .toEqual(["done", undefined, "failed", 1, [undefined]]);
     expect(readObjective(id)?.parked).toBeDefined();
     h.store.close();
   });

@@ -121,7 +121,7 @@ export function followsRun(objective: Objective, runId: string): boolean {
 
 /** A run put back in the queue for another attempt, its last result kept as prior work. */
 export function requeue(run: PlannedRun, extra: Partial<PlannedRun> = {}): Partial<PlannedRun> {
-  return { state: "queued", ref: undefined, sent: undefined, reviewed: undefined, dependencyAcceptance: undefined, dispatching: undefined, reconciled: undefined, reportedTwice: undefined, unknownAt: undefined, prior: run.ref ? [...new Set([...(run.prior ?? []), run.ref])] : run.prior, ...extra };
+  return { state: "queued", ref: undefined, sent: undefined, reviewed: undefined, dispatching: undefined, reconciled: undefined, reportedTwice: undefined, unknownAt: undefined, prior: run.ref ? [...new Set([...(run.prior ?? []), run.ref])] : run.prior, ...extra };
 }
 
 /** Whether one of its dispatched team runs is still waiting on his decision. */
@@ -176,8 +176,7 @@ export function proofOf(run: PlannedRun,
   const settled = run.state === "completed";
   if (settled && run.validFor === (objective.briefRevision ?? 0) &&
       outcomeOf({ ...objective, reportIds: objective.reportIds ?? [] }) === "verified") return "verified";
-  // Dependency acceptance only unblocks the next step; it is never the chief of staff verifying the result.
-  if (run.reviewed || run.dependencyAcceptance?.status === "accepted") return "reviewed";
+  if (run.reviewed) return "reviewed";
   if (!settled && !teamSaysDone) return undefined;
   return hasEvidence ? "evidenced" : "claimed";
 }

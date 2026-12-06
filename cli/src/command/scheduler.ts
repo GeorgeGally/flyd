@@ -31,6 +31,8 @@ let timer: ReturnType<typeof setInterval> | null = null;
 let running = false;
 let seeded = false;
 let pendingRerun = false;
+/** Abandoned domain runs are swept once per Core (`sweepOrphanedRuns`). */
+let orphansSwept = false;
 let wakeTimer: ReturnType<typeof setTimeout> | null = null;
 let stopWorkListener: (() => void) | null = null;
 let schedulerError: ((error: unknown) => void) | undefined;
@@ -531,7 +533,10 @@ export async function commandTick(): Promise<void> {
     await deliverOwed().catch(() => undefined);
     await settleReports().catch(() => undefined);
     // The Chief of Staff's objectives: intake, dispatch and one report each (on unless FLYD_COS=0; a no-op then).
-    await (await import("./cos/tick.js")).cosTick().catch(() => undefined);
+    const cos = await import("./cos/tick.js");
+    // Once per Core: runs abandoned long ago stop counting as work in flight.
+    if (!orphansSwept) { orphansSwept = true; try { cos.sweepOrphanedRuns(); } catch { /* Tried again at the next Core start. */ } }
+    await cos.cosTick().catch(() => undefined);
     // Reports held for a natural break are told once his focus breaks, together.
     await tellHeld().catch(() => undefined);
   } finally {

@@ -1,4 +1,4 @@
-import { admitsDefeat, askedAboutItself, handOnQuestion, isPureGiveUp, promisesFix, repliedAsAsked } from "./unanswered.js";
+import { admitsDefeat, askedAboutItself, handOnQuestion, promisesFix, repliedAsAsked } from "./unanswered.js";
 import { askedAboutFlyd } from "../command/cos/intake.js";
 import { cosEnabled } from "../command/cos/enabled.js";
 import { shellEnv } from "../lib/shell-env.js";
@@ -1443,7 +1443,8 @@ export async function respondToConversation(
     ...(input.targetTaskId ? { targetTaskId: input.targetTaskId } : {}),
     ...(input.jobComment ? { jobComment: input.jobComment } : {}),
     ...(source?.turnId ? { turnId: source.turnId } : {}),
-    answerTurn: Boolean(input.onDeferred) && plan?.route === "answer" && source?.surface === "view",
+    // Every hand-off from his window is answered under the message that asked for it, whatever the route.
+    answerTurn: Boolean(input.onDeferred) && source?.surface === "view",
     skill: skill ? { name: skill.name, body: skill.body } : null,
     onCodingHandoff: input.onCodingHandoff,
     background: Boolean(personalToolDeps.background),
@@ -1504,7 +1505,7 @@ export async function respondToConversation(
       const succeeded = !TOOL_FAILURE.test(result);
       toolCalls.push({ name, input: toolInput, succeeded, ...(succeeded ? {} : { error: result }) });
       if (succeeded) toolOutputs.push(result);
-      if (succeeded && name === "hand_off" && input.onDeferred && plan?.route === "answer" && source?.surface === "view") deferredAnswer = true;
+      if (succeeded && name === "hand_off" && input.onDeferred && source?.surface === "view") deferredAnswer = true;
       // Only a real change makes an old failure stale; `ls` or `git status` doesn't.
       const changedWorld = name === "bash" ? !isReadOnlyCommand(String(toolInput.command ?? "")) : isMutatingToolCall(name, toolInput);
       if (succeeded && changedWorld) repeats.changed();
@@ -1600,7 +1601,7 @@ export async function respondToConversation(
       const route = await handOnQuestion(handler, input.message, found);
       if (route) {
         toolCalls.push({ name: route, input: { words: input.message }, succeeded: true });
-        if (route === "hand_off" && isPureGiveUp(final) && input.onDeferred && plan?.route === "answer" && source?.surface === "view") { input.onDeferred(); return ""; }
+        if (route === "hand_off" && input.onDeferred && source?.surface === "view") { input.onDeferred(); return ""; }
         final = repliedAsAsked(final);
       }
     }
