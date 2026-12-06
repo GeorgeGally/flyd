@@ -1323,7 +1323,7 @@ export function memoryHighlights(markdown: string, now = Date.now()): string[] {
 /** The newest relevant item from the scout edition. Pure. */
 export function newsHighlights(raw: unknown): ArtefactNews[] {
   if (!raw || typeof raw !== "object") return [];
-  const items = rows((raw as Record<string, unknown>).items).filter((item) => str(item.kind) === "relevant" || !str(item.kind));
+  const items = rows((raw as Record<string, unknown>).items).filter((item) => str(item.kind) === "worth" || str(item.kind) === "relevant" || !str(item.kind));
   return items.slice(0, 1).map((item) => ({ title: str(item.title), url: httpUrl(item.url), why: str(item.why) || undefined })).filter((item) => item.title);
 }
 

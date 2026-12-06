@@ -37,6 +37,14 @@ function ageScore(candidate: ScoutCandidate, now: Date): number {
   return days <= 3 ? 0.2 : days <= 8 ? 0.1 : days <= 21 ? 0 : -0.12;
 }
 
+/**
+ * Mass-tech outlets: the obvious tech front page, which the curator then has to turn away. Their stories stay
+ * eligible (they are his sources), but start lower in the shortlist than his scenes' own feeds.
+ */
+export const MASS_TECH_SOURCES = ["TechRadar", "The Verge", "Slashdot", "TechCrunch", "Fast Company", "Uncrate"] as const;
+const MASS_TECH = new Set<string>(MASS_TECH_SOURCES);
+const MASS_TECH_WEIGHT = -0.25;
+
 function spam(candidate: ScoutCandidate): boolean {
   return /^(ask hn:|help me|anyone know|who is hiring|weekly discussion|question about|how do i\b)/i.test(candidate.title)
     || /^(giveaway|sponsored post|discount code|use my referral)\b/i.test(candidate.title);
@@ -56,7 +64,8 @@ export function scoutEditorialScore(candidate: ScoutCandidate, feedback: ScoutFe
     : candidate.evidenceStatus === "contradicted" ? -10
     : candidate.source === "Discovery" ? -10 : 0;
   const unusual = candidate.source === "Discovery" ? 0.12 : 0;
-  return validation + unusual + ageScore(candidate, now)
+  const massTech = MASS_TECH.has(candidate.source) ? MASS_TECH_WEIGHT : 0;
+  return validation + unusual + massTech + ageScore(candidate, now)
     + (candidate.relevanceScore ?? 0.5) * 0.16
     + nicheSignal(candidate)
     + scoutPreferenceSignal(candidate, feedback);

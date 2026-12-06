@@ -152,7 +152,7 @@ export async function composeMorning(deps: SessionBriefingDependencies = {}): Pr
       for (const item of shown) sections.set(item.topic, [...(sections.get(item.topic) ?? []), item]);
       for (const [topic, items] of sections) {
         lines.push(`  ${topic}`);
-        for (const item of items) lines.push(`    ${item.n}. ${item.kind === "rabbit_hole" || item.kind === "wildcard" ? "🐇 " : item.kind === "must" ? "❗ " : ""}${firstLine(item.title, 70)} — ${firstLine(item.why, 110)} ${item.url}`);
+        for (const item of items) lines.push(`    ${item.n}. ${scout.storyKind(item.kind) === "rabbit_hole" ? "🐇 " : scout.storyKind(item.kind) === "hot" ? "❗ " : ""}${firstLine(item.title, 70)} — ${firstLine(item.why, 110)} ${item.url}`);
       }
       if (!heard && !deps.peek) await markNewsTold(now);
     }
