@@ -380,6 +380,7 @@ describe("the Switchboard tab", () => {
     await settle();
     open("s1", []);
     await settle();
+    const pointer = (el: Element, type: string, pointerType: string) => { const ev = new Event(type); Object.defineProperty(ev, "pointerType", { value: pointerType }); el.dispatchEvent(ev); };
     const box = mounted("board");
     Object.defineProperty(box, "clientWidth", { configurable: true, value: 1000 });
     Object.defineProperty(box, "clientHeight", { configurable: true, value: 520 });
@@ -389,7 +390,7 @@ describe("the Switchboard tab", () => {
     expect(mounted("board-title").textContent).toBe("Where 2 requests went");
 
     // Sweeping across every cord and label lights each in turn without drawing the picture again.
-    box.dispatchEvent(new Event("mouseenter"));
+    pointer(box, "pointerenter", "mouse");
     for (const node of Array.from(box.querySelectorAll(".hit, .label"))) {
       node.dispatchEvent(new Event("mouseenter"));
       expect(box.querySelector("svg")).toBe(picture);
@@ -407,9 +408,18 @@ describe("the Switchboard tab", () => {
     await settle();
     expect(box.querySelector("svg")).toBe(picture);
     expect(mounted("board-title").textContent).toBe("Where 2 requests went");
-    box.dispatchEvent(new Event("mouseleave"));
+    pointer(box, "pointerleave", "mouse");
     expect(box.querySelector("svg")).not.toBe(picture);
     expect(mounted("board-title").textContent).toBe("Where 3 requests went");
+
+    // A touch tap never holds the picture back.
+    pointer(box, "pointerenter", "touch");
+    const drawn = box.querySelector("svg");
+    board = switchboard([objective("obj-a", "fix the login page", 3)], [], now);
+    polls.forEach((poll) => poll());
+    await settle();
+    expect(box.querySelector("svg")).not.toBe(drawn);
+    expect(mounted("board-title").textContent).toBe("Where 1 request went");
 
     board = { requests: [] };
   });

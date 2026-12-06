@@ -389,7 +389,7 @@ export const SWITCHBOARD_SCRIPT = `
     boardLoad();
     boardTimer = setInterval(boardLoad, 20000);
   }
-  boardBox.addEventListener("mouseenter", function () { boardPointer = true; });
-  boardBox.addEventListener("mouseleave", function () { boardPointer = false; if (boardPending) boardDraw(); });
+  boardBox.addEventListener("pointerenter", function (e) { if (e.pointerType === "mouse" || e.pointerType === "pen") boardPointer = true; });
+  boardBox.addEventListener("pointerleave", function () { boardPointer = false; if (boardPending) boardDraw(); });
   if (window.ResizeObserver) new ResizeObserver(function () { if (boardOn) boardDraw(); }).observe(boardBox);
 `;
