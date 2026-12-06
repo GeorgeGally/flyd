@@ -70,6 +70,11 @@ export const COS_TALK_SCRIPT = `
       }
       var bubble = el("div", "msg " + message.side);
       bubble.appendChild(talkWords(message.words));
+      if (message.count > 1) {
+        var count = el("span", "talk-count", "\u00d7" + message.count);
+        count.title = "Said " + message.count + " times in a row";
+        bubble.appendChild(count);
+      }
       group.item.appendChild(bubble);
       if (group.time) group.item.removeChild(group.time);
       group.time = talkWhen(message.at);
@@ -90,7 +95,7 @@ export const COS_TALK_SCRIPT = `
     var n = 0;
     entries.forEach(function (entry, e) {
       var topic = talkTopic(entry.project, entry.turns[0] && entry.turns[0].words.text);
-      entry.turns.forEach(function (turn) { all.push({ side: turn.who === "flyd" ? "user" : "assistant", at: turn.at, words: turn.words, topic: topic, key: e, order: n++ }); });
+      entry.turns.forEach(function (turn) { all.push({ side: turn.who === "flyd" ? "user" : "assistant", at: turn.at, words: turn.words, count: turn.count || 1, topic: topic, key: e, order: n++ }); });
       if (entry.outcome && entry.outcome.words) all.push({ side: "assistant", at: entry.lastAt, words: entry.outcome.words, topic: topic, key: e, order: n++ });
     });
     return talkByTime(all);
