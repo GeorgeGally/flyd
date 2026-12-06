@@ -1,0 +1,70 @@
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync, unlinkSync } from "node:fs";
+import { join } from "node:path";
+import { commandDir, withFileLock, writeJsonFile } from "../command/store.js";
+import type { ConversationMessage } from "./types.js";
+
+/**
+ * Evidence from this server's authorized, foreground conversation client.
+ * Rendering is neither reading nor a permission grant. Source state remains
+ * authoritative, and the server revalidates it on every ACK.
+ *
+ * The receipt is compact metadata only; no report text or source payload
+ * is replicated into a second user-memory/task database.
+ */
+export interface RenderReceipt {
+  sessionId: string;
+  messageId: string;
+  revision: string;
+  client: "desktop-view";
+  renderedAt: string;
+}
+const SESSION = /^(?:conversation|window:[A-Za-z0-9-]{8,64})$/;
+const MESSAGE = /^(?:cos:offer:|cos:outcome:|meeting-prep:)/;
+
+export function renderRevision(message: Pick<ConversationMessage, "id" | "text" | "timestamp">): string {
+  return createHash("sha256").update(JSON.stringify([
+    message.id, message.text, message.timestamp ?? "",
+  ])).digest("hex").slice(0, 32);
+}
+
+function receiptPath(sessionId: string, messageId: string, dir = commandDir()): string {
+  const identity = createHash("sha256").update(JSON.stringify([sessionId, messageId])).digest("hex");
+  return join(dir, "delivery", "rendered", identity + ".json");
+}
+
+/** Called only after token+origin verification and re-reading live authorized source. */
+export function recordRenderReceipt(receipt: RenderReceipt, dir = commandDir()): boolean {
+  if (!SESSION.test(receipt.sessionId) || !MESSAGE.test(receipt.messageId) ||
+      !/^[a-f0-9]{32}$/.test(receipt.revision) ||
+      receipt.client !== "desktop-view" ||
+      !Number.isFinite(Date.parse(receipt.renderedAt))) return false;
+  const path = receiptPath(receipt.sessionId, receipt.messageId, dir);
+  return withFileLock(path, () => {
+    if (readRenderReceipt(receipt.sessionId, receipt.messageId, dir)?.revision === receipt.revision) return true;
+    writeJsonFile(path, receipt);
+    return true;
+  });
+}
+
+export function readRenderReceipt(sessionId: string, messageId: string,
+  dir = commandDir()): RenderReceipt | null {
+  if (!SESSION.test(sessionId) || !MESSAGE.test(messageId)) return null;
+  const path = receiptPath(sessionId, messageId, dir);
+  if (!existsSync(path)) return null;
+  try {
+    const value = JSON.parse(readFileSync(path, "utf8")) as RenderReceipt;
+    return value.sessionId === sessionId && value.messageId === messageId &&
+      /^[a-f0-9]{32}$/.test(value.revision) ? value : null;
+  } catch { return null; }
+}
+
+/** Optional source erasure maintenance. Receipts are not authorization even if a file survives. */
+export function eraseRenderReceipt(sessionId: string, messageId: string,
+  dir = commandDir()): void {
+  if (!SESSION.test(sessionId) || !MESSAGE.test(messageId)) return;
+  const path = receiptPath(sessionId, messageId, dir);
+  withFileLock(path, () => {
+    try { unlinkSync(path); } catch { /* Already absent. */ }
+  });
+}
