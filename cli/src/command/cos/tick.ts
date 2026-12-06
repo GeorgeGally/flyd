@@ -384,7 +384,7 @@ async function intake(objective: Objective, deps: CosTickDeps, store: Intelligen
   if (!standingAuthorized(claimed)) return;
   let brief = claimed.brief;
   if (!brief) {
-    const read = await intakeObjective(claimed, deps.complete ?? defaultComplete).catch((error: unknown) => ({ refused: error instanceof Error ? error.message : String(error) }));
+    const read = await intakeObjective(claimed, deps.complete ?? defaultComplete).catch((_error: unknown) => ({ refused: "Flyd could not complete intake because its model request failed. No work was dispatched." }));
     if ("refused" in read) return intakeFailed(claimed.id, read.refused, now);
     brief = read;
   }
