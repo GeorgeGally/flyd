@@ -58,6 +58,11 @@ describe("NoticeBoard", () => {
     expect(same.at).toBe(first.at);
     expect(same.count).toBe(2);
     expect(board.list()).toHaveLength(1);
+    now += REPEAT_MS + 1000;
+    const late = board.add(offer)!;
+    expect(late.id).toBe(first.id);
+    expect(late.count).toBe(3);
+    expect(board.list()).toHaveLength(1);
     const newOffer = board.add({ ...offer, report_id: "report-B" })!;
     expect(newOffer.id).not.toBe(first.id);
     expect(board.ringing()?.id).toBe(newOffer.id);
