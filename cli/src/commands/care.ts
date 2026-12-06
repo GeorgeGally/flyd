@@ -13,7 +13,7 @@ export async function runCareCommand(action = "status"): Promise<void> {
     registry.setStatus(contract.sourceId, "enabled");
     console.log(action === "enable-google"
       ? "Google Calendar event preparation is permitted locally. Google Calendar OAuth still requires flyd accounts google-calendar <id>."
-      : "Permitted minimal PUBLIC professional/company name research via external search providers and Flyd's configured research model; raw invitations, attendees and private context remain local. Set FLYD_MEETING_INTELLIGENCE=1 to activate.");
+      : "Permitted minimal PUBLIC professional/company name research via external search providers and Flyd's configured research model; raw invitations, attendees and private context remain local. Preparation activates after its separate opt-ins; FLYD_MEETING_INTELLIGENCE=0 is an emergency disable switch.");
     return;
   }
   if (action === "disable-google" || action === "disable-google-research") {
