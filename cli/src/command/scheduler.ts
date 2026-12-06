@@ -516,11 +516,13 @@ export async function commandTick(): Promise<void> {
       }
     }
     // Each sync writes a new outcome with its report due, in the same commit; the sweep below tells it.
-    await Promise.all([
+    // One team's sync failing must not hold back the others, or every report and the Chief of Staff's tick below.
+    const synced = await Promise.allSettled([
       syncFirstmateDomainRuns(),
       syncLibrarianDomainRuns(),
       syncDesignMateRuns(),
     ]);
+    for (const sync of synced) if (sync.status === "rejected") schedulerError?.(sync.reason);
     await tellOverdueNotes().catch(() => undefined);
     // Every finished lab's board is listened to: a version marked final is built, pinned notes start another round.
     try { syncDesignBoards(); } catch { /* Tried again next tick. */ }

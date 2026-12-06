@@ -21,7 +21,7 @@ import { readTheRoom, roomPrompt, ROOM_RUBRIC_VERSION, type RoomInput, type Room
 import { buildRoomContext, privateNotes } from "./room-context.js";
 import { safeRoutingValue, type RoutingTrace } from "./routing-learning.js";
 import { loadSkills, seedSkills, skillPromptBlock, type Skill } from "./skills.js";
-import { planBrief, planTurn, routeWithJev, settleClarify, type RouteReading, type TurnPlan } from "./turn-plan.js";
+import { planBrief, planTurn, routeWithJev, settleClarify, settleProblem, type RouteReading, type TurnPlan } from "./turn-plan.js";
 import { checkGrounding, retiredPhrasesIn, stripInternalNarration, stripRetiredPhrases } from "./honesty-check.js";
 import type { MemoryEvidence } from "./types.js";
 
@@ -113,8 +113,10 @@ export async function readRoomStage(input: RoomStageInput): Promise<RoomStage> {
   const room = fast?.decided && fast.route === "clarify" && read?.gap !== "fact" ? null : read;
   // An uncertain Jev prediction does not gain authority when the fallback
   // fails, but Flyd can still answer: read-only, never a forced question.
-  const reading: TurnReading | null = room ? { route: settleClarify(room.route, room.gap, room.need), source: "llm" as const }
+  const settled: TurnReading | null = room ? { route: settleClarify(room.route, room.gap, room.need), source: "llm" as const }
     : fast?.decided ? fast : unattended || roomOff ? null : { route: "answer" as const, source: "llm" as const };
+  // A problem he reports is investigated and sorted, never guessed at or turned back on him as a question.
+  const reading: TurnReading | null = settled && { ...settled, route: settleProblem(settled.route, input.message) };
   let routingTrace: RoutingTrace | undefined;
   if (reading && !unattended && process.env.FLYD_ROUTING_LEARNING !== "0") {
     const attempted = readsRoom;

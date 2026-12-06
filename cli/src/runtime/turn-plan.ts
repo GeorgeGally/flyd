@@ -41,6 +41,25 @@ export function settleClarify(route: TurnRoute, gap: ClarifyGap | null | undefin
   return need === "do" ? "delegate" : "answer";
 }
 
+/**
+ * George reporting a problem he wants sorted: something of his won't download, install, open, connect or work, or
+ * has broken. Not a question about Flyd itself (cos/intake.ts `askedAboutFlyd` answers those). Pure.
+ */
+const WONT = /\b(?:won['’]?t|wont|can['’]?t|cant|cannot|can not|doesn['’]?t|doesnt|does not|isn['’]?t|isnt|is not|aren['’]?t|not|unable to|fails? to|failing to|refuses? to|stopped)\s+(?:be\s+)?(?:[\w'’]+\s+){0,3}?(?:download(?:ing)?|install(?:ing)?|updat(?:e|ing)|open(?:ing)?|load(?:ing)?|launch(?:ing)?|start(?:ing)?|connect(?:ing)?|sync(?:ing)?|play(?:ing)?|print(?:ing)?|charg(?:e|ing)|boot(?:ing)?|log(?:ging)? ?in|sign(?:ing)? ?in|send(?:ing)?|work(?:ing)?)\b/i;
+const BROKE = /\b(?:is|are|got|seems?|keeps?)\s+(?:\w+\s+)?(?:broken|crash(?:ing|es)?|freez(?:ing|es)|stuck)\b|\bstopped working\b|\bkeeps? crashing\b/i;
+export function reportsProblem(words: string): boolean {
+  const said = replyWords(words).replace(/\s+/g, " ").trim();
+  return WONT.test(said) || BROKE.test(said);
+}
+
+/**
+ * A problem he reports is to be sorted, not guessed at or bounced back to him as a question: a reading of answer or
+ * clarify becomes act, so Flyd investigates with its tools in this turn (and hands bigger work off). Delegate stays.
+ */
+export function settleProblem(route: TurnRoute, message: string): TurnRoute {
+  return (route === "answer" || route === "clarify") && reportsProblem(message) ? "act" : route;
+}
+
 export interface TurnBudget { iterations: number; toolCalls: number }
 
 /** Private notes weighed per turn; the rest wait for a turn they fit. */
@@ -106,9 +125,9 @@ const HEARS_HIM = new Set(["work_model", "retire_card"]);
 /** Who takes which work: the delegate route's hand-offs below, and the Chief of Staff's intake (command/cos/intake.ts). */
 export const TEAMS = {
   coding: "a change to code in one of his repos, or a question only reading the code answers",
-  knowledge: "substantial research, retrieval, fact-checking or synthesis",
+  knowledge: "substantial research, retrieval, fact-checking or synthesis; never a problem he wants sorted",
   creative: "a design lab, N versions or a redesign of a page, screen or component",
-  life: "other one-off work outside his repos: generate, draft, build or evaluate something; also guru / life-coach support (focus, priorities, follow-through, working through a decision), coached from his own goals, projects and patterns",
+  life: "other one-off work outside his repos: generate, draft, build or evaluate something; a problem he reports outside his repos (something won't download, install, connect or work), investigated with every tool and fixed, or brought back as the verified cause and the exact fix; also guru / life-coach support (focus, priorities, follow-through, working through a decision), coached from his own goals, projects and patterns",
 } as const;
 
 // A short reply is his answer to what was just said or asked: a yes or no, a
@@ -241,7 +260,7 @@ function basePlan(reading: Pick<RouteReading, "route" | "source" | "domain"> | n
         // A few quick steps; past this it should have been handed off.
         route, source, cover, allows: new Set(["read", "local", "outward", "destructive"]), handoffs: new Set(HANDOFFS), budget: { iterations: 10, toolCalls: 12 },
         hidden: new Set(),
-        instruction: "He wants this done. Do it with the tools, check it worked, then tell him in a line or two. Carry out the obvious next step of his ask too and say so; never ask whether to. A change to code in a repo, or anything bigger than a few quick steps, goes to start_coding_task or background_task instead. If your own tools can't do it (no account connected, a step blocked, figures you can't see), his ask is the go-ahead: hand the whole job over in this turn, to start_coding_task with the project's repo when it touches one of his projects (the crew can send email through the project's own mailer and look figures up in its data), else to background_task, and tell him it's being done. Never tell him you can't, never ask his approval for what he just asked for, and never ask him for figures the crew can look up.",
+        instruction: "He wants this done. Do it with the tools, check it worked, then tell him in a line or two. When he reports a problem, investigate it now rather than guessing: say what you checked and what you found, fix it if you can, and ask him only for what no tool of yours or the crew's can find out. Carry out the obvious next step of his ask too and say so; never ask whether to. A change to code in a repo, or anything bigger than a few quick steps, goes to start_coding_task or background_task instead. If your own tools can't do it (no account connected, a step blocked, figures you can't see), his ask is the go-ahead: hand the whole job over in this turn, to start_coding_task with the project's repo when it touches one of his projects (the crew can send email through the project's own mailer and look figures up in its data), else to background_task, and tell him it's being done. Never tell him you can't, never ask his approval for what he just asked for, and never ask him for figures the crew can look up.",
       };
   }
 }
