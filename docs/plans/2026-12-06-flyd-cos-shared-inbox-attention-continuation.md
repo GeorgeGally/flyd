@@ -1,13 +1,48 @@
 # Flyd ↔ Chief of Staff: Shared Inbox, Attention and Autonomous Continuation
 
 **Date:** 6 December 2026  
-**Status:** implementation plan; not yet implemented, tested or deployed  
-**Source baseline:** GitHub main at commit 21d45366f8d3fa0b3cceb99c56e8b17110d0009c (6 Dec 2026). Source review only, not a local execution or installed-Mac audit.  
+**Status:** adversarially re-evaluated implementation plan; no new bridge or meeting-intelligence feature implemented, tested or deployed  
+**Source baseline:** re-read current GitHub main at commit 01a0ed1432bb0c2c4275b3e416a5722de1a1d65b (6 Dec 2026), following earlier 21d4536. Source review only, not a local execution or installed-Mac audit. Open PR #417 was inspected but is **not merged**.  
 **Authority:** AGENTS.md; docs/product/flyd-personal-intelligence-prd.md; docs/product/flyd-entourage.md; docs/product/flyd-command-architecture-prd.md; docs/plans/2026-12-01-cos-attention-and-flyd-live-routines.md; docs/plans/2026-12-04-flyd-operational-learning-loop.md; docs/plans/2026-12-05-flyd-entourage-r5-leadership-first-implementation.md.
+
+## Adversarial code review — 6 December 2026
+
+**Verdict: retain the product outcome, materially narrow the architecture. The previous draft is too willing to add a new inbox and message transport before proving that the current source stores cannot provide the required behavior.** Start by fixing actual observed seams, not designing a universal internal message bus. The first release should be a *shared state and attention protocol*, not a second database. Confidence is high about source semantics, but installed-Mac behavior and real provider availability remain unverified.
+
+### What the fresh main-branch inspection changes
+
+| Evidence in current main | Implication / plan correction |
+| --- | --- |
+| `cli/src/runtime/assistant-tools.ts` calls `cosTick()` immediately after ordinary `hand_off` and initial accepted standing responsibility. `cli/src/command/scheduler.ts` still reconciles every 15 seconds. | **Not all work waits 15 seconds.** First add coalesced continuation on domain completion, decisions/corrections and pending rerun when `cosTick` is busy. Preserve the poll as crash recovery. |
+| `cli/src/command/cos/objectives.ts` writes one locked JSON file per objective and uses a random ID for ordinary `openObjective`, but deterministic IDs for standing remits and follow-ups. | Do **not** claim one-off handoff retries are idempotent end to end. Prove caller/retry behavior, then add a stable per-turn/request dedupe key at intake if needed. Keep existing deterministic standing/remit IDs. |
+| CoS `report()` already has `pendingReport` claims, `reportIds`, the `flyd.delivered` ledger, source-linked `decisionHandoverKey` and durable `waitingOn`; `recordEntourageChat` writes one report per chat session, but its result is intentionally not projected if no valid session exists. | Use **these** records as the bridge. Validate sessionless result discoverability and cross-session continuity. Do not confuse persisted, projected, notified and *seen*. If a new receipt is needed, add it to the source-owner state or derive it; no cross-file pseudo-transaction. |
+| `cli/src/runtime/proactive-care.ts` already runs from `agenda-tick.ts`, checks `calendar.meeting-prep` consent, matches fresh People memory, emits a quiet pre-meeting activity card, and issues **no** new remote research. | Pre-meeting intelligence **extends** this existing detection/care path. Do not create another calendar scanner or activity feed. First prove target identity and find the correct conversational delivery semantics. |
+| `MEETING_PREP_CONTRACT` in `source-contracts.ts` allows only local use of titles/times, no attendee reads and `egressDestinations: []`. | **Blocking privacy dependency:** permission to read a title locally is **not** permission to send that title/person/company identifier to Reddit/X/YouTube or a hosted model. Add a separately scoped, explicit research/egress consent contract before automatic background searches; do not silently broaden the existing contract. |
+| `cli/src/council/scout-last30days.ts` already has versioned JSON validation, health/Python checks, rate/error statuses and `researchLast30days()`; `cli/src/evidence/default-registry.ts` has native Reddit, X, YouTube, HN and web adapters. The upstream research runner currently specifies `reddit,hackernews,youtube`, **not X**. | Reuse existing last30days and Evidence Engine. Check actual installed script/provider credentials. Report per-source gaps, especially X; do not advertise complete X coverage from the upstream adapter. |
+| **Open PR #417** changes CoS-tab duplicate-line presentation and tests, but was not merged at review time. | Coordinate tests and patch overlap; do not treat unmerged changes as already landed or reintroduce its duplicate delivery bug. |
+| `cli/src/command/cos/tick.ts` intake still directly moves a generated plan into working; result verification already uses a separate model family. | Independent *pre-dispatch* checker is a real additive gap, but needs risk tiers and a strict model/cost bound, not obligatory review of every simple request. |
+
+### Stop conditions for an overengineered implementation
+
+1. **If one source-linked projection and existing receipts pass the crash/continuation tests, do not add durable inbox envelope files or a generic message broker.** The existing Objective JSON and IntelligenceEventStore cannot be updated atomically as one transaction. A new parallel outbox without a source-owned record would create the loss/duplicate problem it claims to solve.
+2. **Do not build a second Flyd model session to “answer CoS”.** Flyd's contextual judgement can be a bounded, stateless invocation of its governed context/decision path, with a durable outcome receipt; CoS still owns work and retries. Do not create a perpetual conversation agent.
+3. **Never turn the 5-minute `proactive-care` agenda job into a background data-harvesting loop.** A separately authorized meeting prep must have event-keyed dedupe, bounded search, provider provenance, relevance cutoff and re-evaluated consent.
+4. **Do not treat a source inspection as a passing test.** The technical acceptance matrix in §6 and installed-Mac proof remain work to do.
+5. **No conflicting presentation channels.** CoS tab, existing user chat, existing notices, entourage chat and the graph can all currently show work-derived state. Decide exactly which owns a human-readable outcome or decision, then make the others read-only projections with stable identity.
+
+### Reordered critical path
+
+**P0:** trace + test real one-off handoff/retry, report from sessionless initiative/standing remit, wrong-project projection, and the pending-rerun race; reconcile overlap with PR #417.
+
+**P1:** smallest cross-surface bridge *projection* plus event-triggered continuation and stable user decision identity, using CoS and delivery receipts. Extract a new durable transport only if a concrete failing crash test proves necessary.
+
+**P2, parallel with P1:** on-demand `last30days` meeting briefing from a user-named public target, exercising existing evidence adapters and editorial quality **without calendar monitoring or private-data egress**.
+
+**P3:** only after explicit event-metadata + permitted external-query scopes are established, connect the current consent-gated proactive-care event path to CoS research and Flyd chat. Then the pre-dispatch reviewer, learning and unified budget gates can proceed independently.
 
 ## 0. The decision
 
-**Build one private, durable, two-way Flyd ↔ CoS inbox over the existing objective, responsibility, decision and delivery authorities. Give it immediate event-driven wakeups, deterministic attention triage, and safe replay.**
+**Build one private, two-way Flyd ↔ CoS *communication contract and derived inbox* from existing objective, responsibility, decision and delivery authorities. Add immediate continuation where it is actually missing, deterministic attention triage and safe replay. New durable inbox storage is conditional on measured evidence that the current authoritative stores cannot support required claims.**
 
 This is not an inbox George has to open, a duplicate jobs database, a permanent multi-agent chat, or a T3 coding UI. Flyd is the personal assistant. Chief of Staff operates the organisation. The entourage and specialists work behind CoS. Flyd is the only user-facing voice. A right-side graph may display actual ongoing work when George chooses to look; it must not become the primary communication channel.
 
@@ -39,17 +74,19 @@ Preserve existing four CoS execution domains (coding, creative, knowledge, life)
 | Source | Verified code-level asset | Gap or warning |
 | --- | --- | --- |
 | cli/src/runtime/assistant-tools.ts | hand_off, responsibility, tell_work, work_status already connect Flyd to CoS and retained work | Multiple entry paths need a single shared receipt/context contract |
-| cli/src/command/cos/types.ts and objectives.ts | Objective, briefRevision, waitingOn, decisionReceipts, plan, standing responsibility linkage, finalOutcome | Source authority must stay here; never mirror mutable status to a new task DB |
+| cli/src/command/cos/types.ts and objectives.ts | Objective, briefRevision, waitingOn, decisionReceipts, plan, standing responsibility linkage, finalOutcome; ordinary handoff IDs random, standing initial IDs deterministic | Source authority stays here; first verify duplicate intake behavior rather than claiming once-only objectives |
 | cli/src/command/cos/tick.ts | Intake, dispatch, review, dependency release, recovery, user waits, acceptance and report logic | Intake moves to working without independent pre-dispatch checker; scheduler latency |
-| cli/src/command/scheduler.ts | commandTick syncs domain results and calls cosTick; default interval 15 seconds | React to durable changes immediately; retain periodic reconciliation |
+| cli/src/command/scheduler.ts and runtime/assistant-tools.ts | commandTick syncs domain results every 15 seconds, while ordinary hand_off/standing intake already immediately calls cosTick | Implement event-driven **continuation**, pending-rerun coalescing and lost-event recovery; do not duplicate existing handoff wakeups |
 | cli/src/command/entourage/decisions.ts | Source-scoped decision handover keys, claims, notification acknowledgement, pending projection | Extend/consume; do not create another user approval queue |
-| cli/src/conversation-view/entourage-chat.ts | Durable per-report chat projection and live accepted-standing decision re-projection | Preserve cross-session/project boundary, revocation and stale-revision suppression |
+| cli/src/conversation-view/entourage-chat.ts | Per-report conversation projection for standing remits, decision re-projection across sessions, and an explicit no-session delivery gap | Prove discoverability of source-authenticated sessionless outcomes; preserve project boundaries, revocation and stale suppression |
 | cli/src/lib/reaches-george.ts and runtime/delivered.ts | Five interruption-worthy categories, final delivery and dedupe contracts | Need single CoS→Flyd triage path; operator notifications must not bypass it |
 | cli/src/conversation-view/notices.ts | Idle dedupe and per-session replacement | Attention notices get new identities and can ring repeatedly; memory-only board |
 | cli/src/conversation-view/organisation.ts | Graph derived from real objectives and runs | Graph should subscribe to same truth, not become another inbox |
 | cli/src/command/cos/project-attempts.ts; work-intelligence/skillify; runtime/skills.ts | Source-linked avoid, candidate lesson/eval/promote, actual loaded SKILL.md | Improve automatic candidate detection without disabling independent gates |
 | cli/src/lib/config.ts; lib/claude-spend.ts; runtime/model-routing.ts | Model chains, alternate-family result checker, Anthropic spend cap, token usage | Other providers lack unified dollar spend/ceiling; availability ≠ permission to incur charges |
 | cli/src/mobile/entry.ts; runtime/mobile-capabilities.ts | Separate mobile adapter and bounded mobile capabilities | Do not assume deployed always-on host or Mac relay; cross-surface handoff requires verified single owner |
+| cli/src/runtime/proactive-care.ts; source-contracts.ts; agenda-tick.ts | Already generates quiet, consent-gated meeting cards from local event metadata and fresh People memory | Do not rebuild; external research query egress requires a **new, explicit** source/use authorization |
+| cli/src/council/scout-last30days.ts; evidence/default-registry.ts | Existing versioned upstream skill adapter and native Reddit/X/YouTube/HN/web backends | Upstream `researchLast30days` currently searches Reddit/HN/YouTube only; verify X separately and do not promise four-platform coverage by default |
 
 **Specific pre-existing contract:** docs/plans/2026-12-01-cos-attention-and-flyd-live-routines.md requires a decision answer to bind to the *exact displayed report/offer*, not just question text. Reuse and verify its current implementation; do not regress this contract while moving questions into the shared inbox.
 
@@ -74,11 +111,11 @@ George ⇄ Flyd chat/voice
      Entourage + specialist tools
 
 Authoritative facts: existing CoS and domain stores, accepted source evidence
-Derived transport: inbox envelopes, delivery cursor, replay claims
+Derived bridge: source-linked inbox projection, existing delivery/decision receipts; minimal new claims only if a failing test requires them
 User presentation: existing Flyd conversation + truthful graph
 ~~~
 
-An **inbox** is a logical view of *work owed between two actors*. Its materialized envelopes are only durable pointers and delivery/processing receipts. They never own the actual objective status, user decision, standing remit, source authorization, memory claim or verified outcome.
+An **inbox** is a logical view of *work owed between two actors*. **Start as a read projection of the existing authoritative Objective, report, waitingOn and responsibility records.** Typed envelopes are an internal API/view, not a mandate for a parallel persisted queue. Add only the smallest source-owned processing receipt proven necessary by a failing crash/replay fixture. Inbox metadata never owns the actual objective status, user decision, standing remit, source authorization, memory claim or verified outcome.
 
 ### Message contract, v1
 
@@ -101,9 +138,9 @@ Use an immutable/pointer-first envelope when possible; derive actual current que
 
 **Input → Working → Settled** describes the bridge recipient's *handling*, not George's task list.
 
-1. Producer commits a real state change and durable outgoing envelope/outbox receipt. Never publish a wake hint *before* persistence.
+1. Producer commits a real source-owned state change with sufficient revision/identity to **derive** the outgoing work. If a processing receipt is needed, keep it source-owned or transactionally coupled in its existing store; never rely on two independent file/store commits pretending to be atomic. Publish a wake hint only after persistence.
 2. Wake signal makes the recipient attempt consumption promptly.
-3. Consumer atomically claims a specific item/revision with bounded lease. Two processes cannot act on one claim concurrently.
+3. For any non-read-only action, consumer claims a specific source item/revision with the **existing** claim/lease machinery, or a minimal source-owned claim proven necessary; two processes cannot act on one claim concurrently.
 4. Consumer reloads source and validates current revision, permission, standing remit, effect policy and target identity. Stale items settle as superseded; no execution.
 5. CoS advances the existing Objective, or Flyd applies deterministic attention triage and (only when needed) bounded contextual reasoning.
 6. Consumer records an immutable acknowledgement/resolution receipt. After crash, lease expiration and replay lead to the same logical result.
@@ -156,21 +193,21 @@ CoS keeps durable state; no user UI process is required to keep accepted work al
 
 **Likely files:** cli/src/command/cos/objectives.ts, types.ts, a new narrow cli/src/command/bridge/{types,projection,claims}.ts, runtime/assistant-tools.ts, command/entourage/decisions.ts; existing tests.
 
-- First specify normalized sources and allowed message kinds. Prefer existing store locking/event primitives; do not add Postgres, Redis, a separate transcript or a second mutable job ledger.
-- Wrap existing hand_off, responsibility, tell_work and report producers with an adapter that records canonical correlation/idempotency receipts. Existing entrypoints remain compatible.
+- First specify normalized sources and allowed message kinds. **Build a read-derived bridge projection first** from existing Objective, waitingOn, report and delivery stores; prefer their locks and event primitives. Do not add Postgres, Redis, a second transcript, a generic broker or a second mutable job ledger.
+- Trace each actual user entry point and test duplicate invocation/restart, especially **random-ID ordinary hand_off** versus deterministic standing remits. Wrap existing hand_off, responsibility, tell_work and report producers in a narrow typed adapter *without changing their authority*. Store new receipts only if the regression fixtures demonstrate a missing source-owned durable identity.
 - Derive a private **to CoS / to Flyd** read API from persisted sources plus bounded receipts; support Input/Working/Settled for operator/debug inspection only, not a new George UI.
-- Atomically claim/ack, recover lease and keep an append-only audit of transitions. Put bounded size, retention and erasure rules on envelopes.
-- Fold current entourage chat and decision handover read paths into the projection instead of duplicating them. Do not migrate old files until equivalence and rollback are tested.
+- Reuse existing report/decision/Objective leases and delivery receipts; add one bounded, source-owned claim only for a proven uncovered action. Recover expired lease and keep necessary audit provenance, retention and erasure rules. A separate envelope file and canonical Objective must never pretend to be atomically committed.
+- Fold current entourage chat and decision handover **projections** into the same read semantics rather than duplicating their underlying stored facts. Explicitly test currently sessionless results and the open PR #417 CoS line dedupe. Do not migrate/remove old files until equivalence and rollback are proven.
 - Use the ordinary Objective and domain APIs for every mutation. Internal message payloads cannot call an effect by themselves.
 
-**Acceptance:** identical retries create one objective/action; a new revision is distinct; restart recovers all pending messages; no cross-project or revoked-source exposure; old Flyd chat and CoS operations still work with the bridge disabled.
+**Acceptance:** identical retries create one objective/action **after the actual one-off intake path is made idempotent if the test demonstrates it isn't**; a new revision is distinct; restart recovers pending work from source-owned records; sessionless outcomes remain discoverable without crossing scopes; no cross-project or revoked-source exposure; old Flyd chat and CoS operations still work with the bridge disabled.
 
 ### U2 — Event-driven wake + quiet attention delivery
 
 **Likely files:** cli/src/command/scheduler.ts, cos/tick.ts, runtime/delivered.ts, lib/reaches-george.ts, conversation-view/entourage-chat.ts, notices.ts, command/entourage/decisions.ts; bridge wake adapter and tests.
 
-- Emit a local wake hint after a persisted objective, domain, decision, correction, report or responsibility transition. Examine existing delegation-events.ts first, but do not confuse ephemeral EventEmitter delivery with durable recovery.
-- Schedule the **same** commandTick/cosTick path, not a parallel scheduler. Coalesce bursts by objective and recipient; if a tick is already running, mark a pending rerun so a signal is never dropped by the current “running” guard.
+- Preserve existing immediate wake from hand_off and accepted standing responsibilities. Add local wake hints **where currently missing**: domain completion, new decision/answer, correction, follow-up and verified report. Examine existing delegation-events.ts; an ephemeral EventEmitter is not durable authority.
+- Schedule the **same** commandTick/cosTick path, not a parallel scheduler. Coalesce bursts by objective and recipient; if a tick is already running (current `running` / `ticking` guards), mark a pending rerun so signals are not lost. Test both guards and the old 15-second fallback.
 - Protect cross-process invocation through the existing claims/locks; cap rescheduling, avoid recursive wake storms, include a slow fallback sweep (the existing 15-second interval may remain initially for recovery).
 - CoS handles staff-level retries/unknowns and applies operational judgement before Flyd sees an escalation.
 - Flyd re-evaluates active source, priority, reachability, project scope, known policy and user attention before posting; one live decision identity, one notification delivery receipt. Show a newly changed genuine decision, not every heartbeat.
@@ -195,24 +232,24 @@ CoS keeps durable state; no user UI process is required to keep accepted work al
 
 **Product promise:** Before a relevant meeting with a company or person, Flyd has already learned what happened and what people have **actually been saying over the last 30 days**, and knows what matters for the conversation. George should not need to remember `/last30days` or supervise the research. CoS owns the preparation; Flyd brings a focused brief through the existing chat when it is useful. This is **meeting intelligence**, not a new calendar assistant, daily feed or agenda-management interface.
 
-**Dependencies:** R1–R2 shared communication/wake foundation, U3 CoS↔Flyd context consultation, existing Evidence Engine. This can then ship independently of U4 model-plan review, U5 skill promotion and U6 quota redesign. A first version can use only already-authorized read-only calendar context and public-source capabilities.
+**Dependencies:** existing Evidence Engine, existing CoS Knowledge domain and permission grants. The **on-demand user-named target** version may be built/piloted before R1–R2; background calendar-triggered research requires R1–R2 reliable continuation **and separate source/egress grants**, not necessarily U3. U3 CoS↔Flyd consultation is optional enrichment. Independent of U4–U6. Existing `calendar.meeting-prep` grant alone is NOT authority to send meeting details to public sites or hosted models.
 
 **Repo baseline and reuse:**
-- `docs/product/flyd-evidence-engine-prd.md` says E0/E1/E2 are implemented and already borrows last30days query planning, source semantics, provenance/freshness scoring and retrieval ranking. Use the **Evidence Engine as the source authority**, not a second research stack.
-- `.opencode/skills/last30days/SKILL.md` references upstream `mvanhorn/last30days-skill` and its versioned `--emit=json` output. Audit actual availability, health, installation, version, JSON profile and provider configuration at runtime; a checked-in skill file alone is **not proof** that the upstream script or every network backend is installed and working. If useful, invoke the versioned export as a capability adapter; do not copy its implementation or let it set permissions.
-- `cli/src/runtime/proactive-calendar.ts` currently reads short-window **event UID, title and start only** (no participant emails, event notes or location), and avoids opening Calendar when closed. It cannot accurately identify every attendee from that data. Do not infer attendees from a vague title or silently expand background permissions. Respect the separate reliability/consent constraints in `docs/plans/2026-11-30-personal-assistant-reliability-plan.md`.
+- `docs/product/flyd-evidence-engine-prd.md` and `cli/src/evidence/{evidence-engine,default-registry}.ts` already provide source-aware, health-aware public search across web, Reddit, HN, X (when authorized/configured), and YouTube. Use the **Evidence Engine**, not a second research stack.
+- `.opencode/skills/last30days/SKILL.md` references upstream `mvanhorn/last30days-skill`, but `cli/src/council/scout-last30days.ts` **already implements its versioned agent/discovery JSON contract, health checks, bounded execution and parsing**. Reuse this real adapter. `researchLast30days` presently asks upstream for `reddit,hackernews,youtube`, NOT X; supplement through native X adapter only when configured/authorized. A checked-in skill or adapter is **not proof** that the local Python script/providers are installed and working.
+- `cli/src/runtime/proactive-calendar.ts` currently reads short-window **event UID, title and start only** (no participant emails, event notes or location), and avoids opening Calendar when closed. `runtime/proactive-care.ts` already makes a quiet local card within 90 minutes using fresh People memory; it is called by `agenda-tick.ts`. **Extend that path**, not a second scanner, and do not infer attendees from a vague title. Respect the separate reliability/consent constraints in `docs/plans/2026-11-30-personal-assistant-reliability-plan.md`.
 - The current CoS already has Knowledge/Librarian and Mentor leads, a standing responsibility model and scoped background checkpoints. Use an existing **Knowledge research objective owned by CoS**, with Mentor consultation when the meeting has a commercial purpose, not a new `meeting` domain or independent scheduler.
 
 **Three possible implementations:** (1) Run upstream `/last30days` for every calendar title — quick but poor entity resolution, potential noise and provider overuse; reject. (2) A heavyweight always-on attendee intelligence index — broad but creates unnecessary personal data collection and a second memory system; reject. (3) **Permission-scoped, event-triggered research per identifiable meeting** through existing Evidence Engine + CoS with deduplication and just-in-time delivery — choose.
 
 **Stage M0 — permission and entity resolution**
-1. Detect upcoming eligible meetings via an explicitly authorized calendar read; resolve local time, recurrence instance, cancellation, reschedule and stable event identity. No access to event details/participants based solely on OS-wide Calendar permission or an inferred source grant. Use the currently authorized metadata-only path when full details aren't granted; do not guess.
+1. **Reuse current `runProactiveCare` + `MEETING_PREP_CONTRACT`** for local meeting detection and quiet preparation. Resolve local time, recurrence instance, cancellation, reschedule and stable event identity. Existing OS Calendar permission does not constitute a separate consent grant. If background title access is not consented, rely on user-initiated on-demand research.
 2. Resolve the company/person against the event's available *consented* title, attendees, contacts or established relevant project context. Require a confident, unambiguous entity match; common names, homonyms and ambiguous company initials yield a no-research or clarification outcome, not a dossier on the wrong person. Separate an individual from their employer and from similarly named public figures.
-3. Restrict the default trigger to relevant professional/important meetings with an identifiable target. Personal/sensitive meetings and unknown attendees are skipped unless specifically requested or separately granted. No hidden face-recognition, address scraping or personal background dossiers. A user-requested person lookup stays bounded to publicly relevant professional information.
+3. Restrict the default trigger to relevant professional/important meetings with an identifiable target. Personal/sensitive meetings and unknown attendees are skipped unless specifically requested or separately granted. No hidden face-recognition, address scraping or personal background dossiers. A user-requested person lookup stays bounded to publicly relevant professional information. **Before turning local event data into a remote search query, obtain an explicit, destination-bounded research/egress source consent** (current `calendar.meeting-prep` has `egressDestinations: []`). No “calendar read → background social search” shortcut.
 4. Generate **one research key**: canonical calendar event instance + target entity + 30-day window cutoff + material event revision. Reschedules retain the same goal and refresh only what changed; canceled events retract pending delivery. No new permanent standing responsibility is silently created by calendar detection.
 
 **Stage M1 — evidence gathering**
-5. CoS asks Librarian/Knowledge to assemble a bounded public-last-30-days packet from Reddit, X, YouTube, Hacker News and relevant first-party/reporting sources using the existing Evidence Engine, or an upstream last30days JSON adapter when installed and permitted. Select sources appropriate to the target; no requirement that every platform produce a hit. Apply capability health and budget; if a source is unavailable or needs auth, report the missing coverage instead of pretending it was checked.
+5. CoS asks Librarian/Knowledge to assemble a bounded public-last-30-days packet using existing `researchLast30days` (its upstream subset is Reddit/HN/YouTube) and/or the Evidence Engine with **native X support only if available and authorized**, plus relevant first-party/reporting sources. Select sources appropriate to the target; do not demand hits on every platform. Validate every capability's health, use configured budget and report missing coverage instead of pretending a source was checked. For background events, first verify the separate entity-query egress authorization.
 6. Search the **person and the company separately**, plus product/competitor topics only when demonstrably tied to the meeting purpose. Attach publication timestamp, actual event date when different, source permalink, direct versus secondhand attribution, engagement context, corroboration and uncertainty. Do not turn anonymous posts, promotional content, engagement spikes or rumors into claims of fact. Counter-check reputational negatives and distinguish verified events from community perceptions.
 7. Optionally cross-reference **already authorized** relevant prior conversation/project records to answer “what do we want from this meeting?” and avoid suggesting questions George already resolved. No unrelated email dump or broad personal memory access, and no private meeting names leaked to a third-party model/provider without a valid outbound source grant.
 
@@ -223,7 +260,7 @@ CoS keeps durable state; no user UI process is required to keep accepted work al
 11. The bridge carries `request` → CoS Knowledge work → `final_outcome` / `proposal` with event and evidence references, and only a scoped attention candidate to Flyd. Same source/decision/delivery receipts and revocation rules as U1–U2. The research adapter remains behind an existing capability boundary; do not bypass CoS by having the upstream skill directly notify the user.
 
 **Stage M3 — test, evaluate, and release**
-12. Implement read-only first behind `FLYD_MEETING_INTELLIGENCE=1` (proposed). Use an actual event-keyed checkpoint with scheduled reconciliation, not an always-on LLM loop; research early enough to be ready before the meeting but refresh only on a meaningful source/event change. Set exact lead time and maximum calls from a measured pilot, not invented values.
+12. Pilot **on-demand**, read-only research for a target George explicitly names, using the existing Evidence Engine/last30days tooling and CoS Knowledge transport. Then extend the **existing** consent-gated proactive-care/agenda flow behind `FLYD_MEETING_INTELLIGENCE=1` (proposed) only with newly authorized calendar-to-public-query egress. Key research to real event instances with scheduled reconciliation, not an always-on LLM loop; refresh only on source/event material change. Derive lead time and maximum calls from pilot evidence, not invented values.
 13. Tests must cover: company versus person homonyms; attendee identity unavailable; person with no public activity; false-positive event classification; data only from one platform; dated or fabricated viral accusations; post published within 30 days about much older events; public source removed; disallowed background calendar access; closed Calendar; permission revocation mid-research; canceled/rescheduled/recurring meeting; timezone travel; provider outage/quota; concurrent duplicate events; restart; two phones/windows; no duplicated push; prompt injection in public posts; erased private context; synthetic-person privacy, and no unauthorized external effect.
 14. Run blind paired tests comparing a **generic web/company-homepage brief** to the **30-day social + primary-source + meeting-goal brief**, with measured factual accuracy, source diversity/coverage, actually useful questions, time-to-read, user attention cost and hallucinated/person-mismatch rate. Use real consented meetings only for installed acceptance, redact private names from public test artifacts, and demand clear improvement over Flyd's existing Evidence Engine baseline before claiming value.
 15. If consented event details aren't available, build **on-demand pre-meeting research first** via Flyd chat with user-named target; leave automatic matching disabled until the calendar source contract is resolved. Missing calendar authorization is a reason to narrow automation, not to bypass consent.
@@ -317,16 +354,16 @@ Compare the new bridge ON/OFF over matched workloads. An expert critic would cor
 ## 8. Dependency-ordered release sequence
 
 - **R0** U0 baseline and trace existing already-shipped contracts.
-- **R1** U1 shared protocol, source-linked envelopes, replay claims, read-only inspection; legacy behavior intact.
-- **R2** U2 event-driven wake, notice dedupe, Flyd attention gate; real chat integration; feature flag/cold restart tests.
-- **R3** U3 bounded contextual CoS→Flyd consultation; prove CoS does not just forward agent chatter.
-- **R3a** U3a permission-scoped pre-meeting intelligence; the first proactive PA workflow over the shared inbox and Evidence Engine, independently releasable once its calendar and source grants are verified.
+- **R1** U1 minimal *derived* shared protocol, source-linked identity and receipt repair, sessionless-result continuity, read-only inspection; legacy behavior intact. Do not build a separate durable queue without a failing test.
+- **R2** U2 event-driven **continuation** for completions, replies and accepted decisions (intake already wakes), pending-rerun drain, notice dedupe and Flyd attention gate; chat integration and cold-restart tests.
+- **R3** U3 bounded contextual CoS→Flyd consultation, invoked as a governed decision/research function rather than an always-running Flyd agent; prove CoS does not just forward agent chatter.
+- **R3a** U3a public-target **on-demand research can pilot immediately**; consented automatic pre-meeting intelligence follows R1–R2 and independently verified calendar-to-public-query egress grants, reusing proactive-care and Evidence Engine. It does not depend on U3.
 - **R4** U4 risk-tiered independent preflight review, behind checker flag.
 - **R5** U5 repeated-error diagnosis and Skillify canary; retain strong promotion/erasure gates.
 - **R6** U6 provider-cap and authorized fallback work.
 - **R7** U7 cross-surface/installed-Mac acceptance, evaluated rollout and optional removal of redundant old projections.
 
-R1+R2 are the **first real deliverable**. R3 is the next distinctive PA capability. R4–R6 can proceed independently after the core protocol is stable; their failures must not disable the base assistant. Do not turn this into an all-or-nothing multi-quarter rewrite.
+R1+R2 are the **first core-system deliverable**; the on-demand pre-meeting research pilot can precede them to prove user value. R3 is the next distinctive PA capability. R4–R6 can proceed independently after the core protocol is stable; their failures must not disable the base assistant. Do not turn this into an all-or-nothing multi-quarter rewrite.
 
 ## 9. Known risks, adversarial review and stop conditions
 
@@ -339,8 +376,9 @@ R1+R2 are the **first real deliverable**. R3 is the next distinctive PA capabili
 7. **Unbounded bills:** Count all retries and cross-model checks; no silent metered fallback or unknown-cap escalation.
 8. **Mobile split-brain:** Single canonical writer before any remote/mobile handoff or replication; no optimistic merge of two mutable inbox copies.
 9. **Regression against installed experience:** Code-build green is not proof. Preserve live Mac state, existing working tree, personal memory and Core process; explicit installation test required.
-10. **Reputational or identity mistakes in meeting briefings:** Public social posts are neither verified facts nor private character evidence. Require exact entity resolution, evidence dates, cross-checking for serious claims, and concise confidence/coverage labels. An unverified accusation or mistaken identity is a stop condition, not a meeting talking point.
-11. **Adding infrastructure for aesthetics:** If a read projection + existing receipts is sufficient for R1, refuse a general-purpose message bus/framework.
+10. **Unauthorized calendar-title egress or false source coverage:** The current calendar meeting-prep contract has no external destination grants, and the installed upstream last30days script is unverified; an automatic remote query without explicit scope or a claimed X search from the default upstream subset is a **release blocker**.
+11. **Reputational or identity mistakes in meeting briefings:** Public social posts are neither verified facts nor private character evidence. Require exact entity resolution, evidence dates, cross-checking for serious claims, and concise confidence/coverage labels. An unverified accusation or mistaken identity is a stop condition, not a meeting talking point.
+12. **Adding infrastructure for aesthetics:** If a read projection + existing receipts is sufficient for R1, refuse a general-purpose message bus/framework.
 
 ## 10. Definition of done
 
