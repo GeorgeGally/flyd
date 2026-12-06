@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { commandDir, withFileLock, writeJsonFile, listDomainRuns, mutateDomainRun } from "../command/store.js";
-import { mutateObjective, readObjective } from "../command/cos/objectives.js";
+import { listObjectives, mutateObjective, readObjective } from "../command/cos/objectives.js";
 import type { Objective } from "../command/cos/types.js";
 import { SourceContractRegistry, GOOGLE_MEETING_PREP_CONTRACT, GOOGLE_MEETING_RESEARCH_CONTRACT } from "../intelligence/sensors/source-contracts.js";
 import { calendarEnabledAccountIds, readUpcomingGoogleCalendar, type GoogleCalendarOccurrence } from "../connectors/google-calendar.js";
@@ -70,26 +70,38 @@ export function listMeetingPrep(dir = commandDir()): MeetingPrepRecord[] {
  * domain runs, job payloads and correlated canonical report events. Never erase
  * another objective or the global cos.report source. */
 export function retractMeetingPrepDerivatives(row: MeetingPrepRecord, dir = commandDir()): void {
-  if (dir !== commandDir() || !row.objectiveId) return;
-  const id = row.objectiveId;
+  if (dir !== commandDir()) return;
+  // A reschedule or manual retry creates a new deterministic Objective id; the
+  // latest attempt points to only one of them. Erasure must follow the original
+  // source identity through EVERY historical sibling, not just the current id.
+  const ref = "meeting-prep:" + row.key;
+  const objectives = listObjectives(dir).filter(objective =>
+    objective.origin.surface === "agenda" && objective.contextRefs.includes(ref));
+  const ids = [...new Set([
+    ...objectives.map(objective => objective.id),
+    ...(row.objectiveId ? [row.objectiveId] : []),
+  ])];
+  const targets = new Set(ids);
   const at = new Date().toISOString();
-  // Rebuild a minimal tombstone, not a spread of the original. Otherwise
-  // adaptations, told lines, plan, review notes or pending decisions can retain
-  // calendar-derived strings despite the apparent "redacted" Objective words.
-  mutateObjective(id, current => current ? {
-    id: current.id, revision: current.revision, createdAt: current.createdAt, updatedAt: at,
-    origin: { surface: "agenda" }, words: "[Source-erased Google meeting research]",
-    flydNotes: "", contextRefs: ["meeting-prep:" + row.key], general: true,
-    status: "cancelled", runs: [], reportIds: [],
-    parked: { at, reason: "Google Calendar meeting source erased" },
-  } : null, dir);
-  for (const run of listDomainRuns(dir).filter(item => item.request.objectiveId === id)) {
+  for (const id of ids) {
+    // A minimal tombstone, not a spread. Otherwise adaptations, told lines,
+    // plans, pending decisions and reviews retain source-derived strings.
+    mutateObjective(id, current => current ? {
+      id: current.id, revision: current.revision, createdAt: current.createdAt, updatedAt: at,
+      origin: { surface: "agenda" }, words: "[Source-erased Google meeting research]",
+      flydNotes: "", contextRefs: [ref], general: true,
+      status: "cancelled", runs: [], reportIds: [],
+      parked: { at, reason: "Google Calendar meeting source erased" },
+    } : null, dir);
+  }
+  for (const run of listDomainRuns(dir).filter(item =>
+    item.request.objectiveId && targets.has(item.request.objectiveId))) {
     mutateDomainRun(run.id, current => current ? {
       id: current.id, request: {
         id: current.request.id, domain: current.request.domain,
         source: "system", createdAt: current.request.createdAt,
         originalMessage: "[source erased]", intendedOutcome: "[source erased]",
-        doneWhen: [], objectiveId: id,
+        doneWhen: [], objectiveId: current.request.objectiveId,
       },
       owner: current.owner, status: "cancelled",
       createdAt: current.createdAt, updatedAt: at,
@@ -98,8 +110,10 @@ export function retractMeetingPrepDerivatives(row: MeetingPrepRecord, dir = comm
     } : null, dir);
   }
   retractPublicMeetingJobs(row.key);
-  const db = new IntelligenceEventStore();
-  try { db.retractObjectiveDerivedEvidence([id]); } finally { db.close(); }
+  if (ids.length) {
+    const db = new IntelligenceEventStore();
+    try { db.retractObjectiveDerivedEvidence(ids); } finally { db.close(); }
+  }
 }
 
 /** Calendar-derived transport state is short-lived, unlike durable CoS execution receipts. */
