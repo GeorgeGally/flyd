@@ -3,7 +3,7 @@ import { cameBack } from "../command/run-state.js";
 import { shownLine } from "../command/report.js";
 import type { DomainResult, DomainRun } from "../command/types.js";
 import { notificationLine, sentencesOf } from "../council/standard.js";
-import { ASKS_HIM, fitsAtAGlance, LINE_CHARS, MAX_CHARS, MAX_LINES } from "../conversation-view/for-george.js";
+import { ASKS_HIM, fitsAtAGlance, LINE_CHARS, MAX_LINES } from "../conversation-view/for-george.js";
 import { replyArtefact } from "../conversation-view/summaries.js";
 import type { ExecutiveDecisionRecord } from "../intelligence/executive/decision-step.js";
 import { relayShortfalls } from "./honesty-check.js";
@@ -140,9 +140,17 @@ export function shownShape(report: Report): DeliveryShape {
   }
 }
 
-/** One line he reads first: at most 120 characters, outcome first, no address or preamble; the window keeps its links. Pure. */
+/**
+ * One line he reads first, outcome first, no address or preamble. A
+ * notification holds it to 120 characters; the window keeps its links and
+ * never cuts a sentence: a first sentence past 120 characters is shown whole. Pure.
+ */
 export function leadLine(text: string, surface: DeliverySurface = "window"): string {
-  return text.trim() ? notificationLine(text, LINE_CHARS, surface === "window") : "";
+  if (!text.trim()) return "";
+  const line = notificationLine(text, LINE_CHARS, surface === "window");
+  if (surface === "notification" || !line.endsWith("…")) return line;
+  const first = sentencesOf(notificationLine(text, Number.MAX_SAFE_INTEGER, true))[0] ?? line;
+  return first.charAt(0).toUpperCase() + first.slice(1);
 }
 
 /** Why a line is not fit to show him, if it is not: backstage names, paths, ids, staff words, talk about him. Pure. */
@@ -163,10 +171,11 @@ function detailLines(report: Report, lead: string): string[] {
   const said = `${lead} ${report.link ?? ""}`.toLowerCase();
   const candidates = [...(report.recommendation ? [report.recommendation] : []), ...proseOf(report.detail)];
   const fit = (line: string) => line && !said.includes(line.toLowerCase()) && unfitForHim(line).length === 0;
-  // A line that had to be cut is left for "more", never shown half-said.
-  const lines = [...new Set(candidates.map((line) => leadLine(line)).filter((line) => fit(line) && !line.endsWith("…")))].slice(0, MAX_LINES - 1);
-  // What waits on him takes the last line whole, as condense keeps it, cut only past what the lead leaves of the glance.
-  const ask = candidates.map((line) => notificationLine(line, Math.max(80, MAX_CHARS - lead.length - 1), true)).find((line) => fit(line) && ASKS_HIM.test(line));
+  // The window never cuts or drops a sentence for length; only a notification holds the short line.
+  const whole = candidates.map((line) => notificationLine(line, Number.MAX_SAFE_INTEGER, true));
+  const lines = [...new Set(whole.filter(fit))].slice(0, MAX_LINES - 1);
+  // What waits on him takes the last line whole.
+  const ask = whole.find((line) => fit(line) && ASKS_HIM.test(line));
   if (ask && !lines.includes(ask)) lines.splice(Math.min(lines.length, MAX_LINES - 2), lines.length, ask);
   return lines;
 }
