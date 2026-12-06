@@ -153,7 +153,7 @@ export function looksLikeProfessionalMeeting(title: string): boolean {
   const raw = clean(title, 180);
   if (/\b(?:family|birthday|doctor|dentist|medical|therapy|school|pickup|private|personal|holiday|out of office|weekly|daily|internal|team sync)\b/i.test(raw))
     return false;
-  return /\b(?:meeting|client call|business call|intro(?:duction)?|pitch|demo|presentation|interview|workshop|kickoff|partner call)\b/i.test(raw);
+  return /\b(?:meeting|call (?:with|for)|client call|business call|intro(?:duction)?|pitch|demo|presentation|interview|workshop|kickoff|partner call)\b/i.test(raw);
 }
 
 function newRecord(key: string, status: MeetingPrepStatus, title: string, at: Date, extra: Partial<MeetingPrepRecord> = {}): MeetingPrepRecord {
