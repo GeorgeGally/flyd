@@ -19,6 +19,40 @@ When Claude/FirstMate next pulls `main` onto the Mac, **run `flyd council memory
 - Report a concise verification receipt: integrated commit SHA, commands executed, pass/fail results, outstanding failures, and whether the installed Core was actually rebuilt/restarted and checked. Keep routine green output backstage; escalate only genuine blockers.
 
 
+### Flyd–CoS inbox and Google meeting-intelligence acceptance
+
+PR #420 delivered the durable, chat-only Flyd–CoS bridge and Google Calendar
+source adapter. The follow-up model-budget/learning hardening is controlled
+by FLYD_COS_BRIDGE, FLYD_COS_WAKE, FLYD_COS_PREFLIGHT,
+FLYD_SKILL_LESSON_REPEAT_GATE, and FLYD_TOTAL_METERED_MONTHLY_CAP_USD.
+Roll back bridge/wake via FLYD_COS_BRIDGE=0 (existing commandTick polling
+remains intact). Never set new paid tariffs, credentials, or source permission
+on George's behalf without explicit authorization.
+
+On the next actual Mac pull/rebuild/restart, run the mandated Core and memory
+verification above, then check `flyd accounts check` and `flyd care status`.
+Confirm that the **Google** Calendar authorization is explicitly granted,
+not an accidental Apple Calendar or Gmail/Drive scope. With already granted
+permissions, test an actual eligible Calendar event → one CoS preparation
+attempt → a persistent Flyd chat card that becomes sourced ready/partial/
+failed; include a provider/source failure, event reschedule, and cancellation
+test. Check two Flyd windows and the authenticated mobile projection only if
+both surfaces read the SAME canonical owner. Capture evidence from the installed
+Mac; do not upload calendar event titles, emails or personal transcripts.
+
+Run a consent-revocation/retention erasure probe and inspect old CoS
+objective, domain-run, background-job and cos.report descendants. Verify
+the fixed source-only worker never retrieves personal memory or private files.
+Also exercise real provider quota, policy refusal (must NOT fail over),
+unknown price under a deliberately enabled tiny cap, and independent
+checker abort. Do not mistake GitHub fixture CI for live model billing proof.
+
+Record exact integrated/pulled SHA, executed commands, test artifacts, whether
+Flyd Core actually restarted, mobile-authority topology, source coverage,
+cost uncertainty and one rollback rehearsal in the plan receipt. If device
+or OAuth access is missing, report that blocker rather than declaring rollout
+complete.
+
 ### Memory 2.0 delivery mandate
 
 The complete production implementation contract is [Flyd Memory 2.0](docs/plans/2026-12-04-flyd-memory-v2-full-implementation.md). **The existing Librarian owns the outcome of Flyd behaving with current, grounded, revisable understanding of the user. That does not require a persisted inferred personality model: search plus explicit thin-L0 may be the winning mechanism. Automatic inferred relationship extraction must pass the independently pre-registered C-vs-B gate before production promotion.** The Investigator gathers consented evidence; Curator governs derived claims; Flyd uses a small selected understanding in its real decisions and responses. Do not build a separate relational-memory agent or a sprawling personality ontology. Treat it as an end-to-end delivery obligation within the existing personal-intelligence PRD and living-intelligence roadmap: original-evidence retrieval, personal/relational/autobiographical learning, real behavioural transfer to Flyd and CoS, all-surface cutover, source-scoped privacy/erasure, legacy authority convergence, deployed runtime verification. Tests and shadow code are necessary development evidence, **never** the final deliverable. **Controlled evidence may reject an unhelpful automatic extraction/dreaming mechanism; it may not waive the required product experience** (accurate investigation, lean personal continuity, corrections, behavioural adaptation, all-surface cutover). Do not report the feature as done until its final definition of done is met; do not add a second memory runtime or bypass authored USER/TASTE instructions.
