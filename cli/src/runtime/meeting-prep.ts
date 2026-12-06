@@ -151,6 +151,20 @@ export async function runGoogleMeetingPrep(deps: MeetingPrepDeps = {}): Promise<
     recordSetup("failed", "Calendar read failed: " + (error instanceof Error ? error.message : "unknown Google Calendar error"), at, dir);
     return { ...counts, blocked: 1 };
   }
+  // Complete or fail persisted attempts even when their meeting has since started.
+  // Never leave a "Preparing" card indefinitely because a device was offline.
+  for (const previous of listMeetingPrep(dir)) {
+    if (previous.key === "setup" || previous.status !== "preparing") continue;
+    let resolved = updateFromObjective(previous, at, dir);
+    if (resolved.status === "preparing" && previous.startsAt && Date.parse(previous.startsAt) <= at.getTime()) {
+      resolved = { ...resolved, status: "failed", reason: "CoS did not finish the briefing before the meeting began.",
+        updatedAt: nowIso(at) };
+    }
+    if (resolved.status !== previous.status || resolved.result !== previous.result) {
+      saveMeetingPrep(previous.key, () => resolved, dir);
+      counts.updated++;
+    }
+  }
   // No stale diagnostic once Google Calendar can be read. Keep one persisted card with accurate current state.
   const setup = readMeetingPrep("setup", dir);
   if (setup && setup.status !== "cancelled") saveMeetingPrep("setup", old => ({ ...old!, status: "cancelled", updatedAt: nowIso(at) }), dir);
