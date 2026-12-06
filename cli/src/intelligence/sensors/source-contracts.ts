@@ -82,6 +82,30 @@ export const MEETING_PREP_CONTRACT: SourceContract = {
   purpose: "Locally match upcoming meeting titles and start times with confirmed People memory for quiet preparation; never read attendees, notes, location or email.",
 };
 
+/** Google Calendar is a distinct, opt-in source; Apple Calendar's grant is not interchangeable. */
+export const GOOGLE_MEETING_PREP_CONTRACT: SourceContract = {
+  sourceId: "google.calendar.meeting-prep",
+  displayName: "Google Calendar meeting preparation",
+  sensitivity: "medium",
+  scopes: ["google.calendar.meeting-prep"],
+  retentionClass: "local_default",
+  retentionDays: 14,
+  egressDestinations: [],
+  purpose: "Read upcoming Google Calendar event titles and times to prepare private meeting briefs; no external search or transmission.",
+};
+
+/** A separate authorization for public identity research. Never send raw invitations or attendee addresses. */
+export const GOOGLE_MEETING_RESEARCH_CONTRACT: SourceContract = {
+  sourceId: "google.calendar.public-research",
+  displayName: "Research public people and companies before meetings",
+  sensitivity: "medium",
+  scopes: ["google.calendar.public-research"],
+  retentionClass: "local_default",
+  retentionDays: 14,
+  egressDestinations: ["evidence:public"],
+  purpose: "Search public websites by a minimally extracted public company/professional name from explicitly consented Google Calendar events; no private meeting details.",
+};
+
 export const TRANSITION_OVERLAY_CONTRACT: SourceContract = {
   sourceId: "transition.overlay",
   displayName: "Overlay transitions",
