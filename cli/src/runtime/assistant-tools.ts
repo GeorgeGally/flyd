@@ -643,6 +643,7 @@ export async function runAssistantTool(
         const { workStatus } = await import("../command/cos/steer.js");
         const current = workStatus(input.objective_id ? String(input.objective_id) : undefined);
         if (input.objective_id) return current;
+        if (process.env.FLYD_COS_BRIDGE !== "1") return current;
         const { readFlydCosInbox } = await import("../command/cos/bridge.js");
         const exchange = readFlydCosInbox();
         const pending = exchange.filter(item => item.direction === "cos_to_flyd" && item.handling === "input");
