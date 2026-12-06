@@ -6,6 +6,7 @@ import { createProposal } from './proposal-store.js';
 import { recordJournalEntry } from '../outcome-journal.js';
 import { canonicalizeSkillifyTargetPath } from './wiki-path.js';
 import { findProcedureOutcomes, verifiedProcedureEvidence } from '../../cognition/verified-procedure.js';
+import { observeRepeatedSkillCorrection } from './repeated-corrections.js';
 
 export interface SkillifyOutcomeContext {
   verifiedEvidenceSequences?: number[];
@@ -115,8 +116,14 @@ export function proposeFromOutcome(ctx: SkillifyOutcomeContext): SkillifyProposa
     const skillName = ctx.matchedSkillName;
     const targetPath = "skills/" + skillName + "/SKILL.md";
     const body = ctx.correction.trim().replace(/\s+/g, " ").slice(0, 280);
-    const candidate = propose({
-      kind: "skill_lesson", targetPath, skillName, sourceRefs: ctx.sourceRefs,
+    const repetition = process.env.FLYD_SKILL_LESSON_REPEAT_GATE === "1"
+      ? observeRepeatedSkillCorrection({
+          skillName, correction: body, interactionId: ctx.interactionId,
+          sourceRefs: ctx.sourceRefs,
+        }) : null;
+    const candidate = repetition && !repetition.corroborated ? null : propose({
+      kind: "skill_lesson", targetPath, skillName,
+      sourceRefs: repetition?.originalRefs ?? ctx.sourceRefs,
       body, provenance: "outcome:" + ctx.interactionId,
       sourceOutcome: "rejected", domain: resolveDomain(ctx),
       dedupeKey: dedupeKey("skill_lesson", targetPath, body),
