@@ -1,5 +1,7 @@
 import { usesOpenAITransport, defaultModel, getKey, quickModelChain } from "./config.js";
 import { openAITokens, recordTokenUsage } from "./token-usage.js";
+import { meteredCall } from "./metered-budget.js";
+import { apiModelId } from "./config.js";
 
 export interface ExpandedQuery {
   type: "lex" | "vec" | "hyde";
@@ -24,11 +26,13 @@ User question: "{query}"`;
 async function queryOpenAI(prompt: string, model: string): Promise<string> {
   const { default: OpenAI } = await import("openai");
   const client = new OpenAI({ apiKey: getKey("OPENAI_API_KEY") });
-  const res = await client.chat.completions.create({
-    model,
-    max_tokens: 400,
-    messages: [{ role: "user", content: prompt }],
-  });
+  const modelId = apiModelId(model);
+  const res = await meteredCall("openai:" + modelId, "query-expansion",
+    { prompt }, 400, () => client.chat.completions.create({
+      model: modelId,
+      max_tokens: 400,
+      messages: [{ role: "user", content: prompt }],
+    }), response => openAITokens(response.usage));
   try { recordTokenUsage({ source: "query-expansion", model, tokens: openAITokens(res.usage) }); } catch { /* bookkeeping never breaks a call */ }
   if (!res.choices.length) throw new Error("OpenAI returned empty choices");
   return res.choices[0].message.content ?? "";
