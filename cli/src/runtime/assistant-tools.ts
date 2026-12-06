@@ -556,7 +556,10 @@ export async function runAssistantTool(
           ...(owned ? { lead: owned.leadId, responsibilityId: owned.id,
             ...(owned.acceptanceId ? { standingAcceptanceId: owned.acceptanceId } : {}) } : {}),
           ...(context.chatScope && !context.chatScope.project ? { general: true } : {}),
-        });
+        }, undefined, undefined, context.sessionId && context.turnId
+          ? JSON.stringify([context.sessionId, context.turnId, words,
+              String(input.notes ?? "").replace(/\s+/g, " ").trim().slice(0, 500), project?.name ?? ""])
+          : undefined);
         if (owned) linkResponsibilityObjective(owned.id, objective.id);
         // Intake starts now rather than on the next command tick (never from a test: intake asks a model).
         if (!process.env.VITEST) void import("../command/cos/tick.js").then(({ cosTick }) => cosTick()).catch(() => undefined);
