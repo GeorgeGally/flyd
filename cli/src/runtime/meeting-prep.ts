@@ -281,6 +281,13 @@ export async function runGoogleMeetingPrep(deps: MeetingPrepDeps = {}): Promise<
   // Never leave a "Preparing" card indefinitely because a device was offline.
   for (const previous of listMeetingPrep(dir)) {
     if (previous.key === "setup" || previous.status !== "preparing") continue;
+    // Crash between the single-file reservation and CoS creation: the
+    // deterministic source-owned Objective is recreated on the next sweep,
+    // without starting another provider request.
+    if (previous.objectiveId && !readObjective(previous.objectiveId, dir) &&
+        meetingAttemptIsCurrent(previous, dir)) {
+      createResearchObjective(previous, at, dir);
+    }
     let resolved = updateFromObjective(previous, at, dir);
     if (resolved.status === "preparing" && previous.startsAt && Date.parse(previous.startsAt) <= at.getTime()) {
       resolved = { ...resolved, status: "failed", reason: "CoS did not finish the briefing before the meeting began.",
@@ -353,7 +360,8 @@ export async function runGoogleMeetingPrep(deps: MeetingPrepDeps = {}): Promise<
       // instead of leaving the user with a permanently stale "needs permission" card.
     }
     // An updated meeting replaces the old attempt, never two active research runs.
-    if (existing?.objectiveId && existing.eventRevision !== event.revision) {
+    if (existing?.objectiveId && (existing.eventRevision !== event.revision ||
+        (consentEpoch && existing.consentEpoch !== consentEpoch))) {
       retractMeetingPrepDerivatives(existing, dir);
       mutateObjective(existing.objectiveId, current =>
         current && !["done", "cancelled"].includes(current.status)
@@ -433,21 +441,46 @@ export async function retryGoogleMeetingPrep(key: string, deps: MeetingPrepDeps 
   catch (error) { return "Cannot retry: Google Calendar could not be checked (" + (error instanceof Error ? error.message : "unknown error") + ")."; }
   const event = events.find(item => meetingKey(item) === key && publicMeetingTarget(item.title) === old.target);
   if (!event) return "That meeting is no longer confirmed in the upcoming Google Calendar window; nothing was retried.";
-  if (old.status === "preparing") return "CoS is already preparing this meeting. No duplicate research was started.";
-  const attempt = saveMeetingPrep(key, current => ({
-    ...current!, attempt: (current?.attempt ?? 0) + 1, status: "preparing",
-    startsAt: event.startsAt, eventRevision: event.revision, objectiveId: undefined,
-    reason: undefined, result: undefined, updatedAt: nowIso(at),
-  }), dir);
+  const consentEpoch = meetingConsentEpoch(deps.registry);
+  if (!consentEpoch) return "Google research grants have changed; no new work was started.";
+  let reserved = false;
+  const attempt = saveMeetingPrep(key, current => {
+    // The earlier eligibility check happened outside the lock. A concurrent
+    // explicit retry already reserved the next generation: join it instead of
+    // launching (or charging for) another research run.
+    if (!current || current.target !== old.target ||
+        current.eventRevision !== old.eventRevision && current.eventRevision !== event.revision) {
+      return current!;
+    }
+    if (current.status === "preparing") return current;
+    if (current.attempt !== old.attempt || current.status !== old.status ||
+        current.consentEpoch !== old.consentEpoch) return current;
+    reserved = true;
+    const next = {
+      ...current, attempt: (current.attempt ?? 0) + 1, status: "preparing" as const,
+      startsAt: event.startsAt, eventRevision: event.revision,
+      consentEpoch, reason: undefined, result: undefined, updatedAt: nowIso(at),
+    };
+    return { ...next, objectiveId: meetingResearchObjectiveId(next) };
+  }, dir);
+  if (!reserved) {
+    return attempt.status === "preparing"
+      ? "CoS is already preparing this meeting. No duplicate research was started."
+      : "Meeting status changed during retry; no second research attempt was started.";
+  }
+  if (!meetingAttemptIsCurrent(attempt, dir)) {
+    return "Meeting consent or attempt changed during retry; no research was started.";
+  }
   try {
-    const objectiveId = createResearchObjective(attempt, at, dir);
-    saveMeetingPrep(key, current => ({ ...current!, objectiveId, updatedAt: nowIso(at) }), dir);
+    createResearchObjective(attempt, at, dir);
     if (!process.env.VITEST) void import("../command/cos/tick.js").then(({ cosTick }) => cosTick()).catch(() => undefined);
     return "A new CoS research attempt was started. The existing Flyd chat card will update with its result or failure.";
   } catch (error) {
-    saveMeetingPrep(key, current => ({ ...current!, status: "failed",
-      reason: "CoS could not retry: " + clean(error instanceof Error ? error.message : "unknown error", 400),
-      updatedAt: nowIso(at) }), dir);
+    saveMeetingPrep(key, current => current && current.objectiveId === attempt.objectiveId &&
+        current.attempt === attempt.attempt && current.consentEpoch === consentEpoch
+      ? { ...current, status: "failed", reason: "CoS could not retry: " +
+          clean(error instanceof Error ? error.message : "unknown error", 400), updatedAt: nowIso(at) }
+      : current!, dir);
     return "Retry failed; the reason has been recorded on the meeting's Flyd chat card.";
   }
 }
