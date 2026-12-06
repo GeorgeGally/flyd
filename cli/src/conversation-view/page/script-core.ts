@@ -74,6 +74,7 @@ var __name = function (f) { return f; };
   document.getElementById("routine-suggestion").addEventListener("click", function (event) { event.preventDefault(); location.href = "/routines?session=" + encodeURIComponent(current || "latest"); });
   document.getElementById("preparation-link").addEventListener("click", function () { location.href = "/preparation?session=" + encodeURIComponent(current || "latest"); });
   document.getElementById("routines-link").addEventListener("click", function () { location.href = "/routines?session=" + encodeURIComponent(current || "latest"); });
+  document.getElementById("settings-link").addEventListener("click", function () { location.href = "/settings"; });
   document.getElementById("taste-link").addEventListener("click", function () { location.href = "/taste?token=" + encodeURIComponent(VIEW_TOKEN); });
   themeBtn.addEventListener("click", function () {
     var next = currentTheme() === "light" ? "dark" : "light";
