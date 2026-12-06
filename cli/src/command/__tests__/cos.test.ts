@@ -135,28 +135,24 @@ describe("Chief of Staff tick", () => {
     h.store.close();
   });
 
-  it("makes a repeated no-effect intake exception a truthful visible short outcome instead of looping forever", async () => {
+  it("records a bounded no-effect model intake failure without leaking provider error contents", async () => {
     const h = harness();
     const objective = openObjective({
       words: "Investigate a supplier", flydNotes: "", origin: { surface: "chat" },
     });
-    let at = new Date("2026-12-07T00:00:00.000Z");
     const deps = {
-      ...h.deps, now: () => at,
-      complete: async () => { throw new Error("temporary model or parser failure with private contents"); },
+      ...h.deps,
+      complete: async () => { throw new Error("private calendar titles and credentials must never persist"); },
     };
-    for (let n = 0; n < 3; n++) {
-      await cosTick(deps);
-      at = new Date(at.getTime() + 10 * 60_000);
-    }
+    await cosTick(deps);
+    expect(readObjective(objective.id)?.status).toBe("intake");
+    await cosTick(deps);
     const current = readObjective(objective.id)!;
-    expect(current.recoveryFailures).toMatchObject({ stage: "intake", count: 3 });
-    expect(current.status).toBe("done");
-    expect(current.finalOutcome?.state).toBe("short");
+    expect(current.status).toBe("cancelled");
+    expect(current.intakeFailed?.attempts).toBe(2);
+    expect(current.intakeFailed?.reason).toContain("model request failed");
+    expect(JSON.stringify(current)).not.toContain("private calendar titles");
     expect(h.dispatched).toEqual([]);
-    expect(h.said).toHaveLength(1);
-    expect(h.said[0]?.outcome).toContain("I couldn't start this request");
-    expect(JSON.stringify(current.recoveryFailures)).not.toContain("private contents");
     h.store.close();
   });
 
