@@ -46,7 +46,8 @@ export function parsePreflight(raw: string): {
   if (!data || !["pass", "revise", "blocked"].includes(String(data.status))) throw new Error("Invalid preflight verdict");
   const issues = Array.isArray(data.issues) ? data.issues.map(x => normalize(x)).filter(Boolean).slice(0, 5) : [];
   const addedChecks = data.status === "revise" && Array.isArray(data.add_done_when)
-    ? data.add_done_when.map(x => normalize(x)).filter(x => x && !unsafe.test(x)).slice(0, 3) : [];
+    ? [...new Map(data.add_done_when.map(x => normalize(x))
+      .filter(x => x && !unsafe.test(x)).map(x => [x.toLowerCase(), x])).values()].slice(0, 3) : [];
   return { status: data.status as "pass" | "revise" | "blocked", issues, addedChecks };
 }
 
