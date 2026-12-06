@@ -410,13 +410,27 @@ function isAbort(error: unknown, signal?: AbortSignal): boolean {
   return name === "AbortError" || name === "APIUserAbortError";
 }
 
-/** Quota, credit, auth, and server faults mean "this provider, not this request". */
-function shouldCoolDown(error: unknown): boolean {
+export type ProviderFailureKind =
+  | "quota" | "outage" | "auth" | "refusal" | "invalid_request" | "budget" | "unknown";
+/** A refusal or invalid payload must NEVER be laundered through a different model. */
+export function classifyProviderFailure(error: unknown): ProviderFailureKind {
+  if ((error as { code?: string })?.code === "FLYD_METERED_BUDGET") return "budget";
   const status = providerStatus(error);
-  if (status !== undefined) return status === 429 || status === 402 || status === 401 || status === 403 || status >= 500;
-  return /usage limit|rate limit|quota|insufficient (account )?(funds|balance)|ECONNREFUSED|ENOTFOUND|ETIMEDOUT|socket hang up|No API key/i.test(
-    error instanceof Error ? error.message : String(error),
-  );
+  const raw = error instanceof Error ? error.message : String(error);
+  if (/\\b(?:policy refusal|safety refusal|content.?policy|declined this request|refusal)\\b/i.test(raw)) return "refusal";
+  if (status === 400 || status === 422) return "invalid_request";
+  if (status === 401 || status === 403) return "auth";
+  if (status === 429 || status === 402 || /usage limit|rate limit|quota|insufficient (account )?(funds|balance)/i.test(raw)) return "quota";
+  if (status !== undefined && status >= 500 || /ECONNREFUSED|ENOTFOUND|ETIMEDOUT|socket hang up|temporarily unavailable/i.test(raw)) return "outage";
+  return "unknown";
+}
+function safeToFailOver(error: unknown): boolean {
+  const kind = classifyProviderFailure(error);
+  return kind === "quota" || kind === "outage" || kind === "budget";
+}
+function shouldCoolDown(error: unknown): boolean {
+  const kind = classifyProviderFailure(error);
+  return kind === "quota" || kind === "outage" || kind === "auth";
 }
 
 /**
@@ -444,6 +458,8 @@ export async function runWithModelFailover<T>(
     } catch (error) {
       lastError = error;
       if (isAbort(error, options.signal)) throw error;
+      // Unknown, invalid or policy-denied requests are NOT a reason to hop providers.
+      if (!safeToFailOver(error)) throw error;
       if (shouldCoolDown(error)) providerCooldowns.set(model, Date.now() + PROVIDER_COOLDOWN_MS);
       const next = order[index + 1];
       if (!next || options.canFailOver?.() === false) {
