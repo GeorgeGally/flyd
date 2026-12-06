@@ -45,7 +45,7 @@ export function settleClarify(route: TurnRoute, gap: ClarifyGap | null | undefin
  * George reporting a problem he wants sorted: something of his won't download, install, open, connect or work, or
  * has broken. Not a question about Flyd itself (cos/intake.ts `askedAboutFlyd` answers those). Pure.
  */
-const WONT = /\b(?:won['’]?t|wont|can['’]?t|cant|cannot|can not|doesn['’]?t|doesnt|does not|isn['’]?t|isnt|is not|aren['’]?t|not|unable to|fails? to|failing to|refuses? to|stopped)\s+(?:be\s+)?(?:[\w'’]+\s+){0,3}?(?:download(?:ing)?|install(?:ing)?|updat(?:e|ing)|open(?:ing)?|load(?:ing)?|launch(?:ing)?|start(?:ing)?|connect(?:ing)?|sync(?:ing)?|play(?:ing)?|print(?:ing)?|charg(?:e|ing)|boot(?:ing)?|log(?:ging)? ?in|sign(?:ing)? ?in|send(?:ing)?|work(?:ing)?)\b/i;
+const WONT = /\b(?:won['’]?t|wont|will not|can['’]?t|cant|cannot|can not|doesn['’]?t|doesnt|does not|isn['’]?t|isnt|is not|aren['’]?t|unable to|fails? to|failing to|refuses? to|stopped)\s+(?:be\s+|get it to\s+)?(?:download(?:ing)?|install(?:ing)?|updat(?:e|ing)|open(?:ing)?|load(?:ing)?|launch(?:ing)?|start(?:ing)?|connect(?:ing)?|sync(?:ing)?|play(?:ing)?|print(?:ing)?|charg(?:e|ing)|boot(?:ing)?|log(?:ging)? ?in|sign(?:ing)? ?in|send(?:ing)?|work(?:ing)?)\b/i;
 const BROKE = /\b(?:is|are|got|seems?|keeps?)\s+(?:\w+\s+)?(?:broken|crash(?:ing|es)?|freez(?:ing|es)|stuck)\b|\bstopped working\b|\bkeeps? crashing\b/i;
 export function reportsProblem(words: string): boolean {
   const said = replyWords(words).replace(/\s+/g, " ").trim();

@@ -22,9 +22,12 @@ describe("turn plan", () => {
     });
     vi.stubEnv("FLYD_ROUTING_LEARNING", "0");
     expect((await stage(message, "answer")).reading?.route).toBe("act");
-    expect((await stage("the wifi keeps not connecting", "clarify")).reading?.route).toBe("act");
+    expect((await stage("the wifi won't connect", "clarify")).reading?.route).toBe("act");
     expect((await stage(message, "delegate")).reading?.route).toBe("delegate");
     expect((await stage("what time is it in Tokyo?", "answer")).reading?.route).toBe("answer");
+    expect((await stage("I can't wait to start the new project", "answer")).reading?.route).toBe("answer");
+    expect((await stage("should I not update yet", "answer")).reading?.route).toBe("answer");
+    expect((await stage("I can't get it to work", "answer")).reading?.route).toBe("act");
     expect(planBrief(planTurn(jev("act"))!)).toMatch(/say what you checked and what you found/);
 
     const research = { team: "knowledge" as const, outcome: "Verify the Infinitary listing's compatibility and availability", doneWhen: ["compatibility is confirmed"], decisions: { comesBack: [], settledByPolicy: [] } };
@@ -34,6 +37,8 @@ describe("turn plan", () => {
     expect(sorted.doneWhen).toContain("the problem is fixed, or the verified cause and the exact fix are stated, with what was checked");
     expect(sortProblem({ ...research, project: { root: "/repo" } }, "the build is broken", () => true).team).toBe("coding");
     expect(sortProblem(research, "what does Infinitary cost?")).toBe(research);
+    expect(sortProblem(research, "I'm not sure how to install it")).toBe(research);
+    expect(sortProblem(research, "don't forget to send it")).toBe(research);
   });
 
   it("answers change nothing: change-only tools are out of sight and writes are gated", () => {
