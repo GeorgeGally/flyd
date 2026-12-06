@@ -899,9 +899,54 @@ var __name = function (f) { return f; };
     if (stuck) parts.push(stuck + " stuck");
     return parts.length ? parts.join(" · ") : "Nothing in hand right now";
   }
+  // The space the picture may fill: on a wide window the panel has a fixed height and the picture's box is
+  // whatever the tabs, the key and any opened detail leave of it; on a phone it folds and only the width counts.
+  function orgRoom() {
+    var w = Math.round(orgDiagram.clientWidth || 0);
+    var h = window.matchMedia && window.matchMedia("(min-width: 761px)").matches ? Math.round(orgDiagram.clientHeight || 0) : 0;
+    return { w: w, h: h };
+  }
+  // The type is drawn at one size and the whole picture scaled: larger on a big panel (never past 1.25, the
+  // chat's own size), smaller only as far as it must to fit the height, and the spare height shared out evenly
+  // between George, Flyd's line, the Chief of Staff and the team rows rather than left empty below.
+  var ORG_GAP = 22;
+  var ORG_GAP_MAX = 80;
+  var ORG_GAP_TIGHT = 14;
   function orgDraw() {
+    var room = orgRoom();
+    var fit = room.w > 0 && room.h > 0;
+    var scale = fit ? Math.min(1.25, Math.max(1, room.w / 600)) : 1;
+    var width = fit ? Math.floor(room.w / scale) : Math.max(280, Math.min(640, room.w || (window.innerWidth - 40) || 600));
+    var drawn = orgBuild(width, ORG_GAP, false);
+    if (fit && drawn.height * scale > room.h) {
+      // Too tall: first close the gaps up, and only then make the type smaller (never below 0.85).
+      drawn = orgBuild(width, ORG_GAP_TIGHT, true);
+      if (drawn.height * scale > room.h) {
+        scale = Math.max(0.85, room.h / drawn.height);
+        width = Math.floor(room.w / scale);
+        drawn = orgBuild(width, ORG_GAP_TIGHT, true);
+        if (drawn.height * scale > room.h) scale = Math.max(0.85, room.h / drawn.height);
+      }
+    } else if (fit && drawn.gaps) {
+      var spare = room.h / scale - drawn.height;
+      var gap = ORG_GAP + Math.max(0, Math.min(ORG_GAP_MAX - ORG_GAP, Math.floor(spare / drawn.gaps)));
+      if (gap > ORG_GAP) drawn = orgBuild(width, gap, false);
+    }
+    var attrs = { viewBox: "0 0 " + width + " " + drawn.height, width: width, height: drawn.height, role: "group", "aria-label": "Organisation" };
+    if (fit) { attrs.width = Math.round(width * scale); attrs.height = Math.round(drawn.height * scale); }
+    // The key under the picture grows and shrinks with it.
+    orgDiagram.parentNode.style.setProperty("--org-scale", String(Math.round(scale * 100) / 100));
+    var picture = svg("svg", attrs);
+    picture.appendChild(drawn.lines);
+    picture.appendChild(drawn.marks);
+    orgDiagram.replaceChildren(picture);
+    orgList.replaceChildren.apply(orgList, drawn.spoken.map(function (line) { return el("li", "", line); }));
+    var picked = orgSelected && orgDiagram.querySelectorAll('[data-id="' + orgSelected + '"]');
+    if (picked) picked.forEach(function (g) { g.classList.add("selected"); });
+  }
+  // The picture laid out at one width with one gap between its blocks (tight: a team's jobs closer together too); returns its parts and its height.
+  function orgBuild(width, gap, tight) {
     var nodes = orgData.nodes;
-    var width = Math.max(280, Math.min(640, Math.round(orgDiagram.clientWidth || (window.innerWidth - 40) || 600)));
     var wide = width >= 500;
     var tx = wide ? Math.round(width / 2) : 12;
     var root = nodes.filter(function (n) { return n.id === "flyd"; })[0];
@@ -929,159 +974,156 @@ var __name = function (f) { return f; };
     var lines = svg("g", { class: "lines" });
     var marks = svg("g", { class: "marks" });
     var spans = [];
+    var gaps = 0;
+    // Every block on the trunk is drawn the same way: its dot 8 below the block's top, its first line of
+    // words the same distance under the dot's edge, and the same gap to the next block.
+    var textX = wide ? tx : tx + 18;
+    var anchor = wide ? "middle" : "start";
+    function under(top, radius) { return wide ? top + 8 + radius + 21 : top + 13; }
+    function block(top, radius, bottom) { spans.push([top + 8 - radius - 4, bottom + 6]); }
     var y = 6;
     // George: where it starts. He talks to Flyd, his assistant; Flyd hands work to the Chief of Staff.
-    var gx = wide ? tx : tx + 18;
-    var ganchor = wide ? "middle" : "start";
     var george = svg("g", { class: "row" });
-    var gName = orgLines(george, ["George"], gx, wide ? y + 36 : y + 13, 20, "t-name", ganchor);
+    var gName = orgLines(george, ["George"], textX, under(y, 5), 20, "t-name", anchor);
     marks.appendChild(george);
-    var gMark = orgMark(marks, tx, y + 8, 5, "idle", null, "George");
-    gMark.classList.add("ink");
+    orgMark(marks, tx, y + 8, 5, "idle", null, "George").classList.add("ink");
     spoken.push("George, at the top");
-    spans.push([y, gName + 8]);
-    y = gName + (wide ? 30 : 24);
+    block(y, 5, gName);
+    y = gName + 6 + gap;
+    gaps++;
     // Flyd: his assistant.
     var summary = orgSummary(needs.length, allRuns);
     var flyd = svg("g", { class: "row", "data-id": "flyd" });
-    var flydX = wide ? tx : tx + 18;
-    var flydAnchor = wide ? "middle" : "start";
     // The hub dot stands for Flyd; no name is written beside it (the dot keeps its accessible label).
-    var flydSaid = orgLines(flyd, [summary], flydX, wide ? y + 40 : y + 13, 17, "t-sub", flydAnchor);
-    orgHit(flyd, wide ? tx - 150 : flydX - 4, y, wide ? 300 : width - flydX, flydSaid + 8 - y);
+    var flydSaid = orgLines(flyd, [summary], textX, under(y, 8), 17, "t-sub", anchor);
+    orgHit(flyd, wide ? tx - 150 : textX - 4, y, wide ? 300 : width - textX, flydSaid + 8 - y);
     marks.appendChild(flyd);
-    var hub = orgMark(marks, tx, y + 8, 8, root ? root.state : "idle", { id: "flyd" }, assistant + ": " + summary);
-    hub.classList.add("ink");
+    orgMark(marks, tx, y + 8, 8, root ? root.state : "idle", { id: "flyd" }, assistant + ": " + summary).classList.add("ink");
     spoken.push(assistant + ": " + summary);
-    spans.push([y, flydSaid + 8]);
-    y = flydSaid + 8;
+    block(y, 8, flydSaid);
+    y = flydSaid + 6 + gap;
+    gaps++;
     // Goals waiting for an answer, and the other loose ends, as ordinary lines straight under Flyd: nothing is louder than the rest.
     needs.filter(function (n) { return n.id.indexOf("objective_") === 0; }).concat(loose).forEach(function (node) {
-      y += wide ? 26 : 22;
       var top = y;
-      var textX = wide ? tx : tx + 18;
-      var anchor = wide ? "middle" : "start";
       var maxW = wide ? Math.min(width - 32, 460) : width - textX - 6;
       var group = svg("g", { class: "row", "data-id": node.id });
       group.setAttribute("opacity", orgFade(node));
-      var status = orgStatus(node);
-      var statusY = top + (wide ? 30 : 11);
-      orgLines(group, [status], textX, statusY, 17, "t-st " + node.state, anchor);
+      var statusY = under(top, 4.5);
+      orgLines(group, [orgStatus(node)], textX, statusY, 17, "t-st " + node.state, anchor);
       var last = orgLines(group, orgWrap(node.label, 15, maxW, 2), textX, statusY + 22, 20, "t-title", anchor);
       var said = node.decision ? node.decision.question : "";
       if (said) last = orgLines(group, orgWrap(said, 14, maxW, 3), textX, last + 22, 19, "t-do", anchor);
-      var bottom = last + 8;
-      orgHit(group, wide ? textX - maxW / 2 : textX - 4, top, maxW + 8, bottom - top);
+      orgHit(group, wide ? textX - maxW / 2 : textX - 4, top, maxW + 8, last + 8 - top);
       marks.appendChild(group);
-      var dot = orgMark(marks, tx, top + 7, 4.5, node.state, node, orgTip(node));
+      orgMark(marks, tx, top + 8, 4.5, node.state, node, orgTip(node));
       spoken.push(node.label + ": " + orgWord(node) + (said ? ". " + said : ""));
-      spans.push([top, bottom]);
-      y = bottom;
+      block(top, 4.5, last);
+      y = last + 6 + gap;
+      gaps++;
     });
     // The Chief of Staff: between Flyd and the teams, handing the work out.
-    var cosTop = y + (wide ? 26 : 22);
-    var cosX = wide ? tx : tx + 18;
-    var cosAnchor = wide ? "middle" : "start";
+    var cosTop = y;
     var cosRow = svg("g", { class: "row" });
-    var cosName = orgLines(cosRow, ["Chief of Staff"], cosX, cosTop + (wide ? 30 : 13), 20, "t-name", cosAnchor);
-    var cosSaid = orgLines(cosRow, ["Hands the work to the teams"], cosX, cosName + 20, 17, "t-sub", cosAnchor);
+    var cosName = orgLines(cosRow, ["Chief of Staff"], textX, under(cosTop, 6), 20, "t-name", anchor);
+    var cosSaid = orgLines(cosRow, ["Hands the work to the teams"], textX, cosName + 20, 17, "t-sub", anchor);
     marks.appendChild(cosRow);
-    orgMark(marks, tx, cosTop + 7, 6, "idle", null, "Chief of Staff").classList.add("ink");
+    orgMark(marks, tx, cosTop + 8, 6, "idle", null, "Chief of Staff").classList.add("ink");
     spoken.push("Chief of Staff: hands the work to the teams");
-    spans.push([cosTop, cosSaid + 8]);
-    y = cosSaid + 8;
-    var teamsTop = y + (wide ? 30 : 26);
-    var cursor = { "-1": teamsTop, "1": teamsTop, one: teamsTop };
+    block(cosTop, 6, cosSaid);
+    y = cosSaid + 6 + gap;
+    gaps++;
+    // The teams sit in rows: in the wide picture two to a row, one each side of the trunk and level with each
+    // other, so the trunk ends at the last row and no side runs on past the other.
+    var teamsTop = y;
+    var rowTop = teamsTop;
     var trunkEnd = y;
-    ORG_TEAMS.forEach(function (team) {
-      var runs = runsOf[team.key] || [];
-      var side = wide ? team.side : 1;
-      var slot = wide ? String(side) : "one";
-      var stem = wide ? tx + side * 30 : tx;
-      var anchor = side > 0 ? "start" : "end";
-      var ty = cursor[slot] + 8;
-      var nameX = stem + side * (wide ? 15 : 17);
-      var textW = (side > 0 ? width - nameX : nameX) - 8;
-      var state = runs.length ? orgAggregate(runs.map(function (r) { return r.state; })) : "idle";
-      var only = runs.length === 1 ? runs[0] : null;
-      var head = svg("g", { class: "row" });
-      if (only) head.setAttribute("data-id", only.id);
-      if (wide) lines.appendChild(svg("line", { class: "hair", x1: tx, y1: ty, x2: stem - side * 6, y2: ty }));
-      trunkEnd = Math.max(trunkEnd, ty);
-      orgLines(head, [team.name], nameX, ty + 5, 20, "t-name" + (runs.length ? "" : " quiet"), anchor);
-      var last = ty + 5;
-      if (!runs.length) {
-        last = orgLines(head, ["free"], nameX, ty + 24, 17, "t-sub", anchor);
-        spoken.push(team.name + ": free");
-      } else if (only) {
-        var said = orgLines(head, orgWrap(only.doing || only.label, 14, textW, 3), nameX, ty + 26, 19, "t-do", anchor);
-        last = orgLines(head, [orgStatus(only)], nameX, said + 20, 17, "t-st " + only.state, anchor);
-        head.setAttribute("opacity", orgFade(only));
-        orgLink(head, only);
-        head.insertBefore(svg("title", {}, orgTip(only)), head.firstChild);
-        spoken.push(team.name + ": " + only.doing + ", " + orgStatus(only));
-      } else {
-        var live = runs.filter(function (r) { return ORG_LIVE.indexOf(r.state) !== -1 && !r.delivered; }).length;
-        var line = live ? live + (live === 1 ? " thing on the go" : " things on the go") : "finished " + runs.length;
-        last = orgLines(head, [line], nameX, ty + 24, 17, "t-sub", anchor);
-        spoken.push(team.name + ": " + line);
-      }
-      orgHit(head, side > 0 ? nameX - 4 : nameX - textW - 4, ty - 14, textW + 8, last + 8 - (ty - 14));
-      marks.appendChild(head);
-      var teamDot = orgMark(marks, stem, ty, 6, state, only, team.name + (runs.length ? ": " + (STATE_WORDS[state] || state) : ": free"));
-      if (only && only.state === "delegated") orgTravel(marks, wide ? [[tx, teamsTop - 10], [tx, ty], [stem, ty]] : [[tx, teamsTop - 10], [tx, ty]], 0);
-      var bottom = last + 8;
-      if (runs.length > 1) {
-        var runX = stem + side * 18;
-        var tX = runX + side * 14;
-        var tw = (side > 0 ? width - tX : tX) - 8;
-        var ry = last + 26;
-        var lastRunY = ry;
-        runs.slice(0, ORG_SHOWN).forEach(function (run, index) {
-          var g = svg("g", { class: "row", "data-id": run.id });
-          g.setAttribute("opacity", orgFade(run));
-          orgLink(g, run);
-          g.appendChild(svg("title", {}, orgTip(run)));
-          var end = orgLines(g, orgWrap(run.label, 14, tw, 2), tX, ry + 4, 18, "t-title", anchor);
-          end = orgLines(g, [orgStatus(run)], tX, end + 18, 17, "t-st " + run.state, anchor);
-          orgHit(g, side > 0 ? tX - 4 : tX - tw - 4, ry - 12, tw + 8, end + 8 - (ry - 12));
-          marks.appendChild(g);
-          lines.appendChild(svg("line", { class: "hair", x1: stem, y1: ry, x2: runX - side * 4, y2: ry }));
-          orgMark(marks, runX, ry, 4.5, run.state, run, orgTip(run));
-          if (run.state === "delegated") orgTravel(marks, wide ? [[tx, teamsTop - 10], [tx, ty], [stem, ty], [stem, ry], [runX, ry]] : [[tx, teamsTop - 10], [tx, ry], [runX, ry]], 0.6 + index * 0.5);
-          spoken.push(team.name + ", " + run.label + ": " + orgStatus(run));
-          lastRunY = ry;
-          bottom = end + 8;
-          ry = end + 28;
-        });
-        lines.appendChild(svg("line", { class: "hair", x1: stem, y1: ty + 7, x2: stem, y2: lastRunY }));
-        if (runs.length > ORG_SHOWN) {
-          var more = orgLines(marks, ["and " + (runs.length - ORG_SHOWN) + " more"], tX, bottom + 14, 17, "t-sub", anchor);
-          bottom = more + 8;
+    var perRow = wide ? 2 : 1;
+    for (var at = 0; at < ORG_TEAMS.length; at += perRow) {
+      var rowBottom = rowTop;
+      var ty = rowTop + 8;
+      ORG_TEAMS.slice(at, at + perRow).forEach(function (team) {
+        var runs = runsOf[team.key] || [];
+        var side = wide ? team.side : 1;
+        var stem = wide ? tx + side * 30 : tx;
+        var anchor = side > 0 ? "start" : "end";
+        var nameX = stem + side * (wide ? 15 : 17);
+        var textW = (side > 0 ? width - nameX : nameX) - 8;
+        var state = runs.length ? orgAggregate(runs.map(function (r) { return r.state; })) : "idle";
+        var only = runs.length === 1 ? runs[0] : null;
+        var head = svg("g", { class: "row" });
+        if (only) head.setAttribute("data-id", only.id);
+        if (wide) lines.appendChild(svg("line", { class: "hair", x1: tx, y1: ty, x2: stem - side * 6, y2: ty }));
+        trunkEnd = Math.max(trunkEnd, ty);
+        orgLines(head, [team.name], nameX, ty + 5, 20, "t-name" + (runs.length ? "" : " quiet"), anchor);
+        var last = ty + 5;
+        if (!runs.length) {
+          last = orgLines(head, ["free"], nameX, ty + 24, 17, "t-sub", anchor);
+          spoken.push(team.name + ": free");
+        } else if (only) {
+          var said = orgLines(head, orgWrap(only.doing || only.label, 14, textW, 3), nameX, ty + 26, 19, "t-do", anchor);
+          last = orgLines(head, [orgStatus(only)], nameX, said + 20, 17, "t-st " + only.state, anchor);
+          head.setAttribute("opacity", orgFade(only));
+          orgLink(head, only);
+          head.insertBefore(svg("title", {}, orgTip(only)), head.firstChild);
+          spoken.push(team.name + ": " + only.doing + ", " + orgStatus(only));
+        } else {
+          var live = runs.filter(function (r) { return ORG_LIVE.indexOf(r.state) !== -1 && !r.delivered; }).length;
+          var line = live ? live + (live === 1 ? " thing on the go" : " things on the go") : "finished " + runs.length;
+          last = orgLines(head, [line], nameX, ty + 24, 17, "t-sub", anchor);
+          spoken.push(team.name + ": " + line);
         }
-        if (!wide) trunkEnd = Math.max(trunkEnd, lastRunY);
-      }
-      cursor[slot] = bottom + (wide ? 26 : 22);
-    });
+        orgHit(head, side > 0 ? nameX - 4 : nameX - textW - 4, ty - 14, textW + 8, last + 8 - (ty - 14));
+        marks.appendChild(head);
+        orgMark(marks, stem, ty, 6, state, only, team.name + (runs.length ? ": " + (STATE_WORDS[state] || state) : ": free"));
+        if (only && only.state === "delegated") orgTravel(marks, wide ? [[tx, teamsTop - 10], [tx, ty], [stem, ty]] : [[tx, teamsTop - 10], [tx, ty]], 0);
+        var bottom = last + 6;
+        if (runs.length > 1) {
+          var runX = stem + side * 18;
+          var tX = runX + side * 14;
+          var tw = (side > 0 ? width - tX : tX) - 8;
+          var ry = last + (tight ? 20 : 26);
+          var lastRunY = ry;
+          runs.slice(0, ORG_SHOWN).forEach(function (run, index) {
+            var g = svg("g", { class: "row", "data-id": run.id });
+            g.setAttribute("opacity", orgFade(run));
+            orgLink(g, run);
+            g.appendChild(svg("title", {}, orgTip(run)));
+            var end = orgLines(g, orgWrap(run.label, 14, tw, 2), tX, ry + 4, 18, "t-title", anchor);
+            end = orgLines(g, [orgStatus(run)], tX, end + 18, 17, "t-st " + run.state, anchor);
+            orgHit(g, side > 0 ? tX - 4 : tX - tw - 4, ry - 12, tw + 8, end + 8 - (ry - 12));
+            marks.appendChild(g);
+            lines.appendChild(svg("line", { class: "hair", x1: stem, y1: ry, x2: runX - side * 4, y2: ry }));
+            orgMark(marks, runX, ry, 4.5, run.state, run, orgTip(run));
+            if (run.state === "delegated") orgTravel(marks, wide ? [[tx, teamsTop - 10], [tx, ty], [stem, ty], [stem, ry], [runX, ry]] : [[tx, teamsTop - 10], [tx, ry], [runX, ry]], 0.6 + index * 0.5);
+            spoken.push(team.name + ", " + run.label + ": " + orgStatus(run));
+            lastRunY = ry;
+            bottom = end + 6;
+            ry = end + (tight ? 20 : 28);
+          });
+          lines.appendChild(svg("line", { class: "hair", x1: stem, y1: ty + 7, x2: stem, y2: lastRunY }));
+          if (runs.length > ORG_SHOWN) {
+            var more = orgLines(marks, ["and " + (runs.length - ORG_SHOWN) + " more"], tX, bottom + 16, 17, "t-sub", anchor);
+            bottom = more + 6;
+          }
+          if (!wide) trunkEnd = Math.max(trunkEnd, lastRunY);
+        }
+        rowBottom = Math.max(rowBottom, bottom);
+      });
+      rowTop = rowBottom + gap;
+      if (at + perRow < ORG_TEAMS.length) gaps++;
+    }
     // The trunk: in the wide picture it shows only between the blocks of text it would otherwise run behind.
     if (wide) {
       for (var i = 0; i + 1 < spans.length; i++) {
-        var from = spans[i][1] + 6;
-        var to = spans[i + 1][0];
-        if (to > from) lines.appendChild(svg("line", { class: "trunk", x1: tx, y1: from, x2: tx, y2: to }));
+        if (spans[i + 1][0] > spans[i][1]) lines.appendChild(svg("line", { class: "trunk", x1: tx, y1: spans[i][1], x2: tx, y2: spans[i + 1][0] }));
       }
-      if (trunkEnd > spans[spans.length - 1][1] + 6) lines.appendChild(svg("line", { class: "trunk", x1: tx, y1: spans[spans.length - 1][1] + 6, x2: tx, y2: trunkEnd }));
+      var lastSpan = spans[spans.length - 1][1];
+      if (trunkEnd > lastSpan) lines.appendChild(svg("line", { class: "trunk", x1: tx, y1: lastSpan, x2: tx, y2: trunkEnd }));
     } else {
       lines.appendChild(svg("line", { class: "trunk", x1: tx, y1: 14, x2: tx, y2: trunkEnd }));
     }
-    var height = Math.max(cursor["-1"], cursor["1"], cursor.one, trunkEnd) + 6;
-    var picture = svg("svg", { viewBox: "0 0 " + width + " " + height, width: width, height: height, role: "group", "aria-label": "Organisation" });
-    picture.appendChild(lines);
-    picture.appendChild(marks);
-    orgDiagram.replaceChildren(picture);
-    orgList.replaceChildren.apply(orgList, spoken.map(function (line) { return el("li", "", line); }));
-    var picked = orgSelected && orgDiagram.querySelectorAll('[data-id="' + orgSelected + '"]');
-    if (picked) picked.forEach(function (g) { g.classList.add("selected"); });
+    return { lines: lines, marks: marks, spoken: spoken, height: Math.max(rowTop - gap, trunkEnd) + 6, gaps: gaps };
   }
   function orgRender(data) {
     orgData = data;
@@ -1100,13 +1142,15 @@ var __name = function (f) { return f; };
     detailDrawn = "";
     orgDetailDraw();
   }
-  // How long ago each thing happened moves on its own, and the picture follows the width of its column.
+  // How long ago each thing happened moves on its own, and the picture follows the size of its panel.
   setInterval(function () { orgDraw(); }, 60000);
   if (window.ResizeObserver) {
-    var orgWidth = 0;
+    var orgSize = "";
     new ResizeObserver(function () {
-      var now = Math.round(orgDiagram.clientWidth);
-      if (now && now !== orgWidth) { orgWidth = now; orgDraw(); }
+      var room = orgRoom();
+      var now = room.w + "x" + room.h;
+      if (!room.w) { orgSize = ""; return; }
+      if (now !== orgSize) { orgSize = now; orgDraw(); }
     }).observe(orgDiagram);
   }
   orgBar.addEventListener("click", function () {
