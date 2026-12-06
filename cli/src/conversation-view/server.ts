@@ -648,15 +648,19 @@ export class SnapshotDiffer {
       const asked = toHim ? previous?.text : message.answers ? snapshot.messages.find((candidate) => candidate.id === message.answers)?.text : undefined;
       previous = message;
       const handled = handledOf(message);
-      if (!toHim && absorbed(message, handled)) continue;
+      // An authenticated canonical CoS offer/outcome is a source record, not
+      // staff chatter to be dropped by heuristic summarization or attention
+      // filters. Its presentation must remain recoverable even when failed.
+      const canonicalWork = /^(?:cos:offer:|cos:outcome:|meeting-prep:)/.test(message.id);
+      if (!toHim && !canonicalWork && absorbed(message, handled)) continue;
       // Landed, his call or stuck: a compact card, whether or not it answers something he typed.
       const relay = message.role === "assistant" && message.aside ? staffLine(message.text, handled) : undefined;
       // A relay card's line is the staff's, so it passes the outgoing checks too; a decision stays his whatever its words.
-      if (!toHim && relay && relay.kind !== "absorbed" && relay.kind !== "decision" && this.heldRelay(relay.line, asked)) continue;
+      if (!toHim && !canonicalWork && relay && relay.kind !== "absorbed" && relay.kind !== "decision" && this.heldRelay(relay.line, asked)) continue;
       // An answer to his own question is never muted as routine: firstmate's is told by Flyd, Flyd's own
       // shows whole when it fits a glance and else leads with its first few lines.
       // A long answer to his own question reads whole in the chat, even when Artefacts keeps a copy.
-      const parts: (Pick<RenderedMessage, "summary" | "compare" | "routine" | "expanded"> & { body: string; whole?: true }) | null = message.form ? { body: message.text } : message.role !== "assistant" ? { body: plainNote(message.text).thread ? plainNote(message.text).words : message.text }
+      const parts: (Pick<RenderedMessage, "summary" | "compare" | "routine" | "expanded"> & { body: string; whole?: true }) | null = canonicalWork ? { body: message.text } : message.form ? { body: message.text } : message.role !== "assistant" ? { body: plainNote(message.text).thread ? plainNote(message.text).words : message.text }
         : (artifact || message.artefact) && !message.aside && (toHim || message.answers?.startsWith("ask:")) ? { body: wholeAnswer(message), whole: true }
         : artifact ? { body: authorSummary(message.text)?.rest ?? message.text, summary: { html: renderMarkdown(`**${artifact.title}**: ${artifact.steps.length} ${artifact.options ? "options" : "steps"}, kept in Artefacts.`), source: "flyd" } }
           : relay && relay.kind !== "absorbed" ? { body: message.text, summary: { html: renderMarkdown(georgeMarkdown(relay)), source: "flyd" } }
@@ -672,7 +676,7 @@ export class SnapshotDiffer {
       if (parts.summary?.source === "brief" && parts.summary.html === renderMarkdown(parts.body)) delete parts.summary;
       const routine = parts.routine === true;
       // Relayed updates are only worth his attention when they carry an outcome, decision or ask.
-      if (message.aside && routine) continue;
+      if (message.aside && routine && !canonicalWork) continue;
       order.push(message.id);
       seen.add(message.id);
       // Only Flyd's own copies are shown; a relayed update's transcript ids are not.
