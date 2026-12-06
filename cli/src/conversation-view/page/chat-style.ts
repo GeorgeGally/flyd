@@ -185,6 +185,7 @@ textarea::placeholder { color: var(--muted); }
 .talk-more { display: block; min-height: 28px; margin: 2px 0 0; padding: 0; border: 0; background: none; color: var(--muted); font-size: 13px; cursor: pointer; }
 .talk-more:hover { color: var(--strong); }
 .talk-when { color: var(--muted); font-size: 12px; line-height: 1.3; }
+.talk-count { display: inline-block; margin-top: 2px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 .talk-group.user .talk-when { padding-inline-start: 16px; }
 
 /* The Switchboard: one cord per request, from his words to where it stands, filling the panel to one screen like the picture beside it. */
