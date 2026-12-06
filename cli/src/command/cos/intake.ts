@@ -76,6 +76,9 @@ function recentLines(objective: Objective): string[] {
 }
 
 export function intakePrompt(objective: Objective, context: IntakeContext = {}): string {
+  if (objective.origin.surface === "agenda" && objective.contextRefs.some(ref => ref.startsWith("meeting-prep:"))) {
+    context = {}; // Defensive boundary even when direct callers supply private profile or recent work.
+  }
   return [
     "You are Flyd's Chief of Staff. Flyd handed you this piece of George's work. Choose the team, and write the team a brief they can finish unattended.",
     "You coordinate, brief, supervise and review the teams; the domain teams and their workers perform the specialist work. Flyd is George's personal assistant and presents your reports to him.",
