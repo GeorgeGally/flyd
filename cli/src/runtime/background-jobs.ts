@@ -41,7 +41,7 @@ export interface JobContract {
   /** Only CoS's source-verified public meeting research path may set this. */
   publicMeeting?: { sourceKey: string; target: string; eventRevision: string;
     /** Source attempt and consent generation must match exactly at every write. */
-    attempt?: number; consentEpoch?: string };
+    attempt?: number; attemptId?: string; consentEpoch?: string };
 }
 
 export type JobCheck = AcceptanceCheck;
