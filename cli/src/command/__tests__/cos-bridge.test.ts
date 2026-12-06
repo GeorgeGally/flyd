@@ -32,6 +32,21 @@ describe("canonical Flyd–CoS shared inbox and event wake hints", () => {
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 
+  it("replayed ordinary chat handoffs have one source-owned objective, distinct real requests remain distinct", () => {
+    const dir = mkdtempSync(join(tmpdir(), "flyd-cos-intake-once-"));
+    try {
+      const input = { words: "Research this supplier", flydNotes: "Use public sources",
+        origin: { surface: "chat" as const, sessionId: "conversation", turnId: "turn-1" } };
+      const first = openObjective(input, dir, new Date("2026-12-06T10:00:00Z"), "conversation:turn-1:supplier");
+      const replay = openObjective(input, dir, new Date("2026-12-06T10:01:00Z"), "conversation:turn-1:supplier");
+      const other = openObjective(input, dir, new Date("2026-12-06T10:01:00Z"), "conversation:turn-1:other");
+      expect(replay.id).toBe(first.id);
+      expect(replay.createdAt).toBe(first.createdAt);
+      expect(other.id).not.toBe(first.id);
+      expect(readFlydCosInbox(dir)).toHaveLength(2);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
   it("emits wake hints after persisted state transitions, not no-op read/claim writes", () => {
     const dir = mkdtempSync(join(tmpdir(), "flyd-cos-work-change-"));
     const events: string[] = [];
