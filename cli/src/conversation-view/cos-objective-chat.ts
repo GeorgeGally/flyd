@@ -34,7 +34,8 @@ export function readCosObjectiveChat(sessionId: string, dir = commandDir(),
   try {
     const messages: ConversationMessage[] = [];
     for (const objective of listObjectives(dir)) {
-      if (!["chat", "view", "live"].includes(objective.origin.surface) ||
+      if (!["chat", "view", "live", "initiative", "agenda"].includes(objective.origin.surface) ||
+          objective.contextRefs.some(ref => ref.startsWith("meeting-prep:")) ||
           objective.responsibilityId || !ownsSession(objective, sessionId, activeProject) ||
           (store && !originalBriefSourcesAuthorized(objective, store))) continue;
       const waiting = objective.waitingOn;
