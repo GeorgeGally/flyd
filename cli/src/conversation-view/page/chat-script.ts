@@ -1149,7 +1149,8 @@ var __name = function (f) { return f; };
     new ResizeObserver(function () {
       var room = orgRoom();
       var now = room.w + "x" + room.h;
-      if (room.w && now !== orgSize) { orgSize = now; orgDraw(); }
+      if (!room.w) { orgSize = ""; return; }
+      if (now !== orgSize) { orgSize = now; orgDraw(); }
     }).observe(orgDiagram);
   }
   orgBar.addEventListener("click", function () {
