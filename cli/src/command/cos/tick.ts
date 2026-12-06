@@ -1395,6 +1395,38 @@ export async function cosTick(deps: CosTickDeps = {}): Promise<void> {
         // error's words (they can carry his content). An objective that fails every pass still ends by its window,
         // since `watch` runs on its own when `advance` threw.
         console.warn(`[cos] objective ${objective.id} failed at ${stage}: ${error instanceof Error ? error.name : typeof error}`);
+        // A repeatable failure at *intake* has no executor to chase and no
+        // watchdog progress to inspect. It otherwise loops every 15s forever.
+        // Keep only stage/count/timestamps, never provider exception contents.
+        let repeated: Objective | null = null;
+        try {
+          repeated = mutateObjective(objective.id, current => {
+            if (!current || current.status === "done" || current.status === "cancelled") return null;
+            const prev = current.recoveryFailures;
+            const same = prev?.stage === stage;
+            return { ...current, recoveryFailures: {
+              stage, count: same ? Math.min((prev?.count ?? 0) + 1, 100) : 1,
+              firstAt: same ? prev!.firstAt : now.toISOString(), lastAt: now.toISOString(),
+            } };
+          });
+        } catch { /* An unavailable disk cannot be made truthful by repeating it. */ }
+        // Only no-effect intake can safely become a short/failed outcome
+        // automatically. Running external effects remain unknown/recoverable.
+        const recovery = repeated?.recoveryFailures;
+        if (stage === "intake" && repeated?.status === "intake" &&
+            !repeated.runs.length && !repeated.plan?.length &&
+            recovery && recovery.count >= 3 &&
+            now.getTime() - Date.parse(recovery.firstAt) >= 60_000) {
+          const failed = plainReport(repeated, "blocked",
+            "I couldn't start this request because Flyd's chief of staff repeatedly failed during intake. No work was dispatched. I haven't completed it.",
+            "intake:internal-error");
+          try {
+            await report(repeated, failed, deps, store,
+              async () => (deps.say ?? defaultSay)(failed), "done", undefined, undefined, "short");
+          } catch {
+            // Leave the persisted failure receipt for another recovery tick.
+          }
+        }
         if (stage !== "watch") await watch(objective.id, deps, store, now).catch(() => undefined);
       }
     }
