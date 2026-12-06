@@ -169,7 +169,7 @@ async function report(objective: Objective, made: CosReport, deps: CosTickDeps, 
       const relevant = (status === "done" || status === "needs_george") && (!handover || handover.notify)
         && originalBriefSourcesAuthorized(objective, store);
       if (relevant) {
-        const sessionId = objective.origin.sessionId?.replace(/^view:/, "") ?? "";
+        const sessionId = objective.origin.sessionId?.replace(/^view:/, "") || "conversation";
         const text = finalOutcome === "accepted_as_is" ? made.outcome + " (accepted as is; not independently verified)"
           : made.outcome;
         const saved = recordEntourageChat({
@@ -177,11 +177,10 @@ async function report(objective: Objective, made: CosReport, deps: CosTickDeps, 
           briefRevision: objective.briefRevision ?? 0, kind: status === "needs_george" ? "decision" : "outcome",
           text, at: now.toISOString(),
         });
-        // With no attached chat session, CoS keeps the report and Flyd can
-        // retrieve it in work_status. Never fall back to an unrelated channel.
-        if (!saved && !sessionId) {
-          // Deliberately no notification and no UI projection.
-        }
+        // A standing responsibility without an originating window lands in Flyd's
+        // general chat, not a separate notification or an invisible backstage log.
+        // Source/brief authorization and report dedupe still gate the projection.
+        void saved;
       }
     } else if (!silentMeetingPrep && (!answering || status !== "done") && (!handover || handover.notify)) {
       await tell();
