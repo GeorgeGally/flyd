@@ -140,8 +140,20 @@ export function publicMeetingTarget(title: string): string | null {
   const match = /^(?:intro(?:duction)?|client call|business meeting|meeting|call|pitch|demo|review)\s+(?:with\s+|for\s+|[-–:]\s*)([A-Z][\p{L}\p{N}&'. -]{4,78})$/iu.exec(raw);
   if (!match) return null;
   const target = clean(match[1]!, 80).replace(/\s+(?:meeting|call|demo)$/i, "").trim();
-  if (target.split(/\s+/).length < 2 || /\b(?:team|weekly|daily|catchup|catch-up|sync|internal)\b/i.test(target)) return null;
+  if (/\b(?:team|weekly|daily|catchup|catch-up|sync|internal)\b/i.test(target)) return null;
+  // A single first name is ambiguous. A single-word organization is only
+  // admissible when the calendar title explicitly labels a business purpose.
+  if (target.split(/\s+/).length < 2 &&
+    !/^(?:client call|business meeting|pitch|demo)\b/i.test(raw)) return null;
   return target;
+}
+
+/** Honest local diagnostic without sending ambiguous event details to public search. */
+export function looksLikeProfessionalMeeting(title: string): boolean {
+  const raw = clean(title, 180);
+  if (/\b(?:family|birthday|doctor|dentist|medical|therapy|school|pickup|private|personal|holiday|out of office|weekly|daily|internal|team sync)\b/i.test(raw))
+    return false;
+  return /\b(?:meeting|client call|business call|intro(?:duction)?|pitch|demo|presentation|interview|workshop|kickoff|partner call)\b/i.test(raw);
 }
 
 function newRecord(key: string, status: MeetingPrepStatus, title: string, at: Date, extra: Partial<MeetingPrepRecord> = {}): MeetingPrepRecord {
@@ -257,11 +269,29 @@ export async function runGoogleMeetingPrep(deps: MeetingPrepDeps = {}): Promise<
   const present = new Set<string>();
   for (const event of events) {
     const target = publicMeetingTarget(event.title);
-    if (!target) continue;
+    if (!target && !looksLikeProfessionalMeeting(event.title)) continue;
     const key = meetingKey(event);
     present.add(key);
     counts.detected++;
     const existing = readMeetingPrep(key, dir);
+    if (!target) {
+      // An invitation with only "Meeting" or an ambiguous name must produce
+      // a visible, source-owned failure, not a silent skipped job or a query
+      // containing private calendar metadata. The user can supply a PUBLIC
+      // target in Flyd chat without granting broad attendee access.
+      if (existing?.objectiveId) retractMeetingPrepDerivatives(existing, dir);
+      if (!existing || existing.status !== "failed" || existing.eventRevision !== event.revision) {
+        saveMeetingPrep(key, previous => ({
+          ...newRecord(key, "failed", clean(event.title, 180), at, {
+            startsAt: event.startsAt, eventRevision: event.revision,
+            reason: "CoS could not identify an unambiguous public company or person. No private calendar details were sent to outside research. Tell Flyd the public name to prepare this meeting.",
+          }),
+          ...(previous ? { createdAt: previous.createdAt } : {}),
+        }), dir);
+        counts.updated++;
+      }
+      continue;
+    }
     // A revoked research grant invalidates prior public-source claims and pending
     // work; do not leave stale READY content in Flyd chat after authorization ends.
     if (existing && !consent.research) {
