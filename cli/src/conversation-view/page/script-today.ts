@@ -58,7 +58,7 @@ export const TODAY_SCRIPT = `
       if (item.kind !== "news" || !items) return;
       if (!at || item.at > at) at = item.at;
       items.forEach(function (story) {
-        if (!story.url || urls[story.url] || NEWS_FILLER.test((story.source || "").trim())) return;
+        if (!story.url || story.mark === "Skip" || urls[story.url] || NEWS_FILLER.test((story.source || "").trim())) return;
         urls[story.url] = true;
         stories.push(story);
       });

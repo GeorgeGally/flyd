@@ -2546,6 +2546,20 @@ describe("what Flyd shows of its staff, at a glance", () => {
     expect(document.querySelector("#news .story-told")!.textContent).toBe("Less like this");
   });
 
+  it("keeps a Skip-marked story out of the Today news panel while the other stories stay", async () => {
+    load("");
+    await settle();
+    const stream = open("latest", []);
+    const skipped = { title: "Corporate robot standard", url: "https://s.test/skip", source: "Feed", mark: "Skip", gist: "Skip unless you're deep into robotics.", image: "/api/story-image?id=abc123abc123abcd" };
+    const kept = { title: "Codebase as landscape", url: "https://s.test/kept", source: "Feed", mark: "Hot", gist: "Strange and lovely." };
+    stream.emit("update", { order: [], messages: [], working: false, boxes: [], leftColumn: { now: [], recent: [{ id: "record:scout-edition", kind: "news", title: "Put together today's news", stories: [skipped, kept], at: "2026-10-21T06:00:00.000Z" }], semantic: [] } });
+    await settle();
+    const panel = document.getElementById("news-cols")!;
+    expect(panel.textContent).toContain("Codebase as landscape");
+    expect(panel.textContent).not.toContain("Corporate robot standard");
+    expect(panel.querySelectorAll(".story")).toHaveLength(1);
+  });
+
   it("shows a fetched picture, a bigger headline when there is none, and never a remote image address", async () => {
     load("");
     await settle();
