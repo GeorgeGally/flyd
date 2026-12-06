@@ -3,16 +3,19 @@ import { basename } from "node:path";
 // Notices other tools would have popped up as macOS notifications (Claude
 // Code's "needs your permission", "waiting for your input", a usage-limit
 // warning) come to Flyd instead. One that needs him rings the island; an idle
-// one sits quietly in the column. A repeated idle notice refreshes the one it
-// repeats rather than adding another; every notice that needs him is a new ask
-// and rings again. A session's newer notice replaces its older one: the
+// one sits quietly in the column. Identical idle notices refresh. An attention
+// notice repeats only when its sender supplies the SAME stable offer/receipt ID;
+// text coincidence never merges two different permission requests. A repeated
+// identified offer refreshes without ringing again. A session's newer notice replaces its older one: the
 // session has moved on. Held in memory only; nothing is written.
 
 export type NoticeKind = "attention" | "idle";
 
 export interface Notice {
-  /** Stable across idle repeats; new for each notice that needs him, so each rings. */
+  /** Stable for repeated, identified offers; distinct permission requests remain distinct. */
   id: string;
+  /** Original sender's offer/report identity, not a guessed text fingerprint. */
+  sourceKey?: string;
   kind: NoticeKind;
   /** Who sent it: "Claude Code". */
   source: string;
@@ -41,6 +44,9 @@ export interface NoticeInput {
   cwd?: unknown;
   notification_type?: unknown;
   hook_event_name?: unknown;
+  /** A stable source-owned permission/report/decision identifier; different asks require different IDs. */
+  notice_id?: unknown;
+  report_id?: unknown;
 }
 
 export const MAX_NOTICES = 12;
@@ -79,7 +85,10 @@ export function noticeOf(input: NoticeInput, now = Date.now()): Omit<Notice, "id
   const asked = input.kind === "attention" || input.kind === "idle" ? input.kind : undefined;
   const kind: NoticeKind = asked ?? (ATTENTION_TYPES.has(type) || (type !== "idle_prompt" && ATTENTION_WORDS.test(`${title} ${message}`)) ? "attention" : "idle");
   const at = new Date(now).toISOString();
-  return { kind, source, title, message, ...(session ? { session } : {}), ...(project ? { project } : {}), at, last: at };
+  const sourceKey = text(input.notice_id, 120) || text(input.report_id, 120);
+  return { kind, source, title, message,
+    ...(sourceKey ? { sourceKey } : {}),
+    ...(session ? { session } : {}), ...(project ? { project } : {}), at, last: at };
 }
 
 /** The island's line for a notice: where, then what. Pure. */
@@ -100,9 +109,12 @@ export class NoticeBoard {
     const fresh = noticeOf(input, now);
     if (!fresh) return null;
     this.prune(now);
-    const same = fresh.kind === "idle" && this.notices.find((notice) =>
-      notice.kind === "idle" && notice.message === fresh.message && notice.source === fresh.source &&
+    const same = this.notices.find((notice) => notice.kind === fresh.kind &&
+      notice.source === fresh.source &&
       (notice.session ?? notice.project ?? "") === (fresh.session ?? fresh.project ?? "") &&
+      (fresh.kind === "idle"
+        ? notice.message === fresh.message
+        : Boolean(fresh.sourceKey && notice.sourceKey === fresh.sourceKey)) &&
       now - Date.parse(notice.last) < REPEAT_MS);
     let held: Notice;
     if (same) {
