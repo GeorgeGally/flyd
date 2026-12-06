@@ -62,9 +62,8 @@ export const END_WORDS: Record<BoardEnd, string> = {
 const END_STATE: Record<BoardEnd, OrgState> = { done: "done", shipped: "review", out: "working", you: "blocked", shelved: "failed", unsent: "queued", dropped: "cancelled" };
 const CHECK_WORDS: Record<BoardCheck, string> = { accepted: "accepted", short: "not accepted", gaveup: "the Chief of Staff gave up", open: "not judged yet", none: "" };
 
-/** A closing line Firstmate left on the record (not part of Flyd's own type), in George's words. */
 function closedNote(objective: Objective): string {
-  const raw = (objective as Objective & { closedNote?: unknown }).closedNote;
+  const raw = objective.closedNote;
   return typeof raw === "string" ? plain(raw) : "";
 }
 

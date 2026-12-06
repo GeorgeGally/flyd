@@ -270,11 +270,26 @@ describe("the Teams tab", () => {
   });
 });
 
+describe("the Switchboard's shipped end", () => {
+  const base = { revision: 1, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), origin: { surface: "view" }, flydNotes: "", contextRefs: [], status: "done", runs: ["r1"], reportIds: [] };
+  it("is green only when FirstMate left a closing note; absent or non-string notes never throw", () => {
+    const { requests } = switchboard([
+      { ...base, id: "a", words: "clear the chat window", closedNote: "Closed by Firstmate: shipped" },
+      { ...base, id: "b", words: "tidy the sidebar" },
+      { ...base, id: "c", words: "fix the footer", closedNote: 42 },
+    ] as unknown as Objective[]);
+    const end = (id: string) => requests.find((request) => request.objectiveId === id)!.end;
+    expect(end("a")).toBe("shipped");
+    expect(end("b")).not.toBe("shipped");
+    expect(end("c")).not.toBe("shipped");
+  });
+});
+
 describe("the Switchboard tab", () => {
   it("sits beside the unchanged team picture and draws where each real request went, one cord each", async () => {
     const now = Date.now();
     const at = (hoursAgo: number): string => new Date(now - hoursAgo * 3_600_000).toISOString();
-    const objective = (id: string, words: string, fields: Partial<Objective> & { closedNote?: string }): Objective => ({
+    const objective = (id: string, words: string, fields: Partial<Objective>): Objective => ({
       id, revision: 1, createdAt: at(30), updatedAt: at(2), origin: { surface: "view" }, words, flydNotes: "", contextRefs: [],
       status: "done", runs: [], reportIds: [], ...fields,
     } as Objective);
