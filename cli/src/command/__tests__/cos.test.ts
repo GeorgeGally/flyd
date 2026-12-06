@@ -175,8 +175,9 @@ describe("Chief of Staff reports", () => {
       complete: async () => "{}", now: () => new Date(nowMs),
       say: async () => { calls += 1; if (calls === 1) throw new Error("store busy"); } };
     await cosTick(deps);
-    // The chosen result is durable before delivery, but it is NOT acknowledged.
+    // The report and exact actionable wait persist before a fallible tell.
     expect([cosReports(objective.id, store).length, readObjective(objective.id)?.reportIds.length]).toEqual([1, 0]);
+    expect(readObjective(objective.id)?.waitingOn?.reportId).toBe(readObjective(objective.id)?.pendingReport?.id);
     // A failed send's claim stays held for two minutes so another scheduler
     // cannot immediately duplicate delivery. It is retried after lease expiry.
     nowMs += 2 * 60_000 + 1;
