@@ -362,6 +362,67 @@ describe("the Switchboard tab", () => {
     expect(mounted("panel-board").hidden).toBe(true);
     board = { requests: [] };
   });
+
+  it("holds still under the pointer: lighting a cord only recolours it, and new records wait until the pointer leaves", async () => {
+    const now = Date.now();
+    const objective = (id: string, words: string, hoursAgo: number): Objective => ({
+      id, revision: 1, createdAt: new Date(now - hoursAgo * 3_600_000).toISOString(), updatedAt: new Date(now).toISOString(),
+      origin: { surface: "view" }, words, flydNotes: "", contextRefs: [], status: "cancelled", runs: [], reportIds: [],
+    } as Objective);
+    board = switchboard([objective("obj-a", "fix the login page", 3), objective("obj-b", "tidy the news feed", 5)], [], now);
+    const polls: Array<() => void> = [];
+    const realSetInterval = setInterval;
+    vi.stubGlobal("setInterval", (fn: () => void, ms?: number) => {
+      if (ms === 20000) polls.push(fn);
+      return realSetInterval(fn, ms);
+    });
+    load();
+    await settle();
+    open("s1", []);
+    await settle();
+    const pointer = (el: Element, type: string, pointerType: string) => { const ev = new Event(type); Object.defineProperty(ev, "pointerType", { value: pointerType }); el.dispatchEvent(ev); };
+    const box = mounted("board");
+    Object.defineProperty(box, "clientWidth", { configurable: true, value: 1000 });
+    Object.defineProperty(box, "clientHeight", { configurable: true, value: 520 });
+    (mounted("tab-board") as HTMLElement).click();
+    await settle();
+    const picture = box.querySelector("svg")!;
+    expect(mounted("board-title").textContent).toBe("Where 2 requests went");
+
+    // Sweeping across every cord and label lights each in turn without drawing the picture again.
+    pointer(box, "pointerenter", "mouse");
+    for (const node of Array.from(box.querySelectorAll(".hit, .label"))) {
+      node.dispatchEvent(new Event("mouseenter"));
+      expect(box.querySelector("svg")).toBe(picture);
+      expect(picture.querySelector(`.cord.on[data-request="${node.getAttribute("data-request")}"]`)).not.toBeNull();
+      node.dispatchEvent(new Event("mouseleave"));
+    }
+    // Slipping into the gap between two cords keeps the last one lit for a moment rather than flashing the whole picture.
+    expect(picture.classList.contains("focus")).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(picture.classList.contains("focus")).toBe(false);
+
+    // A refresh that brings a new request while the pointer is on the picture waits until it leaves.
+    board = switchboard([objective("obj-a", "fix the login page", 3), objective("obj-b", "tidy the news feed", 5), objective("obj-c", "draft the launch note", 1)], [], now);
+    polls.forEach((poll) => poll());
+    await settle();
+    expect(box.querySelector("svg")).toBe(picture);
+    expect(mounted("board-title").textContent).toBe("Where 2 requests went");
+    pointer(box, "pointerleave", "mouse");
+    expect(box.querySelector("svg")).not.toBe(picture);
+    expect(mounted("board-title").textContent).toBe("Where 3 requests went");
+
+    // A touch tap never holds the picture back.
+    pointer(box, "pointerenter", "touch");
+    const drawn = box.querySelector("svg");
+    board = switchboard([objective("obj-a", "fix the login page", 3)], [], now);
+    polls.forEach((poll) => poll());
+    await settle();
+    expect(box.querySelector("svg")).not.toBe(drawn);
+    expect(mounted("board-title").textContent).toBe("Where 1 request went");
+
+    board = { requests: [] };
+  });
 });
 
 describe("the Switchboard never shows a blank board", () => {

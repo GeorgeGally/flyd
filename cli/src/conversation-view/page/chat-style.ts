@@ -188,11 +188,12 @@ textarea::placeholder { color: var(--muted); }
 .talk-count { display: inline-block; margin-top: 2px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 .talk-group.user .talk-when { padding-inline-start: 16px; }
 
-/* The Switchboard: one cord per request, from his words to where it stands, filling the panel to one screen like the picture beside it. */
+/* The Switchboard: one cord per request, from his words to where it stands, filling the panel to one screen like the picture beside it.
+   Pointing at a request changes only colour and opacity, and the footer keeps one height, so nothing in the picture moves. */
 .board-panel { --sb-ink: #17190f; --sb-soft: #666a55; --sb-hair: #e2e3d6; --sb-ok: #4a8a08; --sb-cord: #a3a596; --sb-rest: #b3b5a3; --sb-bead: #6d6f62; color: var(--sb-ink); }
 :root:not([data-theme="light"]) .board-panel { --sb-ink: #e8e9df; --sb-soft: #a7a998; --sb-hair: #2c2e27; --sb-ok: #8cc63f; --sb-cord: #6f7263; --sb-rest: #55584b; --sb-bead: #a7a998; }
 /* 36px padding + 72px tabs above, 36px padding below. */
-@media (min-width: 761px) { .board-panel:not([hidden]) { display: flex; flex-direction: column; height: calc(100vh - 144px); height: calc(100dvh - 144px); } }
+@media (min-width: 761px) { .board-panel:not([hidden]) { display: flex; flex-direction: column; height: calc(100vh - 144px); height: calc(100dvh - 144px); } .board-panel .board-foot:empty { display: block; } }
 .board-panel:not([hidden]) { animation: sb-fade 420ms linear; }
 @keyframes sb-fade { from { opacity: 0; } to { opacity: 1; } }
 .board-head { flex: none; }
@@ -212,9 +213,9 @@ textarea::placeholder { color: var(--muted); }
 .board { flex: 1; min-height: 0; margin-top: 28px; }
 .board svg { display: block; width: 100%; height: 100%; overflow: visible; }
 .board text { font-family: var(--sans); }
-.board .cord { fill: none; stroke: var(--sb-cord); stroke-width: 1.4; transition: opacity 180ms linear, stroke-width 180ms linear; }
+.board .cord { fill: none; stroke: var(--sb-cord); stroke-width: 1.4; transition: opacity 180ms linear; }
 .board .cord.ok { stroke: var(--sb-ok); stroke-opacity: 0.5; stroke-width: 1.8; }
-.board .hit { fill: none; stroke: transparent; stroke-width: 12; cursor: pointer; }
+.board .hit { fill: none; stroke: transparent; stroke-width: var(--sb-hit, 12px); cursor: pointer; }
 .board .socket { fill: var(--bg); stroke: var(--sb-cord); stroke-width: 1.4; transition: opacity 180ms linear; }
 .board .socket.ok { stroke: var(--sb-ok); stroke-opacity: 0.7; }
 .board .bead { fill: var(--sb-bead); transition: opacity 180ms linear; }
@@ -228,14 +229,13 @@ textarea::placeholder { color: var(--muted); }
 .board svg.focus :is(.cord, .socket, .bead) { opacity: 0.14; }
 .board svg.focus .label { opacity: 0.45; }
 .board svg.focus .on { opacity: 1; }
-.board svg.focus .cord.on { stroke: var(--sb-ink); stroke-opacity: 1; stroke-width: 3; }
+.board svg.focus .cord.on { stroke: var(--sb-ink); stroke-opacity: 1; }
 .board svg.focus .cord.ok.on { stroke: var(--sb-ok); }
-.board svg.focus .socket.on { stroke: var(--sb-ink); stroke-opacity: 1; stroke-width: 1.8; }
+.board svg.focus .socket.on { stroke: var(--sb-ink); stroke-opacity: 1; }
 .board svg.focus .socket.ok.on { stroke: var(--sb-ok); }
 .board svg.focus .bead.on { fill: var(--sb-ink); fill-opacity: 1; }
 .board svg.focus .bead.ok.on { fill: var(--sb-ok); }
-.board svg.focus .label.on { font-weight: 600; }
-.board-foot { flex: none; min-height: 72px; max-height: 38%; overflow-y: auto; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--sb-hair); color: var(--sb-soft); scrollbar-width: thin; }
+.board-foot { flex: none; height: clamp(72px, 26%, 240px); overflow-y: auto; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--sb-hair); color: var(--sb-soft); scrollbar-width: thin; }
 .board-foot h2 { color: var(--sb-ink); }
 .board-hint { margin: 0; }
 .board-panel .detail .ask { margin-top: 16px; }
