@@ -20,6 +20,8 @@ export interface MeetingPrepRecord {
   eventRevision?: string;
   startsAt?: string;
   objectiveId?: string;
+  /** A new explicit retry gets a new CoS objective, while the chat card keeps its identity. */
+  attempt?: number;
   result?: string;
   reason?: string;
   createdAt: string;
@@ -93,7 +95,7 @@ export function meetingPrepConsent(registry = new SourceContractRegistry()): { c
 }
 
 function createResearchObjective(record: MeetingPrepRecord, at: Date, dir: string): string {
-  const id = "obj-meeting-" + createHash("sha256").update(record.key + ":" + record.eventRevision).digest("hex").slice(0, 24);
+  const id = "obj-meeting-" + createHash("sha256").update(record.key + ":" + record.eventRevision + ":" + (record.attempt ?? 0)).digest("hex").slice(0, 24);
   // Source-owned deterministic CoS objective. A replay or concurrent agenda runner cannot make a second one.
   mutateObjective(id, (current): Objective | null => current ? null : ({
     id, revision: 0, createdAt: nowIso(at), updatedAt: nowIso(at),
@@ -201,6 +203,37 @@ export async function runGoogleMeetingPrep(deps: MeetingPrepDeps = {}): Promise<
     }
   }
   return counts;
+}
+
+/** Explicit user retry only: re-check the current Calendar event and both grants before starting another paid/research attempt. */
+export async function retryGoogleMeetingPrep(key: string, deps: MeetingPrepDeps = {}): Promise<string> {
+  const at = deps.now ?? new Date(), dir = deps.dir ?? commandDir();
+  const old = readMeetingPrep(key, dir);
+  if (!old || key === "setup" || !old.target) return "No specific meeting attempt matches that request.";
+  const consent = meetingPrepConsent(deps.registry);
+  if (!consent.calendar || !consent.research) return "Google Calendar or public research permission is disabled; nothing was retried.";
+  let events: GoogleCalendarOccurrence[];
+  try { events = await (deps.list ?? (() => readUpcomingGoogleCalendar({ now: at })))(); }
+  catch (error) { return "Cannot retry: Google Calendar could not be checked (" + (error instanceof Error ? error.message : "unknown error") + ")."; }
+  const event = events.find(item => meetingKey(item) === key && publicMeetingTarget(item.title) === old.target);
+  if (!event) return "That meeting is no longer confirmed in the upcoming Google Calendar window; nothing was retried.";
+  if (old.status === "preparing") return "CoS is already preparing this meeting. No duplicate research was started.";
+  const attempt = saveMeetingPrep(key, current => ({
+    ...current!, attempt: (current?.attempt ?? 0) + 1, status: "preparing",
+    startsAt: event.startsAt, eventRevision: event.revision, objectiveId: undefined,
+    reason: undefined, result: undefined, updatedAt: nowIso(at),
+  }), dir);
+  try {
+    const objectiveId = createResearchObjective(attempt, at, dir);
+    saveMeetingPrep(key, current => ({ ...current!, objectiveId, updatedAt: nowIso(at) }), dir);
+    if (!process.env.VITEST) void import("../command/cos/tick.js").then(({ cosTick }) => cosTick()).catch(() => undefined);
+    return "A new CoS research attempt was started. The existing Flyd chat card will update with its result or failure.";
+  } catch (error) {
+    saveMeetingPrep(key, current => ({ ...current!, status: "failed",
+      reason: "CoS could not retry: " + clean(error instanceof Error ? error.message : "unknown error", 400),
+      updatedAt: nowIso(at) }), dir);
+    return "Retry failed; the reason has been recorded on the meeting's Flyd chat card.";
+  }
 }
 
 /** One stable chat item per actual attempt; no new notifications and no separate inbox. */
