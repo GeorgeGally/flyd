@@ -61,6 +61,14 @@ A refused or repeatedly failed Objective intake can become `cancelled` with `int
 8. **Other concurrent work:** PR #422 (source-grounded CoS context consultation) is still open and must be rebased/reviewed against updated `cos/tick.ts`, not silently assumed included.
 9. **Audit observability:** no measured cohort of accepted Objectives through terminal/projected/rendered, no p50/p95 wake sample and no synthetic week of autonomous operation has been presented.
 
+### Residual P1: legacy notification route remains for some report outcomes
+
+In `cos/tick.ts`, non-`answerTurn`, non-standing reports still execute `tell()` in some branches. `defaultSay()` delegates to `runtime/delivered.ts deliverOnce()`, whose persisted delivery surface is `"notification"`. A source-owned CoS chat projection also exists, but neither an outgoing notification nor a report event proves the correct chat client rendered it. The plan's chat-only user-facing policy and universal delivery behavior therefore remain **partially implemented**, not accepted. Do not silence legacy delivery until the replacement chat projection and missing-origin fallback are verified on the installed client.
+
+### Residual P0: erasure/write race needs transactional proof
+
+The corrective patch checks the initiating source before `recordCosReport()` and before late delivery and finalization. This prevents simple replay after erasure. It does **not** make an event-store append and an independent chat/source erasure transaction atomic. A revocation that commits between the authorization read and a queued provider/report write still needs a deterministic concurrent-kill/revoke test, and ideally a source-epoch compare-and-swap inside the append/write authority. The Google worker similarly checks its epoch around writes, but the read→write gap needs an independent-process race probe. Do not claim the strongest I9/G safety invariant proven until that evidence exists.
+
 ## Release gates
 
 - **Repository implementation merged:** yes, PR #433 → `08a61fb`.
