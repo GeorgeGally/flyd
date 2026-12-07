@@ -387,7 +387,7 @@ This builds on the split plan (`docs/plans/2026-10-30-flyd-chief-of-staff-split-
 
 - a needs-decision run gives a `decision` report, and the objective waits on George;
 - a completed run gives a `done` report;
-- a failed run gets one alternative (see chains, below); a second failure, a one-off job or a crew run gives a `decision` report.
+- a failed run is retried or gives a `decision` report (see Adapting, below).
 
 ### Chief of Staff — chains, joins and corrections (on unless `FLYD_COS=0`)
 
@@ -403,7 +403,7 @@ This is v8 Phase 6 (`docs/plans/2026-11-08-flyd-orchestration-v8.md`). The plan 
   - completed runs are re-queued with their result attached as prior work.
   A result that arrives for an older revision is kept as prior work and run again, never delivered.
 - **Delivery and acceptance.** The one `done` report is written only when every run is completed and valid for the current revision. Before that, one query checks the final result against the objective's done-when. A check that can't be read is asked once more; still unreadable, it is not a pass: George hears the work is finished but not double-checked, with the result to look at. A single final domain run is told through `tellRun`; anything else is one line.
-- **Adapting.** A failed run, or a final result that falls short of done-when, is re-briefed to its team once with why. A one-off job may have acted outside, so it is never re-run on its own. A result still short after that, or one whose verification is unavailable, is not held back: it is delivered whole (to the asking turn when the objective came from a chat question) with the shortfall or the unverified note appended, and the objective closes `done` with the shortfall kept as `parked`; it is not re-delivered. A second failure, or a failed job, is one `decision` report; there is no third try, and an unanswered close-but-not-there decision is not re-checked. Each adaptation is recorded with its reason, and `work_status` shows the plan, his corrections and the adaptations.
+- **Adapting.** A failed run, or a final result that falls short of done-when, is re-briefed to its team with why, within the limits in `command/cos/recovery.ts`: an attempt cap (`FLYD_COS_MAX_ATTEMPTS`, default 3), and never when an outward effect might be repeated. A one-off job may have acted outside, so it is never re-run on its own. A knowledge result still short at the cap goes once to coding, to investigate only, when coding holds a valid result for the same project; work already closed short in that shape is picked up the same way (`rerouteShortKnowledge` in `command/cos/tick.ts`). A result still short after all that, or one whose verification is unavailable, is not held back: it is delivered whole (to the asking turn when the objective came from a chat question) with the shortfall or the unverified note appended, and the objective closes `done` with the shortfall kept as `parked`; it is not re-delivered. A failure that is not retried is one `decision` report, and an unanswered close-but-not-there decision is not re-checked. Each adaptation is recorded with its reason, and `work_status` shows the plan, his corrections and the adaptations.
 
 ### Chief of Staff — waiting work (on unless `FLYD_COS=0`)
 
