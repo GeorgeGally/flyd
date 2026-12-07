@@ -56,7 +56,7 @@ import { condense, fitsAtAGlance, georgeMarkdown, staffLine, type GeorgeLine } f
 import { cardIntentOf } from "./card-intent.js";
 import { showOf, situationOf, titleOf, type ShowProject, type ShowScreen } from "./show.js";
 import { editJob, jobRunFromDomain, jobsFrom, type Job, type JobReport } from "./jobs.js";
-import { authorizedCosJobRuns, authorizedNow, cosDecisionRun, readCosOwners, readCosReports } from "./cos-jobs.js";
+import { authorizedCosJobRuns, authorizedNow, authorizedWork, cosDecisionRun, readCosOwners, readCosReports } from "./cos-jobs.js";
 import { readDigests, scheduleDigest } from "./job-digest.js";
 import { exhaustedCardWords, readCardWords, scheduleCardWords } from "./card-words.js";
 import { ArtefactFeed, composeArtefact, type ArtefactInputs, type ArtefactRow } from "./artefact.js";
@@ -3047,8 +3047,8 @@ export class ConversationViewServer {
       return authorizedCosJobRuns(runs, objectives, this.cosReports(), source, Date.now(), cosEnabled());
     } catch {
       // If the canonical source cannot be checked, do not reveal any
-      // Objective-owned work through the legacy orphan-domain fallback.
-      return runs.filter(run => !run.request.objectiveId).map(jobRunFromDomain);
+      // Objective-owned or chat-derived work through the legacy orphan-domain fallback.
+      return authorizedWork(runs, objectives).runs.map(jobRunFromDomain);
     } finally {
       source?.close();
     }

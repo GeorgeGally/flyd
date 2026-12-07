@@ -387,12 +387,14 @@ export class CosTalkReader {
 
 /**
  * The notes that must not be shown: those on work that is not authorised, on an Objective with no record left, or (for
- * Flyd's own notes) naming such work.
+ * Flyd's own notes) naming such work. Flyd's own notes, and notes with no run on record, also go when no newer than
+ * the chat erasure.
  */
 function withheld(
   notes: ReadonlyMap<string, Seen | null>, runs: DomainRun[], objectives: Objective[],
-  shown: { runs: DomainRun[]; objectives: Objective[] }, tasks: ReadonlyMap<string, TaskRecord>,
+  shown: ReturnType<typeof authorizedNow>, tasks: ReadonlyMap<string, TaskRecord>,
 ): string[] {
+  const recorded = new Set(runs.map((run) => run.id));
   const allowedRuns = new Set(shown.runs.map((run) => run.id));
   const allowed = new Set(shown.objectives.map((objective) => objective.id));
   const hiddenRuns = runs.filter((run) => !allowedRuns.has(run.id));
@@ -406,10 +408,10 @@ function withheld(
   const gone = (seen: Seen): boolean => {
     if (seen.kind === "note") {
       const task = /^flyd-task-(.+)-[0-9a-f]{16}$/.exec(seen.run)?.[1] ?? "";
-      return namesOwnedWork(`${task}\n${seen.body}`, owners);
+      return shown.erased(seen.at) || namesOwnedWork(`${task}\n${seen.body}`, owners);
     }
     if (seen.run.startsWith("obj-")) return !shown.objectives.some((objective) => seen.run === objective.id || seen.run.startsWith(`${objective.id}-`));
-    return hidden.has(seen.run);
+    return hidden.has(seen.run) || (!recorded.has(seen.run) && shown.erased(seen.at));
   };
   return [...notes].flatMap(([name, seen]) => (seen && gone(seen) ? [name] : []));
 }

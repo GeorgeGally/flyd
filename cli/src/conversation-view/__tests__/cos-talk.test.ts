@@ -316,6 +316,11 @@ describe("after chat is erased", () => {
     note("handled", "1796391943-bbbbbb", "2026-12-04T09:20:00Z", "domain-orphan", asked);
     note("handled", "1796391944-cccccc", "2026-12-04T09:30:00Z", "obj-lost00-00000000-r1", asked);
     note("handled", "1796391945-dddddd", "2026-12-04T09:40:00Z", "flyd-task-erased-task-b0c04f81c0f005aa", `FLYD NOTE\nTask erased-task stopped: ${phrase}`);
+    run("domain-direct", "completed", { createdAt: "2026-12-04T09:00:00Z", request: { ...request("domain-direct", ""), objectiveId: undefined, source: "chat" } });
+    note("handled", "1796391946-eeeeee", "2026-12-04T09:50:00Z", "domain-direct", asked);
+    note("handled", "1796391947-ffffff", "2026-12-04T09:55:00Z", "domain-unrecorded", asked);
+    note("handled", "1796391948-abcabc", "2026-12-04T09:56:00Z", "flyd-decision-d1", `FLYD NOTE\nGeorge's answer: ${phrase}`);
+    note("handled", "1796391949-defdef", "2026-12-04T09:57:00Z", "flyd-task-other-task-b0c04f81c0f005aa", `FLYD NOTE\nHis own answer: ${phrase}`);
     const reader = new CosTalkReader({ home, commandDir: commands, now: () => NOW });
     expect(JSON.stringify(reader.entries())).toContain(phrase);
 

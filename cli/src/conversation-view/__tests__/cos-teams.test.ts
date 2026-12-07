@@ -165,6 +165,7 @@ describe("CosTeamsReader after chat is erased", () => {
     ], { words: phrase });
     run("obj-eeeeee-55555555-r1", "coding", "FirstMate", { result: { brief: phrase } }, { objectiveId: "obj-eeeeee-55555555", intendedOutcome: phrase });
     run("domain-orphan", "creative", "Design Mate", { result: { brief: phrase } }, { objectiveId: "obj-gone00-00000000", intendedOutcome: phrase });
+    run("domain-direct", "creative", "Design Mate", { createdAt: "2026-12-03T09:00:00Z", result: { brief: phrase } }, { intendedOutcome: phrase, source: "chat" });
     job("erased123", { startedAt: "2026-12-03T09:10:00Z", result: phrase, status: "done" });
     const reader = new CosTeamsReader({ commandDir: commands, jobsDir: jobs, now: () => NOW });
     expect(JSON.stringify(reader.teams())).toContain(phrase);
