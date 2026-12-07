@@ -268,22 +268,31 @@ describe("recover the report commit protocol", () => {
       expect(readObjective(before.id)?.status).toBe("cancelled");
       expect(readObjective(before.id)?.plan).toBeUndefined();
 
-      // A fresh original utterance is valid until its source is revoked
-      // during the awaited model; after the return no derived brief sticks.
-      const fresh = openObjective({ words: "PRIVATE IN-FLIGHT TASK", flydNotes: "",
-        origin: { surface: "chat" },
-      }, undefined, new Date(Date.now() + 5000));
-      const concurrentErase = vi.fn(async () => {
-        store.eraseSource("chat.cognition");
-        return JSON.stringify({ team: "knowledge", outcome: "Leak private request",
-          done_when: ["complete"] });
-      });
-      await cosTick({ store, complete: concurrentErase });
-      expect(concurrentErase).toHaveBeenCalledOnce();
-      expect(readObjective(fresh.id)?.brief).toBeUndefined();
-      await cosTick({ store, complete: concurrentErase });
-      expect(readObjective(fresh.id)?.status).toBe("cancelled");
-      expect(concurrentErase).toHaveBeenCalledOnce();
+      // Use an independent source epoch and Objective directory so the
+      // revocation is guaranteed to commit *after* fresh intake begins.
+      const priorCommand = process.env.FLYD_COMMAND_DIR;
+      const otherStore = new IntelligenceEventStore({ path: join(dir, "during-intake.sqlite") });
+      process.env.FLYD_COMMAND_DIR = join(dir, "during-intake-command");
+      try {
+        const fresh = openObjective({ words: "PRIVATE IN-FLIGHT TASK", flydNotes: "",
+          origin: { surface: "chat" },
+        });
+        const concurrentErase = vi.fn(async () => {
+          otherStore.eraseSource("chat.cognition");
+          return JSON.stringify({ team: "knowledge", outcome: "Leak private request",
+            done_when: ["complete"] });
+        });
+        await cosTick({ store: otherStore, complete: concurrentErase });
+        expect(concurrentErase).toHaveBeenCalledOnce();
+        expect(readObjective(fresh.id)?.brief).toBeUndefined();
+        await cosTick({ store: otherStore, complete: concurrentErase });
+        expect(readObjective(fresh.id)?.status).toBe("cancelled");
+        expect(concurrentErase).toHaveBeenCalledOnce();
+      } finally {
+        otherStore.close();
+        if (priorCommand === undefined) delete process.env.FLYD_COMMAND_DIR;
+        else process.env.FLYD_COMMAND_DIR = priorCommand;
+      }
     } finally {
       if (previous === undefined) delete process.env.FLYD_COS;
       else process.env.FLYD_COS = previous;
