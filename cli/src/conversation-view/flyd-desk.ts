@@ -485,9 +485,11 @@ export class FlydDesk {
     const names = new Set(readdirSync(this.dir).filter((name) => name.endsWith(".json")));
     for (const name of this.parsed.keys()) if (!names.has(name)) this.parsed.delete(name);
     const records: AskRecord[] = [];
+    // Questions from before a chat erasure stay hidden until the sweep deletes them, so a sweep cut short shows none.
+    const erasedAt = Date.parse(chatErasedAt() ?? "");
     for (const name of names) {
       const record = this.read(name);
-      if (record) records.push(record);
+      if (record && !(Date.parse(record.at) <= erasedAt)) records.push(record);
     }
     return records.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
   }
