@@ -30,7 +30,7 @@ import { pullProof, type PullProof } from "../../intelligence/executive/finished
 import { noteTold, pullRequestOf, toldKindOf, toldWith } from "./told.js";
 import { decisionSourceVersion, flushPendingCorrections, flushPendingDecision } from "./steer.js";
 import { awaitsDecision, backTo, crewReadyReportId, isActive, isGone, isValid, maxActive, planFromBrief, planOf, planRequestId, releasable, requeue, sinks } from "./plan.js";
-import { WAIT_ANSWERS, type Adaptation, type CosReport, type CosReportKind, type Objective, type PlannedRun, type RunBrief, type WaitKind } from "./types.js";
+import { WAIT_ANSWERS, type Adaptation, type CosBrief, type CosReport, type CosReportKind, type Objective, type PlannedRun, type RunBrief, type WaitKind } from "./types.js";
 import type { VerifiedOutcome } from "./outcome.js";
 import { LEADS, leaderReviewPrompt, entourageEnabled, type LeadId } from "../entourage/leads.js";
 import { activeResponsibility, recordLeaderDecision } from "../entourage/responsibilities.js";
@@ -446,6 +446,7 @@ async function intake(objective: Objective, deps: CosTickDeps, store: Intelligen
   if (!brief) {
     const read = await intakeObjective(claimed, deps.complete ?? defaultComplete).catch((_error: unknown) => ({ refused: "Flyd could not complete intake because its model request failed. No work was dispatched." }));
     if ("refused" in read) return intakeFailed(claimed.id, read.refused, now);
+    if ("question" in read) return askToClarify(claimed, read.question, deps, store, now);
     brief = read;
   }
   // Optional, bounded independent review before any domain work is dispatched.
@@ -511,8 +512,32 @@ async function intake(objective: Objective, deps: CosTickDeps, store: Intelligen
     const { claim: _claim, ...rest } = current;
     return { ...rest, lead, routing, brief: made,
       ...(reviewed ? { preflight: reviewed.receipt } : {}),
-      ...planFromBrief({ brief: made, briefRevision: rest.briefRevision ?? 0 }), status: "working" };
+      ...planFromBrief({ brief: made, briefRevision: rest.briefRevision ?? 0 }), status: "working",
+      ...toldWith(current, `took:${rest.briefRevision ?? 0}`, "took", tookLine(made, current.words), now) };
   });
+}
+
+/** What the Chief of Staff took his request to be, as the tab shows it: its own sentence when fit to show him, else the brief's work. */
+function tookLine(brief: CosBrief, words: string): string {
+  const took = brief.took ? bareNames(brief.took) : "";
+  return `I took this as: ${took && fitToShow(took) ? took.replace(/\.*$/, ".") : `${workName(brief.outcome, words).replace(/\.*$/, "")}.`}`;
+}
+
+/**
+ * His words could not be read any other way: the one question intake may ask him. The wait is written with the
+ * question in the same write that releases the claim, so no other pass briefs it meanwhile; his reply briefs it again
+ * with his answer (`resume` in steer.ts), and a second question is never asked (`clarified`).
+ */
+async function askToClarify(objective: Objective, question: string, deps: CosTickDeps, store: IntelligenceEventStore, now: Date): Promise<void> {
+  const made = plainReport(objective, "decision", question, "clarify");
+  const asked = mutateObjective(objective.id, (current) => {
+    if (!current || current.status !== "intake" || current.clarified) return null;
+    const { claim: _claim, ...rest } = current;
+    return { ...rest, status: "needs_george", clarified: { question, at: now.toISOString() },
+      waitingOn: { reportId: made.id, briefRevision: current.briefRevision ?? 0, kind: "intake", question, at: now.toISOString() } };
+  });
+  if (!asked?.clarified || asked.clarified.at !== now.toISOString()) return;
+  await report(asked, made, deps, store, async () => (deps.say ?? defaultSay)(made), "needs_george", { kind: "intake", question });
 }
 
 /** The brief a run is sent: its outcome with what the work before it found, his corrections, its earlier result and why it was redone. */
@@ -1039,15 +1064,23 @@ export function acceptancePrompt(objective: Objective, finals: Array<{ run: Plan
     ...finals.map(({ run, text }) => `--- ${run.team}: ${run.outcome}\n${text.slice(0, 6_000) || "(no written result)"}`),
     ...(proof.quoted ? [PULL_TEXT + proof.quoted] : []),
     "",
-    'Return JSON only: {"met":true|false,"missing":"what is still missing, in his terms, when not met"}',
+    'Return JSON only: {"met":true|false,"missing":"what is still missing, in his terms, when not met","review":"one or two plain sentences to him: what the result does against what he asked, as you judged it"}',
   ].join("\n");
+}
+
+/** The review line for a checked result: what it does against what he asked, or what it is short of. Pure. */
+function reviewLine(objective: Objective, met: boolean, missing: string, review: string): string {
+  const work = workOf(objective);
+  const said = review ? bareNames(review) : "";
+  if (met) return `Reviewed ${work}: ${said && fitToShow(said) ? said : "it meets what you asked for."}`;
+  return `Reviewed ${work}: short of what you asked for${missing && fitToShow(missing) ? ` (${missing.replace(/\.+$/, "")})` : ""}.`;
 }
 
 /**
  * Whether the finished result meets done_when. A reply that can't be read is asked once more; still unreadable, the
  * result is not counted as met: it is unchecked (`checked: false`), and CoS retries once before holding it as unverified.
  */
-async function accept(objective: Objective, finals: PlannedRun[], deps: CosTickDeps): Promise<{ met: boolean; missing: string; checked: boolean }> {
+async function accept(objective: Objective, finals: PlannedRun[], deps: CosTickDeps): Promise<{ met: boolean; missing: string; checked: boolean; review?: string }> {
   const { listJobs } = await import("../../runtime/background-jobs.js");
   const jobs = finals.some((run) => run.ref?.startsWith("job:")) ? listJobs() : [];
   const crew = await crewTasks(finals);
@@ -1056,7 +1089,7 @@ async function accept(objective: Objective, finals: PlannedRun[], deps: CosTickD
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
       const parsed = JSON.parse((deps.check ? await deps.check(prompt, await builders(finals)) : deps.complete ? await deps.complete(prompt) : await defaultCheck(prompt, await builders(finals))).replace(/^```(?:json)?\s*|\s*```$/g, "")) as Record<string, unknown>;
-      if (typeof parsed.met === "boolean") return { met: parsed.met, missing: plainLine(String(parsed.missing ?? "")), checked: true };
+      if (typeof parsed.met === "boolean") return { met: parsed.met, missing: plainLine(String(parsed.missing ?? "")), checked: true, review: plainLine(String(parsed.review ?? "")).slice(0, 400) };
     } catch {
       // Unreadable or failed: asked once more below.
     }
@@ -1174,6 +1207,11 @@ async function finish(id: string, deps: CosTickDeps, store: IntelligenceEventSto
     : leader && !leader.checked ? { met: false, missing: "", checked: false }
     : leader && !leader.met ? { met: false, missing: leader.missing || "The accountable leader rejected the quality of the result", checked: true }
     : await accept(objective, finals, deps);
+  if (!taken && verdict.checked) {
+    // His Chief of Staff's own review of what came back, told whether it passes or is sent back.
+    const said = "review" in verdict && typeof verdict.review === "string" ? verdict.review : leader?.decision ?? "";
+    noteTold(id, `review:${reportId}`, "review", reviewLine(objective, verdict.met, verdict.missing, said), now);
+  }
   if (!verdict.checked) {
     // The checker could not be read (`accept` already asked it twice): the result is his now, said as unverified,
     // never held back for a later check.

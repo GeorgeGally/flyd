@@ -29,6 +29,21 @@ export interface IntakeContext {
 
 const DIDNT_RESOLVE = "intake asked George which project he meant instead of resolving it from Flyd's notes and his recent work";
 
+/** A question about which project or thing he means: never asked when Flyd's notes or his recent work name one. */
+const WHICH_PROJECT = /\b(?:which|what) (?:project|repo(?:sitory)?|site|codebase|app)\b/i;
+
+/** What intake asks him when his words cannot be read any other way: one question, then his answer briefs it. */
+export interface IntakeQuestion { question: string }
+
+/**
+ * He may be asked one clarifying question: only about his own words (never Flyd's generated follow-ups, meeting prep
+ * or a standing remit's checkpoint, which run unattended), and only once per piece of work. He hates being asked, so
+ * this is the narrow exception the prompt allows, not a second way to hand work back.
+ */
+export function mayAsk(objective: Objective): boolean {
+  return georgesWords(objective) && !objective.clarified && !objective.responsibilityId && !objective.checkpointId;
+}
+
 function recentLines(objective: Objective): string[] {
   const now = Date.now();
   return listObjectives()
@@ -85,9 +100,15 @@ export function intakePrompt(objective: Objective, context: IntakeContext = {}):
     "Flyd keeps its own task record (status, ownership, evidence, final report to him): never plan a step or a done point for it.",
     ...(flyd ? [`Flyd's own repository is ${flyd.root}. Work that changes Flyd's own screen, messages, behaviour or code is coding work in that folder, wherever he asked.`] : []),
     "He hates being asked. Resolve a follow-up (\"complete the fixes\", \"do that\", \"it\") from Flyd's notes and his recent work and brief it; never make the outcome or a decision a question to him about which project, repository or thing he means. Pick the likeliest from that evidence and say in the outcome what you took it to be. Fixing or building in a project is the coding team's work, never life's.",
+    "took: one plain sentence to him saying what you took his request to be, in his terms (no folder paths, team names or internal wording), so he can see your reading and correct it.",
+    ...(objective.clarified
+      ? [`You asked him once already (“${objective.clarified.question}”); his answer is in Flyd's notes. Brief it now: he will not be asked again.`]
+      : mayAsk(objective)
+      ? ["The one exception to not asking: only when his words cannot be read any other way, even with Flyd's notes and his recent work (a bare \"yes - flyd app\" that answers nothing on record, say), return {\"question\":\"...\"} instead of a brief: one short question to him that settles it. Never ask which project when Flyd's notes or his recent work name one, never ask what his profile or known policy settles, and never ask when one reading is likelier than the others: brief that one."]
+      : []),
     ...(georgesWords(objective) && reportsProblem(objective.words) ? ["He reported a problem and wants it sorted, not researched: brief the team that can investigate and fix it (coding in his repos, else life), with the outcome the problem fixed, or the verified cause and the exact fix he can apply. Never brief it as checking or verifying facts about it, and never as asking him for details a tool could find."] : []),
     "Work that needs more than one team (say research and a design, then a build from both) also gets \"runs\": each run's id, team, outcome, done_when and after (the ids it waits on). Runs that wait on nothing start at once; a run that waits on several gets its brief written from their results when they are in. Plan only what you can brief now. One team: leave runs out.",
-    `Return JSON only: {"team":"${DOMAIN_IDS.join("|")}","outcome":"...","done_when":["..."],"project":{"name":"...","root":"..."},"decisions":{"comes_back":["..."],"settled_by_policy":["..."]},"runs":[{"id":"...","team":"...","outcome":"...","done_when":["..."],"after":["..."]}]}`,
+    `Return JSON only: {"took":"...","team":"${DOMAIN_IDS.join("|")}","outcome":"...","done_when":["..."],"project":{"name":"...","root":"..."},"decisions":{"comes_back":["..."],"settled_by_policy":["..."]},"runs":[{"id":"...","team":"...","outcome":"...","done_when":["..."],"after":["..."]}]}`,
   ].join("\n");
 }
 
@@ -132,13 +153,16 @@ function parseRuns(value: unknown, project: Project, exists: (path: string) => b
 }
 
 /** The brief in a model's reply, or why it cannot be used. Pure. */
-export function parseIntake(raw: string, objective: Pick<Objective, "project">, exists: (path: string) => boolean = existsSync): CosBrief | { refused: string } {
+export function parseIntake(raw: string, objective: Pick<Objective, "project">, exists: (path: string) => boolean = existsSync, canAsk = false): CosBrief | IntakeQuestion | { refused: string } {
   let parsed: Record<string, unknown>;
   try {
     parsed = JSON.parse(raw.replace(/^```(?:json)?\s*|\s*```$/g, "")) as Record<string, unknown>;
   } catch {
     return { refused: "intake did not return a brief" };
   }
+  // A question stands only in place of a brief: a reply that could also brief the work has a reading, so it is briefed.
+  const question = canAsk && typeof parsed.question === "string" ? parsed.question.replace(/\s+/g, " ").trim().slice(0, 300) : "";
+  if (question && !String(parsed.outcome ?? "").trim()) return { question };
   const given = parsed.project && typeof parsed.project === "object" ? parsed.project as Record<string, unknown> : {};
   const name = String(given.name ?? objective.project?.name ?? "").trim();
   const root = String(given.root ?? objective.project?.root ?? "").trim();
@@ -157,12 +181,16 @@ export function parseIntake(raw: string, objective: Pick<Objective, "project">, 
     ...(name || root ? { project } : {}),
     decisions: { comesBack: strings(decisions.comes_back), settledByPolicy: strings(decisions.settled_by_policy) },
     ...(runs ? { runs } : {}),
+    ...(typeof parsed.took === "string" && parsed.took.trim() ? { took: parsed.took.replace(/\s+/g, " ").trim().slice(0, 300) } : {}),
   };
   return asksWhichProject(brief) ? { refused: DIDNT_RESOLVE } : brief;
 }
 
-/** Runs intake for an objective: the brief, or why it was refused. A brief that only asks which project he means is sent back once, told to resolve it. */
-export async function intakeObjective(objective: Objective, complete: Complete, context?: IntakeContext): Promise<CosBrief | { refused: string }> {
+/**
+ * Runs intake for an objective: the brief, the one question his words need, or why it was refused. A brief or question
+ * that only asks which project he means, when Flyd's notes or his recent work name it, is sent back once, told to resolve it.
+ */
+export async function intakeObjective(objective: Objective, complete: Complete, context?: IntakeContext): Promise<CosBrief | IntakeQuestion | { refused: string }> {
   const publicMeeting = objective.origin.surface === "agenda" &&
     objective.contextRefs.some(ref => ref.startsWith("meeting-prep:"));
   // A Calendar-triggered PUBLIC search is not general permission to transmit
@@ -194,14 +222,16 @@ export async function intakeObjective(objective: Objective, complete: Complete, 
       ...failures,
     ].slice(0, 5) };
   }
-  const ask = async (extra = "") => parseIntake(await complete(`${intakePrompt(briefed, ctx)}${extra}`).catch((error: unknown) => {
+  const ask = async (extra = "", canAsk = mayAsk(briefed)) => parseIntake(await complete(`${intakePrompt(briefed, ctx)}${extra}`).catch((error: unknown) => {
     throw new Error(`intake could not be read: ${error instanceof Error ? error.message : String(error)}`);
-  }), briefed);
+  }), briefed, existsSync, canAsk);
   const first = await ask();
-  const result = "refused" in first && first.refused === DIDNT_RESOLVE
-    ? await ask(`\n\nYour last brief only asked George which project he meant. He will not be asked.${known?.root ? ` Brief it as coding work in ${known.root}.` : " Pick the likeliest project from Flyd's notes and his recent work, and brief it."}`)
+  const askedWhich = ("refused" in first && first.refused === DIDNT_RESOLVE) ||
+    ("question" in first && WHICH_PROJECT.test(first.question) && Boolean(known?.root || ctx?.recent?.length));
+  const result = askedWhich
+    ? await ask(`\n\nYour last reply only asked George which project he meant. He will not be asked.${known?.root ? ` Brief it as coding work in ${known.root}.` : " Pick the likeliest project from Flyd's notes and his recent work, and brief it."}`, false)
     : first;
-  if ("refused" in result) return result;
+  if ("refused" in result || "question" in result) return result;
   // The objective's root may be a parent folder inferred from context, not
   // the project repository. Preserve a model-resolved nested repo in that case,
   // but never let model output override an explicitly registered/git repository.

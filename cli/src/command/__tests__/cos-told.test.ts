@@ -46,7 +46,7 @@ describe("what the Chief of Staff tells Flyd is kept once", () => {
     await cosTick(run.deps);
     await cosTick(run.deps);
     const told = readObjective(objective.id)!.told ?? [];
-    expect(told.map((line) => [line.kind, line.line])).toEqual([["started", "Started: Tidy the settings page"]]);
+    expect(told.map((line) => [line.kind, line.line])).toEqual([["took", "I took this as: Tidy the settings page."], ["started", "Started: Tidy the settings page"]]);
   });
 
   it("never puts a brief's paths or internal wording under his message", async () => {
@@ -74,7 +74,7 @@ describe("what the Chief of Staff tells Flyd is kept once", () => {
     const objective = openObjective({ words: "tidy the settings page", flydNotes: "", origin: { surface: "chat" } });
     await cosTick(run.deps);
     await cosTick(run.deps);
-    const told = readObjective(objective.id)!.told ?? [];
+    const told = (readObjective(objective.id)!.told ?? []).filter((line) => line.kind !== "took");
     expect(run.said).toHaveLength(1);
     expect(told).toHaveLength(1);
     expect(told[0]).toMatchObject({ kind: "stuck", line: run.said[0]!.outcome });
