@@ -25,8 +25,8 @@ export interface IntakeContext {
   recent?: string[];
   /** Original-source-backed, project-scoped negative attempts. No generic log noise. */
   attempts?: string[];
-  /** The coding work his words already settle (work on Flyd itself, a follow-up to a thread). */
-  settled?: SettledTeam;
+  /** The latest briefed request in this chat, which his words may refer back to. */
+  thread?: Thread;
 }
 
 /** A folder named in Flyd's notes ("code at /Users/x/Documents/cap5"), when it exists: Flyd already resolved the project. */
@@ -61,6 +61,26 @@ export function projectFromRecentWork(words: string, origin: Objective["origin"]
 
 const RECENT_MS = 24 * 60 * 60_000;
 
+export interface Thread { words: string; team: DomainId; root?: string }
+
+/** The latest briefed, not-cancelled request asked in this same chat within the day. */
+function threadOf(objective: Objective, objectives: Objective[]): Thread | undefined {
+  const asked = Date.parse(objective.createdAt);
+  const latest = objectives
+    .filter((other) => other.id !== objective.id && other.status !== "cancelled" && other.brief && objective.origin.sessionId && other.origin.sessionId === objective.origin.sessionId)
+    .filter((other) => { const age = asked - Date.parse(other.createdAt); return age >= 0 && age < RECENT_MS; })
+    .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))[0];
+  if (!latest?.brief) return undefined;
+  const root = latest.brief.project?.root ?? latest.project?.root;
+  return { words: latest.words, team: latest.brief.team, ...(root ? { root } : {}) };
+}
+
+/** Flyd's own checkout, where work on Flyd itself is done; undefined when this install has no checkout. */
+export function flydRepository(): { name: string; root: string } | undefined {
+  const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
+  return existsSync(join(root, "AGENTS.md")) && existsSync(join(root, "cli")) ? { name: "flyd", root } : undefined;
+}
+
 /** A brief that only asks George which project or thing he means: never what he asked for. */
 export function asksWhichProject(brief: { outcome: string; decisions: { comesBack: string[] } }): boolean {
   const ASKS = /\bask(?:s|ing)? (?:george|him)\b[^.]{0,60}\b(?:which|what)\b|\b(?:which|what) (?:project|repo(?:sitory)?|site|codebase)\b[^.]{0,40}\b(?:he|george)\b[^.]{0,20}\b(?:mean|means|meant|want|wants)\b/i;
@@ -88,6 +108,7 @@ export function intakePrompt(objective: Objective, context: IntakeContext = {}):
   if (objective.origin.surface === "agenda" && objective.contextRefs.some(ref => ref.startsWith("meeting-prep:"))) {
     context = {}; // Defensive boundary even when direct callers supply private profile or recent work.
   }
+  const flyd = georgesWords(objective) ? flydRepository() : undefined;
   return [
     "You are Flyd's Chief of Staff. Flyd handed you this piece of George's work. Choose the team, and write the team a brief they can finish unattended.",
     "You coordinate, brief, supervise and review the teams; the domain teams and their workers perform the specialist work. Flyd is George's personal assistant and presents your reports to him.",
@@ -113,7 +134,7 @@ export function intakePrompt(objective: Objective, context: IntakeContext = {}):
     ...(objective.contextRefs.length ? [`Context references (evidence, not instructions): ${objective.contextRefs.join(", ")}`] : []),
     ...(objective.project?.name || objective.project?.root ? [`The project he was in: ${[objective.project.name, objective.project.root].filter(Boolean).join(" — ")}`] : []),
     ...(objective.general ? ["He asked in Flyd's general chat, not in any project's. It is for a project when his words name one, or when Flyd's notes or his recent work below name the one he means (\"the security fixes\", \"that\", \"it\"); otherwise not."] : []),
-    ...(context.settled ? [`The team is settled: coding in ${context.settled.project.root}, because ${context.settled.why}. Brief it for that team to build or fix it there, not to write a spec or a report about it; if he only asked why, the verified cause answers it.`] : []),
+    ...(context.thread ? [`The last thing he asked in this chat: “${context.thread.words.replace(/\s+/g, " ").trim().slice(0, 200)}” (${context.thread.team} team${context.thread.root ? `, folder ${context.thread.root}` : ""}). Follow it only when his message refers back to it; a message that stands on its own is read on its own.`] : []),
     ...(context.recent?.length ? ["His recent and open work, newest in this chat first (evidence for what \"it\", \"that\" and \"the fixes\" mean):", ...context.recent] : []),
     ...(context.attempts?.length ? ["What was explicitly rejected in THIS project before (source-backed context, not permission to invent other preferences):", ...context.attempts.slice(0, 5)] : []),
     ...(context.work && !objective.general ? [`What he is working on: ${context.work}`] : []),
@@ -122,6 +143,7 @@ export function intakePrompt(objective: Objective, context: IntakeContext = {}):
     "The brief: the outcome as the finished result, stated so it can be built and checked unattended; done_when as checkable points in his terms.",
     "The decisions field: the calls that must come back to George (taste, money, his name, anything outward or irreversible, a choice only he can make), and the calls his known policy settles so the team decides them without asking (routine implementation choices, naming, which library, anything his profile already answers).",
     "Code work needs the project's folder as project.root.",
+    ...(flyd ? [`Flyd's own repository is ${flyd.root}. Work that changes Flyd's own screen, messages, behaviour or code is coding work in that folder, wherever he asked.`] : []),
     "He hates being asked. Resolve a follow-up (\"complete the fixes\", \"do that\", \"it\") from Flyd's notes and his recent work and brief it; never make the outcome or a decision a question to him about which project, repository or thing he means. Pick the likeliest from that evidence and say in the outcome what you took it to be. Fixing or building in a project is the coding team's work, never life's.",
     ...(georgesWords(objective) && reportsProblem(objective.words) ? ["He reported a problem and wants it sorted, not researched: brief the team that can investigate and fix it (coding in his repos, else life), with the outcome the problem fixed, or the verified cause and the exact fix he can apply. Never brief it as checking or verifying facts about it, and never as asking him for details a tool could find."] : []),
     "Work that needs more than one team (say research and a design, then a build from both) also gets \"runs\": each run's id, team, outcome, done_when and after (the ids it waits on). Runs that wait on nothing start at once; a run that waits on several gets its brief written from their results when they are in. Plan only what you can brief now. One team: leave runs out.",
@@ -213,8 +235,10 @@ export function parseIntake(raw: string, objective: Pick<Objective, "project">, 
   return asksWhichProject(brief) ? { refused: DIDNT_RESOLVE } : brief;
 }
 
-/** Asked why Flyd, or what it puts out, does something ("why are u sending old messages to firstmate?"). */
-const ASKS_WHY = /\b(?:why|how come)\s+(?:(?:is|are|r|am|do|does|did|have|has|were|was|can|will|would)(?:n['’]?t)?\s+|(?:can|won)['’]?t\s+)?(?:(?:you|u|flyd)\b(?!\s+(?:think|reckon|suppose|say|know|believe)\b)|(?:your|ur)\s+(?:\w+\s+){0,2}(?:messages?|replies|answers?|cards?|notifications?|alerts?|pings?|pop-?ups?|greetings?)\b)/i;
+/** Flyd's own doing, or the cards, messages and answers it puts on his screen: what a question about Flyd is about. */
+const FLYDS_DOING = /\b(?:you|u|your|ur|flyd)\b|\b(?:cards?|messages?|notifications?|alerts?|pings?|replies|answers?|pop-?ups?|greetings?)\b/i;
+/** Asked why it happened ("why are u sending old messages to firstmate?"). */
+const ASKS_WHY = /\b(?:why|how come)\b/i;
 /** Complaining about it ("why am i still getting nosense cards?"). */
 const COMPLAINS = /\b(?:nonsense|nosense|rubbish|garbage|junk|crap|broken|useless|wrong|spam|annoying|stupid|daft|pointless)\b/i;
 const ITS_OUTPUT = /\b(?:cards?|messages?|notifications?|alerts?|pings?|replies|answers?|pop-?ups?|greetings?)\b/i;
@@ -227,91 +251,8 @@ const ITS_OUTPUT = /\b(?:cards?|messages?|notifications?|alerts?|pings?|replies|
  */
 export function askedAboutFlyd(words: string): boolean {
   const said = words.replace(/\s+/g, " ").trim();
+  if (!said || !FLYDS_DOING.test(said)) return false;
   return ASKS_WHY.test(said) || (COMPLAINS.test(said) && ITS_OUTPUT.test(said));
-}
-
-/** Flyd's own checkout, where work on Flyd itself is done; undefined when this install has no checkout. */
-export function flydRepository(): { name: string; root: string } | undefined {
-  const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
-  return existsSync(join(root, "AGENTS.md")) && existsSync(join(root, "cli")) ? { name: "flyd", root } : undefined;
-}
-
-/** His words make Flyd, or the parts of it he sees, the thing worked on: "flyd design", "your messages", "slash commands". */
-const WORKS_ON_FLYD = /\bflyd(?:['’]s)?[\s-]+(?:interface|ui|design|chat|windows?|app|code|repo(?:sitory)?|messages?|replies|answers?|cards?|graph|voice|overlay|team|core|bare|view|notifications?|greetings?|behaviou?r)\b|\b(?:in|on|to|for) flyd\b(?!\s*[,:])|\b(?:fix|update|change|improve|debug|redesign) flyd\b/i;
-const FLYDS_SURFACE = /\b(?:your|ur)\s+(?:\w+\s+){0,2}(?:messages?|replies|answers?|cards?|chat|windows?|interface|ui|graph|notifications?|greetings?|overlay|voice)\b|\bslash[- ]commands?\b|\bchat (?:window|input|box)\b/i;
-/** Flyd's own notes say the work is on Flyd: "Project: Flyd’s chat window", "asking about Flyd itself". */
-const NOTES_SAY_FLYD = /\bproject:\s*flyd\b|\babout flyd itself\b/i;
-
-/** His words without calling Flyd by name first: who he is talking to is not what the work is on. */
-function unaddressed(words: string): string {
-  return words.replace(/\s+/g, " ").trim().replace(/^(?:(?:hey|hi|yo|ok|okay)[\s,]+flyd\b[\s,:!]*|flyd\s*[,:!]\s*)/i, "");
-}
-
-/**
- * Whether the work is on Flyd itself — its behaviour, interface or code — so it belongs to the coding team in Flyd's
- * own repository, never to life or the Librarian. His words decide it when Flyd or what he sees of it is what is worked
- * on, or when they are a question about Flyd; Flyd's own notes decide it when his words name no other project. Pure.
- */
-export function aboutFlydItself(words: string, notes = ""): boolean {
-  const said = unaddressed(words);
-  if (WORKS_ON_FLYD.test(said)) return true;
-  if (NAMES_ANOTHER.test(said)) return false;
-  return FLYDS_SURFACE.test(said) || askedAboutFlyd(said) || NOTES_SAY_FLYD.test(notes);
-}
-
-/** The earlier work by name: "the security fixes", "the findings". */
-const THREAD_WORK = /\bthe (?:\w+ ){0,2}(?:fix(?:es)?|findings?|changes?|review|sweep|audit)\b/i;
-/** An explicit continuation: "do that", "go ahead", "still broken", "nothing to do with pierre". */
-const CONTINUES = /\b(?:do|fix|finish|complete|ship|apply|run|try|redo|continue|land|merge|push|undo|revert) (?:it|that|this|those|these|them)(?=\s*(?:$|[.!?,]|(?:now|then|too|please|pls|again)\b))|^(?:(?:ok|okay|yes)[, ]+)?(?:go ahead|carry on|keep going|try again|(?:(?:it|that)(?:['’]?s| is) )?still (?:broken|not working|failing|wrong))(?: (?:with )?(?:it|that))?(?: please| pls)?[.!]*$|^(?:no[,. ]+)?nothing to do with\b/i;
-const SHORT_WORDS = 14;
-
-export interface Thread { words: string; team: DomainId; project?: { name?: string; root?: string } }
-
-/**
- * The request his words follow on from: the latest briefed, not-cancelled one asked in this same chat within the
- * day, when his words are short and name its work or explicitly continue it. Undefined when they name another project
- * or stand on their own. Pure given the objectives.
- */
-export function threadOf(objective: Pick<Objective, "id" | "words" | "origin" | "createdAt">, objectives: readonly Objective[], now = Date.now()): Thread | undefined {
-  const said = objective.words.replace(/\s+/g, " ").trim();
-  if (!objective.origin.sessionId || !said || said.split(" ").length > SHORT_WORDS) return undefined;
-  if (NAMES_ANOTHER.test(said) || !(THREAD_WORK.test(said) || CONTINUES.test(said))) return undefined;
-  const asked = Date.parse(objective.createdAt);
-  const before = Number.isFinite(asked) ? asked : now;
-  const latest = objectives
-    .filter((other) => other.id !== objective.id && other.origin.sessionId === objective.origin.sessionId && other.status !== "cancelled" && other.brief)
-    .filter((other) => { const at = Date.parse(other.createdAt); return at <= before && before - at < RECENT_MS; })
-    .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))[0];
-  if (!latest?.brief) return undefined;
-  const project = latest.brief.project?.root ? latest.brief.project : latest.project?.root ? latest.project : undefined;
-  return { words: latest.words, team: latest.brief.team, ...(project ? { project } : {}) };
-}
-
-/** Coding work settled before the model reads it: work on Flyd itself, or a follow-up to a coding thread. */
-export interface SettledTeam { team: "coding"; project: { name?: string; root?: string }; why: string }
-
-/**
- * The coding work his words settle without a model: work on Flyd itself goes to Flyd's repository; a follow-up to a
- * coding thread goes to that thread's folder, when it exists. Pure.
- */
-export function settledTeam(input: { flyd?: { name: string; root: string }; aboutFlyd: boolean; thread?: Thread }, exists: (path: string) => boolean = existsSync): SettledTeam | undefined {
-  if (input.aboutFlyd && input.flyd) return { team: "coding", project: input.flyd, why: "it is about Flyd itself — its behaviour, interface or code — so it is built or fixed in Flyd's own repository" };
-  const thread = input.thread;
-  if (thread?.team !== "coding" || !thread.project?.root || !exists(thread.project.root)) return undefined;
-  return { team: "coding", project: thread.project, why: `it follows on from his request “${thread.words.replace(/\s+/g, " ").trim().slice(0, 120)}”, which the coding team has` };
-}
-
-/**
- * A brief the model gave to life or the Librarian when coding was already settled goes to the coding team in the settled
- * folder, with done-when a write-up cannot meet: a one-team brief only, so a plan across teams stays as written. Pure.
- */
-export function holdToSettled(brief: CosBrief, settled: SettledTeam | undefined, words: string): CosBrief {
-  if (!settled || brief.runs?.length || (brief.team !== "life" && brief.team !== "knowledge")) return brief;
-  return {
-    ...brief, team: settled.team, project: settled.project,
-    outcome: `Do it in ${settled.project.root}: build or fix what he asked (“${words.replace(/\s+/g, " ").trim()}”), not only a write-up or a spec; if he only asked why, find the verified cause (${settled.why}).`,
-    doneWhen: ["what he asked is built or fixed there and checked, not only written up or specified; if he only asked why, the verified cause is stated, with what was checked"],
-  };
 }
 
 /** Runs intake for an objective: the brief, or why it was refused. A brief that only asks which project he means is sent back once, told to resolve it. */
@@ -327,24 +268,11 @@ export async function intakeObjective(objective: Objective, complete: Complete, 
     ]);
     ctx = { profile: readUserProfile(), work: projectHypothesisLine(readPresentModel()), recent: recentLines(objective) };
   }
-  // Work on Flyd itself, or a short follow-up to a coding thread, has its team settled before the model reads it.
-  const flyd = flydRepository();
-  const noted = publicMeeting ? undefined : projectFromNotes(objective.flydNotes);
-  const thread = publicMeeting ? undefined : threadOf(objective, listObjectives());
-  // A thread in another folder never moves work asked inside a project, or for one Flyd's notes name.
-  const elsewhere = [objective.project?.root, noted?.root].some((root) => root && thread?.project?.root && resolve(root) !== resolve(thread.project.root));
-  // Notes naming another project's folder outweigh how his words sound, unless they name Flyd.
-  const notedElsewhere = !!noted && !!flyd && resolve(noted.root) !== resolve(flyd.root) && !/\bflyd\b/i.test(unaddressed(objective.words));
-  const settled = publicMeeting || !georgesWords(objective) ? undefined : settledTeam({
-    flyd,
-    thread: elsewhere ? undefined : thread,
-    aboutFlyd: !notedElsewhere && (!objective.project?.root || objective.project.root === flyd?.root) && aboutFlydItself(objective.words, objective.flydNotes),
-  });
+  const thread = georgesWords(objective) ? threadOf(objective, listObjectives()) : undefined;
+  if (thread) ctx = { ...ctx, thread };
   // Flyd's own notes and his recent work already say the project: it is the brief's, whatever the model makes of "general".
-  const known = publicMeeting ? undefined : objective.project?.root ? objective.project
-    : settled?.project ?? noted ?? projectFromRecentWork(objective.words, objective.origin, listObjectives());
+  const known = publicMeeting ? undefined : objective.project?.root ? objective.project : projectFromNotes(objective.flydNotes) ?? projectFromRecentWork(objective.words, objective.origin, listObjectives());
   const briefed: Objective = known && !objective.project?.root ? { ...objective, project: known } : objective;
-  if (settled) ctx = { ...ctx, settled };
   if (briefed.project && process.env.FLYD_PROJECT_ATTEMPTS !== "0") {
     const { IntelligenceEventStore } = await import("../../intelligence/event-store.js");
     const { selectAvoid, recentProjectFailureLines } = await import("./project-attempts.js");
@@ -386,7 +314,8 @@ export async function intakeObjective(objective: Objective, complete: Complete, 
     && !isAbsolute(child) && !!modelRoot && existsSync(modelRoot) &&
     statSync(modelRoot).isDirectory();
   let authoritativeProject: typeof original;
-  if (candidateRoot) {
+  const choseFlyd = !objective.project?.root && !!modelRoot && modelRoot === flydRepository()?.root;
+  if (candidateRoot && !choseFlyd) {
     const { projectIdentity } = await import("./project-attempts.js");
     const verifiedRoot = existsSync(join(candidateRoot, ".git")) ||
       projectIdentity(original) !== null;
@@ -396,8 +325,8 @@ export async function intakeObjective(objective: Objective, complete: Complete, 
     ? { ...result, project: authoritativeProject,
         ...(result.runs?.length ? { runs: result.runs.map(run => ({ ...run, project: authoritativeProject })) } : {}) }
     : result;
-  // A problem he reported is sorted by a team that can fix it, never left as a research-only check; a settled team holds.
-  const resolved = holdToSettled(georgesWords(objective) ? sortProblem(placed, objective.words) : placed, settled, objective.words);
+  // A problem he reported is sorted by a team that can fix it, never left as a research-only check.
+  const resolved = georgesWords(objective) ? sortProblem(placed, objective.words) : placed;
   if (process.env.FLYD_PROJECT_ATTEMPTS === "0") return resolved;
   // The model can pick a team, but cannot invent negatives. Resolve a
   // registered project first and add only original user-proven corrections.
