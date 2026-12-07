@@ -1326,14 +1326,19 @@ export async function recoverPendingCosReport(objective: Objective, deps: CosTic
   store: IntelligenceEventStore, now: Date): Promise<void> {
   const pending = objective.pendingReport;
   if (!pending || now.getTime() - Date.parse(pending.at) < CLAIM_LEASE_MS) return;
+  const sourceGone = !originalBriefSourcesAuthorized(objective, store);
   const staleIntent = (pending.briefRevision !== undefined &&
     (objective.briefRevision ?? 0) !== pending.briefRevision) ||
-    objective.status === "cancelled" ||
-    !originalBriefSourcesAuthorized(objective, store);
+    objective.status === "cancelled" || sourceGone;
   if (staleIntent) {
-    mutateObjective(objective.id, current =>
-      current?.pendingReport?.token === pending.token
-        ? { ...current, pendingReport: undefined } : null);
+    mutateObjective(objective.id, current => {
+      if (current?.pendingReport?.token !== pending.token) return null;
+      if (!sourceGone) return { ...current, pendingReport: undefined };
+      // An erased origin cannot retain an actionable old question. The
+      // delivery surface independently hides its source-derived contents.
+      const { waitingOn: _wait, snooze: _snooze, ...rest } = current;
+      return { ...rest, pendingReport: undefined, status: "cancelled" };
+    });
     return;
   }
   if (pending.committedWait && objective.waitingOn?.reportId !== pending.id) {
