@@ -87,6 +87,8 @@ export function jobsDir(): string {
 }
 
 function saveJob(job: JobRecord, dir = jobsDir()): void {
+  // A job still running here after its words were erased keeps them in memory; every later save scrubs them first.
+  if (erasedJobs.has(job.id)) Object.assign(job, erasedJob(job));
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const path = join(dir, `${job.id}.json`);
   const temporary = `${path}.${process.pid}.tmp`;
@@ -125,6 +127,50 @@ export function retractPublicMeetingJobs(sourceKey: string, dir = jobsDir()): nu
     changed++;
   }
   return changed;
+}
+
+/** What an erased job's task and prompt read as. */
+export const ERASED_JOB = "[Source erased]";
+const erasedJobs = new Set<string>();
+
+function erasedJob(job: JobRecord): JobRecord {
+  const { objectiveId, requestId, background } = job.contract;
+  const open = job.status === "queued" || job.status === "running" || job.status === "verifying";
+  return {
+    id: job.id, pid: job.pid, startedAt: job.startedAt, updatedAt: job.updatedAt, attempts: job.attempts,
+    contract: { task: ERASED_JOB, doneWhen: [], ...(objectiveId ? { objectiveId } : {}), ...(requestId ? { requestId } : {}), ...(background ? { background } : {}) },
+    prompt: ERASED_JOB, status: open ? "failed" : job.status, progress: "Source erased", checks: [],
+  };
+}
+
+const sameJob = (left: JobRecord, right: JobRecord): boolean => JSON.stringify({ ...left, updatedAt: "" }) === JSON.stringify({ ...right, updatedAt: "" });
+
+/**
+ * Replaces every matching job with a shell holding none of its words. A job running in this process is stopped: the
+ * processes its shell commands started are ended, and its own later saves and its result carry no words. A model
+ * turn already in flight still finishes, but what it returns is dropped. Meeting research is never matched here; it
+ * has its own source erasure (retractPublicMeetingJobs).
+ */
+export function scrubErasedJobs(matches: (job: JobRecord) => boolean, dir = jobsDir()): { scrubbed: number; stopped: number } {
+  let scrubbed = 0;
+  let stopped = 0;
+  for (const job of listJobs(dir)) {
+    if (job.contract.publicMeeting || !matches(job)) continue;
+    const active = activeJobs.get(job.id);
+    if (active && !erasedJobs.has(job.id)) {
+      erasedJobs.add(job.id);
+      for (const group of jobGroups.get(job.id) ?? []) {
+        try { process.kill(-group, "SIGTERM"); } catch { /* Already ended. */ }
+      }
+      Object.assign(active.job, erasedJob(active.job));
+      stopped++;
+    }
+    const shell = erasedJob(job);
+    if (sameJob(shell, job)) continue;
+    saveJob({ ...shell, updatedAt: new Date().toISOString() }, dir);
+    scrubbed++;
+  }
+  return { scrubbed, stopped };
 }
 
 export function checkpointBackgroundJobs(dir?: string): void {
@@ -464,8 +510,9 @@ async function executeJob(job: JobRecord, deps: JobDependencies): Promise<void> 
     ...(lastError ? { lastError } : {}),
   }, outcome.unresolved ? { unresolved: outcome.unresolved } : {});
   try { saveJob(job, deps.dir); } catch { /* the result still reaches George */ }
-  const done: JobResult = { id: job.id, task: job.contract.task, status: outcome.status, result: outcome.result };
-  if (!job.contract.objectiveId) await deps.deliver?.(done).catch(() => undefined);
+  const erased = erasedJobs.delete(job.id);
+  const done: JobResult = { id: job.id, task: job.contract.task, status: outcome.status, result: erased ? "" : outcome.result };
+  if (!job.contract.objectiveId && !erased) await deps.deliver?.(done).catch(() => undefined);
   jobEvents.emit("done", done);
 }
 

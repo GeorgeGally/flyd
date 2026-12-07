@@ -3,10 +3,11 @@ import { readEntourageChat } from "./entourage-chat.js";
 import { readCosObjectiveChat } from "./cos-objective-chat.js";
 import { listObjectives } from "../command/cos/objectives.js";
 import { PreparationStore } from "../runtime/preparation-store.js";
+import { IntelligenceEventStore, defaultIntelligenceDbPath } from "../intelligence/event-store.js";
 import type { ConversationTurnSource } from "../runtime/conversation-turn.js";
 import { asksToChangeFlyd, isAccountIntent } from "../connectors/invocation.js";
 import { randomBytes } from "node:crypto";
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { extname, join } from "node:path";
 import { inFlydsVoice } from "./flyd-voice.js";
 import { shortConversationTitle } from "./session-title.js";
@@ -309,6 +310,37 @@ const ASK_IMAGE = /^a(\d+-[0-9a-f]+-\d+\.(?:png|jpg|gif|webp))$/;
 
 export { defaultAsksDir } from "./desk-paths.js";
 
+/**
+ * Deletes every question asked in the window up to the chat erasure, with its screenshots and documents. Each ask
+ * file goes last, so a sweep cut short finds the ask again and finishes its attachments. Returns the asks removed.
+ */
+export function purgeChatErasedAsks(erasedAt: string, dir = defaultAsksDir()): number {
+  if (!existsSync(dir) || !Number.isFinite(Date.parse(erasedAt))) return 0;
+  const images = existsSync(join(dir, "images")) ? readdirSync(join(dir, "images")) : [];
+  let removed = 0;
+  for (const name of readdirSync(dir).filter((entry) => entry.endsWith(".json"))) {
+    const path = join(dir, name);
+    let at: string;
+    try { at = String((JSON.parse(readFileSync(path, "utf8")) as { at?: unknown }).at); } catch { continue; }
+    if (!Number.isFinite(Date.parse(at)) || Date.parse(at) > Date.parse(erasedAt)) continue;
+    const id = name.slice(0, -5);
+    for (const image of images.filter((entry) => entry.startsWith(`${id}-`))) rmSync(join(dir, "images", image), { force: true });
+    rmSync(join(dir, "files", id), { recursive: true, force: true });
+    try { unlinkSync(path); removed++; } catch { /* Removed meanwhile. */ }
+  }
+  return removed;
+}
+
+/** When chat was last erased; undefined when it never was or the event store cannot be read. */
+function chatErasedAt(): string | undefined {
+  if (!existsSync(defaultIntelligenceDbPath())) return undefined;
+  let store: IntelligenceEventStore | undefined;
+  try {
+    store = new IntelligenceEventStore();
+    return store.latestTombstone("chat.cognition")?.erasedAt;
+  } catch { return undefined; } finally { store?.close(); }
+}
+
 /** The conversation a record belongs to: its own session, or for the old single thread, the calendar day it was asked on. */
 function conversationOf(record: AskRecord): string {
   if (record.sessionId && record.sessionId !== "conversation") return record.sessionId;
@@ -438,6 +470,9 @@ export class FlydDesk {
   }
 
   private write(record: AskRecord): void {
+    // An answer still in flight when chat was erased would write the erased question back.
+    const erasedAt = chatErasedAt();
+    if (erasedAt && Date.parse(record.at) <= Date.parse(erasedAt)) return;
     mkdirSync(this.dir, { recursive: true });
     const path = join(this.dir, `${record.id}.json`);
     const staging = `${path}.${randomBytes(4).toString("hex")}.tmp`;

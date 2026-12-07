@@ -5,7 +5,7 @@ import { beforeEach, afterEach, describe, it, expect } from "vitest";
 import { LEADS } from "../entourage/leads.js";
 import { leadForWork } from "../cos/routing.js";
 import {
-  acceptResponsibility, listResponsibilities, readResponsibility, purgeChatErasedResponsibilities, purgeChatErasedEntourageObjectives, updateResponsibilityState,
+  acceptResponsibility, listResponsibilities, readResponsibility, purgeChatErasedResponsibilities, purgeChatErasedObjectives, updateResponsibilityState,
   linkResponsibilityObjective, recordLeaderDecision, responsibilityStatus,
 } from "../entourage/responsibilities.js";
 import {
@@ -614,7 +614,7 @@ describe("consent erasure retracts derived leadership authority and chat", () =>
     expect(readEntourageChat("window:12345678")).toHaveLength(0);
     expect(purgeChatErasedResponsibilities()).toBe(1);
     expect(purgeChatErasedEntourageMessages(erasedAt)).toBe(1);
-    expect(purgeChatErasedEntourageObjectives(erasedAt)).toBe(1);
+    expect(purgeChatErasedObjectives(erasedAt)).toBe(1);
     const reopened = new IntelligenceEventStore({ path: defaultIntelligenceDbPath() });
     try {
       const erasedReport = reopened.readSource("cos.report").find(event => event.idempotencyKey === "report:erasure");
@@ -626,7 +626,7 @@ describe("consent erasure retracts derived leadership authority and chat", () =>
     const scrubbed = readObjective(objective.id)!;
     expect(scrubbed).toMatchObject({ words: "(source erased)", status: "cancelled", runs: [], reportIds: [] });
     expect(JSON.stringify(scrubbed)).not.toContain("Art & Tech");
-    expect(purgeChatErasedEntourageObjectives(erasedAt)).toBe(0);
+    expect(purgeChatErasedObjectives(erasedAt)).toBe(0);
     expect(readFileSync(join(home, "command", "entourage", remit.id + ".json"), "utf8"))
       .not.toContain("Art & Tech");
     expect(existsSync(join(home, "flyd", "intelligence.sqlite"))).toBe(true);

@@ -69,3 +69,22 @@ export function readDeferredAnswers(dir = deferredAnswersDir()): DeferredAnswer[
     } catch { return []; }
   });
 }
+
+/** Deletes the answers delivered up to the chat erasure, and any for a run whose words were erased. Returns how many. */
+export function purgeChatErasedDeferredAnswers(erasedAt: string, erasedRuns: ReadonlySet<string>, dir = deferredAnswersDir()): number {
+  if (!existsSync(dir) || !Number.isFinite(Date.parse(erasedAt))) return 0;
+  let removed = 0;
+  for (const name of readdirSync(dir).filter((entry) => entry.endsWith(".json"))) {
+    const path = join(dir, name);
+    try {
+      const value = JSON.parse(readFileSync(path, "utf8")) as { runId?: unknown; at?: unknown };
+      const at = typeof value.at === "string" ? Date.parse(value.at) : NaN;
+      // An answer whose time cannot be read is treated as older than the erasure.
+      if (!(at > Date.parse(erasedAt)) || (typeof value.runId === "string" && erasedRuns.has(value.runId))) {
+        unlinkSync(path);
+        removed++;
+      }
+    } catch { /* Unreadable records are never shown; an operator audits them. */ }
+  }
+  return removed;
+}

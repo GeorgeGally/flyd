@@ -63,6 +63,7 @@ import { defaultTickJobs } from "../../runtime/agenda-tick.js";
 import { loadSkills } from "../../runtime/skills.js";
 import { createProposal, listPendingProposals } from "../../work-intelligence/skillify/proposal-store.js";
 import { IntelligenceEventStore, defaultIntelligenceDbPath } from "../event-store.js";
+import { sweepErasures, type ErasureSweepResult } from "../erasure-sweep.js";
 
 // Chat erasure leak test: one phrase is seeded into every place chat-derived words are kept, chat is erased, the
 // Librarian cleanup and the agenda sweep run, and every file and read route is searched for the phrase.
@@ -70,16 +71,10 @@ import { IntelligenceEventStore, defaultIntelligenceDbPath } from "../event-stor
 // KNOWN_LEAKS is the current list of places that still hold it. Each is an expected failure: once a place is cleaned,
 // its test turns red until the name is removed from the list. Anything not listed must stay clean.
 const KNOWN_LEAKS = new Set<string>([
-  "file: ordinary objective",
-  "file: domain run",
-  "file: background job",
-  "file: FirstMate inbox note",
-  "file: conversation window ask",
-  "file: deferred answer",
-  "file: event store bytes",
-  "route: conversation window",
-  "route: other event store rows",
 ]);
+
+// Copies another program owns, which Flyd cannot remove: the sweep must name each one in its result instead.
+const OUTSIDE = { "file: FirstMate inbox note": "FirstMate inbox" } as const;
 
 const PHRASE = "quokka-lantern-7731";
 const SESSION = "window:12345678";
@@ -185,6 +180,7 @@ function seed(): Record<string, string[]> {
   write(join(flyd, "skills", "demo", ".flyd-lessons.json"), [{ proposalId: lessonId, sourceRefs: [`event:${eventId}`], blockHash: createHash("sha256").update(block).digest("hex") }]);
   store.close();
 
+  outside = { "file: FirstMate inbox note": [note] };
   const filesIn = (dir: string) => filesUnder(dir).filter(holds);
   return {
     "file: ordinary objective": [join(command, "objectives", `${objective.id}.json`)],
@@ -193,7 +189,6 @@ function seed(): Record<string, string[]> {
     "file: standing chat card": filesIn(join(command, "entourage", "chat")),
     "file: domain run": filesIn(join(command, "runs")),
     "file: background job": [join(flyd, "jobs", `${jobId}.json`)],
-    "file: FirstMate inbox note": [note],
     "file: conversation window ask": [ask],
     "file: deferred answer": filesIn(join(view, "deferred-answers")),
     "file: journal": filesIn(join(flyd, "journal")),
@@ -248,6 +243,8 @@ const after: Record<string, boolean> = {};
 let unlisted: string[] = [];
 const survivors: Record<string, string[]> = {};
 let stores: Record<string, string[]>;
+let outside: Record<keyof typeof OUTSIDE, string[]>;
+let again: ErasureSweepResult;
 
 async function searchRoutes(into: Record<string, boolean>): Promise<void> {
   for (const [name, read] of Object.entries(ROUTES)) into[name] = JSON.stringify(await read()).includes(PHRASE);
@@ -272,9 +269,10 @@ beforeAll(async () => {
     survivors[name] = paths.filter(holds).map((path) => relative(root, path));
     after[name] = survivors[name].length > 0;
   }
-  const listed = new Set(Object.values(stores).flat());
+  const listed = new Set([...Object.values(stores), ...Object.values(outside)].flat());
   unlisted = filesUnder(root).filter((path) => !listed.has(path) && holds(path)).map((path) => relative(root, path));
   await searchRoutes(after);
+  again = await sweepErasures();
 
   const leaks = Object.keys(after).filter((name) => after[name])
     .map((name) => survivors[name] ? `${name} -> ${survivors[name].join(", ")}` : name);
@@ -289,7 +287,7 @@ afterAll(async () => {
 
 const NAMES = [
   "file: ordinary objective", "file: standing responsibility", "file: standing objective", "file: standing chat card",
-  "file: domain run", "file: background job", "file: FirstMate inbox note", "file: conversation window ask",
+  "file: domain run", "file: background job", "file: conversation window ask",
   "file: deferred answer", "file: journal", "file: terminal conversation copies", "file: curated memory",
   "file: archived memory", "file: skill lesson proposal", "file: installed skill lesson", "file: event store bytes",
   ...Object.keys(ROUTES),
@@ -304,6 +302,15 @@ describe("chat erasure leaves no copy of the erased words", () => {
 
   it("leaves no copy in a file nobody listed", () => {
     expect(unlisted).toEqual([]);
+  });
+
+  it("names every copy it cannot remove, and a second sweep finds nothing left to do", () => {
+    for (const [name, place] of Object.entries(OUTSIDE)) {
+      expect(outside[name as keyof typeof OUTSIDE].some(holds)).toBe(true);
+      expect(again.outsideCopies.map((copy) => copy.place)).toContain(place);
+    }
+    expect(again).toMatchObject({ removed: {}, failed: [], completed: 0 });
+    expect(withStore((store) => store.pendingSweeps("chat.cognition"))).toEqual([]);
   });
 
   for (const name of NAMES) {
