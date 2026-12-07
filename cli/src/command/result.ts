@@ -77,6 +77,7 @@ function keyValueFields(raw: string): Record<string, unknown> | undefined {
 function knownStatus(value: unknown): "completed" | "needs_decision" | "failed" | "working" | undefined {
   const status = String(value ?? "").trim().replace(/^[*_]+|[*_]+$/g, "").trim().toLowerCase().replace(/[\s-]+/g, "_");
   if (status === "done" || status === "finished") return "completed";
+  if (status === "still_working") return "working";
   return status === "needs_decision" || status === "failed" || status === "completed" || status === "working" ? status : undefined;
 }
 

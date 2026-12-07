@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { isOwnedFile, organisationGraph, plainDoing, plainTitle } from "../organisation.js";
+import { parseDomainResult } from "../../command/result.js";
 import type { Objective } from "../../command/cos/types.js";
 import type { DomainRun } from "../../command/types.js";
 
@@ -152,6 +153,17 @@ describe("organisation graph projection", () => {
     expect(stateWith({}, { status: "completed" })).toBe("review");
     expect(stateWith({}, { status: "needs_decision" })).toBe("blocked");
     expect(stateWith({}, { status: "failed" })).toBe("failed");
+  });
+  it("shows a persisted still-working reply as working even if an older reader marked the run complete", () => {
+    const reply = JSON.stringify({ status: "still_working", brief: "The worker has started and is still investigating." });
+    const result = parseDomainResult(reply).result;
+    expect(organisationGraph([objective()], [domainRun({ status: "completed", result })], NOW).nodes.find((node) => node.id.startsWith("run_"))?.state).toBe("working");
+    const finished = objective({
+      status: "done", briefRevision: 1, reportIds: ["verified"],
+      finalOutcome: { state: "verified", reportId: "verified", briefRevision: 1, at: "2026-12-03T11:00:00Z", evidenceRefs: [] },
+    });
+    finished.plan![0]!.state = "completed";
+    expect(organisationGraph([finished], [domainRun({ status: "completed", result })], NOW).nodes.find((node) => node.id.startsWith("run_"))?.state).toBe("done");
   });
   it("drops an intake failure nobody answered for a day from Needs you, and keeps a fresh one", () => {
     const intake = (at: string) => objective({ status: "needs_george", plan: [], updatedAt: at, waitingOn: { reportId: "r", kind: "intake", question: "I couldn't get it started.", at } });

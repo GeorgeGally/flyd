@@ -61,11 +61,12 @@ describe("CosTeamsReader", () => {
     expect(teams.map((team) => [team.team, team.name])).toEqual([["coding", "FirstMate"], ["creative", "Design Mate"], ["life", "Life"]]);
     const coding = teams[0]!;
     expect(coding.turns.map((turn) => [turn.who, turn.words.text, turn.project])).toEqual([
+      ["flyd", "do the thing", undefined],
       ["cos", "Fix the footer", "Logan"],
       ["team", "Footer fixed and merged.", "Logan"],
     ]);
     expect(teams[1]!.turns.map((turn) => [turn.who, turn.words.text])).toEqual([["cos", "Redesign the landing page"], ["team", "Three directions are ready."]]);
-    expect(teams[2]!.turns.map((turn) => [turn.who, turn.words.text])).toEqual([["cos", "Look into the slow deploy"], ["team", "It was the image build."]]);
+    expect(teams[2]!.turns.map((turn) => [turn.who, turn.words.text])).toEqual([["flyd", "do the thing"], ["cos", "Look into the slow deploy"], ["team", "It was the image build."]]);
     expect(JSON.stringify(teams)).not.toMatch(/bookkeeping|obj-aaaaaa/);
   });
 
@@ -80,7 +81,29 @@ describe("CosTeamsReader", () => {
     }, { objectiveId: "obj-cccccc-44444444" });
 
     const turns = new CosTeamsReader({ commandDir: commands, jobsDir: jobs, now: () => NOW }).teams()[0]!.turns;
-    expect(turns.map((turn) => [turn.who, turn.words.text])).toEqual([["cos", "Fix the header"], ["cos", "Make the header darker."]]);
+    expect(turns.map((turn) => [turn.who, turn.words.text])).toEqual([["flyd", "do the thing"], ["cos", "Fix the header"], ["cos", "Make the header darker."]]);
+  });
+
+  it("shows a conversation turn's request, CoS brief, and progress reply with the live status", () => {
+    objective("obj-answer-55555555", [
+      { key: "r1", team: "coding", outcome: "Inspect the repository", doneWhen: [], state: "dispatched", attempt: 1, ref: "obj-answer-55555555-r1", validFor: 1, sent: "Inspect the repository and report back." },
+    ], { answerTurn: true, words: "Check why the build is slow." });
+    run("obj-answer-55555555-r1", "coding", "FirstMate", {
+      status: "completed",
+      result: {
+        brief: "The worker has started and is still investigating.",
+        detailedReport: JSON.stringify({ status: "still_working", brief: "The worker has started and is still investigating." }),
+        raw: [JSON.stringify({ status: "still_working", brief: "The worker has started and is still investigating." })],
+      },
+    }, { objectiveId: "obj-answer-55555555" });
+
+    const turns = new CosTeamsReader({ commandDir: commands, jobsDir: jobs, now: () => NOW }).teams()[0]!.turns;
+
+    expect(turns.map((turn) => [turn.who, turn.words.text, turn.status])).toEqual([
+      ["flyd", "Check why the build is slow.", "working"],
+      ["cos", "Inspect the repository and report back.", "working"],
+      ["team", "The worker has started and is still investigating.", "working"],
+    ]);
   });
 
   it("says why a run failed, drops work older than the window, and is read-only", () => {
@@ -92,7 +115,7 @@ describe("CosTeamsReader", () => {
     const reader = new CosTeamsReader({ commandDir: commands, jobsDir: jobs, now: () => NOW });
     const teams = reader.teams();
     expect(teams).toHaveLength(1);
-    expect(teams[0]!.turns.map((turn) => [turn.who, turn.words.text])).toEqual([["cos", "Research the market"], ["team", "Didn't work out: no sources reachable"]]);
+    expect(teams[0]!.turns.map((turn) => [turn.who, turn.words.text])).toEqual([["flyd", "do the thing"], ["cos", "Research the market"], ["team", "Didn't work out: no sources reachable"]]);
     expect(reader.teams()).toEqual(teams);
   });
 });
