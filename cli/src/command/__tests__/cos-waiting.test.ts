@@ -6,7 +6,7 @@ import { IntelligenceEventStore } from "../../intelligence/event-store.js";
 import type { ExecutiveDecisionRecord } from "../../intelligence/executive/decision-step.js";
 import { dispatchBrief, type Dispatch } from "../cos/dispatch.js";
 import { mutateObjective, openObjective, readObjective } from "../cos/objectives.js";
-import { planOf } from "../cos/plan.js";
+import { planFromBrief, planOf } from "../cos/plan.js";
 import { plainStatus, tellWork, workStatus } from "../cos/steer.js";
 import { cosTick, UNCONFIRMED_MS } from "../cos/tick.js";
 import type { CosReport, Objective, PlannedRun } from "../cos/types.js";
@@ -515,5 +515,55 @@ describe("a run handed to the crew", () => {
     await cosTick(h.deps);
     expect([readObjective(id)?.status, planOf(readObjective(id)!)[0]?.state, h.said.length]).toEqual(["cancelled", "cancelled", 0]);
     h.store.close();
+  });
+});
+
+describe("a FirstMate reply ends the step", () => {
+  const CODE = () => JSON.stringify({ team: "coding", outcome: "Fix the gallery header", done_when: ["no overlap"], project: { name: "shop", root: home } });
+
+  for (const status of ["failed", "completed"] as const) {
+    it(`never sends the step again after a ${status} reply`, async () => {
+      const h = harness(CODE());
+      const { id } = openObjective({ words: "fix the gallery header", flydNotes: "", origin: { surface: "chat" } });
+      let reviews = 0;
+      const deps = {
+        ...h.deps,
+        decide: async () => { reviews += 1; return decision(); },
+        check: async () => JSON.stringify({ met: false, missing: "no proof" }),
+        recoveryJudge: async (input: { retryable: boolean }) => (input.retryable ? { action: "rebrief" as const, reason: "again" } : { action: "hold" as const, reason: "answered" }),
+      };
+      await cosTick(deps);
+      h.finishRun(`${id}-r1`, status);
+      for (let pass = 0; pass < 3; pass += 1) await cosTick(deps);
+      expect(readObjective(id)?.runs).toEqual([`${id}-r1`]);
+      expect(h.asked).toEqual([]);
+      if (status === "failed") expect(reviews).toBe(0);
+      expect(h.said).toHaveLength(1);
+      h.store.close();
+    });
+  }
+});
+
+describe("Flyd's own task record", () => {
+  const brief = (runs: Array<{ key: string; outcome: string; doneWhen: string[]; after: string[] }>) =>
+    planFromBrief({ brief: { team: "coding", outcome: "x", doneWhen: ["x"], decisions: { comesBack: [], settledByPolicy: [] }, runs: runs.map((run) => ({ ...run, team: "coding" as const })) } });
+
+  it("is taken out of a step that also has real work", () => {
+    const { plan } = brief([{
+      key: "r1", after: [],
+      outcome: "Use the findings to update the live CoS task with the verified result, and tell George why. If there is a code defect, fix it.",
+      doneWhen: ["The live task reflects the verified result and status.", "The defect is fixed."],
+    }]);
+    expect(plan[0]).toMatchObject({ outcome: "If there is a code defect, fix it.", doneWhen: ["The defect is fixed."] });
+  });
+
+  it("is not delegated as a step of its own, and what waited on it still runs in order", () => {
+    const { plan, after } = brief([
+      { key: "a", outcome: "Trace the live CoS task and its routing.", doneWhen: ["traced"], after: [] },
+      { key: "b", outcome: "Mark the CoS objective as done.", doneWhen: ["marked"], after: ["a"] },
+      { key: "c", outcome: "Update the CoS task graph rendering.", doneWhen: ["renders"], after: ["b"] },
+    ]);
+    expect(plan.map((run) => run.key)).toEqual(["a", "c"]);
+    expect(after).toEqual({ c: ["a"] });
   });
 });

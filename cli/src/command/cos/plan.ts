@@ -64,15 +64,36 @@ export function planOf(objective: Objective): PlannedRun[] {
 }
 
 /** The plan intake's brief makes: its runs, or one run for one-team work. Every run starts queued. */
+const OWN_TASK = String.raw`\b(?:(?:live|cos|chief of staff(?:'s)?|flyd['’]s(?: own)?)\s+)+(?:task|objective)(?:\s+record)?`;
+const OWN_RECORD = new RegExp(String.raw`\b(?:update|set|mark|close|rewrite)\b[^.;]{0,60}?${OWN_TASK}(?=\s+(?:with|to|as)\b|\s*(?:[,.;]|$))|${OWN_TASK}\s+(?:reflects|shows|records|is (?:updated|closed|marked))\b`, "i");
+
+/**
+ * Flyd's own task record is Flyd's to write (the tick does, as the work ends): no team is asked for it. Its sentences and
+ * done points leave each step; a step with nothing else is not planned, and what waited on it waits on what it did.
+ */
+function withoutOwnRecord(runs: RunBrief[]): RunBrief[] {
+  const gone = new Map<string, string[]>();
+  const kept: RunBrief[] = [];
+  for (const run of runs) {
+    const after = [...new Set(run.after.flatMap((key) => gone.get(key) ?? [key]))];
+    const outcome = run.outcome.split(/(?<=\.)\s+/).filter((sentence) => !OWN_RECORD.test(sentence)).join(" ");
+    if (!outcome && runs.length > 1) { gone.set(run.key, after); continue; }
+    const doneWhen = run.doneWhen.filter((point) => !OWN_RECORD.test(point));
+    kept.push({ ...run, after, outcome: outcome || run.outcome, doneWhen: doneWhen.length ? doneWhen : run.doneWhen });
+  }
+  return kept.length ? kept : runs;
+}
+
 export function planFromBrief(objective: Pick<Objective, "brief" | "briefRevision">): { plan: PlannedRun[]; after: Record<string, string[]> } {
   const brief = objective.brief!;
   const runs: RunBrief[] = brief.runs?.length ? brief.runs : [{
     key: "r1", team: brief.team, outcome: brief.outcome, doneWhen: brief.doneWhen, ...(brief.project ? { project: brief.project } : {}),
     ...(brief.avoid?.length ? { avoid: brief.avoid } : {}), after: [],
   }];
+  const planned = withoutOwnRecord(runs);
   return {
-    plan: runs.map(({ after: _after, ...run }) => ({ ...run, state: "queued", attempt: 0, validFor: objective.briefRevision ?? 0 })),
-    after: Object.fromEntries(runs.filter((run) => run.after.length).map((run) => [run.key, run.after])),
+    plan: planned.map(({ after: _after, ...run }) => ({ ...run, state: "queued", attempt: 0, validFor: objective.briefRevision ?? 0 })),
+    after: Object.fromEntries(planned.filter((run) => run.after.length).map((run) => [run.key, run.after])),
   };
 }
 
