@@ -130,6 +130,13 @@ describe("canonical CoS Objective chat projection", () => {
     expect(readCosObjectiveChat("window:12345678")).toEqual([]);
   });
 
+  it("does not show a durable Objective approval when its canonical source database is unavailable", () => {
+    ask();
+    expect(readCosObjectiveChat("window:12345678")).toHaveLength(1);
+    rmSync(join(dir, "intelligence.sqlite"), { force: true });
+    expect(readCosObjectiveChat("window:12345678")).toEqual([]);
+  });
+
   it("withdraws the ask after a decision is taken, cancelled, or feature rollout is off", () => {
     const objective = ask();
     mutateObjective(objective.id, current => current && ({
