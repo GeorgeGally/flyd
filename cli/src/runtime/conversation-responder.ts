@@ -1299,6 +1299,7 @@ export async function respondToConversation(
   // deliberately narrower than ordinary routing: if ownership is ambiguous,
   // Flyd keeps the message and resolves it instead of guessing.
   let domainDeliveryNote = "";
+  let domainDelivered = false;
   const steering = !input.jobComment && !mobile && !dependencies.readOnly && fast?.domain && fast.domain !== "general"
     && fast.commandKind && ["correction", "decision", "priority_change", "cancel"].includes(fast.commandKind);
   if (steering && cosEnabled()) {
@@ -1313,6 +1314,7 @@ export async function respondToConversation(
         kind: fast!.commandKind as "correction" | "decision" | "priority_change" | "cancel",
         body: input.message,
       });
+      domainDelivered = outcome.delivered;
       domainDeliveryNote = outcome.delivered
         ? `Your active-work message was delivered verbatim to the uniquely matching ${fast.domain} domain run. Do not send it again; continue as Flyd and tell George plainly that the active work has the correction/decision.`
         : outcome.reason === "ambiguous_active_runs"
@@ -1640,7 +1642,7 @@ export async function respondToConversation(
     const groundingText = [facts, evidence, request.grounding, input.attached ?? "", ...toolOutputs].join("\n");
     const flagged = ungroundedSpans(final, groundingText, input.message);
     const problems = [...unsupportedClaims(final, toolCalls, isMutatingToolCall), ...styleProblems(final), ...retiredPhraseProblems(final), ...roleProblems(final), ...groundingProblems(flagged),
-      ...(followUp && promisesFix(final) && !toolCalls.some((call) => call.succeeded && DELEGATIONS.has(call.name))
+      ...(followUp && !domainDelivered && promisesFix(final) && !toolCalls.some((call) => call.succeeded && DELEGATIONS.has(call.name))
         ? ["It promises to do something, but nothing new was started in this turn. Drop the promise and say plainly that nothing new was started."] : [])];
     if (problems.length) {
       // One honest rewrite; if that fails, the original stands rather than nothing.

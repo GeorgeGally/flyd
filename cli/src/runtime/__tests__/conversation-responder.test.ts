@@ -1519,8 +1519,8 @@ describe("conversation action tools", () => {
     expect(existsSync("must-not-write.txt")).toBe(false);
   });
 
-  async function writtenOnWork(message: string, commandKind: "status" | "question" | "correction" | "new_request", target: { status: string } | { legacyRun: true }, reply?: string) {
-    vi.stubEnv("FLYD_COS", "1");
+  async function writtenOnWork(message: string, commandKind: "status" | "question" | "correction" | "new_request", target: { status: string } | { legacyRun: true; librarian?: true }, reply?: string) {
+    vi.stubEnv("FLYD_COS", "legacyRun" in target && target.librarian ? "0" : "1");
     vi.stubEnv("FLYD_FIRSTMATE", "0");
     const root = mkdtempSync(join(tmpdir(), "flyd-follow-up-"));
     vi.stubEnv("FLYD_COMMAND_DIR", root);
@@ -1529,7 +1529,8 @@ describe("conversation action tools", () => {
     const dir = join(root, "legacyRun" in target ? "runs" : "objectives");
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, `${targetTaskId}.json`), JSON.stringify("legacyRun" in target
-      ? { id: targetTaskId, status: "running", createdAt: at, updatedAt: at, request: { domain: "coding", intendedOutcome: "sort out the draft" } }
+      ? { id: targetTaskId, status: "running", createdAt: at, updatedAt: at, request: { domain: "coding", intendedOutcome: "sort out the draft" },
+          ...(target.librarian ? { owner: "Librarian", transport: { kind: "native" }, request: { domain: "knowledge", intendedOutcome: "sort out the draft" } } : {}) }
       : { id: targetTaskId, revision: 0, createdAt: at, updatedAt: at, origin: { surface: "chat" },
           words: "sort out the WhatsApp draft", flydNotes: "", contextRefs: [], status: target.status, runs: [], reportIds: [] }));
     const outputs: string[] = [];
@@ -1539,7 +1540,7 @@ describe("conversation action tools", () => {
         message, history: [], memory: { verdict: "insufficient", matches: [] }, situation: null, targetTaskId,
         onToken: (token) => { answer += token; },
       }, {
-        routeTurn: async () => ({ route: "delegate", domain: "coding", commandKind, confidence: 0.93, source: "jev", decided: true }),
+        routeTurn: async () => ({ route: "delegate", domain: "legacyRun" in target && target.librarian ? "knowledge" : "coding", commandKind, confidence: 0.93, source: "jev", decided: true }),
         runAgentLoop: async (_system, _prompt, _tools, onToolCall) => {
           if (reply) return `<final>${reply}</final>`;
           outputs.push(await onToolCall("hand_off", { words: message, notes: "" }));
@@ -1572,6 +1573,12 @@ describe("conversation action tools", () => {
     expect(result).toMatchObject({ objectives: 1, runs: 0 });
     expect(result.answer).toContain("Nothing new was started");
     expect(result.answer).not.toContain("I'll look into it");
+  });
+
+  it("keeps a promise backed by a correction already delivered to the run", async () => {
+    const result = await writtenOnWork("use the shorter draft instead", "correction", { legacyRun: true, librarian: true }, "Passed on. I'll sort it.");
+    expect(result.answer).toContain("I'll sort it");
+    expect(result.answer).not.toContain("Nothing new was started");
   });
 
   it("hands on a question about open work that needs investigating", async () => {
