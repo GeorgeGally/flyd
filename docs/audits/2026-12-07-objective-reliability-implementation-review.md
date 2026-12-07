@@ -1,0 +1,67 @@
+# Objective Reliability v2 — post-merge adversarial code review
+
+**Reviewed:** `main` at `08a61fb0f3159be2df4b589345c363838c13bd52` (PR #433), against `docs/plans/2026-12-07-flyd-objective-ticket-reliability-plan.md` and its 6 December prerequisite plans.  
+**Repository evidence:** 8/8 integrated main CI jobs green (GitHub Actions run `47719694642`).  
+**Verdict:** The architectural implementation is substantial and CI-clean, **but the full plan's definition of done is NOT met**. In particular, source-erasure decisions, missing-report recovery, live installed delivery, mobile ownership and the executable fault matrix were not proven. A green mocked test is not installed-client evidence.
+
+## Verified source-level implementation
+
+| Workstream | Actual code | Audit |
+| --- | --- | --- |
+| One Objective authority | `command/cos/objectives.ts`, `cos/bridge.ts`; no new ticket table | Implemented |
+| Report intent/replay | `command/cos/tick.ts` stores minimal `pendingReport`, archived `cos.report`, then user wait; `recoverPendingCosReport` | Partially implemented: defects below |
+| Stable source-owned approval | `entourage/decisions.ts`, `cos/steer.ts` decision receipts, `conversation-view/cos-objective-chat.ts` | Partially implemented: missing erasure check below |
+| Prompt continuation | `scheduler.ts`, `work-change.ts` fs watcher, 15s reconciliation | Code present; no measured latency/independent-process soak evidence |
+| Flyd chat only | `flyd-source.ts`, CoS projection, `deferred-answer.ts`, `entourage-chat.ts`, meeting card | Code present; no installed device delivery evidence |
+| Render receipt | `render-receipts.ts`, `server.ts /api/cos-render`, `page/script-messages.ts` | Authenticated source-rechecked receipt; *not a read receipt* |
+| Google attempt fencing | `meeting-prep.ts` source lock, UUID `attemptId`, consent epoch, `background-jobs.ts` worker fences, `google-calendar.ts` event identity | Code/test coverage present; actual OAuth/egress/erase/regrant probes unverified |
+| Truthful failure and accountability | `cos/tick.ts` watchdog and outcome grades | Existing routes covered unevenly; cross-domain chaos matrix not executed |
+
+## Defects discovered in this review
+
+### P0: a user could apply an approval after its original chat/event source was erased
+
+The merged `answerDecision`/pending-outbox path checks `standingAcceptanceCurrent()`, Objective ID, report ID and run source version but omitted `originalBriefSourcesAuthorized()`. A non-standing chat Objective therefore survives a `chat.cognition` tombstone as an actionable stale receipt when a previously displayed card is clicked. `cos/tick.ts report()` also guarded original source erasure only for `responsibilityId` Objectives, not ordinary chat/agenda work.
+
+**Fix in PR #434:** check current source authority on decision acceptance, claim/send/replay, report append/settlement; cover an erased exact approval with no resulting run effect. An external side effect in flight during a concurrent erase remains subject to provider idempotency/owner reconciliation and is not retroactively undoable.
+
+### P0: crash recovery can strand an Objective or double-start intake
+
+The merged reconciler returned forever when `pendingReport` expired without archived `cos.report`. Its scheduler called `intake()` before trying to reconcile `pendingReport`. The missing archived case after an already-committed `waitingOn` also requires a truthful terminal failure, not an invisible old ask.
+
+**Fix in PR #434:** reconcile before intake/dispatch; release an expired pre-archive intent with no side effects; withdraw a source-erased old ask; close an orphaned committed decision with an explicit failure and #431 original-turn closure; block a second active report claim while an earlier lease is current.
+
+### P1: a root-only private project could escape chat scoping
+
+`readCosObjectiveChat` compared `project.name` but ignored `project.root` when no display name existed, and permitted a private source to be reprojected in unrelated/general project scope.
+
+**Fix in PR #434:** fail closed for root/name-scoped work unless the active scope exactly matches. Do not treat a repo basename as a globally unique project ID.
+
+## Requirements not demonstrated or still incomplete
+
+1. **The mandated executable 8×8 acceptance matrix:** focused tests exist, but not a complete 64-cell asserted/traced matrix with parallel writers, kill points, source withdrawal, offline/foreign-client assertions, replay and actual effect counts.
+2. **A live Mac Flyd/Core restart:** no installed pull/build/restart, successful and failed original-turn chat delivery, live client-render receipt or rollback-on-pending-decision evidence in GitHub CI.
+3. **Canonical-owner iPhone routing:** the mobile host may have separate `~/.flyd`; no proven authorized shared owner transport or verified mobile client render. Do not claim cross-host delivery.
+4. **One actual separately consented Google Calendar + public-research round trip:** mocked proof does not establish OAuth grant state, source/provider coverage, late revocation behavior or costs.
+5. **Event-wake measurements:** no local p95 latency, independent-process storm, delayed direct CoS tick or idle-model-spend evidence; the 15s sweep remains fallback, not observed SLA.
+6. **Project/session fallback semantics:** source-owned cards are restricted to an original session or general default; no demonstrated recovery for a closed/missing originating window. Root/name strings are not a globally stable project authority.
+7. **Render truth:** desktop viewport check is source-validated but does not constitute a verified real screen render across nested scroll clipping, occlusion or mobile; no installed browser acceptance.
+8. **Other concurrent work:** PR #422 (source-grounded CoS context consultation) is still open and must be rebased/reviewed against updated `cos/tick.ts`, not silently assumed included.
+9. **Audit observability:** no measured cohort of accepted Objectives through terminal/projected/rendered, no p50/p95 wake sample and no synthetic week of autonomous operation has been presented.
+
+## Release gates
+
+- **Repository implementation merged:** yes, PR #433 → `08a61fb`.
+- **Post-merge CI:** yes, run `47719694642` passed all eight jobs.
+- **Corrective review PR:** #434, check exact head CI before merge; rerun merged-main CI after merge.
+- **Source fault/chaos proof:** not complete.
+- **Installed Mac:** unverified.
+- **Mobile canonical owner:** unverified.
+- **Live Google consented research:** unverified.
+- **Rollback rehearsal and measured cohort:** unverified.
+
+**Release statement:** source implementation merged; do not label the overall plan “fully implemented / shipped to device” until the remaining acceptance gates produce actual evidence. Keep Google research expansion behind existing independent consent; do not silently add an OAuth scope, authorization, external effect or model budget.
+
+## Next action
+
+Close #434 under exact-head CI, then run the plan's strongest end-to-end kill-point test on the actual installed canonical Mac: delegate → persist a human wait → kill/restart Core → render one current card → submit exact decision once → resume same Objective → finish with one truthful result and a client render ACK. This test distinguishes an agent that manages work from one that merely writes plausible status.
