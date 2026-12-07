@@ -64,7 +64,7 @@ const RECORDS: Objective[] = REQUESTS.map((row, index) => ({
 function routed(objective: Objective): DomainId | "none" {
   if (!objective.brief) return "none";
   const settled = settledTeam({ flyd: FLYD, aboutFlyd: aboutFlydItself(objective.words, objective.flydNotes), thread: threadOf(objective, RECORDS) }, exists);
-  return holdToSettled(objective.brief, settled).team;
+  return holdToSettled(objective.brief, settled, objective.words).team;
 }
 
 describe("the 22 Switchboard requests reach the right team", () => {
@@ -76,23 +76,23 @@ describe("the 22 Switchboard requests reach the right team", () => {
     const fixes = RECORDS.find((objective) => objective.words === "complete the security fixes")!;
     expect(threadOf(fixes, RECORDS)).toMatchObject({ team: "coding", project: { root: CAP5 } });
     const settled = settledTeam({ flyd: FLYD, aboutFlyd: aboutFlydItself(fixes.words, fixes.flydNotes), thread: threadOf(fixes, RECORDS) }, exists);
-    expect(holdToSettled(fixes.brief!, settled)).toMatchObject({ team: "coding", project: { root: CAP5 }, outcome: expect.stringContaining(`Do it in ${CAP5}`) });
+    expect(holdToSettled(fixes.brief!, settled, fixes.words)).toMatchObject({ team: "coding", project: { root: CAP5 }, outcome: expect.stringContaining(`Do it in ${CAP5}`) });
     const status = RECORDS.find((objective) => objective.words.startsWith("under every of your messages"))!;
-    expect(holdToSettled(status.brief!, settledTeam({ flyd: FLYD, aboutFlyd: true }, exists))).toMatchObject({ team: "coding", project: FLYD });
+    expect(holdToSettled(status.brief!, settledTeam({ flyd: FLYD, aboutFlyd: true }, exists), status.words)).toMatchObject({ team: "coding", project: FLYD });
   });
 
   it("leaves requests that are not about Flyd or a thread to the model, and never pulls design or a plan away", () => {
-    for (const words of ["why is the sky blue?", "can you tell me why the sky is blue?", "hey flyd, why is the sky blue?", "hey flyd book a dentist", "flyd, compare two banks", "compare two banks for a savings account", "book a dentist for thursday", "do that for the logan site"]) {
+    for (const words of ["why is the sky blue?", "can you tell me why the sky is blue?", "hey flyd, why is the sky blue?", "hey flyd book a dentist", "flyd, compare two banks", "hey flyd does the bank open saturday?", "do you know why the sky is blue?", "why do you think the sky is blue?", "why are my WhatsApp messages not sending?", "compare two banks for a savings account", "book a dentist for thursday", "do that for the logan site"]) {
       expect(aboutFlydItself(words)).toBe(false);
     }
     const asked = { id: "obj-new", words: "book a dentist for thursday", origin: { surface: "chat" as const, sessionId: SESSION }, createdAt: "2026-12-03T22:40:00Z" };
-    for (const words of ["book a dentist for thursday", "book a dentist for this thursday", "also remind me to call mum", "so what is the capital of peru"]) {
+    for (const words of ["book a dentist for thursday", "book a dentist for this thursday", "also remind me to call mum", "go ahead and book the dentist", "i still don't have a dentist appointment", "what's the weather report for friday", "remind me about the school thing", "so what is the capital of peru"]) {
       expect(threadOf({ ...asked, words }, RECORDS)).toBeUndefined();
     }
     expect(settledTeam({ aboutFlyd: false, thread: { words: "plan the trip", team: "life", project: { root: CAP5 } } }, exists)).toBeUndefined();
     expect(threadOf({ ...asked, words: "do that for the logan site" }, RECORDS)).toBeUndefined();
     const flyd = settledTeam({ flyd: FLYD, aboutFlyd: true });
-    expect(holdToSettled(brief("creative"), flyd).team).toBe("creative");
+    expect(holdToSettled(brief("creative"), flyd, "design a poster").team).toBe("creative");
     expect(settledTeam({ aboutFlyd: true })).toBeUndefined();
   });
 });
@@ -124,6 +124,7 @@ describe("intake holds the settled team even when the model picks life", () => {
     const objective = openObjective({ words: "under every of your messages, should be small text that updates whats going on", flydNotes: "", origin: { surface: "chat", sessionId: SESSION }, general: true });
     const result = await intakeObjective(objective, async (prompt) => { prompts.push(prompt); return LIFE; }, {});
     expect(result).toMatchObject({ team: "coding", project: { root: flyd!.root } });
+    expect((result as CosBrief).outcome).not.toContain("Do not edit a repository");
     expect((result as CosBrief).doneWhen).not.toContain("The spec defines the line’s placement, visual restraint, and live-update behavior.");
     expect(prompts[0]).toContain(`The team is settled: coding in ${flyd!.root}`);
   });
@@ -151,6 +152,22 @@ describe("intake holds the settled team even when the model picks life", () => {
       const fixes = openObjective({ words: "complete the fixes", flydNotes: "code at ~/logan", origin: { surface: "chat", sessionId: SESSION }, general: true });
       const result = await intakeObjective(fixes, async () => JSON.stringify({ team: "coding", outcome: "Fix it.", done_when: ["fixed"] }), {});
       expect(result).toMatchObject({ team: "coding", project: { root: logan } });
+    } finally {
+      process.env.HOME = realHome;
+    }
+  });
+
+  it("Flyd-surface words keep the other folder Flyd's notes name", async () => {
+    const realHome = process.env.HOME;
+    process.env.HOME = home;
+    try {
+      const logan = join(home, "logan");
+      mkdirSync(join(logan, ".git"), { recursive: true });
+      for (const words of ["the chat box overflows on mobile", "add slash commands to the bot"]) {
+        const asked = openObjective({ words, flydNotes: "code at ~/logan", origin: { surface: "chat", sessionId: SESSION }, general: true });
+        const result = await intakeObjective(asked, async () => JSON.stringify({ team: "coding", outcome: "Fix it.", done_when: ["fixed"] }), {});
+        expect(result).toMatchObject({ team: "coding", project: { root: logan } });
+      }
     } finally {
       process.env.HOME = realHome;
     }

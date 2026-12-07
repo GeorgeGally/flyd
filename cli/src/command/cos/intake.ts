@@ -42,10 +42,8 @@ export function projectFromNotes(notes: string, isDir: (path: string) => boolean
   return undefined;
 }
 
-/** His words name the earlier work: "the security fixes", "the findings". */
-const NAMES_THE_WORK = /\bthe (?:\w+ ){0,2}(?:fix(?:es)?|findings?|issues?|changes?|results?|report|review|sweep|audit|work|thing)\b/i;
 /** His words refer back to earlier work: "the security fixes", "that", "it", "those findings". */
-const REFERS_BACK = new RegExp(`\\b(?:it|that|this|those|these|them)\\b|${NAMES_THE_WORK.source}`, "i");
+const REFERS_BACK = /\b(?:it|that|this|those|these|them|the (?:\w+ ){0,2}(?:fix(?:es)?|findings?|issues?|changes?|results?|report|review|sweep|audit|work|thing))\b/i;
 
 /** His words name some other project, site or repo themselves: "do that for the cap5 site". */
 const NAMES_ANOTHER = /\b(?:for|in|on|to|of)\s+(?:the\s+|my\s+)?[\w.-]+\s+(?:site|project|repo(?:sitory)?|app|website|codebase|page|theme)\b|\b(?:site|project|repo(?:sitory)?|app|website|codebase)\s+(?:called|named)\b/i;
@@ -215,16 +213,11 @@ export function parseIntake(raw: string, objective: Pick<Objective, "project">, 
   return asksWhichProject(brief) ? { refused: DIDNT_RESOLVE } : brief;
 }
 
-/** Flyd's own doing, or the cards, messages and answers it puts on his screen: what a question about Flyd is about. */
-const FLYDS_DOING = /\b(?:you|u|your|ur|flyd)\b|\b(?:cards?|messages?|notifications?|alerts?|pings?|replies|answers?|pop-?ups?|greetings?)\b/i;
-/** Asked why it happened ("why are u sending old messages to firstmate?"). */
-const ASKS_WHY = /\b(?:why|how come)\b/i;
+/** Asked why Flyd, or what it puts out, does something ("why are u sending old messages to firstmate?"). */
+const ASKS_WHY = /\b(?:why|how come)\s+(?:(?:is|are|r|am|do|does|did|have|has|were|was|can|will|would)(?:n['’]?t)?\s+|(?:can|won)['’]?t\s+)?(?:(?:you|u|flyd)\b(?!\s+(?:think|reckon|suppose|say|know|believe)\b)|(?:your|ur)\s+(?:\w+\s+){0,2}(?:messages?|replies|answers?|cards?|notifications?|alerts?|pings?|pop-?ups?|greetings?)\b)/i;
 /** Complaining about it ("why am i still getting nosense cards?"). */
 const COMPLAINS = /\b(?:nonsense|nosense|rubbish|garbage|junk|crap|broken|useless|wrong|spam|annoying|stupid|daft|pointless)\b/i;
 const ITS_OUTPUT = /\b(?:cards?|messages?|notifications?|alerts?|pings?|replies|answers?|pop-?ups?|greetings?)\b/i;
-
-/** Calling Flyd by name or asking it politely to find something out does not make Flyd the subject. */
-const ADDRESSES_FLYD = /^(?:(?:hey|hi|yo|ok|okay)[\s,]+flyd\b[\s,:!]*|flyd\s*[,:!]\s*)|\b(?:can|could|would|will) (?:you|u) (?:please |pls )?(?:tell|explain|show|find out|check|look up|research|let)(?: me| us)?\b/gi;
 
 /**
  * Whether his words are a question or complaint about Flyd itself, which
@@ -233,8 +226,7 @@ const ADDRESSES_FLYD = /^(?:(?:hey|hi|yo|ok|okay)[\s,]+flyd\b[\s,:!]*|flyd\s*[,:
  * blue?") or about a project ("why is the page blank?") is not one. Pure.
  */
 export function askedAboutFlyd(words: string): boolean {
-  const said = words.replace(/\s+/g, " ").trim().replace(ADDRESSES_FLYD, "").trim();
-  if (!said || !FLYDS_DOING.test(said)) return false;
+  const said = words.replace(/\s+/g, " ").trim();
   return ASKS_WHY.test(said) || (COMPLAINS.test(said) && ITS_OUTPUT.test(said));
 }
 
@@ -245,10 +237,15 @@ export function flydRepository(): { name: string; root: string } | undefined {
 }
 
 /** His words make Flyd, or the parts of it he sees, the thing worked on: "flyd design", "your messages", "slash commands". */
-const WORKS_ON_FLYD = /\bflyd(?:['’]s)?[\s-]+(?:interface|ui|design|chat|windows?|app|code|repo(?:sitory)?|messages?|replies|answers?|cards?|graph|voice|overlay|team|core|bare|view|notifications?|greetings?|behaviou?r)\b|\bflyd (?:should|shouldn['’]?t|keeps?|is|isn['’]?t|does|doesn['’]?t|won['’]?t|can['’]?t|still|needs? to)\b|\b(?:in|on|to|for) flyd\b(?!\s*[,:])|\b(?:fix|update|change|improve|debug|redesign) flyd\b/i;
+const WORKS_ON_FLYD = /\bflyd(?:['’]s)?[\s-]+(?:interface|ui|design|chat|windows?|app|code|repo(?:sitory)?|messages?|replies|answers?|cards?|graph|voice|overlay|team|core|bare|view|notifications?|greetings?|behaviou?r)\b|\b(?:in|on|to|for) flyd\b(?!\s*[,:])|\b(?:fix|update|change|improve|debug|redesign) flyd\b/i;
 const FLYDS_SURFACE = /\b(?:your|ur)\s+(?:\w+\s+){0,2}(?:messages?|replies|answers?|cards?|chat|windows?|interface|ui|graph|notifications?|greetings?|overlay|voice)\b|\bslash[- ]commands?\b|\bchat (?:window|input|box)\b/i;
 /** Flyd's own notes say the work is on Flyd: "Project: Flyd’s chat window", "asking about Flyd itself". */
 const NOTES_SAY_FLYD = /\bproject:\s*flyd\b|\babout flyd itself\b/i;
+
+/** His words without calling Flyd by name first: who he is talking to is not what the work is on. */
+function unaddressed(words: string): string {
+  return words.replace(/\s+/g, " ").trim().replace(/^(?:(?:hey|hi|yo|ok|okay)[\s,]+flyd\b[\s,:!]*|flyd\s*[,:!]\s*)/i, "");
+}
 
 /**
  * Whether the work is on Flyd itself — its behaviour, interface or code — so it belongs to the coding team in Flyd's
@@ -256,14 +253,16 @@ const NOTES_SAY_FLYD = /\bproject:\s*flyd\b|\babout flyd itself\b/i;
  * on, or when they are a question about Flyd; Flyd's own notes decide it when his words name no other project. Pure.
  */
 export function aboutFlydItself(words: string, notes = ""): boolean {
-  const said = words.replace(/\s+/g, " ").trim();
+  const said = unaddressed(words);
   if (WORKS_ON_FLYD.test(said)) return true;
   if (NAMES_ANOTHER.test(said)) return false;
   return FLYDS_SURFACE.test(said) || askedAboutFlyd(said) || NOTES_SAY_FLYD.test(notes);
 }
 
-/** An explicit continuation: "do that", "finish them", "carry on", "still broken", "nothing to do with pierre". */
-const CONTINUES = /\b(?:do|fix|finish|complete|ship|apply|run|try|redo|continue|land|merge|push|undo|revert) (?:it|that|this|those|these|them)\b(?!\s+(?:\w+day|week|month|morning|afternoon|evening|weekend)\b)|\b(?:carry on|keep going|go ahead|try again|still (?:broken|not|doesn['’]?t|don['’]?t|isn['’]?t|failing|wrong))\b|^(?:no[,. ]+)?nothing to do with\b/i;
+/** The earlier work by name: "the security fixes", "the findings". */
+const THREAD_WORK = /\bthe (?:\w+ ){0,2}(?:fix(?:es)?|findings?|changes?|review|sweep|audit)\b/i;
+/** An explicit continuation: "do that", "go ahead", "still broken", "nothing to do with pierre". */
+const CONTINUES = /\b(?:do|fix|finish|complete|ship|apply|run|try|redo|continue|land|merge|push|undo|revert) (?:it|that|this|those|these|them)(?=\s*(?:$|[.!?,]|(?:now|then|too|please|pls|again)\b))|^(?:(?:ok|okay|yes)[, ]+)?(?:go ahead|carry on|keep going|try again|(?:(?:it|that)(?:['’]?s| is) )?still (?:broken|not working|failing|wrong))(?: (?:with )?(?:it|that))?(?: please| pls)?[.!]*$|^(?:no[,. ]+)?nothing to do with\b/i;
 const SHORT_WORDS = 14;
 
 export interface Thread { words: string; team: DomainId; project?: { name?: string; root?: string } }
@@ -276,7 +275,7 @@ export interface Thread { words: string; team: DomainId; project?: { name?: stri
 export function threadOf(objective: Pick<Objective, "id" | "words" | "origin" | "createdAt">, objectives: readonly Objective[], now = Date.now()): Thread | undefined {
   const said = objective.words.replace(/\s+/g, " ").trim();
   if (!objective.origin.sessionId || !said || said.split(" ").length > SHORT_WORDS) return undefined;
-  if (NAMES_ANOTHER.test(said) || !(NAMES_THE_WORK.test(said) || CONTINUES.test(said))) return undefined;
+  if (NAMES_ANOTHER.test(said) || !(THREAD_WORK.test(said) || CONTINUES.test(said))) return undefined;
   const asked = Date.parse(objective.createdAt);
   const before = Number.isFinite(asked) ? asked : now;
   const latest = objectives
@@ -306,11 +305,11 @@ export function settledTeam(input: { flyd?: { name: string; root: string }; abou
  * A brief the model gave to life or the Librarian when coding was already settled goes to the coding team in the settled
  * folder, with done-when a write-up cannot meet: a one-team brief only, so a plan across teams stays as written. Pure.
  */
-export function holdToSettled(brief: CosBrief, settled: SettledTeam | undefined): CosBrief {
+export function holdToSettled(brief: CosBrief, settled: SettledTeam | undefined, words: string): CosBrief {
   if (!settled || brief.runs?.length || (brief.team !== "life" && brief.team !== "knowledge")) return brief;
   return {
     ...brief, team: settled.team, project: settled.project,
-    outcome: `Do it in ${settled.project.root}: build or fix what he asked, not only a write-up or a spec; if he only asked why, find the verified cause (${settled.why}). Start from: ${brief.outcome}`,
+    outcome: `Do it in ${settled.project.root}: build or fix what he asked (“${words.replace(/\s+/g, " ").trim()}”), not only a write-up or a spec; if he only asked why, find the verified cause (${settled.why}).`,
     doneWhen: ["what he asked is built or fixed there and checked, not only written up or specified; if he only asked why, the verified cause is stated, with what was checked"],
   };
 }
@@ -334,10 +333,12 @@ export async function intakeObjective(objective: Objective, complete: Complete, 
   const thread = publicMeeting ? undefined : threadOf(objective, listObjectives());
   // A thread in another folder never moves work asked inside a project, or for one Flyd's notes name.
   const elsewhere = [objective.project?.root, noted?.root].some((root) => root && thread?.project?.root && resolve(root) !== resolve(thread.project.root));
+  // Notes naming another project's folder outweigh how his words sound, unless they name Flyd.
+  const notedElsewhere = !!noted && !!flyd && resolve(noted.root) !== resolve(flyd.root) && !/\bflyd\b/i.test(unaddressed(objective.words));
   const settled = publicMeeting || !georgesWords(objective) ? undefined : settledTeam({
     flyd,
     thread: elsewhere ? undefined : thread,
-    aboutFlyd: (!objective.project?.root || objective.project.root === flyd?.root) && aboutFlydItself(objective.words, objective.flydNotes),
+    aboutFlyd: !notedElsewhere && (!objective.project?.root || objective.project.root === flyd?.root) && aboutFlydItself(objective.words, objective.flydNotes),
   });
   // Flyd's own notes and his recent work already say the project: it is the brief's, whatever the model makes of "general".
   const known = publicMeeting ? undefined : objective.project?.root ? objective.project
@@ -396,7 +397,7 @@ export async function intakeObjective(objective: Objective, complete: Complete, 
         ...(result.runs?.length ? { runs: result.runs.map(run => ({ ...run, project: authoritativeProject })) } : {}) }
     : result;
   // A problem he reported is sorted by a team that can fix it, never left as a research-only check; a settled team holds.
-  const resolved = holdToSettled(georgesWords(objective) ? sortProblem(placed, objective.words) : placed, settled);
+  const resolved = holdToSettled(georgesWords(objective) ? sortProblem(placed, objective.words) : placed, settled, objective.words);
   if (process.env.FLYD_PROJECT_ATTEMPTS === "0") return resolved;
   // The model can pick a team, but cannot invent negatives. Resolve a
   // registered project first and add only original user-proven corrections.
