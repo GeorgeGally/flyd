@@ -1393,11 +1393,19 @@ export async function cosTick(deps: CosTickDeps = {}): Promise<void> {
             continue;
           }
         }
-        if (objective.status === "intake") await intake(objective, deps, store, now);
+        // Reconcile durable report intent BEFORE intake or another domain
+        // dispatch. A recovered terminal/decision report must win over an
+        // obsolete intake snapshot; an active claim must not start more work.
         const current = readObjective(objective.id);
         if (current?.pendingReport) {
           stage = "report-recovery";
           await recoverPendingCosReport(current, deps, store, now);
+        }
+        const reconciled = readObjective(objective.id);
+        if (reconciled?.pendingReport) continue;
+        if (reconciled?.status === "intake") {
+          stage = "intake";
+          await intake(reconciled, deps, store, now);
         }
         const ready = readObjective(objective.id);
         if (ready && (ready.status === "working" || ready.status === "needs_george")) {
