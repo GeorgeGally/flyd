@@ -11,6 +11,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { IntelligenceEventStore } from "../intelligence/event-store.js";
 import { jobRunFromDomain, type JobRun } from "./jobs.js";
+import { originalBriefSourcesAuthorized } from "../command/cos/project-attempts.js";
 
 export function readCosReports(path: string): CosReport[] {
   if (!existsSync(path)) return [];
@@ -87,6 +88,25 @@ export function cosJobRuns(runs: DomainRun[], objectives: Objective[], reports: 
   }
   const legacy = runs.filter((run) => !run.request.objectiveId).map(jobRunFromDomain);
   return [...legacy, ...projected.values()];
+}
+
+/**
+ * The legacy Jobs projection is another user-facing surface and MUST obey
+ * exactly the same originating-source authority as Flyd chat. Filter the
+ * Objective, its reports and its child runs as one unit: otherwise a revoked
+ * Objective can reappear through the orphan-domain fallback and leak its
+ * original words. The caller supplies the canonical event store snapshot.
+ */
+export function authorizedCosJobRuns(
+  runs: DomainRun[], objectives: Objective[], reports: CosReport[],
+  store: IntelligenceEventStore, now = Date.now(), enabled = true,
+): JobRun[] {
+  const allowed = objectives.filter(obj => originalBriefSourcesAuthorized(obj, store));
+  const ids = new Set(allowed.map(obj => obj.id));
+  const filteredRuns = runs.filter(run =>
+    !run.request.objectiveId || ids.has(run.request.objectiveId));
+  const filteredReports = reports.filter(report => ids.has(report.objectiveId));
+  return cosJobRuns(filteredRuns, allowed, filteredReports, now, enabled);
 }
 
 const RECENT_MS = 7 * 86_400_000;
