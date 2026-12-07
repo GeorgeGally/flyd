@@ -688,8 +688,12 @@ export class SnapshotDiffer {
           expectedBriefRevision: origin.waitingOn.briefRevision,
         } : {}),
       } : undefined;
-      const choice = canonicalChoice ?? (open?.message === message ? { ...open.choice, replyTo: choiceTarget(message) }
-        : relay?.kind === "decision" && !open && index > lastSaid ? { question: inFlydsVoice(relay.line), options: relay.options, replyTo: choiceTarget(message) } : undefined);
+      // An Objective offer is either authorized by its exact report + brief
+      // revision or it has NO action. Never fall back to heuristic old
+      // conversation choices for a stale, erased, or replaced canonical offer.
+      const choice = offer ? canonicalChoice
+        : canonicalChoice ?? (open?.message === message ? { ...open.choice, replyTo: choiceTarget(message) }
+          : relay?.kind === "decision" && !open && index > lastSaid ? { question: inFlydsVoice(relay.line), options: relay.options, replyTo: choiceTarget(message) } : undefined);
       // The card under the reply asks its question; Flyd's briefing does not say it again.
       if (choice && parts.summary?.source === "brief") parts.summary = briefOf(stripCommitIds(withoutClosingAsk(message.text)), false);
       if (parts.summary?.source === "brief" && parts.summary.html === renderMarkdown(parts.body)) delete parts.summary;
