@@ -55,7 +55,8 @@ export function readCosObjectiveChat(sessionId: string, dir = commandDir(),
           objective.responsibilityId || !ownsSession(objective, sessionId, activeProject) ||
           (store && !originalBriefSourcesAuthorized(objective, store))) continue;
       const waiting = objective.waitingOn;
-      if (objective.status === "needs_george" && waiting && !objective.snooze) {
+      if (objective.status === "needs_george" && waiting && !objective.snooze &&
+          (waiting.briefRevision === undefined || waiting.briefRevision === (objective.briefRevision ?? 0))) {
         const offerIsRecorded = objective.reportIds.includes(waiting.reportId) ||
           objective.pendingReport?.id === waiting.reportId;
         if (!offerIsRecorded) continue;
