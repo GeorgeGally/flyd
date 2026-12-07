@@ -368,11 +368,12 @@ This builds on the split plan (`docs/plans/2026-10-30-flyd-chief-of-staff-split-
 
 **The CoS tick.** `command/cos/tick.ts` runs on every command tick, and `hand_off` also starts it at once.
 
-- **Intake** (`cos/intake.ts`) is one JSON query over his words, Flyd's notes, USER.md and the work model. It uses the delegate route's own team guide (`TEAMS` in `runtime/turn-plan.ts`). It returns:
+- **Intake** (`cos/intake.ts`) is one JSON query over his words, Flyd's notes, his recent work, USER.md and the work model. It uses the delegate route's own team guide (`TEAMS` in `runtime/turn-plan.ts`). It returns:
   - the team;
   - the outcome and done-when;
   - the project;
   - the brief's decisions field: the calls that come back to George, and those his known policy settles.
+- **Flyd's own work.** For George's own words, when this install has a checkout, intake is told Flyd's repository: work that changes Flyd's screen, messages, behaviour or code is coding work there. That choice beats a project the handoff only inherited from where Flyd was running or working (`inheritedProject`), not one he chose. Recent work resolves a message only when it refers back to it.
 - **The decisions field** reaches each team in its brief: FirstMate's request body, the Creative Director's brief and the Librarian's synthesis. Every run records its `objectiveId`.
 - **Dispatch** (`cos/dispatch.ts`) sends the brief through each team's existing entry point, with the objective's own request id (`<objective>-r1`):
   - coding goes to FirstMate, with the compatibility crew as fallback;

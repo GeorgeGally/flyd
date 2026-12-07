@@ -1,6 +1,3 @@
-import { existsSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import { refuseLeakedLaunch } from "./launch-guard.js";
 import { redactSensitiveText } from "./context-redactor.js";
 import type { AgentTool } from "../lib/llm.js";
@@ -249,12 +246,6 @@ export function handOffProject(context: Pick<AssistantToolContext, "situation" |
   return situation?.project || situation?.projectRoot
     ? { ...(situation.project ? { name: situation.project } : {}), ...(situation.projectRoot ? { root: situation.projectRoot } : {}) }
     : undefined;
-}
-
-/** Flyd's own repository, where a question about Flyd itself is investigated; undefined when this install has no checkout. */
-function flydRepository(): { name: string; root: string } | undefined {
-  const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
-  return existsSync(join(root, "AGENTS.md")) && existsSync(join(root, "cli")) ? { name: "flyd", root } : undefined;
 }
 
 export const ASSISTANT_TOOL_NAMES = new Set(assistantTools.map((tool) => tool.name));
@@ -536,7 +527,7 @@ export async function runAssistantTool(
         const words = (context.userMessage ?? String(input.words ?? "")).trim();
         if (!words) return "Error: hand_off needs his words";
         // A question or complaint about Flyd itself is investigated like any other: the Chief of Staff looks at Flyd's own repository and logs, and the answer comes back to this chat.
-        const { askedAboutFlyd } = await import("../command/cos/intake.js");
+        const { askedAboutFlyd, flydRepository } = await import("../command/cos/intake.js");
         const aboutFlyd = askedAboutFlyd(words);
         const urgency = ["now", "today", "whenever"].includes(String(input.urgency)) ? input.urgency as "now" | "today" | "whenever" : undefined;
         const flyd = aboutFlyd ? flydRepository() : undefined;
@@ -553,6 +544,7 @@ export async function runAssistantTool(
           origin: { surface: "chat", ...(context.sessionId ? { sessionId: context.sessionId } : {}), ...(context.turnId ? { turnId: context.turnId } : {}) },
           ...(context.answerTurn && context.turnId && context.sessionId ? { answerTurn: true } : {}),
           ...(urgency ? { urgency } : {}), ...(project ? { project } : {}),
+          ...(project && !flyd && !context.chatScope ? { inheritedProject: true } : {}),
           ...(owned ? { lead: owned.leadId, responsibilityId: owned.id,
             ...(owned.acceptanceId ? { standingAcceptanceId: owned.acceptanceId } : {}) } : {}),
           ...(context.chatScope && !context.chatScope.project ? { general: true } : {}),

@@ -119,6 +119,8 @@ export interface Objective {
   urgency?: "now" | "today" | "whenever";
   /** The project Flyd was in when he asked, a hint for intake. */
   project?: { name?: string; root?: string };
+  /** That project is only where Flyd was running or working, not one he chose. */
+  inheritedProject?: boolean;
   /** He asked in Flyd's general chat, not a project's: the work is for a project only if his words name one. */
   general?: boolean;
   status: ObjectiveStatus;

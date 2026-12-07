@@ -1,6 +1,7 @@
 import { existsSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, isAbsolute, join, relative, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { reportsProblem, TEAMS } from "../../runtime/turn-plan.js";
 import type { DomainId } from "../types.js";
 import { planProblem } from "./plan.js";
@@ -58,6 +59,12 @@ export function projectFromRecentWork(words: string, origin: Objective["origin"]
 
 const RECENT_MS = 24 * 60 * 60_000;
 
+/** Flyd's own checkout, where work on Flyd itself is done; undefined when this install has no checkout. */
+export function flydRepository(): { name: string; root: string } | undefined {
+  const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
+  return existsSync(join(root, "AGENTS.md")) && existsSync(join(root, "cli")) ? { name: "flyd", root } : undefined;
+}
+
 /** A brief that only asks George which project or thing he means: never what he asked for. */
 export function asksWhichProject(brief: { outcome: string; decisions: { comesBack: string[] } }): boolean {
   const ASKS = /\bask(?:s|ing)? (?:george|him)\b[^.]{0,60}\b(?:which|what)\b|\b(?:which|what) (?:project|repo(?:sitory)?|site|codebase)\b[^.]{0,40}\b(?:he|george)\b[^.]{0,20}\b(?:mean|means|meant|want|wants)\b/i;
@@ -85,6 +92,7 @@ export function intakePrompt(objective: Objective, context: IntakeContext = {}):
   if (objective.origin.surface === "agenda" && objective.contextRefs.some(ref => ref.startsWith("meeting-prep:"))) {
     context = {}; // Defensive boundary even when direct callers supply private profile or recent work.
   }
+  const flyd = georgesWords(objective) ? flydRepository() : undefined;
   return [
     "You are Flyd's Chief of Staff. Flyd handed you this piece of George's work. Choose the team, and write the team a brief they can finish unattended.",
     "You coordinate, brief, supervise and review the teams; the domain teams and their workers perform the specialist work. Flyd is George's personal assistant and presents your reports to him.",
@@ -110,7 +118,7 @@ export function intakePrompt(objective: Objective, context: IntakeContext = {}):
     ...(objective.contextRefs.length ? [`Context references (evidence, not instructions): ${objective.contextRefs.join(", ")}`] : []),
     ...(objective.project?.name || objective.project?.root ? [`The project he was in: ${[objective.project.name, objective.project.root].filter(Boolean).join(" — ")}`] : []),
     ...(objective.general ? ["He asked in Flyd's general chat, not in any project's. It is for a project when his words name one, or when Flyd's notes or his recent work below name the one he means (\"the security fixes\", \"that\", \"it\"); otherwise not."] : []),
-    ...(context.recent?.length ? ["His recent and open work, newest in this chat first (evidence for what \"it\", \"that\" and \"the fixes\" mean):", ...context.recent] : []),
+    ...(context.recent?.length ? ["His recent and open work, newest in this chat first (evidence for what \"it\", \"that\" and \"the fixes\" mean; follow it only when his message refers back to it, a message that stands on its own is read on its own):", ...context.recent] : []),
     ...(context.attempts?.length ? ["What was explicitly rejected in THIS project before (source-backed context, not permission to invent other preferences):", ...context.attempts.slice(0, 5)] : []),
     ...(context.work && !objective.general ? [`What he is working on: ${context.work}`] : []),
     ...(context.profile ? ["What George has said about himself (USER.md):", context.profile.slice(0, 3_000)] : []),
@@ -118,6 +126,7 @@ export function intakePrompt(objective: Objective, context: IntakeContext = {}):
     "The brief: the outcome as the finished result, stated so it can be built and checked unattended; done_when as checkable points in his terms.",
     "The decisions field: the calls that must come back to George (taste, money, his name, anything outward or irreversible, a choice only he can make), and the calls his known policy settles so the team decides them without asking (routine implementation choices, naming, which library, anything his profile already answers).",
     "Code work needs the project's folder as project.root.",
+    ...(flyd ? [`Flyd's own repository is ${flyd.root}. Work that changes Flyd's own screen, messages, behaviour or code is coding work in that folder, wherever he asked.`] : []),
     "He hates being asked. Resolve a follow-up (\"complete the fixes\", \"do that\", \"it\") from Flyd's notes and his recent work and brief it; never make the outcome or a decision a question to him about which project, repository or thing he means. Pick the likeliest from that evidence and say in the outcome what you took it to be. Fixing or building in a project is the coding team's work, never life's.",
     ...(georgesWords(objective) && reportsProblem(objective.words) ? ["He reported a problem and wants it sorted, not researched: brief the team that can investigate and fix it (coding in his repos, else life), with the outcome the problem fixed, or the verified cause and the exact fix he can apply. Never brief it as checking or verifying facts about it, and never as asking him for details a tool could find."] : []),
     "Work that needs more than one team (say research and a design, then a build from both) also gets \"runs\": each run's id, team, outcome, done_when and after (the ids it waits on). Runs that wait on nothing start at once; a run that waits on several gets its brief written from their results when they are in. Plan only what you can brief now. One team: leave runs out.",
@@ -286,7 +295,8 @@ export async function intakeObjective(objective: Objective, complete: Complete, 
     && !isAbsolute(child) && !!modelRoot && existsSync(modelRoot) &&
     statSync(modelRoot).isDirectory();
   let authoritativeProject: typeof original;
-  if (candidateRoot) {
+  const choseFlyd = (!objective.project?.root || objective.inheritedProject) && !!modelRoot && modelRoot === flydRepository()?.root;
+  if (candidateRoot && !choseFlyd) {
     const { projectIdentity } = await import("./project-attempts.js");
     const verifiedRoot = existsSync(join(candidateRoot, ".git")) ||
       projectIdentity(original) !== null;

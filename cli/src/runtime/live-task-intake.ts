@@ -261,7 +261,7 @@ export async function handOffLiveTask(words: string, projectRoot: string | null 
     words: words.trim(),
     flydNotes: "Asked by voice or the command bar, while working.",
     origin: { surface: "live", ...(invocationId ? { turnId: invocationId } : {}) },
-    ...(projectRoot ? { project: { root: projectRoot } } : {}),
+    ...(projectRoot ? { project: { root: projectRoot }, inheritedProject: true } : {}),
   });
   if (!process.env.VITEST) void import("../command/cos/tick.js").then(({ cosTick }) => cosTick()).catch(() => undefined);
   const said = objective.words.replace(/\s+/g, " ");
