@@ -819,7 +819,8 @@ async function failed(objective: Objective, run: PlannedRun, key: string, why: s
     ...plainReport(objective, "blocked", outcome, key), detail,
     evidenceRefs: run.ref ? [linkOf(run.ref)] : [],
   };
-  changeRun(objective.id, run.key, () => ({ state: "failed", reviewed: key, ...(reason ? { failure: reason } : {}) }));
+  // Replaces the retry instruction a rebrief left in `failure`: that is for the team, never his reason.
+  changeRun(objective.id, run.key, () => ({ state: "failed", reviewed: key, failure: reason || undefined }));
   // The result remains inspectable in Jobs. There is no "Try another way?"
   // prompt: the safe recovery budget is exhausted, not George's judgment.
   await report(objective, made, deps, store, async () => (deps.say ?? defaultSay)(made), "working");

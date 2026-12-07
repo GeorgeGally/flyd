@@ -300,6 +300,24 @@ describe("chat is the delivery surface for chat-origin work", () => {
     h.store.close();
   });
 
+  it("T2b: work that keeps failing never gives Flyd's own retry instruction as the reason", async () => {
+    const h = harness(ONE_RUN);
+    delete h.deps.recoveryJudge;
+    chatObjective("look into the trader setup");
+    for (let step = 0; step < 12 && !h.answers().length; step += 1) {
+      await cosTick(h.deps);
+      for (const id of h.dispatched) {
+        if (readDomainRun(id)?.status !== "working") continue;
+        h.finishRun(id, "failed", "Looked at the setup.");
+        updateDomainRun(id, (run) => ({ ...run, failure: "CoS found no repo at /Users/george/Documents/trader" }));
+      }
+    }
+    expect(h.dispatched.length).toBeGreaterThan(1);
+    expect(h.answers()[0]?.text).toMatch(/^I couldn't finish/);
+    expect(h.answers()[0]?.text).not.toMatch(/internal approach|done_when|\/Users\/|CoS/);
+    h.store.close();
+  });
+
   it("T3: a cancelled hand-off gets a one-line closing answer, never silence", async () => {
     const session = "window:abcdefgh";
     let objectiveId = "";
