@@ -108,6 +108,19 @@ export function authorizedWork(
   };
 }
 
+/** `authorizedWork` checked against the event store as it stands now; a store that will not open withholds it all. */
+export function authorizedNow(runs: DomainRun[], objectives: Objective[]): ReturnType<typeof authorizedWork> {
+  let store: IntelligenceEventStore | undefined;
+  try {
+    store = new IntelligenceEventStore();
+    return authorizedWork(runs, objectives, store);
+  } catch {
+    return authorizedWork(runs, objectives);
+  } finally {
+    store?.close();
+  }
+}
+
 /**
  * The legacy Jobs projection is another user-facing surface and MUST obey
  * exactly the same originating-source authority as Flyd chat.

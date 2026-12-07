@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { openObjective, mutateObjective } from "../../command/cos/objectives.js";
 import type { ToldKind } from "../../command/cos/types.js";
+import { IntelligenceEventStore } from "../../intelligence/event-store.js";
 import { CosTalkReader, collapsed, readCosReply, statusTurns } from "../cos-talk.js";
 
 let dir: string;
@@ -68,6 +69,11 @@ describe("CosTalkReader", () => {
     // Flyd's own bookkeeping and George's own messages are not part of this talk.
     note("handled", "1796341500-cccccc", "2026-12-04T10:30:00Z", "flyd-project-threads-abcdef123456", "FLYD NOTE\nbookkeeping");
     note("handled", "1796341600-dddddd", "2026-12-04T10:40:00Z", "desk-00000000-1111-2222-3333-444444444444", "hello from George");
+    mkdirSync(join(commands, "objectives"), { recursive: true });
+    writeFileSync(join(commands, "objectives", "obj-mx848gd2-8a3f0137.json"), JSON.stringify({
+      id: "obj-mx848gd2-8a3f0137", revision: 1, createdAt: "2026-12-03T22:30:00Z", updatedAt: "2026-12-04T10:00:00Z", origin: { surface: "chat" },
+      words: "do a security sweep of cap5", flydNotes: "", contextRefs: [], status: "working", runs: [], reportIds: [],
+    }));
     run("obj-mx848gd2-8a3f0137-r1", "completed", { result: { brief: "Not secure yet; one fix closes the leak." } });
 
     const entries = new CosTalkReader({ home, commandDir: commands, now: () => NOW }).entries();
@@ -292,6 +298,32 @@ describe("what the Chief of Staff tells Flyd on its own", () => {
     ].join("\n")).map((turn) => turn.line)).toEqual([
       "A pull request was merged: https://github.com/o/r/pull/7", "Needs a decision: which host?", "Done: all tidy",
     ]);
+  });
+});
+
+describe("after chat is erased", () => {
+  it("shows none of the erased words, through the objective, an orphan run or a note in the inbox", () => {
+    const phrase = "quokka-lantern";
+    const asked = `FLYD DOMAIN REQUEST\nORIGINAL REQUEST — preserve this wording as authority:\n${phrase}\nDONE WHEN:\n1. Done.`;
+    const objective = openObjective({ words: phrase, flydNotes: "", origin: { surface: "chat" } });
+    const id = objective.id;
+    mutateObjective(id, (current) => current && ({ ...current, told: [{ id: "t1", at: "2026-12-04T09:01:00Z", kind: "started", line: phrase }] }));
+    const request = (runId: string, objectiveId: string) => ({ id: runId, domain: "coding", originalMessage: phrase, intendedOutcome: phrase, doneWhen: [], createdAt: "2026-12-04T09:00:00Z", objectiveId, contextRefs: ["task:erased-task"] });
+    run(`${id}-r1`, "completed", { request: request(`${id}-r1`, id) });
+    run("domain-orphan", "completed", { request: request("domain-orphan", "obj-gone00-00000000") });
+    note("handled", "1796391942-aaaaaa", "2026-12-04T09:00:00Z", `${id}-r1`, asked);
+    reply("1796391942-aaaaaa", "2026-12-04T09:10:00Z", `status=completed. ${phrase}`);
+    note("handled", "1796391943-bbbbbb", "2026-12-04T09:20:00Z", "domain-orphan", asked);
+    note("handled", "1796391944-cccccc", "2026-12-04T09:30:00Z", "obj-lost00-00000000-r1", asked);
+    note("handled", "1796391945-dddddd", "2026-12-04T09:40:00Z", "flyd-task-erased-task-b0c04f81c0f005aa", `FLYD NOTE\nTask erased-task stopped: ${phrase}`);
+    const reader = new CosTalkReader({ home, commandDir: commands, now: () => NOW });
+    expect(JSON.stringify(reader.entries())).toContain(phrase);
+
+    const store = new IntelligenceEventStore();
+    store.eraseSource("chat.cognition");
+    store.close();
+
+    expect(reader.entries()).toEqual([]);
   });
 });
 
