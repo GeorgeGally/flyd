@@ -31,6 +31,12 @@ The merged reconciler returned forever when `pendingReport` expired without arch
 
 **Fix in PR #434:** reconcile before intake/dispatch; release an expired pre-archive intent with no side effects; withdraw a source-erased old ask; close an orphaned committed decision with an explicit failure and #431 original-turn closure; block a second active report claim while an earlier lease is current.
 
+### P0: original source erasure did not fence ordinary steering and status
+
+The `tellWork` correction/comment route could still mutate an open but source-erased Objective, and `workStatus(objectiveId)` could still quote the private original request from retained Objective JSON. `pendingDecisionHandovers()` could also report the old question.
+
+**Fix in PR #434:** source-authorize explicit and unnamed steering candidate pools, comments and work-status lists; scope decision-handovers to the same authorized set. Regression tests verify no leaked words and no effectful correction/comment after erasure. The JSON backing record still exists until the independent erasure sweep; these gates do not substitute for actual source-data purging.
+
 ### P1: a root-only private project could escape chat scoping
 
 `readCosObjectiveChat` compared `project.name` but ignored `project.root` when no display name existed, and permitted a private source to be reprojected in unrelated/general project scope.
