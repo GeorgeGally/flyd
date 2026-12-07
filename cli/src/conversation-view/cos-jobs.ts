@@ -91,22 +91,36 @@ export function cosJobRuns(runs: DomainRun[], objectives: Objective[], reports: 
 }
 
 /**
+ * The work a user-facing view may draw: Objectives whose originating source is still authorised, and their runs.
+ * Filtered as one unit, or a revoked Objective's words reappear through its runs as orphans. Without a store to
+ * check against, no Objective-owned work is returned.
+ */
+export function authorizedWork(
+  runs: DomainRun[], objectives: Objective[], store?: IntelligenceEventStore,
+): { runs: DomainRun[]; objectives: Objective[] } {
+  const allowed = store ? objectives.filter(obj => originalBriefSourcesAuthorized(obj, store)) : [];
+  const ids = new Set(allowed.map(obj => obj.id));
+  const hidden = new Set(objectives.filter(obj => !ids.has(obj.id))
+    .flatMap(obj => [...(obj.runs ?? []), ...(obj.plan ?? []).flatMap(run => run.ref ? [run.ref] : [])]));
+  return {
+    objectives: allowed,
+    runs: runs.filter(run => run.request.objectiveId ? ids.has(run.request.objectiveId) : !hidden.has(run.id)),
+  };
+}
+
+/**
  * The legacy Jobs projection is another user-facing surface and MUST obey
- * exactly the same originating-source authority as Flyd chat. Filter the
- * Objective, its reports and its child runs as one unit: otherwise a revoked
- * Objective can reappear through the orphan-domain fallback and leak its
- * original words. The caller supplies the canonical event store snapshot.
+ * exactly the same originating-source authority as Flyd chat.
+ * The caller supplies the canonical event store snapshot.
  */
 export function authorizedCosJobRuns(
   runs: DomainRun[], objectives: Objective[], reports: CosReport[],
   store: IntelligenceEventStore, now = Date.now(), enabled = true,
 ): JobRun[] {
-  const allowed = objectives.filter(obj => originalBriefSourcesAuthorized(obj, store));
-  const ids = new Set(allowed.map(obj => obj.id));
-  const filteredRuns = runs.filter(run =>
-    !run.request.objectiveId || ids.has(run.request.objectiveId));
+  const work = authorizedWork(runs, objectives, store);
+  const ids = new Set(work.objectives.map(obj => obj.id));
   const filteredReports = reports.filter(report => ids.has(report.objectiveId));
-  return cosJobRuns(filteredRuns, allowed, filteredReports, now, enabled);
+  return cosJobRuns(work.runs, work.objectives, filteredReports, now, enabled);
 }
 
 const RECENT_MS = 7 * 86_400_000;
