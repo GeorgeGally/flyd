@@ -139,12 +139,55 @@ async function report(objective: Objective, made: CosReport, deps: CosTickDeps, 
     const pending = current.pendingReport;
     if (pending && pending.id === made.id && now.getTime() - Date.parse(pending.at) < CLAIM_LEASE_MS) return null;
     acquired = true;
-    return { ...current, pendingReport: { id: made.id, token, at: now.toISOString() } };
+    return {
+      ...current,
+      pendingReport: {
+        id: made.id, token, at: now.toISOString(),
+        targetStatus: status, briefRevision: objective.briefRevision ?? 0,
+        ...(finalOutcome ? { verifiedState: finalOutcome } : {}),
+        ...(wait ? { wait: {
+          kind: wait.kind, question: wait.question ?? made.outcome,
+          ...(wait.runId ? { runId: wait.runId } : {}),
+          ...(wait.sourceVersion ? { sourceVersion: wait.sourceVersion } : {}),
+        } } : {}),
+      },
+    };
   });
   if (!acquired) return;
   // Record the report before any external delivery, so a crash cannot erase
   // the fact that this outcome was selected.
   recordCosReport(made, store, now);
+  // Source report evidence is durable now. Commit the exact George-only wait
+  // BEFORE any notification, chat or model delivery can fail or the process can
+  // die. This is a recoverable Objective state, not another ticket store.
+  // An unanswered ask is therefore reconstructible even if the tell is lost.
+  if (status === "needs_george" && wait) {
+    let committed = false;
+    mutateObjective(objective.id, current => {
+      if (!current || current.pendingReport?.token !== token ||
+          (current.briefRevision ?? 0) !== (objective.briefRevision ?? 0) ||
+          current.status === "cancelled" || current.status === "done") return null;
+      // A replaced offer cannot be silently overwritten by an older reporter.
+      if (current.waitingOn && current.waitingOn.reportId !== made.id &&
+          current.snooze?.reportId !== current.waitingOn.reportId) return null;
+      committed = true;
+      return {
+        ...current, status: "needs_george",
+        pendingReport: { ...current.pendingReport!, committedWait: true },
+        waitingOn: {
+          reportId: made.id, kind: wait.kind,
+          ...(wait.runId ? { runId: wait.runId } : {}),
+          ...(wait.sourceVersion ? { sourceVersion: wait.sourceVersion } : {}),
+          question: wait.question ?? made.outcome,
+          ...(options.length ? { options } : {}),
+          at: now.toISOString(),
+        },
+      };
+    });
+    // Another correction, cancellation or report won the race. Its authority
+    // wins; never ring or display the stale question.
+    if (!committed) return;
+  }
   const silentMeetingPrep = objective.origin.surface === "agenda" && objective.contextRefs.some((ref) => ref.startsWith("meeting-prep:"));
   const handover = !silentMeetingPrep && status === "needs_george" && wait
     ? claimDecisionHandover(objective, {
@@ -152,14 +195,29 @@ async function report(objective: Objective, made: CosReport, deps: CosTickDeps, 
       reportId: made.id, ...(wait.runId ? { runId: wait.runId } : {}),
       ...(wait.sourceVersion ? { sourceVersion: wait.sourceVersion } : {}),
     }) : null;
+  // Guard every derived presentation against corrections, cancellation,
+  // user replies and source erasure occurring after the report was selected.
+  // A cancelled/revoked Objective must never be revived by a late model.
+  const stillCurrent = (): boolean => {
+    const latest = readObjective(objective.id);
+    return !!latest && latest.pendingReport?.token === token &&
+      latest.status !== "cancelled" &&
+      (latest.briefRevision ?? 0) === (objective.briefRevision ?? 0) &&
+      (!wait || latest.waitingOn?.reportId === made.id) &&
+      (!objective.responsibilityId || originalBriefSourcesAuthorized(latest, store));
+  };
   try {
     // Work asked for in his window is answered once, under the message that asked for it, when it ends: the result, or
     // what was found and why it stopped. Progress before that is a status line under his message (`told`), never a reply.
     const answering = Boolean(objective.answerTurn && objective.origin.turnId && objective.origin.sessionId && status === "done");
     if (answering) {
+      const latest = readObjective(objective.id);
+      if (!latest || latest.status === "cancelled" ||
+          (latest.briefRevision ?? 0) !== (objective.briefRevision ?? 0)) return;
       const refs = planOf(objective).filter((run) => run.ref).map((run) => run.ref!);
       // A result that fell short is already said whole, as one thread, in its own outcome.
       const said = made.kind === "blocked" ? made.outcome : await answerFrom(objective, refs.map((ref) => resultText(ref)).filter(Boolean).join("\n\n") || made.detail || made.outcome, deps);
+      if (!stillCurrent()) return; // Source changed while the wording model ran.
       const { deliverDeferredAnswer } = await import("../../conversation-view/deferred-answer.js");
       deliverDeferredAnswer({ runId: refs.at(-1) ?? objective.id, sessionId: objective.origin.sessionId!.replace(/^view:/, ""), turnId: objective.origin.turnId!, text: answerNote ? `${said}\n\n${answerNote}` : said, at: now.toISOString() }, deps.answerDir);
     }
@@ -169,7 +227,7 @@ async function report(objective: Objective, made: CosReport, deps: CosTickDeps, 
       // conversation owns the result/decision; unrelated worker chatter is silent.
       const relevant = (status === "done" || status === "needs_george") && (!handover || handover.notify)
         && originalBriefSourcesAuthorized(objective, store);
-      if (relevant) {
+      if (relevant && stillCurrent()) {
         const sessionId = objective.origin.sessionId?.replace(/^view:/, "") || "conversation";
         const text = finalOutcome === "accepted_as_is" ? made.outcome + " (accepted as is; not independently verified)"
           : made.outcome;
@@ -185,7 +243,7 @@ async function report(objective: Objective, made: CosReport, deps: CosTickDeps, 
       }
     } else if (!silentMeetingPrep && !answering && !(status === "working" && made.kind === "blocked") && (!handover || handover.notify)) {
       // Where work stands while it carries on is its status line, not a message; the watchdog in `watch` ends it.
-      await tell();
+      if (stillCurrent()) await tell();
     }
     if (handover?.token) acknowledgeHandover(handover.key, handover.token, now);
   } catch (error) {
@@ -196,12 +254,20 @@ async function report(objective: Objective, made: CosReport, deps: CosTickDeps, 
   }
   mutateObjective(objective.id, (current) => {
     if (!current || current.pendingReport?.token !== token) return null;
+    // George may have answered while delivery was in flight, or revoked
+    // authorization / corrected the brief. Finalization must not resurrect
+    // the earlier ask or turn an obsolete result into verified completion.
+    if ((current.briefRevision ?? 0) !== (objective.briefRevision ?? 0) ||
+        current.status === "cancelled" ||
+        (wait && current.waitingOn?.reportId !== made.id)) {
+      return { ...current, pendingReport: undefined };
+    }
     const { waitingOn: _waiting, snooze: _snooze, ...rest } = current;
     const waiting = status === "needs_george" && wait
       ? { waitingOn: { reportId: made.id, kind: wait.kind, ...(wait.runId ? { runId: wait.runId } : {}), ...(wait.sourceVersion ? { sourceVersion: wait.sourceVersion } : {}), question: wait.question ?? made.outcome, ...(options.length ? { options } : {}), at: new Date().toISOString() } }
       : status === "needs_george" ? { ...(current.waitingOn ? { waitingOn: current.waitingOn } : {}), ...(current.snooze ? { snooze: current.snooze } : {}) } : {};
     return {
-      ...rest, ...waiting, pendingReport: undefined, status: current.status === "cancelled" ? current.status : status,
+      ...rest, ...waiting, pendingReport: undefined, status,
       reportIds: current.reportIds.includes(made.id) ? current.reportIds : [...current.reportIds, made.id],
       ...(finalOutcome && status === "done" && (current.briefRevision ?? 0) === (objective.briefRevision ?? 0)
         ? { finalOutcome: { state: finalOutcome, reportId: made.id, briefRevision: current.briefRevision ?? 0, at: now.toISOString(), evidenceRefs: made.evidenceRefs } } : {}),
@@ -318,7 +384,7 @@ async function intake(objective: Objective, deps: CosTickDeps, store: Intelligen
   if (!standingAuthorized(claimed)) return;
   let brief = claimed.brief;
   if (!brief) {
-    const read = await intakeObjective(claimed, deps.complete ?? defaultComplete).catch((error: unknown) => ({ refused: error instanceof Error ? error.message : String(error) }));
+    const read = await intakeObjective(claimed, deps.complete ?? defaultComplete).catch((_error: unknown) => ({ refused: "Flyd could not complete intake because its model request failed. No work was dispatched." }));
     if ("refused" in read) return intakeFailed(claimed.id, read.refused, now);
     brief = read;
   }
@@ -1245,6 +1311,42 @@ export function sweepOrphanedRuns(now = new Date()): number {
 
 let ticking = false;
 
+/**
+ * Recovery of a report whose question was committed before the tell succeeded.
+ * Replays use the same immutable report and handover key; a delivered or
+ * ambiguously attempted notification cannot create a new human decision.
+ */
+export async function recoverPendingCosReport(objective: Objective, deps: CosTickDeps,
+  store: IntelligenceEventStore, now: Date): Promise<void> {
+  const pending = objective.pendingReport;
+  if (!pending || now.getTime() - Date.parse(pending.at) < CLAIM_LEASE_MS ||
+      (pending.briefRevision !== undefined &&
+       (objective.briefRevision ?? 0) !== pending.briefRevision) ||
+      objective.status === "cancelled") return;
+  if (pending.committedWait && objective.waitingOn?.reportId !== pending.id) {
+    // The exact offer was already accepted or superseded while its optional
+    // delivery was in flight. Never resurrect a answered/cancelled decision.
+    mutateObjective(objective.id, current =>
+      current?.pendingReport?.id === pending.id &&
+      current.pendingReport.committedWait &&
+      current.waitingOn?.reportId !== pending.id
+        ? { ...current, pendingReport: undefined } : null);
+    return;
+  }
+  const archived = cosReports(objective.id, store).find(item => item.id === pending.id);
+  if (!archived) return; // Aborted before report append: original path can retry.
+  const waiting = objective.waitingOn?.reportId === pending.id ? objective.waitingOn : pending.wait;
+  const targetStatus = pending.targetStatus ?? (waiting ? "needs_george" : undefined);
+  if (!targetStatus) return; // Legacy claim: do not guess a terminal transition.
+  // Retry from immutable source evidence, not by regenerating another report,
+  // dispatching the specialist again, or reconstructing permission from text.
+  await report(objective, archived, deps, store,
+    async () => (deps.say ?? defaultSay)(archived), targetStatus,
+    waiting ? { kind: waiting.kind, question: waiting.question,
+      runId: waiting.runId, sourceVersion: waiting.sourceVersion } : undefined,
+    undefined, pending.verifiedState);
+}
+
 /** One pass over the open objectives. A no-op when rolled back with FLYD_COS=0 (unless a test passes its own deps). */
 export async function cosTick(deps: CosTickDeps = {}): Promise<void> {
   if (ticking || (!cosEnabled() && !deps.dispatch)) return;
@@ -1272,13 +1374,18 @@ export async function cosTick(deps: CosTickDeps = {}): Promise<void> {
         }
         if (objective.status === "intake") await intake(objective, deps, store, now);
         const current = readObjective(objective.id);
-        if (current && (current.status === "working" || current.status === "needs_george")) {
+        if (current?.pendingReport) {
+          stage = "report-recovery";
+          await recoverPendingCosReport(current, deps, store, now);
+        }
+        const ready = readObjective(objective.id);
+        if (ready && (ready.status === "working" || ready.status === "needs_george")) {
           // Accepted steering is durable; replay it before observing executor results.
           stage = "steering";
-          if (await flushPendingCorrections(current.id, deps.send ?? sendRunMessage)) {
-            const pendingRunId = await flushPendingDecision(current, deps.send ?? sendRunMessage, now);
+          if (await flushPendingCorrections(ready.id, deps.send ?? sendRunMessage)) {
+            const pendingRunId = await flushPendingDecision(ready, deps.send ?? sendRunMessage, now);
             stage = "advance";
-            await advance(current.id, deps, store, now, pendingRunId);
+            await advance(ready.id, deps, store, now, pendingRunId);
           }
         }
         stage = "watch";
@@ -1288,6 +1395,38 @@ export async function cosTick(deps: CosTickDeps = {}): Promise<void> {
         // error's words (they can carry his content). An objective that fails every pass still ends by its window,
         // since `watch` runs on its own when `advance` threw.
         console.warn(`[cos] objective ${objective.id} failed at ${stage}: ${error instanceof Error ? error.name : typeof error}`);
+        // A repeatable failure at *intake* has no executor to chase and no
+        // watchdog progress to inspect. It otherwise loops every 15s forever.
+        // Keep only stage/count/timestamps, never provider exception contents.
+        let repeated: Objective | null = null;
+        try {
+          repeated = mutateObjective(objective.id, current => {
+            if (!current || current.status === "done" || current.status === "cancelled") return null;
+            const prev = current.recoveryFailures;
+            const same = prev?.stage === stage;
+            return { ...current, recoveryFailures: {
+              stage, count: same ? Math.min((prev?.count ?? 0) + 1, 100) : 1,
+              firstAt: same ? prev!.firstAt : now.toISOString(), lastAt: now.toISOString(),
+            } };
+          });
+        } catch { /* An unavailable disk cannot be made truthful by repeating it. */ }
+        // Only no-effect intake can safely become a short/failed outcome
+        // automatically. Running external effects remain unknown/recoverable.
+        const recovery = repeated?.recoveryFailures;
+        if (stage === "intake" && repeated?.status === "intake" &&
+            !repeated.runs.length && !repeated.plan?.length &&
+            recovery && recovery.count >= 3 &&
+            now.getTime() - Date.parse(recovery.firstAt) >= 60_000) {
+          const failed = plainReport(repeated, "blocked",
+            "I couldn't start this request because Flyd's chief of staff repeatedly failed during intake. No work was dispatched. I haven't completed it.",
+            "intake:internal-error");
+          try {
+            await report(repeated, failed, deps, store,
+              async () => (deps.say ?? defaultSay)(failed), "done", undefined, undefined, "short");
+          } catch {
+            // Leave the persisted failure receipt for another recovery tick.
+          }
+        }
         if (stage !== "watch") await watch(objective.id, deps, store, now).catch(() => undefined);
       }
     }

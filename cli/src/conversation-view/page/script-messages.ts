@@ -2,6 +2,41 @@ import { UNREAD_AFTER_MS } from "../note-receipts.js";
 
 /** Drawing messages: bodies, receipts, staff cards, living lines and stream updates. */
 export const MESSAGES_SCRIPT = `
+  // Only a foreground, genuinely visible Objective card may claim a client
+  // render. This is not evidence of human reading, much less approval.
+  var renderedAcked = new Set(), renderedPending = new Set();
+  function ackObjectiveRender(el) {
+    if (!VIEW_TOKEN || !current || !onConversation() || document.visibilityState !== "visible" ||
+        !el.isConnected || !el.dataset.renderRevision || !el.dataset.renderId) return;
+    var rect = el.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0 || rect.bottom <= 0 ||
+        rect.top >= window.innerHeight) return;
+    var key = current + "|" + el.dataset.renderId + "|" + el.dataset.renderRevision;
+    if (renderedAcked.has(key) || renderedPending.has(key)) return;
+    renderedPending.add(key);
+    fetch("/api/cos-render", {
+      method: "POST", credentials: "same-origin",
+      headers: { "content-type": "application/json", "x-flyd-view-token": VIEW_TOKEN },
+      body: JSON.stringify({ session: current, id: el.dataset.renderId, revision: el.dataset.renderRevision })
+    }).then(function (response) {
+      if (response.ok) {
+        renderedAcked.add(key);
+        if (renderedAcked.size > 2000) renderedAcked.delete(renderedAcked.values().next().value);
+      }
+    }).catch(function () {}).finally(function () { renderedPending.delete(key); });
+  }
+  var renderedObserver = typeof IntersectionObserver === "function"
+    ? new IntersectionObserver(function (entries) {
+        entries.forEach(function (entry) { if (entry.isIntersecting) ackObjectiveRender(entry.target); });
+      }, { threshold: 0.01 }) : null;
+  function checkRenderedCards() {
+    main.querySelectorAll(".msg[data-render-revision]").forEach(ackObjectiveRender);
+  }
+  document.addEventListener("visibilitychange", function () {
+    if (document.visibilityState === "visible") requestAnimationFrame(checkRenderedCards);
+  });
+  window.addEventListener("scroll", checkRenderedCards, { passive: true });
+  window.addEventListener("resize", checkRenderedCards, { passive: true });
   function build(message) {
     var el = document.createElement("article");
     el.className = "msg " + message.role;
@@ -87,6 +122,13 @@ export const MESSAGES_SCRIPT = `
     } else body.innerHTML = html;
   }
   function fill(el, message) {
+    if (message.renderRevision) {
+      el.dataset.renderRevision = message.renderRevision;
+      el.dataset.renderId = message.id;
+    } else {
+      delete el.dataset.renderRevision;
+      delete el.dataset.renderId;
+    }
     el.dataset.ts = message.timestamp || "";
     el.firstChild.textContent = message.timestamp ? clock(message.timestamp) : "";
     var body = el.querySelector(".body");
@@ -483,7 +525,12 @@ export const MESSAGES_SCRIPT = `
     });
     clearLanded();
     var keep = new Set(update.order);
-    nodes.forEach(function (el, id) { if (!keep.has(id)) { el.remove(); nodes.delete(id); } });
+    nodes.forEach(function (el, id) {
+      if (!keep.has(id)) {
+        if (renderedObserver) renderedObserver.unobserve(el);
+        el.remove(); nodes.delete(id);
+      }
+    });
     // The fold of earlier conversations stays at the top of the timeline.
     var cursor = main.firstElementChild;
     if (cursor && cursor.classList.contains("earlier")) cursor = cursor.nextElementSibling;
@@ -501,6 +548,7 @@ export const MESSAGES_SCRIPT = `
       // hold every later message of his above it.
       while (cursor && cursor !== el && cursor !== working && (!cursor.classList.contains("msg") || (cursor.classList.contains("work") && !saidAfter(cursor, el, older)))) cursor = cursor.nextElementSibling;
       if (el !== cursor) main.insertBefore(el, cursor); else cursor = cursor.nextElementSibling;
+      if (renderedObserver && el.dataset.renderRevision) renderedObserver.observe(el);
       el.classList.toggle("aside-first", el.classList.contains("aside") && !(previous && previous.classList.contains("aside")));
       previous = el;
       // A reply sits under its question, whenever it was written: no day marker of its own.
@@ -541,6 +589,9 @@ export const MESSAGES_SCRIPT = `
     if (!onConversation()) { /* the terminal is hidden; it finds its place when it comes back */ }
     else if (stick) { toBottom(); jump.hidden = true; } else { restore(at); if (added) jump.hidden = false; }
     first = false;
+    // The DOM has been attached and laid out. Check the exact current
+    // viewport; a hidden/background stream update is never a render receipt.
+    requestAnimationFrame(checkRenderedCards);
   }
 
 `;

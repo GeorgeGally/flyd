@@ -39,7 +39,9 @@ export interface JobContract {
   /** The Chief of Staff run's request id, so a restart can find the job it started instead of starting another. */
   requestId?: string;
   /** Only CoS's source-verified public meeting research path may set this. */
-  publicMeeting?: { sourceKey: string; target: string; eventRevision: string };
+  publicMeeting?: { sourceKey: string; target: string; eventRevision: string;
+    /** Source attempt and consent generation must match exactly at every write. */
+    attempt?: number; attemptId?: string; consentEpoch?: string };
 }
 
 export type JobCheck = AcceptanceCheck;
@@ -308,7 +310,7 @@ async function sourceOnlyPublicMeetingResearch(job: JobRecord): Promise<string> 
   const scoped = job.contract.publicMeeting;
   if (!scoped) throw new Error("Not a public meeting research job");
   const [
-    { readMeetingPrep },
+    { readMeetingPrep, meetingAttemptIsCurrent },
     { GOOGLE_MEETING_PREP_CONTRACT, GOOGLE_MEETING_RESEARCH_CONTRACT, SourceContractRegistry },
     { publicDiscourseResearch, formatDiscoursePacket, validPublicResearchTarget },
   ] = await Promise.all([
@@ -325,7 +327,8 @@ async function sourceOnlyPublicMeetingResearch(job: JobRecord): Promise<string> 
     throw new Error("Source-owned meeting research identity is invalid");
   }
   const attempt = readMeetingPrep(scoped.sourceKey);
-  if (!attempt || attempt.status !== "preparing" || attempt.target !== scoped.target || attempt.eventRevision !== scoped.eventRevision) {
+  if (!attempt || !meetingAttemptIsCurrent(scoped) || attempt.status !== "preparing" ||
+      attempt.target !== scoped.target || attempt.eventRevision !== scoped.eventRevision) {
     throw new Error("Meeting attempt is stale, cancelled, or its public target changed");
   }
   const evidence = await publicDiscourseResearch(scoped.target);
@@ -336,7 +339,8 @@ async function sourceOnlyPublicMeetingResearch(job: JobRecord): Promise<string> 
   if (afterConsent.status(GOOGLE_MEETING_PREP_CONTRACT.sourceId) !== "enabled" ||
       afterConsent.status(GOOGLE_MEETING_RESEARCH_CONTRACT.sourceId) !== "enabled" ||
       !current || current.status !== "preparing" ||
-      current.target !== scoped.target || current.eventRevision !== scoped.eventRevision) {
+      current.target !== scoped.target || current.eventRevision !== scoped.eventRevision ||
+      !meetingAttemptIsCurrent(scoped)) {
     throw new Error("Meeting source or research permission was withdrawn during the request; evidence discarded");
   }
   if (!evidence.sources.length) throw new Error(
@@ -363,21 +367,35 @@ function executionDependencies(job: JobRecord, deps: JobDependencies): JobDepend
 
 async function runJob(job: JobRecord, deps: JobDependencies): Promise<JobOutcome> {
   deps = executionDependencies(job, deps);
+  // Ordinary jobs must start synchronously, before the first await: callers
+  // rely on immediate registration and a deterministic first run turn.
+  // Only source-owned Google research needs an extra asynchronous grant check.
+  const guardPublic = async () => {
+    if (!job.contract.publicMeeting) return;
+    const { meetingAttemptIsCurrent } = await import("./meeting-prep.js");
+    if (!meetingAttemptIsCurrent(job.contract.publicMeeting)) {
+      throw new Error("Public meeting attempt/consent generation changed; evidence discarded");
+    }
+  };
   const save = (update: Partial<JobRecord>) => {
     Object.assign(job, update, { updatedAt: new Date().toISOString() });
     saveJob(job, deps.dir);
   };
+  if (job.contract.publicMeeting) await guardPublic();
   save({ status: "running", pid: process.pid, progress: job.progress || "Building deliverable" });
   let report = await deps.run(job.prompt || jobMessage(job.contract), job.id, job.contract.background);
   for (;;) {
     // Nothing came back: that is a failed job, not a finished one to check.
     if (!report.trim()) throw new Error("the work came back empty");
+    if (job.contract.publicMeeting) await guardPublic();
     save({ status: "verifying", progress: "Checking the result", attempts: job.attempts + 1 });
     const { checks, repairable } = await checkJob(job.contract, report, job.id, deps);
+    if (job.contract.publicMeeting) await guardPublic();
     save({ checks, progress: "Result checked" });
     const unmet = unmetChecks(checks);
     if (!unmet.length || !repairable || job.contract.publicMeeting || job.attempts >= MAX_JOB_ATTEMPTS) return jobOutcome(report, checks);
     const prompt = repairMessage(job.contract, report, unmet);
+    if (job.contract.publicMeeting) await guardPublic();
     save({ status: "running", progress: "Repairing unmet requirements", prompt });
     report = await deps.run(prompt, job.id, job.contract.background);
   }
@@ -424,11 +442,12 @@ async function executeJob(job: JobRecord, deps: JobDependencies): Promise<void> 
   // An in-flight public lookup can settle after its source was erased. Re-read
   // the canonical source before writing a terminal job receipt to disk.
   if (job.contract.publicMeeting) {
-    const { readMeetingPrep } = await import("./meeting-prep.js");
+    const { readMeetingPrep, meetingAttemptIsCurrent } = await import("./meeting-prep.js");
     const original = readMeetingPrep(job.contract.publicMeeting.sourceKey);
     if (!original || original.status !== "preparing" ||
         original.target !== job.contract.publicMeeting.target ||
-        original.eventRevision !== job.contract.publicMeeting.eventRevision) {
+        original.eventRevision !== job.contract.publicMeeting.eventRevision ||
+        !meetingAttemptIsCurrent(job.contract.publicMeeting)) {
       Object.assign(job, {
         contract: { ...job.contract, task: "[Source-erased meeting research]", doneWhen: [],
           publicMeeting: { sourceKey: job.contract.publicMeeting.sourceKey, target: "", eventRevision: "" } },

@@ -171,7 +171,18 @@ export interface Objective {
   /** Each milestone and report the Chief of Staff told Flyd, once each (by id), oldest first. */
   told?: Told[];
   /** Durable exclusive claim for one report delivery; lease allows recovery after process death. */
-  pendingReport?: { id: string; token: string; at: string };
+  pendingReport?: {
+    id: string;
+    token: string;
+    at: string;
+    /** Narrow intent for deterministic crash recovery, never a second task state. */
+    targetStatus?: ObjectiveStatus;
+    briefRevision?: number;
+    verifiedState?: "verified" | "short" | "unverified" | "accepted_as_is";
+    /** Set only in the same Objective write that first makes this wait actionable. */
+    committedWait?: true;
+    wait?: { kind: WaitKind; question: string; runId?: string; sourceVersion?: string };
+  };
   /** Independent acceptance recorded with the terminal report at the current brief revision. */
   finalOutcome?: { state: "verified" | "short" | "unverified" | "accepted_as_is"; reportId: string; briefRevision: number; at: string; evidenceRefs: string[] };
   /** Bounded delayed retry when the final reviewer cannot answer; never a false completed state. */
@@ -179,6 +190,8 @@ export interface Objective {
   /** Intake taken by a process, so two ticks never brief it twice; a claim older than the lease is taken over. */
   claim?: { pid: number; at: string };
   /** Intake attempts that failed; one retry, then the objective is closed with `intakeFailed` rather than asking George. */
+  /** Redacted error-recovery telemetry; never raw exception text or secrets. */
+  recoveryFailures?: { stage: string; count: number; firstAt: string; lastAt: string };
   intakeAttempts?: number;
   /** Why it was closed unstarted: a record for the history, never a card that waits on him. */
   intakeFailed?: { at: string; reason: string; attempts: number };

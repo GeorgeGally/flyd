@@ -12,6 +12,7 @@ import { boardUrls, isBoardKey, LieselLauncher } from "./liesel.js";
 import { renderOpenBoardPage } from "./open-board-page.js";
 import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { recordRenderReceipt, renderRevision } from "./render-receipts.js";
 import { existsSync } from "node:fs";
 import { readFile, realpath } from "node:fs/promises";
 import type { AddressInfo } from "node:net";
@@ -152,6 +153,8 @@ export const EARLIER_EXCHANGES = 100;
 
 export interface RenderedMessage {
   id: string;
+  /** Source-validated revision used only for foreground desktop render telemetry. */
+  renderRevision?: string;
   role: ConversationMessage["role"];
   html: string;
   /** Image ids; the page loads each from /api/image. */
@@ -616,6 +619,9 @@ export class SnapshotDiffer {
     const lines = new Set<string>();
     for (const message of [...snapshot.messages].reverse()) {
       if (message.role !== "assistant" || !message.aside) continue;
+      // Two independent permissions/results may have identical prose.
+      // Text-based staff dedupe must NEVER merge source-owned Objective cards.
+      if (/^(?:cos:offer:|cos:outcome:|meeting-prep:)/.test(message.id)) continue;
       const said = staffLine(message.text, handledOf(message));
       if (said.kind === "absorbed") continue;
       const key = `${said.kind} ${said.kind === "landed" ? said.url ?? "" : ""} ${said.line.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()}`;
@@ -645,15 +651,19 @@ export class SnapshotDiffer {
       const asked = toHim ? previous?.text : message.answers ? snapshot.messages.find((candidate) => candidate.id === message.answers)?.text : undefined;
       previous = message;
       const handled = handledOf(message);
-      if (!toHim && absorbed(message, handled)) continue;
+      // An authenticated canonical CoS offer/outcome is a source record, not
+      // staff chatter to be dropped by heuristic summarization or attention
+      // filters. Its presentation must remain recoverable even when failed.
+      const canonicalWork = /^(?:cos:offer:|cos:outcome:|meeting-prep:)/.test(message.id);
+      if (!toHim && !canonicalWork && absorbed(message, handled)) continue;
       // Landed, his call or stuck: a compact card, whether or not it answers something he typed.
       const relay = message.role === "assistant" && message.aside ? staffLine(message.text, handled) : undefined;
       // A relay card's line is the staff's, so it passes the outgoing checks too; a decision stays his whatever its words.
-      if (!toHim && relay && relay.kind !== "absorbed" && relay.kind !== "decision" && this.heldRelay(relay.line, asked)) continue;
+      if (!toHim && !canonicalWork && relay && relay.kind !== "absorbed" && relay.kind !== "decision" && this.heldRelay(relay.line, asked)) continue;
       // An answer to his own question is never muted as routine: firstmate's is told by Flyd, Flyd's own
       // shows whole when it fits a glance and else leads with its first few lines.
       // A long answer to his own question reads whole in the chat, even when Artefacts keeps a copy.
-      const parts: (Pick<RenderedMessage, "summary" | "compare" | "routine" | "expanded"> & { body: string; whole?: true }) | null = message.form ? { body: message.text } : message.role !== "assistant" ? { body: plainNote(message.text).thread ? plainNote(message.text).words : message.text }
+      const parts: (Pick<RenderedMessage, "summary" | "compare" | "routine" | "expanded"> & { body: string; whole?: true }) | null = canonicalWork ? { body: message.text } : message.form ? { body: message.text } : message.role !== "assistant" ? { body: plainNote(message.text).thread ? plainNote(message.text).words : message.text }
         : (artifact || message.artefact) && !message.aside && (toHim || message.answers?.startsWith("ask:")) ? { body: wholeAnswer(message), whole: true }
         : artifact ? { body: authorSummary(message.text)?.rest ?? message.text, summary: { html: renderMarkdown(`**${artifact.title}**: ${artifact.steps.length} ${artifact.options ? "options" : "steps"}, kept in Artefacts.`), source: "flyd" } }
           : relay && relay.kind !== "absorbed" ? { body: message.text, summary: { html: renderMarkdown(georgeMarkdown(relay)), source: "flyd" } }
@@ -662,14 +672,25 @@ export class SnapshotDiffer {
                 : ownAnswer(message.text);
       if (!parts) continue;
       // A question the staff put to him mid-reply is answerable where it stands too, until he has spoken since.
-      const choice = open?.message === message ? { ...open.choice, replyTo: choiceTarget(message) }
-        : relay?.kind === "decision" && !open && index > lastSaid ? { question: inFlydsVoice(relay.line), options: relay.options, replyTo: choiceTarget(message) } : undefined;
+      // Exact CoS card actions use the real waiting report, not inferred
+      // question text or whatever work the model guessed was underway.
+      const offer = /^cos:offer:(obj-[a-zA-Z0-9-]{1,80}):(.+)$/.exec(message.id);
+      const origin = offer ? readObjective(offer[1]!) : null;
+      const exact = origin?.status === "needs_george" && !origin.snooze &&
+        origin.waitingOn?.reportId === offer?.[2];
+      const canonicalChoice = exact && origin?.waitingOn ? {
+        question: origin.waitingOn.question, options: origin.waitingOn.options ?? [],
+        replyTo: message.id, objectiveId: origin.id,
+        expectedReportId: origin.waitingOn.reportId,
+      } : undefined;
+      const choice = canonicalChoice ?? (open?.message === message ? { ...open.choice, replyTo: choiceTarget(message) }
+        : relay?.kind === "decision" && !open && index > lastSaid ? { question: inFlydsVoice(relay.line), options: relay.options, replyTo: choiceTarget(message) } : undefined);
       // The card under the reply asks its question; Flyd's briefing does not say it again.
       if (choice && parts.summary?.source === "brief") parts.summary = briefOf(stripCommitIds(withoutClosingAsk(message.text)), false);
       if (parts.summary?.source === "brief" && parts.summary.html === renderMarkdown(parts.body)) delete parts.summary;
       const routine = parts.routine === true;
       // Relayed updates are only worth his attention when they carry an outcome, decision or ask.
-      if (message.aside && routine) continue;
+      if (message.aside && routine && !canonicalWork) continue;
       order.push(message.id);
       seen.add(message.id);
       // Only Flyd's own copies are shown; a relayed update's transcript ids are not.
@@ -689,6 +710,8 @@ export class SnapshotDiffer {
       changed.push({
         id: message.id,
         role: message.role,
+        ...(message.role === "assistant" && /^(?:cos:offer:|cos:outcome:|meeting-prep:)/.test(message.id)
+          ? { renderRevision: renderRevision(message) } : {}),
         // His first read is Flyd's briefing; firstmate's own words, links and all, wait behind "more".
         html: message.form ? answerHtml(message.form) : message.role === "user" ? renderCaptainMarkdown(parts.body) : parts.summary || parts.whole ? renderMarkdown(parts.body) : renderBriefing(parts.body, {}, handled),
         ...(message.images?.length ? { images: message.images } : {}),
@@ -1227,6 +1250,10 @@ export class ConversationViewServer {
     }
     if (req.method === "POST" && url.pathname === "/api/notice") {
       await this.notice(req, res);
+      return;
+    }
+    if (req.method === "POST" && url.pathname === "/api/cos-render") {
+      await this.acknowledgeObjectiveRender(req, res);
       return;
     }
     if (req.method === "POST" && url.pathname === "/api/send") {
@@ -1983,6 +2010,40 @@ export class ConversationViewServer {
   private viewPost(req: IncomingMessage): boolean {
     const origin = req.headers.origin;
     return (origin === undefined || isLoopbackHost(origin.replace(/^http:\/\//, ""), this.port)) && sameToken(req.headers["x-flyd-view-token"], this.token);
+  }
+
+  /** Authenticated render evidence, never a user read receipt or approval. */
+  private async acknowledgeObjectiveRender(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    if (!this.viewPost(req)) { sendJson(res, 403, { error: "forbidden" }); return; }
+    if (!(req.headers["content-type"] ?? "").startsWith("application/json")) {
+      sendJson(res, 415, { error: "expected JSON" }); return;
+    }
+    let input: { session?: unknown; id?: unknown; revision?: unknown };
+    try {
+      input = JSON.parse(await readBody(req, 2048)) as typeof input;
+    } catch { sendJson(res, 400, { error: "invalid render receipt" }); return; }
+    if (!input || typeof input.session !== "string" || typeof input.id !== "string" ||
+        typeof input.revision !== "string" ||
+        !/^(?:conversation|window:[A-Za-z0-9-]{8,64})$/.test(input.session) ||
+        !/^(?:cos:offer:|cos:outcome:|meeting-prep:)/.test(input.id) ||
+        !/^[a-f0-9]{32}$/.test(input.revision)) {
+      sendJson(res, 400, { error: "invalid render identity" }); return;
+    }
+    try {
+      const snapshot = await this.source.read(input.session);
+      const message = this.cleared.visible(input.session, snapshot.messages)
+        .find(item => item.id === input.id && item.role === "assistant");
+      if (!message || renderRevision(message) !== input.revision) {
+        sendJson(res, 409, { error: "stale or unauthorized projection" }); return;
+      }
+    } catch {
+      sendJson(res, 409, { error: "projection unavailable" }); return;
+    }
+    recordRenderReceipt({
+      sessionId: input.session, messageId: input.id, revision: input.revision,
+      client: "desktop-view", renderedAt: new Date().toISOString(),
+    });
+    sendJson(res, 200, { ok: true });
   }
 
   /** "More like this" or "less like this" on a story in today's news: the same verdict `flyd scout more|less` records. */

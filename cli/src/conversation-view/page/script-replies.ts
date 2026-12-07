@@ -357,7 +357,7 @@ export const REPLIES_SCRIPT = `
   // keeps what he typed and what was sent.
   var choiceStates = new Map();
   function choiceKey(choice) {
-    return "choice:" + choice.replyTo + ":" + choice.question + ":" + choice.options.join("|") + (choice.multiple ? ":multi" : "") + (choice.steps ? ":" + JSON.stringify(choice.steps) : "");
+    return "choice:" + choice.replyTo + ":" + (choice.objectiveId || "") + ":" + (choice.expectedReportId || "") + ":" + choice.question + ":" + choice.options.join("|") + (choice.multiple ? ":multi" : "") + (choice.steps ? ":" + JSON.stringify(choice.steps) : "");
   }
   function wireChoice(target, message) {
     var choice = SEND_TOKEN ? message.choice : null;
@@ -370,7 +370,8 @@ export const REPLIES_SCRIPT = `
     if (target.lastElementChild !== old) target.appendChild(old);
   }
   function choiceCard(choice, key) {
-    if (!choiceStates.has(key)) choiceStates.set(key, { draft: "", note: "", sent: false, sending: false, picked: [], steps: { at: 0, answers: [] } });
+    if (!choiceStates.has(key)) choiceStates.set(key, { draft: "", note: "", sent: false, sending: false, picked: [],
+      submissionId: crypto.randomUUID(), steps: { at: 0, answers: [] } });
     var state = choiceStates.get(key);
     var card = el("div", "choice");
     card.dataset.key = key;
@@ -441,7 +442,15 @@ export const REPLIES_SCRIPT = `
       state.sending = true;
       settle();
       say("Sending…");
-      authed("/api/send", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ session: choice.session, text: text, replyTo: choice.replyTo, questionText: choice.question }) }, true)
+      authed("/api/send", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({
+        session: choice.session, text: text, replyTo: choice.replyTo,
+        questionText: choice.question,
+        ...(choice.objectiveId && choice.expectedReportId ? {
+          domainRun: choice.objectiveId,
+          expectedReportId: choice.expectedReportId,
+          clientId: state.submissionId,
+        } : {}),
+      }) }, true)
         .then(function (response) { return response.json().then(function (data) { if (!response.ok) throw new Error(data.error || "not sent"); return data; }); })
         .then(function () { state.sent = true; state.draft = ""; input.value = ""; say("Sent: “" + text + "”"); })
         .catch(function (error) { say("Not sent: " + (error.message || "try again")); })
@@ -467,7 +476,15 @@ export const REPLIES_SCRIPT = `
       state.steps.sending = true;
       steps.sync();
       say("Sending…");
-      authed("/api/send", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ session: choice.session, text: text, replyTo: choice.replyTo, questionText: choice.question }) }, true)
+      authed("/api/send", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({
+        session: choice.session, text: text, replyTo: choice.replyTo,
+        questionText: choice.question,
+        ...(choice.objectiveId && choice.expectedReportId ? {
+          domainRun: choice.objectiveId,
+          expectedReportId: choice.expectedReportId,
+          clientId: state.submissionId,
+        } : {}),
+      }) }, true)
         .then(function (response) { return response.json().then(function (data) { if (!response.ok) throw new Error(data.error || "not sent"); return data; }); })
         .then(function () { state.steps.sent = true; say("Sent your answers"); })
         .catch(function (error) { say("Not sent: " + (error.message || "try again")); })

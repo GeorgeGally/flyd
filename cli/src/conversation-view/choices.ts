@@ -32,6 +32,8 @@ export interface ReplyChoice {
   steps?: ChoiceStep[];
   /** The ask is "pick the ones you want": any number of the options, not just one. */
   multiple?: boolean;
+  objectiveId?: string;
+  expectedReportId?: string;
 }
 
 /** At most this many options; more is a list to read, not a choice to make. */

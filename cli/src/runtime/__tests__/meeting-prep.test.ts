@@ -67,7 +67,9 @@ describe("Google Calendar → CoS → Flyd chat preparation", () => {
     expect(chat[0]?.text).toContain("Preparing");
     expect(readMeetingPrepChat("window:random", dir, now, registry)).toEqual([]);
     expect(readMeetingPrepChat("window:12345678", dir, now, registry)).toHaveLength(1);
-    expect(readMeetingPrepChat("window:12345678", dir, now, registry, "another project")).toEqual([]);
+    // The globally authorized meeting card stays in general Flyd chat even if
+    // the current conversation is focused on a project.
+    expect(readMeetingPrepChat("window:12345678", dir, now, registry, "another project")).toHaveLength(1);
   });
 
   it("shows CoS failure instead of silently dropping the attempt", async () => {
@@ -179,6 +181,95 @@ describe("Google Calendar → CoS → Flyd chat preparation", () => {
     expect(looksLikeProfessionalMeeting("Doctor appointment")).toBe(false);
     expect(looksLikeProfessionalMeeting("Weekly team sync")).toBe(false);
     expect(publicMeetingTarget("Client call with Toyota")).toBe("Toyota");
+  });
+
+
+  it("reserves one Google research attempt across concurrent calendar scans, without duplicate CoS objectives", async () => {
+    consentResearch();
+    const list = async () => [occurrence];
+    const deps = { now, dir, registry, list };
+    const results = await Promise.all([runGoogleMeetingPrep(deps), runGoogleMeetingPrep(deps)]);
+    expect(results.reduce((n, item) => n + item.started, 0)).toBe(1);
+    const row = readMeetingPrep(meetingKey(occurrence), dir)!;
+    expect(row.attempt).toBe(0);
+    expect(row.objectiveId).toMatch(/^obj-meeting-/);
+    expect(readObjective(row.objectiveId!, dir)).not.toBeNull();
+  });
+
+  it("reserves one *new* attempt for simultaneous explicit retries", async () => {
+    consentResearch();
+    const deps = { now, dir, registry, list: async () => [occurrence] };
+    await runGoogleMeetingPrep(deps);
+    const old = readMeetingPrep(meetingKey(occurrence), dir)!;
+    mutateObjective(old.objectiveId!, current => current && ({
+      ...current, status: "cancelled", intakeFailed: { at: now.toISOString(), reason: "No sources", attempts: 1 },
+    }), dir);
+    await runGoogleMeetingPrep(deps);
+    const replies = await Promise.all([
+      retryGoogleMeetingPrep(meetingKey(occurrence), deps),
+      retryGoogleMeetingPrep(meetingKey(occurrence), deps),
+    ]);
+    expect(replies.filter(reply => reply.includes("new CoS research attempt"))).toHaveLength(1);
+    expect(replies.filter(reply => reply.includes("already preparing"))).toHaveLength(1);
+    const updated = readMeetingPrep(meetingKey(occurrence), dir)!;
+    expect(updated.attempt).toBe(1);
+    expect(updated.objectiveId).not.toBe(old.objectiveId);
+  });
+
+  it("never replays an older ready/preparing card in the interval after a grant is revoked then re-granted", async () => {
+    consentResearch();
+    const deps = { now, dir, registry, list: async () => [occurrence] };
+    await runGoogleMeetingPrep(deps);
+    expect(readMeetingPrepChat("conversation", dir, now, registry)).toHaveLength(1);
+    registry.setStatus(GOOGLE_MEETING_RESEARCH_CONTRACT.sourceId, "disabled");
+    registry.setStatus(GOOGLE_MEETING_RESEARCH_CONTRACT.sourceId, "enabled");
+    // Calendar sweep has not run yet. The old permission generation is not
+    // a reason to resurrect even a previously visible source-derived card.
+    expect(readMeetingPrepChat("conversation", dir, now, registry)).toEqual([]);
+    await runGoogleMeetingPrep(deps);
+    expect(readMeetingPrepChat("conversation", dir, now, registry)).toHaveLength(1);
+  });
+
+  it("does not reuse an old CoS Objective ID after full source erasure resets the numeric attempt counter", async () => {
+    consentResearch();
+    const { purgeMeetingPrep, meetingAttemptIsCurrent } = await import("../meeting-prep.js");
+    const deps = { now, dir, registry, list: async () => [occurrence] };
+    await runGoogleMeetingPrep(deps);
+    const first = readMeetingPrep(meetingKey(occurrence), dir)!;
+    expect(first.attempt).toBe(0);
+    expect(first.attemptId).toMatch(/^[a-f0-9-]{36}$/);
+    expect(first.objectiveId).toMatch(/^obj-meeting-/);
+    expect(purgeMeetingPrep(dir, now, true)).toBe(1);
+    expect(readMeetingPrep(meetingKey(occurrence), dir)).toBeNull();
+    await runGoogleMeetingPrep(deps);
+    const next = readMeetingPrep(meetingKey(occurrence), dir)!;
+    expect(next.attempt).toBe(0); // Counter deliberately reused.
+    expect(next.consentEpoch).toBe(first.consentEpoch); // Grant unchanged.
+    expect(next.attemptId).not.toBe(first.attemptId);
+    expect(next.objectiveId).not.toBe(first.objectiveId);
+    expect(meetingAttemptIsCurrent(first, dir, registry)).toBe(false);
+    expect(meetingAttemptIsCurrent(next, dir, registry)).toBe(true);
+    expect(readObjective(next.objectiveId!, dir)).not.toBeNull();
+  });
+
+  it("fences a stale attempt after consent is re-granted even when the meeting revision is unchanged", async () => {
+    consentResearch();
+    const deps = { now, dir, registry, list: async () => [occurrence] };
+    await runGoogleMeetingPrep(deps);
+    const old = readMeetingPrep(meetingKey(occurrence), dir)!;
+    expect(old.consentEpoch).toMatch(/^[a-f0-9]{64}$/);
+    const { meetingAttemptIsCurrent } = await import("../meeting-prep.js");
+    expect(meetingAttemptIsCurrent(old, dir, registry)).toBe(true);
+    registry.setStatus(GOOGLE_MEETING_RESEARCH_CONTRACT.sourceId, "disabled");
+    expect(meetingAttemptIsCurrent(old, dir, registry)).toBe(false);
+    registry.setStatus(GOOGLE_MEETING_RESEARCH_CONTRACT.sourceId, "enabled");
+    expect(meetingAttemptIsCurrent(old, dir, registry)).toBe(false);
+    await runGoogleMeetingPrep(deps);
+    const updated = readMeetingPrep(meetingKey(occurrence), dir)!;
+    expect(updated.consentEpoch).not.toBe(old.consentEpoch);
+    expect(updated.objectiveId).not.toBe(old.objectiveId);
+    expect(meetingAttemptIsCurrent(old, dir, registry)).toBe(false);
+    expect(meetingAttemptIsCurrent(updated, dir, registry)).toBe(true);
   });
 
   it("refuses ambiguous/private events and doesn't public-search a single first name", () => {

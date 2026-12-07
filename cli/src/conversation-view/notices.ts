@@ -115,7 +115,9 @@ export class NoticeBoard {
       (fresh.kind === "idle"
         ? notice.message === fresh.message
         : Boolean(fresh.sourceKey && notice.sourceKey === fresh.sourceKey)) &&
-      now - Date.parse(notice.last) < REPEAT_MS);
+      (fresh.kind === "attention" && fresh.sourceKey
+        ? true // Trusted source identity, never text/TTL, determines a repeat.
+        : now - Date.parse(notice.last) < REPEAT_MS));
     let held: Notice;
     if (same) {
       held = { ...same, last: fresh.last, count: same.count + 1 };

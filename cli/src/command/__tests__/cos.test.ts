@@ -135,6 +135,27 @@ describe("Chief of Staff tick", () => {
     h.store.close();
   });
 
+  it("records a bounded no-effect model intake failure without leaking provider error contents", async () => {
+    const h = harness();
+    const objective = openObjective({
+      words: "Investigate a supplier", flydNotes: "", origin: { surface: "chat" },
+    });
+    const deps = {
+      ...h.deps,
+      complete: async () => { throw new Error("private calendar titles and credentials must never persist"); },
+    };
+    await cosTick(deps);
+    expect(readObjective(objective.id)?.status).toBe("intake");
+    await cosTick(deps);
+    const current = readObjective(objective.id)!;
+    expect(current.status).toBe("cancelled");
+    expect(current.intakeFailed?.attempts).toBe(2);
+    expect(current.intakeFailed?.reason).toContain("model request failed");
+    expect(JSON.stringify(current)).not.toContain("private calendar titles");
+    expect(h.dispatched).toEqual([]);
+    h.store.close();
+  });
+
   it("tries a refused intake once more, then closes it with a record and no report", async () => {
     const h = harness();
     const objective = openObjective({ words: "do the thing", flydNotes: "", origin: { surface: "chat" } });
@@ -175,8 +196,9 @@ describe("Chief of Staff reports", () => {
       complete: async () => "{}", now: () => new Date(nowMs),
       say: async () => { calls += 1; if (calls === 1) throw new Error("store busy"); } };
     await cosTick(deps);
-    // The chosen result is durable before delivery, but it is NOT acknowledged.
+    // The report and exact actionable wait persist before a fallible tell.
     expect([cosReports(objective.id, store).length, readObjective(objective.id)?.reportIds.length]).toEqual([1, 0]);
+    expect(readObjective(objective.id)?.waitingOn?.reportId).toBe(readObjective(objective.id)?.pendingReport?.id);
     // A failed send's claim stays held for two minutes so another scheduler
     // cannot immediately duplicate delivery. It is retried after lease expiry.
     nowMs += 2 * 60_000 + 1;

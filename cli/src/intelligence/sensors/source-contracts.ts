@@ -1,4 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { homedir } from "node:os";
 import type { RetentionClass } from "../context-envelope.js";
@@ -40,6 +41,8 @@ export interface SourceConsentState {
   changedAt: string;
   /** Distinguishes a default registration from an explicit source-control choice. */
   explicitlyConfigured?: boolean;
+  /** Immutable source generation. Each consent transition fences prior workers. */
+  generation?: string;
 }
 
 const DEFAULT_SENSITIVE_SOURCES: ReadonlySet<string> = new Set([
@@ -284,7 +287,7 @@ export class SourceContractRegistry {
         // Corrupt consent must not silently recover an enabled-by-default source.
         this.states.set(contract.sourceId, {
           status: this.damaged ? "disabled" : contract.enabledByDefault ? "enabled" : "disabled",
-          changedAt: new Date().toISOString(),
+          changedAt: new Date().toISOString(), generation: randomUUID(),
         });
       }
     });
@@ -301,6 +304,14 @@ export class SourceContractRegistry {
     return this.states.get(sourceId)?.status;
   }
 
+  /** A new grant/re-grant has a different generation even in the same millisecond. */
+  grantEpoch(sourceId: string): string | undefined {
+    this.load();
+    const state = this.states.get(sourceId);
+    if (!state || state.status !== "enabled") return undefined;
+    return state.generation ?? state.changedAt; // Legacy consent files.
+  }
+
   setStatus(sourceId: string, status: SourceStatus): void {
     this.update(() => {
       const current = this.states.get(sourceId);
@@ -308,7 +319,7 @@ export class SourceContractRegistry {
       if (current.status === "revoked" && status !== "revoked") {
         throw new Error(`Source ${sourceId} was revoked; re-registration required`);
       }
-      this.states.set(sourceId, { status, changedAt: new Date().toISOString(), explicitlyConfigured: true });
+      this.states.set(sourceId, { status, changedAt: new Date().toISOString(), generation: randomUUID(), explicitlyConfigured: true });
     });
   }
 
@@ -319,7 +330,7 @@ export class SourceContractRegistry {
         throw new Error(`Source ${sourceId} is not revoked`);
       }
       this.states.set(sourceId, {
-        status: "disabled", changedAt: new Date().toISOString(), explicitlyConfigured: true,
+        status: "disabled", changedAt: new Date().toISOString(), generation: randomUUID(), explicitlyConfigured: true,
       });
     });
   }
