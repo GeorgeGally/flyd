@@ -179,7 +179,7 @@ describe("a Chief of Staff result reaches the conversation whole, once, and only
     expect(readObjective(unsafe.id)!.reportIds).toHaveLength(1);
   });
 
-  it("leaves a failed write untold and counted, retries it once a lease, and writes it once", async () => {
+  it("leaves a failed write untold and counted, retries the same report once a lease, and writes it once", async () => {
     mkdirSync(answerDir(), { recursive: true });
     chmodSync(answerDir(), 0o500);
     const objective = await windowObjective("Find venues for the launch");
@@ -189,13 +189,19 @@ describe("a Chief of Staff result reaches the conversation whole, once, and only
     expect(failed.told?.some((line) => line.id.startsWith("report:"))).toBeFalsy();
     expect(failed.status).toBe("working");
     expect(failed.recoveryFailures?.count).toBe(1);
+    const reportId = failed.pendingReport?.id;
+    expect(reportId).toBeDefined();
+    expect(reportId).not.toMatch(/:closed:/);
+    expect(worded).toBe(1);
     expect((await shown("window:abcdefgh")).filter((text) => text.includes("Venue 1:"))).toEqual([]);
 
-    // The first failure is retried on the next tick; a retry that fails waits out its two-minute lease.
+    // Inside its two-minute lease nothing is tried again and no other report takes its place.
+    await cosTick(deps());
+    expect(worded).toBe(1);
+    vi.setSystemTime(new Date(Date.now() + 2 * 60_000));
     await cosTick(deps());
     expect(worded).toBe(2);
-    await cosTick(deps());
-    expect(worded).toBe(2);
+    expect(readObjective(objective.id)!.pendingReport?.id).toBe(reportId);
     expect(readObjective(objective.id)!.reportIds).toEqual([]);
 
     chmodSync(answerDir(), 0o700);
@@ -204,9 +210,11 @@ describe("a Chief of Staff result reaches the conversation whole, once, and only
     await cosTick(deps());
     const told = readObjective(objective.id)!;
     expect(told.status).toBe("done");
-    expect(told.reportIds).toHaveLength(1);
+    expect(told.reportIds).toEqual([reportId]);
     expect(told.told?.filter((line) => line.id.startsWith("report:"))).toHaveLength(1);
-    whole((await shown("window:abcdefgh")).find((text) => text.includes("Venue 1:")));
+    const [answer] = (await shown("window:abcdefgh")).filter((text) => text.includes("Venue 1:"));
+    expect(answer!.startsWith("There are 120 venues that fit; every booking link is below.\n\n")).toBe(true);
+    whole(answer);
     expect(readDeferredAnswers(answerDir())).toHaveLength(1);
   });
 

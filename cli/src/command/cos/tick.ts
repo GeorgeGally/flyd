@@ -303,13 +303,9 @@ async function report(objective: Objective, made: CosReport, deps: CosTickDeps, 
   }
   if (receipt === "failed") {
     if (handover?.token) releaseHandoverClaim(handover.key, handover.token);
-    // George cannot read it, so it is not reported: recovery writes the same recorded report again under the same key.
-    // A first failure leaves the claim expired so the next tick retries; a retry that fails keeps its lease, so a write
-    // that keeps failing is retried (and its answer worded by the model) once a lease, not every tick.
-    const retrying = objective.pendingReport?.id === made.id;
-    if (!retrying) mutateObjective(objective.id, (current) => current?.pendingReport?.token === token
-      ? { ...current, pendingReport: { ...current.pendingReport, at: new Date(now.getTime() - CLAIM_LEASE_MS).toISOString() } }
-      : null);
+    // George cannot read it, so it is not reported. The claim keeps its lease: until it expires no other report can take
+    // the objective (cosTick's `watch` would otherwise close it with a different one this same tick), and then recovery
+    // writes this same recorded report again under the same key. Thrown, so cosTick logs and counts the failure.
     throw new Error("Chief of Staff report not written");
   }
   if (handover?.token) acknowledgeHandover(handover.key, handover.token, now);
