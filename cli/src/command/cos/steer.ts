@@ -395,6 +395,8 @@ export function decisionSourceVersion(run: DomainRun): string {
 function decisionIsCurrent(objective: Objective, receipt: PendingDecision, run: DomainRun | null | undefined): run is DomainRun {
   return !!run && !isSettled(run.status) && isDispatchedRun(objective, run.id) &&
     objective.status === "needs_george" && objective.waitingOn?.reportId === receipt.reportId &&
+    (objective.waitingOn.briefRevision === undefined ||
+      objective.waitingOn.briefRevision === (objective.briefRevision ?? 0)) &&
     decisionSourceVersion(run) === receipt.sourceVersion;
 }
 
@@ -507,7 +509,8 @@ async function answerDecision(input: {
     }
     if (current.decisionReceipts?.some((item) => item.reportId === reportId && item.state !== "refused")) return null;
     const waiting = waitOf(current);
-    if (!waiting || waiting.reportId !== reportId) return null;
+    if (!waiting || waiting.reportId !== reportId ||
+        (waiting.briefRevision !== undefined && waiting.briefRevision !== (current.briefRevision ?? 0))) return null;
     const identity = { reportId, submissionId, digest, submittedRunId: input.runId };
     if (waiting.kind === "run" && planOf(current).some((entry) => entry.ref?.startsWith("crew:") && !isGone(entry) && reportId === crewReadyReportId(current.id, entry.ref))) {
       const note = "Landing still happens through /land; nothing was merged.";
@@ -545,7 +548,10 @@ async function answerDecision(input: {
   let applied = false;
   const commit: typeof mutateObjective = (id, change) => {
     const saved = mutateObjective(id, (current) => {
-      if (!sourceCurrent(current) || waitOf(current)?.reportId !== reportId || current.decisionReceipts?.some((item) =>
+      if (!sourceCurrent(current) || waitOf(current)?.reportId !== reportId ||
+          (current.waitingOn?.briefRevision !== undefined &&
+            current.waitingOn.briefRevision !== (current.briefRevision ?? 0)) ||
+          current.decisionReceipts?.some((item) =>
         (item.reportId === reportId && item.state !== "refused") || item.submissionId === submissionId)) return null;
       const next = change(current);
       if (!next) return null;
