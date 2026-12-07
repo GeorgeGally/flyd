@@ -10,6 +10,8 @@ import { outcomeOf, outcomeWords } from "./outcome.js";
 import { decisionHandoverKey, pendingDecisionHandovers, settleHandover, waitingPeers } from "../entourage/decisions.js";
 import { LEADS } from "../entourage/leads.js";
 import { standingAcceptanceCurrent } from "../entourage/responsibilities.js";
+import { IntelligenceEventStore } from "../../intelligence/event-store.js";
+import { originalBriefSourcesAuthorized } from "./project-attempts.js";
 
 // Steering and status (split plan Phase 4; on unless FLYD_COS=0). `tell_work` replaces the in-turn fast path: the Chief
 // of Staff resolves which objective and run George's message is for and delivers it through `sendRunMessage`; when
@@ -38,6 +40,19 @@ export interface SteerOutcome {
 }
 
 const OPEN = new Set<Objective["status"]>(["intake", "working", "needs_george"]);
+
+/** A displayed approval is invalid after the originating chat/event erasure.
+ * Remit validity alone cannot authorize a non-standing Objective's sources.
+ * Read the canonical tombstone on every critical decision boundary.
+ */
+function sourceCurrent(objective: Objective | null | undefined): objective is Objective {
+  if (!objective) return false;
+  try {
+    const db = new IntelligenceEventStore();
+    try { return originalBriefSourcesAuthorized(objective, db); }
+    finally { db.close(); }
+  } catch { return false; } // Missing/unreadable source authority fails closed.
+}
 
 function short(words: string, max = 60): string {
   const line = words.replace(/\s+/g, " ").trim();
@@ -394,7 +409,10 @@ async function deliverClaimedDecision(objectiveId: string, reportId: string, sen
   let target: DomainRun | undefined;
   let recorded = decisionPending(objectiveId);
   mutateObjective(objectiveId, (current) => {
-    if (!current) return null;
+    if (!sourceCurrent(current)) {
+      recorded = staleDecision(objectiveId);
+      return null;
+    }
     const receipt = current.decisionReceipts?.find((item) => item.reportId === reportId && item.state !== "refused");
     if (!receipt || receipt.state === "refused") return null;
     if (receipt.state === "delivered") {
@@ -417,6 +435,10 @@ async function deliverClaimedDecision(objectiveId: string, reportId: string, sen
     return saveDecision(current, claim);
   });
   if (!claim || !target) return recorded;
+  // Source may have been erased between the Objective CAS and the awaited
+  // worker delivery. Do not send an expired approval merely because a
+  // decision receipt was durable.
+  if (!sourceCurrent(readObjective(objectiveId))) return staleDecision(objectiveId);
   const { message, token: activeToken, submissionId } = claim;
   // Retries address the same durable inbox message. This does not retry an owner action.
   const outcome = await send({ run: target, kind: "decision", body: message, idempotencyKey: reportId }).catch(() => null);
@@ -460,12 +482,12 @@ async function answerDecision(input: {
   const submissionId = input.submissionId ?? `${reportId}:${digest}`;
   const stale = staleDecision(objectiveId);
   const initial = readObjective(objectiveId);
-  if (!initial || !standingAcceptanceCurrent(initial)) return stale;
+  if (!initial || !standingAcceptanceCurrent(initial) || !sourceCurrent(initial)) return stale;
   let result = stale;
   let local: { objective: Objective; waiting: Waiting } | undefined;
   let delivery: { token?: string } | undefined;
   mutateObjective(objectiveId, (current) => {
-    if (!current || !standingAcceptanceCurrent(current)) return null;
+    if (!current || !standingAcceptanceCurrent(current) || !sourceCurrent(current)) return null;
     const receipt = current.decisionReceipts?.find((item) => item.submissionId === submissionId);
     if (receipt) {
       if (receipt.reportId !== reportId || receipt.digest !== digest) return null;
@@ -514,7 +536,7 @@ async function answerDecision(input: {
   let applied = false;
   const commit: typeof mutateObjective = (id, change) => {
     const saved = mutateObjective(id, (current) => {
-      if (!current || waitOf(current)?.reportId !== reportId || current.decisionReceipts?.some((item) =>
+      if (!sourceCurrent(current) || waitOf(current)?.reportId !== reportId || current.decisionReceipts?.some((item) =>
         (item.reportId === reportId && item.state !== "refused") || item.submissionId === submissionId)) return null;
       const next = change(current);
       if (!next) return null;
