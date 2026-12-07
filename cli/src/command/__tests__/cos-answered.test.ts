@@ -195,7 +195,9 @@ describe("chat is the delivery surface for chat-origin work", () => {
       const { id } = chatObjective(`am I eligible ${index}?`);
       await cosTick(h.deps);
       h.finishRun(`${id}-r1`);
-      updateDomainRun(`${id}-r1`, (run) => ({ ...run, result: parseDomainResult(reply).result }));
+      // The Librarian keeps its own reply first in `raw`, then each specialist's report (command/librarian.ts).
+      const parsed = parseDomainResult(reply).result;
+      updateDomainRun(`${id}-r1`, (run) => ({ ...run, result: { ...parsed, raw: [...parsed.raw!, "Retriever: nothing on file."] } }));
       await cosTick(h.deps);
       expect(h.answers().find((item) => item.turnId === `ask:am I eligible ${index}?`)?.text).toBe(shown);
       h.store.close();

@@ -546,7 +546,7 @@ function resultText(ref: string, jobs?: Array<{ id: string; result?: string }>, 
   if (forChat) {
     const brief = result.brief.trim();
     let report = result.detailedReport.trim();
-    if (result.format === "structured" && report === result.raw?.at(-1)) report = beyondEnvelope(report);
+    if (result.format === "structured" && report === result.raw?.[0]?.trim()) report = beyondEnvelope(report);
     return report.startsWith(brief) ? report : [brief, report].filter(Boolean).join("\n\n");
   }
   // Keep source references visible to CoS review and downstream briefs;
