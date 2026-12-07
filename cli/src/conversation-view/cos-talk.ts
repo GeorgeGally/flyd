@@ -251,7 +251,8 @@ export class CosTalkReader {
     const runsById = new Map(allRuns.map((run) => [run.id, run]));
     const objectiveOf = (runId: string): Objective | undefined => {
       const named = runsById.get(runId)?.request.objectiveId;
-      return objectives.find((candidate) => runId === candidate.id || runId.startsWith(`${candidate.id}-`) || candidate.id === named);
+      // An answer to a chat turn went through the Chief of Staff too: its notes are not Flyd's direct talk with FirstMate.
+      return shown.objectives.find((candidate) => runId === candidate.id || runId.startsWith(`${candidate.id}-`) || candidate.id === named);
     };
     // Everything on one objective (every planned run, every attempt at one) is one hand-off, read as one thread; work Flyd
     // gave FirstMate directly is one thread per request, every attempt included.
