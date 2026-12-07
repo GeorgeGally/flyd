@@ -37,6 +37,12 @@ The merged reconciler returned forever when `pendingReport` expired without arch
 
 **Fix in PR #434:** fail closed for root/name-scoped work unless the active scope exactly matches. Do not treat a repo basename as a globally unique project ID.
 
+### P1: cancelled chat intake could leave the user’s original turn unanswered
+
+A refused or repeatedly failed Objective intake can become `cancelled` with `intakeFailed` but without a `cos.report`. The generic CoS projection intentionally skips `answerTurn` Objectives, and the #431 deferred answer path only ran for final reports. These original user questions therefore had no guaranteed failure closure.
+
+**Fix in PR #434:** a source-authorized cancelled/no-run intake emits exactly one safe, generic deferred failure response under the originating turn using the existing idempotent answer record. Regression checks ensure provider exception contents are not repeated.
+
 ## Requirements not demonstrated or still incomplete
 
 1. **The mandated executable 8×8 acceptance matrix:** focused tests exist, but not a complete 64-cell asserted/traced matrix with parallel writers, kill points, source withdrawal, offline/foreign-client assertions, replay and actual effect counts.
