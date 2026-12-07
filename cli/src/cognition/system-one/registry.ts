@@ -322,19 +322,20 @@ export const PREDICATE_DEFINITIONS: readonly PredicateDefinition[] = [
 
   {
     id: "chat_turn_command_kind", family: "chat", type: "choice",
-    instructions: "What relationship does George's current utterance have to work already in progress? Choose new_request unless the wording clearly modifies, answers, reprioritizes, questions, or cancels active work.",
+    instructions: "What relationship does George's current utterance have to work already in progress? Choose new_request unless the wording clearly modifies, answers, reprioritizes, checks on, questions, or cancels active work.",
     criteria: {
       new_request: "Starts a new piece of work or asks something unrelated to an active delegated run.",
       correction: "Corrects, constrains, reverses, or says not to do something in work already under way.",
       decision: "Answers a decision or grants/refuses authority requested by active work.",
       priority_change: "Changes urgency, ordering, or what should be done first in active work.",
-      question: "Asks about details/status/reasoning of active work without changing its authority.",
+      status: "Only asks where active work stands: progress, whether it is done, any news. Nothing has to be investigated to answer.",
+      question: "Asks about details or reasoning of active work, such as why something happens, which may need investigating, without changing its authority.",
       cancel: "Explicitly asks to stop/cancel active delegated work.",
       general: "No clear relationship to active delegated work.",
     },
     threshold: 0.8, use: "choice", failureMode: "fallback_llm_classifier",
-    projection: INTERPRET_PROJECTION, evaluatorVersion: "chat_turn_command_kind.v1", status: "production",
-    consumer: "runtime/conversation-responder.ts: corrections/decisions/priority changes are losslessly forwarded to a uniquely matching active domain run before the answer is composed",
+    projection: INTERPRET_PROJECTION, evaluatorVersion: "chat_turn_command_kind.v2", status: "production",
+    consumer: "runtime/conversation-responder.ts: corrections/decisions/priority changes are losslessly forwarded to a uniquely matching active domain run before the answer is composed; status checks and steering written on open work open no new work",
   },
 
   {

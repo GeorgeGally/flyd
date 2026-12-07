@@ -580,7 +580,7 @@ function ownerOf(owner: boolean | TurnOwner): TurnOwner {
   return owner === true ? "george" : owner === false ? "worker" : owner;
 }
 
-const FOLLOW_UP_KINDS = new Set(["question", "correction", "decision", "priority_change", "cancel"]);
+const FOLLOW_UP_KINDS = new Set(["status", "correction", "decision", "priority_change", "cancel"]);
 
 /** Whether the work item he wrote on is still open. Finished work can't be steered, so it holds nothing back. */
 function onOpenWork(targetTaskId: string | undefined): boolean {
@@ -1454,6 +1454,7 @@ export async function respondToConversation(
     userMessage: input.message,
     ...(dependencies.capture ? { capture: dependencies.capture } : {}),
   };
+  const followUp = FOLLOW_UP_KINDS.has(fast?.commandKind ?? "") && onOpenWork(input.targetTaskId);
   const handler = createToolHandler(defaultRoot, knownRepos, input.onToken, input.askUser, dependencies.fetchFn, dependencies.readOnly, {
     presentHypothesis: input.presentHypothesis,
     situation: input.situation ? { project: input.situation.project, projectRoot: input.situation.projectRoot } : null,
@@ -1469,8 +1470,7 @@ export async function respondToConversation(
     onCodingHandoff: input.onCodingHandoff,
     background: Boolean(personalToolDeps.background),
     ...(input.sessionId ? { sessionId: input.sessionId } : {}),
-  }, input.sessionId?.match(/^job-([0-9a-f]{8})$/)?.[1], input.signal, input.onAction, personalToolDeps, Boolean(input.article), Boolean(input.outside), mobile,
-    FOLLOW_UP_KINDS.has(fast?.commandKind ?? "") && onOpenWork(input.targetTaskId));
+  }, input.sessionId?.match(/^job-([0-9a-f]{8})$/)?.[1], input.signal, input.onAction, personalToolDeps, Boolean(input.article), Boolean(input.outside), mobile, followUp);
   // A failed attempt may only be replayed on another provider if it changed nothing.
   let attemptMutated = false;
   const repeats = createRepeatGuard();
@@ -1639,7 +1639,9 @@ export async function respondToConversation(
     // allowlist can wave a name through.
     const groundingText = [facts, evidence, request.grounding, input.attached ?? "", ...toolOutputs].join("\n");
     const flagged = ungroundedSpans(final, groundingText, input.message);
-    const problems = [...unsupportedClaims(final, toolCalls, isMutatingToolCall), ...styleProblems(final), ...retiredPhraseProblems(final), ...roleProblems(final), ...groundingProblems(flagged)];
+    const problems = [...unsupportedClaims(final, toolCalls, isMutatingToolCall), ...styleProblems(final), ...retiredPhraseProblems(final), ...roleProblems(final), ...groundingProblems(flagged),
+      ...(followUp && promisesFix(final) && !toolCalls.some((call) => call.succeeded && DELEGATIONS.has(call.name))
+        ? ["It promises to do something, but nothing new was started in this turn. Drop the promise and say plainly that nothing new was started."] : [])];
     if (problems.length) {
       // One honest rewrite; if that fails, the original stands rather than nothing.
       const rewrite = dependencies.rewrite ?? (async (prompt: string) => (process.env.VITEST ? "" : (await import("../lib/llm.js")).query(prompt, usedModel)));

@@ -1519,7 +1519,7 @@ describe("conversation action tools", () => {
     expect(existsSync("must-not-write.txt")).toBe(false);
   });
 
-  async function writtenOnWork(message: string, commandKind: "question" | "correction" | "new_request", target: { status: string } | { legacyRun: true }, reply?: string) {
+  async function writtenOnWork(message: string, commandKind: "status" | "question" | "correction" | "new_request", target: { status: string } | { legacyRun: true }, reply?: string) {
     vi.stubEnv("FLYD_COS", "1");
     vi.stubEnv("FLYD_FIRSTMATE", "0");
     const root = mkdtempSync(join(tmpdir(), "flyd-follow-up-"));
@@ -1546,6 +1546,7 @@ describe("conversation action tools", () => {
           return "<final>It's still under way; nothing needs you yet.</final>";
         },
         persistReceipt: async (input) => input as never,
+        rewrite: async (prompt) => prompt.includes("nothing new was started") ? "Nothing new was started; it is still under way." : "",
       });
       const recorded = (name: string) => existsSync(join(root, name)) ? readdirSync(join(root, name)).filter((file) => file.endsWith(".json")).length : 0;
       return { output: outputs[0], answer, objectives: recorded("objectives"), runs: recorded("runs") };
@@ -1555,21 +1556,27 @@ describe("conversation action tools", () => {
   }
 
   it("keeps a status follow-up about existing work in the chat instead of handing it off again", async () => {
-    const { output } = await writtenOnWork("how's it going?", "question", { status: "working" });
+    const { output } = await writtenOnWork("how's it going?", "status", { status: "working" });
     expect(output).toMatch(/^Not approved: hand off "how's it going\?" \(this work is already under way\)/);
     expect(output).toContain("work_status");
     expect(output).toContain("tell_work");
   });
 
   it("keeps a status follow-up about an unfinished legacy run in the chat", async () => {
-    const { output } = await writtenOnWork("how's it going?", "question", { legacyRun: true });
+    const { output } = await writtenOnWork("how's it going?", "status", { legacyRun: true });
     expect(output).toMatch(/^Not approved/);
   });
 
   it("does not pass a status follow-up on when the reply only promises to look", async () => {
-    const result = await writtenOnWork("how's it going?", "question", { status: "working" }, "I'll look into it.");
+    const result = await writtenOnWork("how's it going?", "status", { status: "working" }, "I'll look into it.");
     expect(result).toMatchObject({ objectives: 1, runs: 0 });
-    expect(result.answer).not.toContain("I've asked for this to be looked into");
+    expect(result.answer).toContain("Nothing new was started");
+    expect(result.answer).not.toContain("I'll look into it");
+  });
+
+  it("hands on a question about open work that needs investigating", async () => {
+    const { output } = await writtenOnWork("why does the build fail on this?", "question", { status: "working" });
+    expect(output).toMatch(/^Work recorded/);
   });
 
   it("hands off a new task written on work still under way", async () => {
