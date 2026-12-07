@@ -145,7 +145,9 @@ export function waitingPeers(objective: Objective, wait: Waiting, objects = list
 export function pendingDecisionHandovers(objects = listObjectives()): Array<{ key: string; question: string; objectiveIds: string[] }> {
   const grouped = new Map<string, { key: string; question: string; objectiveIds: string[] }>();
   for (const objective of objects) {
-    if (objective.status !== "needs_george" || !objective.waitingOn || !standingAcceptanceCurrent(objective)) continue;
+    if (objective.status !== "needs_george" || !objective.waitingOn || !standingAcceptanceCurrent(objective) ||
+        (objective.waitingOn.briefRevision !== undefined &&
+         objective.waitingOn.briefRevision !== (objective.briefRevision ?? 0))) continue;
     const key = decisionHandoverKey(objective, objective.waitingOn);
     const previous = grouped.get(key);
     if (previous) previous.objectiveIds.push(objective.id);
