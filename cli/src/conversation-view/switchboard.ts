@@ -20,6 +20,8 @@ import {
 // The Switchboard: where each of George's recent requests went. One cord per request, from his words to the team
 // that had it (a dot per attempt), through the Chief of Staff's check, to where it stands now. Read from the same
 // records the team picture reads (objectives, their domain runs and background jobs). Pure; nothing is written.
+// A check-in, a follow-up or a check written on finished work is its own Objective whose first context ref is
+// `objective:<the work's id>`; it is drawn inside that work's row, never as a request of its own.
 
 /** The team a request went to, or none when it was never sent. */
 export type BoardTeam = DomainId | "none";
@@ -35,6 +37,8 @@ export interface BoardRequest {
   askedAt: string;
   team: BoardTeam;
   attempts: number;
+  /** Check-ins, follow-ups and checks written on this work, folded into its row. */
+  checks: number;
   check: BoardCheck;
   end: BoardEnd;
   /** One plain line: who had it, how many attempts, what the check said. */
@@ -153,6 +157,39 @@ function resultOf(objective: Objective, runsById: Map<string, DomainRun>, jobsBy
   return {};
 }
 
+const OPEN_RANK: Partial<Record<BoardEnd, number>> = { you: 2, out: 1 };
+
+/** The work an Objective was written on, from its first context ref; none for work of its own. */
+export function parentOf(objective: Pick<Objective, "contextRefs">): string | undefined {
+  const first = objective.contextRefs?.[0];
+  return typeof first === "string" && first.startsWith("objective:") ? first.slice("objective:".length) || undefined : undefined;
+}
+
+/**
+ * Each shown Objective's row: the outermost shown work it hangs from. A child whose parent is not shown (erased, too
+ * old to be read, never recorded) keeps a row of its own; a loop in the refs ends at the first repeat.
+ */
+function rowsOf(objectives: readonly Objective[]): Map<string, Objective[]> {
+  const byId = new Map(objectives.map((objective) => [objective.id, objective]));
+  const rootOf = (objective: Objective): Objective => {
+    const seen = new Set([objective.id]);
+    let current = objective;
+    for (let parent = parentOf(current); parent && byId.has(parent) && !seen.has(parent); parent = parentOf(current)) {
+      current = byId.get(parent)!;
+      seen.add(current.id);
+    }
+    return current;
+  };
+  const rows = new Map<string, Objective[]>();
+  for (const objective of objectives) {
+    const root = rootOf(objective);
+    const family = rows.get(root.id) ?? [];
+    if (root === objective) family.unshift(objective); else family.push(objective);
+    rows.set(root.id, family);
+  }
+  return rows;
+}
+
 /**
  * Every request George made in the last week (newest first, at most MAX_REQUESTS) and where it went.
  * Requests made by tests are left out; a request still waiting on him carries its question, as in the team picture.
@@ -174,19 +211,29 @@ export function switchboard(
       return Number.isFinite(at) && at <= now + 60_000 && !looksLikeTest(objective.words, objective.brief?.outcome);
     })
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id));
+  const families = rowsOf(real);
   const requestOf = (objective: Objective): BoardRequest => {
+    const children = (families.get(objective.id) ?? [objective]).slice(1);
     const attempts = (objective.runs ?? []).length;
-    const team = attempts ? teamOf(objective) : "none";
     const check = checkOf(objective, attempts);
-    const end = endOf(objective, attempts);
+    // A check still open raises the row: waiting on George above all, then a check a team still has.
+    let end = endOf(objective, attempts);
+    let raisedBy: Objective | undefined;
+    for (const child of [...children].sort((a, b) => b.createdAt.localeCompare(a.createdAt))) {
+      const childEnd = endOf(child, (child.runs ?? []).length);
+      if ((OPEN_RANK[childEnd] ?? 0) > (OPEN_RANK[end] ?? 0)) { end = childEnd; raisedBy = child; }
+    }
+    const team = attempts ? teamOf(objective) : raisedBy && (raisedBy.runs ?? []).length ? teamOf(raisedBy) : "none";
     const label = titleOf(objective);
-    const facts = factsOf(team, attempts, check, Boolean(objective.brief));
+    const facts = factsOf(team, attempts, check, Boolean(objective.brief))
+      + (children.length ? ` Plus ${children.length} ${children.length === 1 ? "check" : "checks"}${raisedBy ? (end === "you" ? ", waiting on you" : ", still with the team") : ""}.` : "");
     const reason = reasonOf(objective);
     const named = safeLabel(objective.brief?.project?.name ?? objective.project?.name ?? "");
     const project = /^(?:unassigned|none|general|no project)$/i.test(named) ? "" : named;
     const gist = gistOf(objective.words);
     const same = (a: string) => a.toLowerCase().replace(/[…?.!\s]+$/, "");
-    const waiting = end === "you" ? objective.waitingOn : undefined;
+    const asker = end === "you" ? raisedBy ?? objective : undefined;
+    const waiting = asker?.waitingOn;
     const question = waiting ? safeQuestion(waiting.question) : "";
     const word = end === "out" && team !== "none" ? `with ${NAMES[team]}` : END_WORDS[end][0]!.toLowerCase() + END_WORDS[end].slice(1);
     return {
@@ -195,6 +242,7 @@ export function switchboard(
       askedAt: objective.createdAt,
       team,
       attempts,
+      checks: children.length,
       check,
       end,
       facts,
@@ -205,7 +253,8 @@ export function switchboard(
         state: END_STATE[end],
         word,
         parent: "flyd",
-        objectiveId: objective.id,
+        // An answer goes to the Objective that asked it.
+        objectiveId: asker?.id ?? objective.id,
         updatedAt: objective.updatedAt,
         ...(gist && same(gist) !== same(label) ? { gist } : {}),
         blocker: [facts, reason].filter(Boolean).join(" "),
@@ -215,10 +264,14 @@ export function switchboard(
       },
     };
   };
-  const requests = real.filter((objective) => Date.parse(objective.createdAt) >= since).slice(0, MAX_REQUESTS).map(requestOf);
+  // A row counts as recent when its work or any check on it was asked for this week; newest activity first.
+  const latest = (objective: Objective) => (families.get(objective.id) ?? [objective]).reduce((at, item) => item.createdAt > at ? item.createdAt : at, objective.createdAt);
+  const roots = real.filter((objective) => families.has(objective.id))
+    .sort((a, b) => latest(b).localeCompare(latest(a)) || a.id.localeCompare(b.id));
+  const requests = roots.filter((objective) => Date.parse(latest(objective)) >= since).slice(0, MAX_REQUESTS).map(requestOf);
   if (requests.length) return { requests };
   const finished: BoardRequest[] = [];
-  for (const objective of real) {
+  for (const objective of roots) {
     if (finished.length >= MAX_FINISHED) break;
     const request = requestOf(objective);
     if (request.end !== "out" && request.end !== "you") finished.push(request);
