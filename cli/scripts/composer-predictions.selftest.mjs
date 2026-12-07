@@ -6,6 +6,9 @@ import { pathToFileURL, fileURLToPath } from 'node:url';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 process.env.VITEST = '1';
+// The consent check opens the event store, so give it a throwaway Flyd home.
+process.env.FLYD_DIR = mkdtempSync(join(tmpdir(), 'flyd-predict-home-'));
+process.on('exit', () => rmSync(process.env.FLYD_DIR, { recursive: true, force: true }));
 registerHooks({ resolve(specifier, context, next) {
   if (specifier.endsWith('.js') && context.parentURL?.startsWith('file:')) {
     const ts = new URL(specifier.replace(/\.js$/, '.ts'), context.parentURL);
