@@ -336,13 +336,19 @@ describe("the Switchboard tab", () => {
     expect(mounted("tab-board").getAttribute("aria-selected")).toBe("true");
     // From the records: last week's three requests, the month-old one left out.
     expect(mounted("board-title").textContent).toBe("Where 3 requests went");
-    expect(mounted("board-finding").textContent).toBe("The Chief of Staff checked 1 and accepted none. Green: FirstMate closed 1 as shipped all the same.");
+    // Where they stand is named under the title, each in its cord's colour; the right column is only the end dots.
+    expect(mounted("board-finding").textContent).toBe("The Chief of Staff checked 1 and accepted none. 1 closed by FirstMate as shipped all the same, 1 waiting on you and 1 dropped.");
+    expect(Array.from(document.querySelectorAll("#board-finding b")).map((node) => node.className)).toEqual(["end-shipped", "end-you", "end-dropped"]);
     const labels = Array.from(document.querySelectorAll("#board .label")).map((node) => node.firstChild?.textContent ?? "");
     expect(labels.sort()).toEqual(["Clear the chat window", "Ok thats cleanX", "Why am i still getting nonsense cards?"]);
     expect(document.querySelectorAll("#board .cord")).toHaveLength(3);
-    expect(document.querySelectorAll("#board .cord.ok")).toHaveLength(1);
+    expect(document.querySelectorAll("#board .cord.end-shipped")).toHaveLength(1);
+    const waiting = Array.from(document.querySelectorAll('#board .cord[data-request="obj-waiting"], #board .socket[data-request="obj-waiting"], #board .bead[data-request="obj-waiting"]'));
+    expect(waiting.length).toBeGreaterThan(2);
+    expect(waiting.every((node) => node.classList.contains("end-you"))).toBe(true);
     expect(document.querySelectorAll('#board .bead[data-request="obj-shipped"]')).toHaveLength(2);
-    expect(texts("#board .node")).toEqual(expect.arrayContaining(["FirstMate 2", "No team 1", "Accepted 0", "Not accepted 1", "Closed by FirstMate as shipped 1", "Waiting on you 1", "Dropped 1"]));
+    expect(texts("#board .node")).toEqual(expect.arrayContaining(["FirstMate 2", "No team 1", "Accepted 0", "Not accepted 1"]));
+    expect(texts("#board .node").some((text) => text.startsWith("Dropped") || text.startsWith("Waiting on you"))).toBe(false);
     // Pointing at a request lights its whole cord and dims the rest; clicking keeps it open with the picture's own detail.
     const label = Array.from(document.querySelectorAll("#board .label")).find((node) => node.firstChild?.textContent === "Ok thats cleanX")!;
     label.dispatchEvent(new Event("mouseenter"));

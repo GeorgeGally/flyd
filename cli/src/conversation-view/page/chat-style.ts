@@ -196,6 +196,16 @@ textarea::placeholder { color: var(--muted); }
    Pointing at a request changes only colour and opacity, and the footer keeps one height, so nothing in the picture moves. */
 .board-panel { --sb-ink: #17190f; --sb-soft: #666a55; --sb-hair: #e2e3d6; --sb-ok: #4a8a08; --sb-cord: #a3a596; --sb-rest: #b3b5a3; --sb-bead: #6d6f62; color: var(--sb-ink); }
 :root:not([data-theme="light"]) .board-panel { --sb-ink: #e8e9df; --sb-soft: #a7a998; --sb-hair: #2c2e27; --sb-ok: #8cc63f; --sb-cord: #6f7263; --sb-rest: #55584b; --sb-bead: #a7a998; }
+/* Where a request stands, one colour each, carried along its whole cord and named in that colour under the title (the key). */
+.board-panel { --sb-done: #0b7d70; --sb-out: #2f63d6; --sb-you: #a85f00; --sb-shelved: #7e52b8; --sb-unsent: #74766a; --sb-dropped: #b3413b; }
+:root:not([data-theme="light"]) .board-panel { --sb-done: #4fc7b5; --sb-out: #7aa2ff; --sb-you: #e8a23a; --sb-shelved: #b994ee; --sb-unsent: #8f9282; --sb-dropped: #ec7a72; }
+.board-panel .end-done { --sb-end: var(--sb-done); }
+.board-panel .end-shipped { --sb-end: var(--sb-ok); }
+.board-panel .end-out { --sb-end: var(--sb-out); }
+.board-panel .end-you { --sb-end: var(--sb-you); }
+.board-panel .end-shelved { --sb-end: var(--sb-shelved); }
+.board-panel .end-unsent { --sb-end: var(--sb-unsent); }
+.board-panel .end-dropped { --sb-end: var(--sb-dropped); }
 /* 36px padding + 72px tabs above, 36px padding below. */
 @media (min-width: 761px) { .board-panel:not([hidden]) { display: flex; flex-direction: column; height: calc(100vh - 144px); height: calc(100dvh - 144px); } .board-panel .board-foot:empty { display: block; } }
 .board-panel:not([hidden]) { animation: sb-fade 420ms linear; }
@@ -205,7 +215,7 @@ textarea::placeholder { color: var(--muted); }
 .board-title:empty { display: none; }
 .board-finding { margin: 10px 0 0; color: var(--sb-soft); font-size: 15px; line-height: 1.45; }
 .board-finding:empty { display: none; }
-.board-finding b { color: var(--sb-ok); font-weight: 600; }
+.board-finding b { color: var(--sb-end, var(--sb-ink)); font-weight: 600; white-space: nowrap; }
 .board-panel .talk-empty { margin-top: 12px; }
 .board-empty p { margin: 0; }
 .board-reload { margin-top: 12px; min-height: 36px; padding: 0 16px; border: 1px solid var(--sb-hair); border-radius: 18px; background: none; color: var(--sb-ink); font: 500 14px/1 var(--sans); cursor: pointer; }
@@ -217,42 +227,33 @@ textarea::placeholder { color: var(--muted); }
 .board { flex: 1; min-height: 0; margin-top: 28px; }
 .board svg { display: block; width: 100%; height: 100%; overflow: visible; }
 .board text { font-family: var(--sans); }
-.board .cord { fill: none; stroke: var(--sb-cord); stroke-width: 1.4; transition: opacity 180ms linear; }
-.board .cord.ok { stroke: var(--sb-ok); stroke-opacity: 0.5; stroke-width: 1.8; }
+.board .cord { fill: none; stroke: var(--sb-end, var(--sb-cord)); stroke-opacity: 0.55; stroke-width: 1.6; transition: opacity 180ms linear; }
 .board .hit { fill: none; stroke: transparent; stroke-width: var(--sb-hit, 12px); cursor: pointer; }
-.board .socket { fill: var(--bg); stroke: var(--sb-cord); stroke-width: 1.4; transition: opacity 180ms linear; }
-.board .socket.ok { stroke: var(--sb-ok); stroke-opacity: 0.7; }
-.board .bead { fill: var(--sb-bead); transition: opacity 180ms linear; }
-.board .bead.ok { fill: var(--sb-ok); fill-opacity: 0.75; }
+.board .socket { fill: var(--bg); stroke: var(--sb-end, var(--sb-cord)); stroke-opacity: 0.8; stroke-width: 1.4; transition: opacity 180ms linear; }
+.board .bead { fill: var(--sb-end, var(--sb-bead)); fill-opacity: 0.8; transition: opacity 180ms linear; }
 .board .stage { fill: var(--sb-ink); font-size: 13px; font-weight: 600; }
 .board .node { fill: var(--sb-ink); font-size: 13px; paint-order: stroke; stroke: var(--bg); stroke-width: 8px; stroke-linejoin: round; }
-.board .node.ok { fill: var(--sb-ok); }
 .board .node tspan { fill: var(--sb-soft); }
 .board .label { fill: var(--sb-ink); font-size: 14px; cursor: pointer; transition: opacity 180ms linear; }
-/* One request lit: its whole cord in ink (or full green), everything else pushed back so the one line can be traced end to end. */
+/* One request lit: its whole cord in its full colour, everything else pushed back so the one line can be traced end to end. */
 .board svg.focus :is(.cord, .socket, .bead) { opacity: 0.14; }
 .board svg.focus .label { opacity: 0.45; }
 .board svg.focus .on { opacity: 1; }
-.board svg.focus .cord.on { stroke: var(--sb-ink); stroke-opacity: 1; }
-.board svg.focus .cord.ok.on { stroke: var(--sb-ok); }
-.board svg.focus .socket.on { stroke: var(--sb-ink); stroke-opacity: 1; }
-.board svg.focus .socket.ok.on { stroke: var(--sb-ok); }
-.board svg.focus .bead.on { fill: var(--sb-ink); fill-opacity: 1; }
-.board svg.focus .bead.ok.on { fill: var(--sb-ok); }
+.board svg.focus .cord.on { stroke-opacity: 1; }
+.board svg.focus .socket.on { stroke-opacity: 1; }
+.board svg.focus .bead.on { fill-opacity: 1; }
 .board-foot { flex: none; height: clamp(72px, 26%, 240px); overflow-y: auto; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--sb-hair); color: var(--sb-soft); scrollbar-width: thin; }
 .board-foot h2 { color: var(--sb-ink); }
 .board-hint { margin: 0; }
 .board-panel .detail .ask { margin-top: 16px; }
 .board-panel .detail .ask .choice-options, .board-panel .detail .ask form { margin-top: 16px; }
 .board-list { display: none; margin: 8px 0 0; padding: 0; list-style: none; }
-.board-group { margin: 28px 0 0; padding: 0 0 10px; color: var(--sb-ink); font: 600 18px/1.25 var(--sans); }
-.board-group.ok { color: var(--sb-ok); }
+.board-group { margin: 28px 0 0; padding: 0 0 10px; color: var(--sb-end, var(--sb-ink)); font: 600 18px/1.25 var(--sans); }
 .board-item { border-top: 1px solid var(--sb-hair); }
 .board-item > button { display: block; width: 100%; padding: 12px 0; border: 0; background: none; text-align: left; cursor: pointer; }
 .board-item b { display: block; color: var(--sb-ink); font-size: 15px; font-weight: 600; line-height: 1.35; }
 .board-item span { display: block; margin-top: 2px; color: var(--sb-soft); font-size: 14px; line-height: 1.45; }
-.board-item i { display: inline-block; width: 7px; height: 7px; margin-right: 4px; border-radius: 50%; background: var(--sb-ink); vertical-align: 1px; }
-.board-item.ok i { background: var(--sb-ok); }
+.board-item i { display: inline-block; width: 7px; height: 7px; margin-right: 4px; border-radius: 50%; background: var(--sb-end, var(--sb-ink)); vertical-align: 1px; }
 .board-item .detail { margin: 0 0 16px; }
 @media (max-width: 760px) {
   .board, .board-foot { display: none; }
