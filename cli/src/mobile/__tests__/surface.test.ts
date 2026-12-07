@@ -76,17 +76,54 @@ describe("phone reconnect and microphone lifecycle", () => {
   });
 });
 
-it("shows newest results first, collapses older answers and prepares follow-up without sending", async () => {
-  state.requests = [1,2,3].map(n=>({id:String(n),text:'Question '+n,status:'succeeded',html:'<p>Answer '+n+'</p>'}));
+// Intent: the approved phone-parity ask, newest message at the bottom as on the desktop.
+it("puts the newest message last, collapses older answers and prepares follow-up without sending", async () => {
+  // A meeting card is appended after the requests by /api/state, whatever its time.
+  state.requests = [
+    {id:'1',at:'2026-12-07T01:00:00.000Z',text:'Question 1',status:'succeeded',html:'<p>Answer 1</p>'},
+    {id:'3',at:'2026-12-07T03:00:00.000Z',text:'Question 3',status:'succeeded',html:'<p>Answer 3</p>'},
+    {id:'4',at:'2026-12-07T04:00:00.000Z',text:'Question 4',status:'succeeded',html:'<p>Answer 4</p>'},
+    {id:'2',at:'2026-12-07T02:00:00.000Z',text:'Design review',status:'ready',kind:'meeting',html:'<p>Briefing</p>'},
+  ];
   new Function(MOBILE_SCRIPT)(); await flush();
-  expect([...document.getElementById('results')!.children].map(n=>n.id)).toEqual(['request-3','request-2','request-1']);
+  expect([...document.getElementById('results')!.children].map(n=>n.id)).toEqual(['request-1','request-2','request-3','request-4']);
+  const hidden=(id:string)=>(document.querySelector('#request-'+id+' .answer') as HTMLElement).hidden;
+  expect([hidden('1'),hidden('3'),hidden('4')]).toEqual([true,false,false]);
   const oldest=document.getElementById('request-1')!;
-  expect((oldest.querySelector('.answer') as HTMLElement).hidden).toBe(true);
   (oldest.querySelector('.result-actions button') as HTMLButtonElement).click();
-  expect((oldest.querySelector('.answer') as HTMLElement).hidden).toBe(false);
+  expect(hidden('1')).toBe(false);
   (oldest.querySelector('.result-actions button:last-child') as HTMLButtonElement).click();
   expect((document.getElementById('message') as HTMLTextAreaElement).value).toContain('Question 1');
   expect(calls.some(call=>call.url==='/api/send')).toBe(false);
+});
+
+it("follows a new message only while the reader is at the bottom", async () => {
+  const thread = document.getElementById("thread")!;
+  // happy-dom does no layout, so the scroll box's measurements are supplied.
+  let height = 2000;
+  Object.defineProperty(thread, "scrollHeight", { configurable: true, get: () => height });
+  Object.defineProperty(thread, "clientHeight", { configurable: true, value: 600 });
+  state.requests = [{ id: "1", text: "Question 1", status: "running" }];
+  new Function(MOBILE_SCRIPT)(); await flush();
+  expect(thread.scrollTop).toBe(2000);
+  thread.scrollTop = 300; thread.dispatchEvent(new Event("scroll"));
+  height = 2400; refreshTick?.(); await flush();
+  expect(thread.scrollTop).toBe(300);
+  thread.scrollTop = 1800; thread.dispatchEvent(new Event("scroll"));
+  height = 2800; refreshTick?.(); await flush();
+  expect(thread.scrollTop).toBe(2800);
+});
+
+it("sizes the app to what the keyboard leaves visible, and ignores pinch zoom", async () => {
+  const viewport = Object.assign(new EventTarget(), { height: 508, offsetTop: 0, scale: 1 });
+  vi.stubGlobal("visualViewport", viewport);
+  Object.defineProperty(window, "innerHeight", { configurable: true, value: 844 });
+  new Function(MOBILE_SCRIPT)(); await flush();
+  const height = () => document.documentElement.style.getPropertyValue("--app-height");
+  expect(height()).toBe("508px");
+  expect(document.body.classList.contains("keyboard-open")).toBe(true);
+  Object.assign(viewport, { height: 300, scale: 2 }); viewport.dispatchEvent(new Event("resize"));
+  expect(height()).toBe("508px");
 });
 
 it("lists today's news with more/less buttons that rate the story", async () => {
