@@ -357,7 +357,7 @@ export const REPLIES_SCRIPT = `
   // keeps what he typed and what was sent.
   var choiceStates = new Map();
   function choiceKey(choice) {
-    return "choice:" + choice.replyTo + ":" + (choice.objectiveId || "") + ":" + (choice.expectedReportId || "") + ":" + choice.question + ":" + choice.options.join("|") + (choice.multiple ? ":multi" : "") + (choice.steps ? ":" + JSON.stringify(choice.steps) : "");
+    return "choice:" + choice.replyTo + ":" + (choice.objectiveId || "") + ":" + (choice.expectedReportId || "") + ":" + (choice.expectedBriefRevision ?? "") + ":" + choice.question + ":" + choice.options.join("|") + (choice.multiple ? ":multi" : "") + (choice.steps ? ":" + JSON.stringify(choice.steps) : "");
   }
   function wireChoice(target, message) {
     var choice = SEND_TOKEN ? message.choice : null;
@@ -448,6 +448,9 @@ export const REPLIES_SCRIPT = `
         ...(choice.objectiveId && choice.expectedReportId ? {
           domainRun: choice.objectiveId,
           expectedReportId: choice.expectedReportId,
+          ...(choice.expectedBriefRevision !== undefined ? {
+            expectedBriefRevision: choice.expectedBriefRevision,
+          } : {}),
           clientId: state.submissionId,
         } : {}),
       }) }, true)
@@ -482,6 +485,9 @@ export const REPLIES_SCRIPT = `
         ...(choice.objectiveId && choice.expectedReportId ? {
           domainRun: choice.objectiveId,
           expectedReportId: choice.expectedReportId,
+          ...(choice.expectedBriefRevision !== undefined ? {
+            expectedBriefRevision: choice.expectedBriefRevision,
+          } : {}),
           clientId: state.submissionId,
         } : {}),
       }) }, true)
