@@ -41,7 +41,12 @@ function ownsSession(objective: Objective, sessionId: string, activeProject?: st
 export function readCosObjectiveChat(sessionId: string, dir = commandDir(),
   activeProject?: string): ConversationMessage[] {
   if (process.env.FLYD_COS_BRIDGE !== "1" || !SAFE_SESSION.test(sessionId)) return [];
-  const store = existsSync(defaultIntelligenceDbPath()) ? new IntelligenceEventStore() : null;
+  // No canonical source store means authorization is unknown, not granted.
+  // Never reproject old Objective/entourage content from JSON alone.
+  if (!existsSync(defaultIntelligenceDbPath())) return [];
+  let store: IntelligenceEventStore;
+  try { store = new IntelligenceEventStore(); }
+  catch { return []; }
   try {
     const messages: ConversationMessage[] = [];
     const chatErasedAt = store?.latestTombstone("chat.cognition")?.erasedAt;
