@@ -1,5 +1,5 @@
 import { admitsDefeat, askedAboutItself, handOnQuestion, isPureGiveUp, promisesFix, repliedAsAsked } from "./unanswered.js";
-import { askedAboutFlyd } from "../command/cos/intake.js";
+import { askedAboutFlyd } from "../command/cos/routing.js";
 import { cosEnabled } from "../command/cos/enabled.js";
 import { readObjective } from "../command/cos/objectives.js";
 import { readDomainRun } from "../command/store.js";

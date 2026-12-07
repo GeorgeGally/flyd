@@ -19,14 +19,15 @@ import { shownLine } from "../report.js";
 import type { DomainRun } from "../types.js";
 import { dispatchBrief, type Dispatch, type Dispatched, type SentBrief } from "./dispatch.js";
 import { avoidDigest, avoidLines, originalBriefSourcesAuthorized, sealedBriefStillAuthorized, selectAvoid } from "./project-attempts.js";
-import { askedAboutFlyd, intakeObjective, readRun, type Complete } from "./intake.js";
+import { intakeObjective, readRun, type Complete } from "./intake.js";
+import { askedAboutFlyd, routeWork } from "./routing.js";
 import { cosEnabled, listObjectives, mutateObjective, readObjective } from "./objectives.js";
 import { noteTold, pullRequestOf, toldKindOf, toldWith } from "./told.js";
 import { decisionSourceVersion, flushPendingCorrections, flushPendingDecision } from "./steer.js";
 import { awaitsDecision, backTo, crewReadyReportId, isActive, isGone, isValid, maxActive, planFromBrief, planOf, planRequestId, releasable, requeue, sinks } from "./plan.js";
 import { WAIT_ANSWERS, type Adaptation, type CosReport, type CosReportKind, type Objective, type PlannedRun, type RunBrief, type WaitKind } from "./types.js";
 import type { VerifiedOutcome } from "./outcome.js";
-import { LEADS, leadForWork, leaderReviewPrompt, entourageEnabled, type LeadId } from "../entourage/leads.js";
+import { LEADS, leaderReviewPrompt, entourageEnabled, type LeadId } from "../entourage/leads.js";
 import { activeResponsibility, recordLeaderDecision } from "../entourage/responsibilities.js";
 import { claimDecisionHandover, acknowledgeHandover, releaseHandoverClaim } from "../entourage/decisions.js";
 import { recordEntourageChat } from "../../conversation-view/entourage-chat.js";
@@ -451,12 +452,13 @@ async function intake(objective: Objective, deps: CosTickDeps, store: Intelligen
   // Discard that derived brief rather than persisting or dispatching it.
   if (!originalBriefSourcesAuthorized(claimed, store)) return;
   const owner = claimed.responsibilityId ? activeResponsibility(claimed.responsibilityId)?.leadId : undefined;
-  const lead = owner ?? claimed.lead ?? (entourageEnabled() ? leadForWork(claimed.words, made) : undefined);
+  const routing = routeWork({ words: claimed.words, brief: made, owner, lead: claimed.lead, entourage: entourageEnabled() });
+  const lead = routing.lead;
   mutateObjective(claimed.id, (current) => {
     if (!current || current.status !== "intake" ||
         !originalBriefSourcesAuthorized(current, store)) return null;
     const { claim: _claim, ...rest } = current;
-    return { ...rest, lead, brief: made,
+    return { ...rest, lead, routing, brief: made,
       ...(reviewed ? { preflight: reviewed.receipt } : {}),
       ...planFromBrief({ brief: made, briefRevision: rest.briefRevision ?? 0 }), status: "working" };
   });

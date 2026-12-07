@@ -1,7 +1,8 @@
 import type { GeorgeKind } from "../lib/reaches-george.js";
 import type { WorkState } from "../lib/work-state.js";
+import { DOMAIN_IDS } from "./cos/routing.js";
 
-export const DOMAIN_IDS = ["coding", "knowledge", "creative", "life"] as const;
+export { DOMAIN_IDS };
 export type DomainId = typeof DOMAIN_IDS[number];
 
 export type DomainRunStatus =

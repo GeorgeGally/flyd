@@ -1,4 +1,5 @@
 import { cosEnabled } from "../command/cos/enabled.js";
+import { handoffFor, isTeam, replyWords, reportsProblem, TEAMS, TURN_DOMAINS, type TurnDomain } from "../command/cos/routing.js";
 import { parsePreparationReading, type PreparationReading, type RemitSummary } from "./preparation-reading.js";
 import { evaluatePredicates, JEV_PINNED_MODEL, projectJevState } from "../cognition/system-one/jev.js";
 import { familyEgress, predicateThreshold, questionFor, questionFingerprint } from "../cognition/system-one/registry.js";
@@ -27,6 +28,9 @@ export type TurnRoute = "answer" | "clarify" | "act" | "delegate";
 
 export const TURN_ROUTES: TurnRoute[] = ["answer", "clarify", "act", "delegate"];
 
+// The team list, problem reports and his reply words are cos/routing.ts's; re-exported for the turn's readers.
+export { replyWords, reportsProblem, TEAMS, type TurnDomain };
+
 /** What a clarify reading is missing: a fact (a lookup, or something the crew can get) or a preference (only George knows). */
 export type ClarifyGap = "fact" | "preference";
 export const CLARIFY_GAPS: ClarifyGap[] = ["fact", "preference"];
@@ -39,17 +43,6 @@ export const CLARIFY_GAPS: ClarifyGap[] = ["fact", "preference"];
 export function settleClarify(route: TurnRoute, gap: ClarifyGap | null | undefined, need?: string): TurnRoute {
   if (route !== "clarify" || gap !== "fact") return route;
   return need === "do" ? "delegate" : "answer";
-}
-
-/**
- * George reporting a problem he wants sorted: something of his won't download, install, open, connect or work, or
- * has broken. Not a question about Flyd itself (cos/intake.ts `askedAboutFlyd` recognises those). Pure.
- */
-const WONT = /\b(?:won['’]?t|wont|will not|can['’]?t|cant|cannot|can not|doesn['’]?t|doesnt|does not|isn['’]?t|isnt|is not|aren['’]?t|unable to|fails? to|failing to|refuses? to|stopped)\s+(?:be\s+|get it to\s+)?(?:download(?:ing)?|install(?:ing)?|updat(?:e|ing)|open(?:ing)?|load(?:ing)?|launch(?:ing)?|start(?:ing)?|connect(?:ing)?|sync(?:ing)?|play(?:ing)?|print(?:ing)?|charg(?:e|ing)|boot(?:ing)?|log(?:ging)? ?in|sign(?:ing)? ?in|send(?:ing)?|work(?:ing)?)\b/i;
-const BROKE = /\b(?:is|are|got|seems?|keeps?)\s+(?:\w+\s+)?(?:broken|crash(?:ing|es)?|freez(?:ing|es)|stuck)\b|\bstopped working\b|\bkeeps? crashing\b/i;
-export function reportsProblem(words: string): boolean {
-  const said = replyWords(words).replace(/\s+/g, " ").trim();
-  return WONT.test(said) || BROKE.test(said);
 }
 
 /**
@@ -66,7 +59,6 @@ export interface TurnBudget { iterations: number; toolCalls: number }
 export const MAX_NOTES = 10;
 
 /** How the route was decided: Jev when it's sure (~0.3s), else the LLM room reading (~10s). */
-export type TurnDomain = "coding" | "knowledge" | "creative" | "life" | "general";
 export type TurnCommandKind = "new_request" | "correction" | "decision" | "priority_change" | "status" | "question" | "cancel" | "general";
 
 export interface RouteReading {
@@ -122,19 +114,8 @@ const PASS_ON = ["pass_on_question"];
 // Him saying a card is old is the same: retiring it keeps the promise to stop raising it, on any turn that hears it.
 const HEARS_HIM = new Set(["work_model", "retire_card"]);
 
-/** Who takes which work: the delegate route's hand-offs below, and the Chief of Staff's intake (command/cos/intake.ts). */
-export const TEAMS = {
-  coding: "a change to code in one of his repos, or a question only reading the code answers",
-  knowledge: "substantial research, retrieval, fact-checking or synthesis; never a problem he wants sorted",
-  creative: "a design lab, N versions or a redesign of a page, screen or component",
-  life: "other one-off work outside his repos: generate, draft, build or evaluate something; a problem he reports outside his repos (something won't download, install, connect or work), investigated with every tool and fixed, or brought back as the verified cause and the exact fix; also guru / life-coach support (focus, priorities, follow-through, working through a decision), coached from his own goals, projects and patterns",
-} as const;
-
 // A short reply is his answer to what was just said or asked: a yes or no, a
-// pick from the options offered, or an acknowledgement. The window's reply
-// header ("[Captain is replying from Flyd to … His reply follows.]") is
-// plumbing; only his words after it count.
-const REPLY_HEADER = /^\s*\[(?:Captain is replying from Flyd|Flyd is answering for the captain)\b[^\]\n]*\]\s*/;
+// pick from the options offered, or an acknowledgement.
 const YES_PARTS = [
   "y(?:es|eah|ep|up|a)?", "sure", "ok(?:ay)?", "k+", "fine", "correct", "right", "exactly", "absolutely", "definitely", "please",
   "go(?: ahead| for it)?", "do it", "do that", "sounds good", "looks good", "lgtm", "perfect", "great", "cool", "nice", "good", "agreed", "approved?", "ship it", "that one", "this one",
@@ -154,11 +135,6 @@ const SHORT_REPLY = pair(SHORT_REPLY_PARTS);
 const APPROVAL = pair(YES_PARTS);
 // Flyd offering to do something ("Want me to check your calendar and draft the reply?").
 const OFFERS_WORK = /\b(?:(?:do you |would you )?want me to|would you like me to|shall i|should i|i can(?!['’]|not)|i could|happy to|let me know if you(?:'d)? (?:like|want) me to)\b/i;
-
-/** His own words in a message, without the window's reply header. */
-export function replyWords(message: string): string {
-  return message.replace(REPLY_HEADER, "").trim();
-}
 
 /**
  * True for a short reply that takes the light path: a yes/no, a choice pick
@@ -242,16 +218,8 @@ function basePlan(reading: Pick<RouteReading, "route" | "source" | "domain"> | n
       // repo tools, the model explores until its budget runs out and never
       // hands off. So the only tools here are the hand-offs, and one call.
       return {
-        route, source, cover, allows: new Set(), handoffs: domain === "coding"
-          ? new Set(["start_coding_task"])
-          : domain === "knowledge"
-            ? new Set(["start_knowledge_task"])
-            : domain === "creative"
-              // Creative work goes to Design Mate's lab, never a bare background job that skips the critic.
-              ? new Set(["start_design_task"])
-              : domain === "life"
-                ? new Set(["background_task"])
-              : new Set(HANDOFFS), budget: { iterations: 3, toolCalls: 2 },
+        route, source, cover, allows: new Set(), handoffs: isTeam(domain) ? new Set([handoffFor(domain)]) : new Set(HANDOFFS),
+        budget: { iterations: 3, toolCalls: 2 },
         hidden: null,
         instruction: "This is work to hand off now, not to do or research inline: whoever takes it reads the code and does the work. Turn what he asked into a clear outcome and done_when points that can be checked, in his terms, and hand it off in your first step: a change to code in one of his repos goes to start_coding_task (repo = that project's path); substantial research, retrieval, fact-checking or synthesis goes to start_knowledge_task; a design lab, N versions or a redesign of a page, screen or component goes to start_design_task; other one-off work goes to background_task. Acknowledge briefly only when useful; do not narrate delegation, staff, or what will be reported.",
       };
@@ -366,7 +334,7 @@ export async function routeWithJev(
   const domainAnswer = result.answers[domainQuestion.id];
   const domainChoice = domainAnswer?.choice as TurnDomain | undefined;
   const domainConfidence = domainAnswer?.confidence ?? 0;
-  const domain = domainChoice && ["coding", "knowledge", "creative", "life", "general"].includes(domainChoice)
+  const domain = domainChoice && TURN_DOMAINS.includes(domainChoice)
     && domainConfidence >= predicateThreshold("chat_turn_domain")
     ? domainChoice
     : null;

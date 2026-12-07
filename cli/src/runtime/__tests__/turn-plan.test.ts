@@ -3,7 +3,7 @@ import { parseRoom } from "../read-the-room.js";
 import { isShortReply, LIGHT_BUDGET, offCode, offRoute, planBrief, planBudget, planTurn, settleClarify, visibleTools, type TurnRoute } from "../turn-plan.js";
 import { readRoomStage } from "../turn-stages.js";
 import { contractError } from "../tool-contracts.js";
-import { sortProblem } from "../../command/cos/intake.js";
+import { sortProblem } from "../../command/cos/routing.js";
 
 const tools = ["read_file", "bash", "edit_file", "write_file", "web_search", "remember", "todos", "background_task", "start_coding_task", "start_knowledge_task", "speaking_style"].map((name) => ({ name }));
 const jev = (route: TurnRoute, domain?: "coding" | "knowledge" | "creative" | "life" | "general") => ({ route, source: "jev" as const, domain });

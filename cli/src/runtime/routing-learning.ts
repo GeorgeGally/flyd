@@ -1,13 +1,13 @@
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync, statSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import type { TurnRoute, TurnDomain } from "./turn-plan.js";
+import { TURN_DOMAINS, type TurnDomain } from "../command/cos/routing.js";
+import type { TurnRoute } from "./turn-plan.js";
 
 // Private evidence and evaluation, shared by both routing surfaces. Predictions,
 // model proposals and reviewed truth have deliberately different storage.
 export const ROUTING_RUBRIC = "flyd.routing.v1";
 const ROUTES = ["answer", "clarify", "act", "delegate"];
-const DOMAINS = ["coding", "knowledge", "creative", "life", "general"];
 export interface RoutingDecision {
   route?: TurnRoute;
   domain?: TurnDomain | null;
@@ -134,7 +134,7 @@ export function validateRoutingDecision(raw: unknown, surface: RoutingTrace["sur
   if (surface === "runtime" && !ROUTES.includes(String(v.route))) throw new Error("Missing valid turn route");
   if (surface === "desk" && v.owner !== "flyd" && v.owner !== "firstmate") throw new Error("Missing valid desk owner");
   if (v.route !== undefined && !ROUTES.includes(String(v.route))) throw new Error("Invalid route");
-  if (v.domain !== undefined && v.domain !== null && !DOMAINS.includes(String(v.domain))) throw new Error("Invalid domain");
+  if (v.domain !== undefined && v.domain !== null && !(TURN_DOMAINS as readonly string[]).includes(String(v.domain))) throw new Error("Invalid domain");
   if (v.owner !== undefined && v.owner !== "flyd" && v.owner !== "firstmate") throw new Error("Invalid owner");
   return {
     ...(v.route ? { route: v.route as TurnRoute } : {}),

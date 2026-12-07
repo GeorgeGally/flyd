@@ -2,7 +2,7 @@
 // investigate question ends that way, the harness hands the question on through the existing hand-off (the Chief of
 // Staff, then FirstMate's note path) and says so in one plain sentence; the answer lands in the chat when it is found.
 
-import { askedAboutFlyd } from "../command/cos/intake.js";
+import { askedAboutFlyd } from "../command/cos/routing.js";
 import { listObjectives } from "../command/cos/objectives.js";
 
 /** Flyd's own tool-call limit named as the reason it stopped. */

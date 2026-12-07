@@ -1,4 +1,3 @@
-import type { CosBrief } from "../cos/types.js";
 import type { DomainId } from "../types.js";
 
 /** Rollback disables new leadership, never ordinary CoS work or retained truth. */
@@ -50,26 +49,7 @@ export const LEADS: Record<LeadId, LeadCharter> = {
   },
 };
 
-const BUSINESS = /\b(?:venture|studio|business|commercial|market positioning|go.to.market|customer|revenue|pricing strateg|strategy sprint|company strateg|business model|founder|investor|fundrais|pitch deck|art\s*(?:&|and)\s*tech)\b/i;
-const ENGINEERING = /\b(?:software|engineering|engineer|codebase|coding|repository|repo|renderer|build system|technical roadmap|bug fixes|technical debt|frontend|backend)\b/i;
-const COACH = /\b(?:life coach|guru|coach me|personal growth|personal development|personal goal|my habit|mentoring me)\b/i;
-const CREATIVE = /\b(?:creative direction|design system|brand identity|visual direction|visual identity|moodboard|art direction)\b/i;
-const KNOWLEDGE = /\b(?:research|fact.check|investigat|memory|remember|understand|source|librarian|knowledge)\b/i;
-
-/** Select a single accountable leader; CoS alone chooses execution teams. */
-export function leadForWork(words: string, brief: Pick<CosBrief, "team" | "runs">): LeadId {
-  if (BUSINESS.test(words)) return "mentor";
-  if (COACH.test(words)) return "guru";
-  if (ENGINEERING.test(words)) return "firstmate";
-  if (CREATIVE.test(words)) return "creative-director";
-  if (brief.team === "knowledge" && brief.runs?.some((run) => run.team === "coding")) return "firstmate";
-  if (KNOWLEDGE.test(words) && !/\b(?:implement|code|build|fix)\b/i.test(words)) return "librarian";
-  const domains = brief.runs?.map((run) => run.team) ?? [brief.team];
-  if (brief.team === "creative" || (domains.includes("creative") && !domains.includes("coding"))) return "creative-director";
-  if (brief.team === "knowledge") return "librarian";
-  if (brief.team === "life") return "guru";
-  return "firstmate";
-}
+// The lead for a piece of work is chosen with its team, in cos/routing.ts (`leadForWork`, `routeWork`).
 
 /** A specialist's result is reviewed in the accountable leader's standards, never as a second executor. */
 export function leaderReviewPrompt(lead: LeadId, outcome: string, doneWhen: readonly string[], evidence: readonly string[]): string {

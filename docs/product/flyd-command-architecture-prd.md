@@ -201,7 +201,7 @@ The chat harness decides turn shape first:
 answer | clarify | act | delegate
 ```
 
-A clarify reading is tagged with its gap: a fact (a lookup, or something the crew can get) or a preference (only George knows). A fact gap is rerouted in the harness (`settleClarify` in `runtime/turn-plan.ts`) to delegate for a request to do something, otherwise answer; only a preference or untagged gap still asks George. A problem George reports (something won't download, install, connect or work, or has broken) is never answered with guesses or questions a tool could settle: `settleProblem` turns an answer or clarify reading into act, and CoS intake (`sortProblem` in `command/cos/intake.ts`) re-sorts a research-only brief to coding in his repo, else life, so it is investigated and fixed or returned as the verified cause and exact fix.
+A clarify reading is tagged with its gap: a fact (a lookup, or something the crew can get) or a preference (only George knows). A fact gap is rerouted in the harness (`settleClarify` in `runtime/turn-plan.ts`) to delegate for a request to do something, otherwise answer; only a preference or untagged gap still asks George. A problem George reports (something won't download, install, connect or work, or has broken) is never answered with guesses or questions a tool could settle: `settleProblem` turns an answer or clarify reading into act, and CoS intake (`sortProblem` in `command/cos/routing.ts`) re-sorts a research-only brief to coding in his repo, else life, so it is investigated and fixed or returned as the verified cause and exact fix.
 
 Jev also returns a domain ownership hint:
 
@@ -209,7 +209,7 @@ Jev also returns a domain ownership hint:
 coding | knowledge | creative | life | general
 ```
 
-Routing to a team happens at CoS intake (`command/cos/intake.ts`), using the same team guide (`TEAMS` in `runtime/turn-plan.ts`). Flyd's own route for delegated work is just "hand off": with CoS enabled, a delegate turn shows only `hand_off`. With the flag off, a confidently delegated turn shows only its domain's handoff, for example the coding handoff for coding. This prevents the model from choosing a generic background job when FirstMate should own the work.
+Routing to a team happens at CoS intake (`command/cos/intake.ts`), using the one team list in `command/cos/routing.ts` (`TEAM_TABLE`). The team ids, the `TEAMS` guide, `TurnDomain`, the tool enums, each team's default lead and Jev's `chat_turn_domain` criteria are all derived from it. Flyd's own route for delegated work is just "hand off": with CoS enabled, a delegate turn shows only `hand_off`. With the flag off, a confidently delegated turn shows only its domain's handoff, for example the coding handoff for coding. This prevents the model from choosing a generic background job when FirstMate should own the work.
 
 Other domain bosses are introduced only after their manager contract exists.
 
@@ -368,11 +368,12 @@ This builds on the split plan (`docs/plans/2026-10-30-flyd-chief-of-staff-split-
 
 **The CoS tick.** `command/cos/tick.ts` runs on every command tick, and `hand_off` also starts it at once.
 
-- **Intake** (`cos/intake.ts`) is one JSON query over his words, Flyd's notes, his recent work, USER.md and the work model. It uses the delegate route's own team guide (`TEAMS` in `runtime/turn-plan.ts`). It returns:
+- **Intake** (`cos/intake.ts`) is one JSON query over his words, Flyd's notes, his recent work, USER.md and the work model. It uses the team guide from `cos/routing.ts`. It returns:
   - the team;
   - the outcome and done-when;
   - the project;
   - the brief's decisions field: the calls that come back to George, and those his known policy settles.
+- **Team and lead.** After intake, `routeWork` (`cos/routing.ts`) records on the objective the team, the accountable lead, the rule that decided each and why (`Objective.routing`). A standing owner leads its area's work; otherwise coding work is led by FirstMate, and words such as "research", "understand", "remember" or "source" pick the Librarian only within knowledge work.
 - **Flyd's own work.** For George's own words, when this install has a checkout, intake is told Flyd's repository: work that changes Flyd's screen, messages, behaviour or code is coding work there. That choice beats a project the handoff only inherited from where Flyd was running or working (`inheritedProject`), not one he chose. Recent work resolves a message only when it refers back to it.
 - **The decisions field** reaches each team in its brief: FirstMate's request body, the Creative Director's brief and the Librarian's synthesis. Every run records its `objectiveId`.
 - **Dispatch** (`cos/dispatch.ts`) sends the brief through each team's existing entry point, with the objective's own request id (`<objective>-r1`):

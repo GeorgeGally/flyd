@@ -5,6 +5,7 @@ import type { ChatScope } from "./chat-scope.js";
 import type { AfterLandStep } from "../crew/crew.js";
 import { formatWorkModelResult, parseWorkModelArgs, workModelTool } from "./work-model-tool.js";
 import { afterLandSteps } from "./tool-policy.js";
+import { DOMAIN_IDS, isTeam } from "../command/cos/routing.js";
 
 // Capabilities that used to be regex intercepts in front of the model. Each
 // intercept guessed intent from phrasing and answered with canned text before
@@ -112,7 +113,7 @@ export const assistantTools: AgentTool[] = [
         choice: { type: "string", description: "The option he picked, when he answered a question that offered options" },
         until: { type: "string", description: "For snooze: this_evening, tomorrow_morning, or an ISO time he named" },
         objective_id: { type: "string", description: "The objective it is for, when work_status showed which" },
-        team: { type: "string", enum: ["coding", "knowledge", "creative", "life"], description: "Which kind of work it is about, when clear" },
+        team: { type: "string", enum: [...DOMAIN_IDS], description: "Which kind of work it is about, when clear" },
       },
       required: ["message"],
     },
@@ -431,7 +432,8 @@ export async function runAssistantTool(
           acceptResponsibility, listResponsibilities, findResponsibilityBySubject,
           responsibilityStatus, updateResponsibilityState, linkResponsibilityObjective,
         } = await import("../command/entourage/responsibilities.js");
-        const { LEAD_IDS, LEADS, leadForWork, entourageEnabled } = await import("../command/entourage/leads.js");
+        const { LEAD_IDS, LEADS } = await import("../command/entourage/leads.js");
+        const { leadForWork } = await import("../command/cos/routing.js");
         const action = String(input.action ?? "");
         if (context.background || context.jobComment) return "Only George in Flyd chat can inspect or change his standing responsibilities.";
         if (action === "list") {
@@ -456,7 +458,7 @@ export async function runAssistantTool(
           const named = LEAD_IDS.find((candidate) => words.toLowerCase().includes(LEADS[candidate].name.toLowerCase()));
           const suggested = LEAD_IDS.includes(input.lead as typeof LEAD_IDS[number])
             ? input.lead as typeof LEAD_IDS[number] : undefined;
-          const assigned = named ?? suggested ?? leadForWork(words + " " + subject, { team: "knowledge" });
+          const assigned = named ?? suggested ?? leadForWork(words + " " + subject, { team: "knowledge" }).lead;
           let owned;
           try {
             owned = acceptResponsibility({
@@ -527,7 +529,7 @@ export async function runAssistantTool(
         const words = (context.userMessage ?? String(input.words ?? "")).trim();
         if (!words) return "Error: hand_off needs his words";
         // A question or complaint about Flyd itself is investigated like any other: the Chief of Staff looks at Flyd's own repository and logs, and the answer comes back to this chat.
-        const { askedAboutFlyd, flydRepository } = await import("../command/cos/intake.js");
+        const { askedAboutFlyd, flydRepository } = await import("../command/cos/routing.js");
         const aboutFlyd = askedAboutFlyd(words);
         const urgency = ["now", "today", "whenever"].includes(String(input.urgency)) ? input.urgency as "now" | "today" | "whenever" : undefined;
         const flyd = aboutFlyd ? flydRepository() : undefined;
@@ -565,7 +567,6 @@ export async function runAssistantTool(
         const { cosEnabled } = await import("../command/cos/objectives.js");
         if (!cosEnabled()) return "Error: tell_work is not available";
         const kinds = ["correction", "decision", "priority_change", "cancel", "snooze"];
-        const teams = ["coding", "knowledge", "creative", "life"];
         const { tellWork } = await import("../command/cos/steer.js");
         const target = context.targetTaskId ? (await import("../command/store.js")).readDomainRun(context.targetTaskId) : null;
         const targetObjective = context.targetTaskId && !target ? (await import("../command/cos/objectives.js")).readObjective(context.targetTaskId) : null;
@@ -593,7 +594,7 @@ export async function runAssistantTool(
           ...(context.attachmentRefs?.length ? { contextRefs: context.attachmentRefs } : {}),
           ...(target?.request.objectiveId ? { objectiveId: target.request.objectiveId, runId: target.id } : targetObjective ? { objectiveId: targetObjective.id } : input.objective_id ? { objectiveId: String(input.objective_id) } : {}),
           ...(kinds.includes(String(input.kind)) ? { kind: input.kind as "correction" } : {}),
-          ...(teams.includes(String(input.team)) ? { team: input.team as "coding" } : {}),
+          ...(isTeam(input.team) ? { team: input.team } : {}),
           ...(input.until ? { until: String(input.until) } : {}),
           ...(input.choice ? { choice: String(input.choice) } : {}),
         });
