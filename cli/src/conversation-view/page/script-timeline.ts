@@ -96,7 +96,7 @@ export const TIMELINE_SCRIPT = `
     node.classList.toggle("note", finished);
     var open = !finished && frontActive === job.id;
     var board = finished && (job.links || []).find(function (link) { return link && !link.closed && /^\\/open-board\\/[A-Za-z0-9_-]{6,64}$/.test(link.url); });
-    var drawn = JSON.stringify([job.state, title, line, job.project, job.at, job.shots && job.shots[0], job.choices, job.recommended, job.expectedReportId, open, frontPicked(job), frontStaleDecision(job), board]);
+    var drawn = JSON.stringify([job.state, title, line, job.project, job.at, job.shots && job.shots[0], job.choices, job.recommended, job.expectedReportId, job.expectedBriefRevision, open, frontPicked(job), frontStaleDecision(job), board]);
     if (body.dataset.drawn === drawn) return node;
     body.dataset.drawn = drawn;
     var stale = frontStaleDecision(job);
@@ -106,7 +106,7 @@ export const TIMELINE_SCRIPT = `
       body.innerHTML = '<p class="work-note">' + frontEsc(title) + (line && line !== title ? " " + frontEsc(line) : "") + '</p>'
         + staleLine + '<p class="work-note-meta">' + frontEsc(meta)
         + (board ? '<a class="work-board" href="' + frontEsc(board.url) + '" target="_blank" rel="noopener noreferrer">' + frontEsc(board.label || "Open board") + '</a>' : "")
-        + (VIEW_TOKEN ? '<button type="button" class="work-reply" data-reply-job="' + frontEsc(job.id) + '" data-report-id="' + frontEsc(job.expectedReportId) + '">Reply</button>' : "") + '</p>';
+        + (VIEW_TOKEN ? '<button type="button" class="work-reply" data-reply-job="' + frontEsc(job.id) + '" data-report-id="' + frontEsc(job.expectedReportId) + '" data-brief-revision="' + frontEsc(job.expectedBriefRevision === undefined ? "" : String(job.expectedBriefRevision)) + '">Reply</button>' : "") + '</p>';
       return node;
     }
     var shot = !open && job.group !== "moving" && job.shots && job.shots[0] ? job.shots[0] : null;
@@ -116,7 +116,7 @@ export const TIMELINE_SCRIPT = `
       + (shot ? (finished ? '<div class="work-shot"><img src="' + frontEsc(shot.src) + '" alt="" loading="lazy"></div>' : '<button type="button" class="work-shot" data-open-job="' + frontEsc(job.id) + '"><img src="' + frontEsc(shot.src) + '" alt="" loading="lazy"></button>') : "")
       + (open ? "" : frontJobPicks(job) + staleLine)
       + '<div class="work-acts">'
-      + (VIEW_TOKEN && (!job.handled || finished) && !open ? '<button type="button" class="work-reply" data-reply-job="' + frontEsc(job.id) + '" data-report-id="' + frontEsc(job.expectedReportId) + '">Reply</button>' : "")
+      + (VIEW_TOKEN && (!job.handled || finished) && !open ? '<button type="button" class="work-reply" data-reply-job="' + frontEsc(job.id) + '" data-report-id="' + frontEsc(job.expectedReportId) + '" data-brief-revision="' + frontEsc(job.expectedBriefRevision === undefined ? "" : String(job.expectedBriefRevision)) + '">Reply</button>' : "")
       + (finished ? '<button type="button" class="work-ok" data-ok-job="' + frontEsc(job.id) + '">OK</button>' : '<button type="button" class="work-open" data-open-job="' + frontEsc(job.id) + '" aria-expanded="' + (open ? "true" : "false") + '">' + (open ? "Fold away" : "Open") + '</button>')
       + '</div>';
     return node;
@@ -262,7 +262,8 @@ export const TIMELINE_SCRIPT = `
     if (reply) {
       var job = frontJobs.get(reply.dataset.replyJob);
       var card = workNodes.get(reply.dataset.replyJob);
-      if (!job || !card || (reply.dataset.reportId || "") !== job.expectedReportId) return;
+      if (!job || !card || (reply.dataset.reportId || "") !== job.expectedReportId ||
+          (reply.dataset.briefRevision || "") !== (job.expectedBriefRevision === undefined ? "" : String(job.expectedBriefRevision))) return;
       var chat = frontAnswer(job).chat;
       var box = card.querySelector(":scope > .work-reply-box");
       if (!box) { box = el("div", "work-reply-box"); card.appendChild(box); }
@@ -274,7 +275,8 @@ export const TIMELINE_SCRIPT = `
     var pick = event.target.closest(".work .jpick");
     if (pick) {
       var asked = frontJobs.get(pick.dataset.pickJob);
-      if (!asked || pick.disabled || (pick.dataset.reportId || "") !== asked.expectedReportId) return;
+      if (!asked || pick.disabled || (pick.dataset.reportId || "") !== asked.expectedReportId ||
+          (pick.dataset.briefRevision || "") !== (asked.expectedBriefRevision === undefined ? "" : String(asked.expectedBriefRevision))) return;
       var answer = frontAnswer(asked);
       pickChoice(answer.chat, answer.key, frontDecision(asked), pick.dataset.pick, function () { drawTimeline(); frontDrawn.jobs = ""; frontDrawJobs(Array.from(frontJobs.values())); });
       return;
