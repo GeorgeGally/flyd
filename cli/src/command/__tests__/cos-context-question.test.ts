@@ -42,7 +42,7 @@ const userProfile = [
 const standing: ContextEvidence[] = [{ ref: "flyd:USER.md", value: userProfile }];
 const knows = async () => standing;
 const answerOf = (answer: string, refs: string[]) => JSON.stringify({ kind: "answer", answer, refs });
-const supported = async () => JSON.stringify({ supported: true, reason: "The source says so." });
+const supported = async (_prompt: string) => JSON.stringify({ supported: true, reason: "The source says so." });
 // Not a substring of the task's words: the old rule turned this down.
 const paraphrase = "He wants an understated, premium look, without the glossy over-processed HDR style.";
 
