@@ -103,4 +103,44 @@ describe("recover the report commit protocol", () => {
     expect(readObjective(obj.id)?.pendingReport).toBeUndefined();
     expect(say).not.toHaveBeenCalled();
   });
+  it("releases a crashed pre-append intent without a ghost ask or notification", async () => {
+    const obj = openObjective({ words: "Check permissions", flydNotes: "", origin: { surface: "chat" } });
+    const now = new Date();
+    mutateObjective(obj.id, current => current && ({
+      ...current, status: "working",
+      pendingReport: {
+        id: obj.id + ":not-yet-written", token: "crashed-before-event",
+        at: new Date(now.getTime() - 3 * 60_000).toISOString(),
+        briefRevision: 0, targetStatus: "needs_george",
+        wait: { kind: "question", question: "Approve access?" },
+      },
+    }));
+    const say = vi.fn(async () => undefined);
+    await recoverPendingCosReport(readObjective(obj.id)!, { store, now: () => now, say }, store, now);
+    expect(readObjective(obj.id)?.pendingReport).toBeUndefined();
+    expect(readObjective(obj.id)?.waitingOn).toBeUndefined();
+    expect(readObjective(obj.id)?.status).toBe("working");
+    expect(say).not.toHaveBeenCalled();
+  });
+
+  it("does not replay a report or retain its pending sensitive question after chat source erasure", async () => {
+    const obj = openObjective({ words: "Private original request", flydNotes: "", origin: { surface: "chat" } });
+    const now = new Date();
+    const id = obj.id + ":private-ask";
+    mutateObjective(obj.id, current => current && ({
+      ...current, status: "working", pendingReport: {
+        id, token: "old-source", briefRevision: 0, targetStatus: "needs_george",
+        at: new Date(now.getTime() - 3 * 60_000).toISOString(),
+        wait: { kind: "question", question: "Reveal the private data?" },
+      },
+    }));
+    recordCosReport(archivalReport(id, obj.id, "blocked"), store);
+    store.eraseSource("chat.cognition");
+    const say = vi.fn(async () => undefined);
+    await recoverPendingCosReport(readObjective(obj.id)!, { store, now: () => now, say }, store, now);
+    expect(readObjective(obj.id)?.pendingReport).toBeUndefined();
+    expect(readObjective(obj.id)?.waitingOn).toBeUndefined();
+    expect(say).not.toHaveBeenCalled();
+  });
+
 });
