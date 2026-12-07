@@ -5,8 +5,9 @@ import { IntelligenceEventStore, defaultIntelligenceDbPath } from "./event-store
 import type { DomainMessage, DomainRun } from "../command/types.js";
 import { ERASED_WORDS } from "../command/entourage/responsibilities.js";
 
-// Chat erasure, after the event store has nulled the chat source's own payloads: the one list of places outside the
-// spine that keep copies of chat words, and the sweep that scrubs them. The Librarian runs it before it reads
+// Chat erasure, after the event store has nulled the chat source's own payloads: the places outside the spine this
+// sweep scrubs of chat words, in order. Turn receipts and the window's reply summaries and readings
+// (view/summaries.json, view/interpretations.json) also keep chat words and are not yet swept here. The Librarian runs it before it reads
 // anything to curate; the agenda tick runs it on every pass. A source's pending erasure_sweeps rows are completed
 // only once every step for it succeeded, so a failed step is tried again on the next pass. Every step is safe to
 // repeat and runs again on every pass while a tombstone stands, which also catches a copy written back late.
@@ -260,17 +261,22 @@ const CHAT_STEPS: Step[] = [
   },
   {
     name: "crew tasks",
-    run: async (sweep) => (await import("../crew/crew.js")).scrubErasedTasks((task) => Boolean(task.objectiveId && sweep.objectives.has(task.objectiveId))),
+    // With the Chief of Staff off, chat dispatches crew work directly, with no Objective (runtime/assistant-tools.ts).
+    run: async (sweep) => (await import("../crew/crew.js")).scrubErasedTasks((task) => task.objectiveId
+      ? sweep.objectives.has(task.objectiveId)
+      : task.source === "chat" && task.createdAt <= sweep.erasedAt),
   },
   {
     // Self-review keeps what George was shown and what he asked: chat replies and his words (journal turns, window
-    // asks), job results (agenda entries, notifications) and run notices (domain:<run>). Self-improvement reads them.
+    // asks), job results (agenda entries, notifications), status lines and relays under replies, and run notices
+    // (domain:<run>, chosen by run alone: a swept run's notice may be written after the erasure). Self-improvement
+    // reads them.
     name: "self-review",
     run: async (sweep) => (await import("../council/reply-review.js")).purgeSelfReviewRows((row) => {
-      if (!row.at || row.at > sweep.erasedAt) return false;
       const source = row.source ?? "";
       if (source.startsWith("domain:")) return sweep.runs.has(source.slice("domain:".length));
-      return Boolean(row.asked) || /^(journal:|ask:|agenda:|notification|notify)/.test(source);
+      if (!row.at || row.at > sweep.erasedAt) return false;
+      return Boolean(row.asked) || /^(journal:|ask:|agenda:|notification|notify|status|relay)/.test(source);
     }),
   },
   {

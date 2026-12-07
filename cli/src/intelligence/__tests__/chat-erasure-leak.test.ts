@@ -134,7 +134,16 @@ function seed(): Record<string, string[]> {
   // Self-review's copies (council/reply-review.ts): a reviewed chat reply with his words, and a notification line.
   const review = join(flyd, "self-review");
   const verdicts = write(join(review, "verdicts.jsonl"), `${JSON.stringify({ id: "v1", at, reviewedAt: at, surface: "chat", source: "journal:1", text: `doing ${PHRASE}`, asked: `please do ${PHRASE}`, shortfalls: [] })}\n`);
-  const said = write(join(review, "said.jsonl"), `${JSON.stringify({ at, surface: "notification", source: "notification", text: `research ${PHRASE}: found it` })}\n`);
+  const said = write(join(review, "said.jsonl"), [
+    { at, surface: "notification", source: "notification", text: `research ${PHRASE}: found it` },
+    // conversation-view/server.ts: the status line under a chat reply, such as the search he asked for.
+    { at, surface: "status", source: "status", text: `Searched the web: ${PHRASE}` },
+  ].map((row) => `${JSON.stringify(row)}\n`).join(""));
+  // runtime/assistant-tools.ts: with the Chief of Staff off, chat hands work straight to the crew, with no Objective.
+  const directCrew = write(join(flyd, "crew", "tasks", "crew-2.json"), {
+    id: "crew-2", repo: root, outcome: `fix ${PHRASE}`, branch: "crew/two", baseBranch: "main", baseCommit: "0", worktree: join(root, "worktrees", "crew-2"),
+    status: "failed", log: join(flyd, "crew", "logs", "crew-2.jsonl"), createdAt: at, finishedAt: at, failure: `could not ${PHRASE}`, source: "chat",
+  });
   const reportId = `report:${objective.id}`;
   recordCosReport({
     id: reportId, objectiveId: objective.id, kind: "done", outcome: `outcome ${PHRASE}`, detail: `detail ${PHRASE}`,
@@ -201,7 +210,7 @@ function seed(): Record<string, string[]> {
     "file: domain run": filesIn(join(command, "runs")),
     "file: background job": [join(flyd, "jobs", `${jobId}.json`)],
     "file: agenda inbox entry": [inbox],
-    "file: crew task": [crewTask, join(flyd, "crew", "logs", "crew-1.jsonl")],
+    "file: crew task": [crewTask, join(flyd, "crew", "logs", "crew-1.jsonl"), directCrew],
     "file: self-review": [verdicts, said],
     "file: conversation window ask": [ask],
     "file: deferred answer": filesIn(join(view, "deferred-answers")),

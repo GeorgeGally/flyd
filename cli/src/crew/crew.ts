@@ -132,8 +132,8 @@ const ERASED_OUTCOME = "(source erased)";
 
 /**
  * Scrubs the words of every matching task: its outcome, done points, summary, review, failure, trace and check
- * output, and empties its log (the brief and the crewmate's transcript). A running crewmate is stopped and its task
- * marked failed, as a stalled one is. Its ids, branch, worktree and status otherwise stay, so it can still be landed
+ * output, and empties its log (the brief and the crewmate's transcript). A running crewmate is stopped, and it or a
+ * task being checked is marked failed, as a stalled one is. Its ids, branch, worktree and status otherwise stay, so it can still be landed
  * or discarded; its id and branch keep a slug of the outcome, as git history does.
  */
 export function scrubErasedTasks(matches: (task: CrewTask) => boolean, dir = crewDir()): number {
@@ -142,11 +142,12 @@ export function scrubErasedTasks(matches: (task: CrewTask) => boolean, dir = cre
     if (!matches(listed)) continue;
     let task = listed;
     let changed = false;
-    if (task.status === "running") {
-      // Claimed by compare-and-set first, so the supervisor's own running-state saves no longer apply.
-      const stopped = transitionTask(task.id, ["running"], (current) => ({ ...current, status: "failed", failure: "Source erased", finishedAt: new Date().toISOString() }), dir);
+    if (task.status === "running" || task.status === "verifying") {
+      // Claimed by compare-and-set first, so the supervisor's own running- and verifying-state saves (its settle, a
+      // repair round, a backup model's relaunch) no longer apply. Only a running crewmate has a process to end.
+      const stopped = transitionTask(task.id, ["running", "verifying"], (current) => ({ ...current, status: "failed", failure: "Source erased", finishedAt: new Date().toISOString() }), dir);
       if (stopped) {
-        if (processAlive(task.pid)) { try { process.kill(-task.pid!, "SIGTERM"); } catch { /* gone */ } }
+        if (listed.status === "running" && processAlive(task.pid)) { try { process.kill(-task.pid!, "SIGTERM"); } catch { /* gone */ } }
         task = stopped;
         changed = true;
       }
