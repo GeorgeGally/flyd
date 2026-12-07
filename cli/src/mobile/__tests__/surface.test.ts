@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MOBILE_PAGE, MOBILE_SCRIPT } from "../surface.js";
 
-const state = { csrf: "session-csrf", voice: true, accountsEnabled: true, requests: [] as unknown[], confirm: undefined as undefined | { id: string; prompt: string } };
+const state = { csrf: "session-csrf", voice: true, accountsEnabled: true, host: "your PC", requests: [] as unknown[], confirm: undefined as undefined | { id: string; prompt: string } };
 let calls: Array<{ url: string; body?: Record<string, unknown> }>;
 let sendResult: Promise<Response>, resumeAudio: Promise<void>, stopped: ReturnType<typeof vi.fn>;
 const closed = vi.fn(async () => {});
@@ -31,6 +31,19 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllGlobals(); document.body.innerHTML = ""; });
 
 describe("phone reconnect and microphone lifecycle", () => {
+  // Ask (phone hosted on a PC): say where it runs and that phone memories stay there.
+  it("tells the phone which machine it runs on and where its memories stay", async () => {
+    new Function(MOBILE_SCRIPT)(); await flush();
+    expect(document.getElementById("availability")!.textContent).toBe("Running on your PC. Memories from this phone stay there. Flyd cannot control your Mac or iPhone from here.");
+  });
+  // Ask (phone hosted on a PC): a truthful line about what this host connects to.
+  it("names every unconnected service when accounts are off", async () => {
+    state.accountsEnabled = false;
+    try {
+      new Function(MOBILE_SCRIPT)(); await flush();
+      expect(document.getElementById("availability")!.textContent).toContain("Mail, messages and Drive are not connected.");
+    } finally { state.accountsEnabled = true; }
+  });
   it("renders an approval as text and sends the selected decision", async () => {
     state.confirm = { id: "approval-id", prompt: "Allow <script>this</script>?" };
     new Function(MOBILE_SCRIPT)(); await flush();

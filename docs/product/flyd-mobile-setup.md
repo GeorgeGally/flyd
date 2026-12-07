@@ -15,9 +15,25 @@ Implemented 2026-10-18. This is a server-native web adapter to the existing Type
 
 ## What remains unavailable
 
-There is no paired Mac execution bridge in this release. The UI reports this truthfully; mobile cannot control Mac/iPhone apps, run FirstMate jobs or queue desktop operations. No LIVE/background voice, push notifications, offline submission, uploaded-file analysis, account OAuth setup in the phone, or generated executable HTML artefacts are exposed. Static assets may load online; no service worker caches private data.
+There is no paired Mac execution bridge in this release. The page says which machine it runs on (`FLYD_MOBILE_HOST_LABEL`), that memories made from the phone stay on that machine, and that it cannot control your Mac or iPhone; mobile cannot control Mac/iPhone apps, run FirstMate jobs or queue desktop operations. No LIVE/background voice, push notifications, offline submission, uploaded-file analysis, account OAuth setup in the phone, or generated executable HTML artefacts are exposed. Static assets may load online; no service worker caches private data.
 
 The broader [implementation plan](flyd-mobile-hetzner-implementation-plan.md) still has outstanding companion, automatic migration tooling, scheduler ownership/cutover and full operational acceptance work. This release does not start the desktop Core's schedulers. Do not claim it implements all plan phases or is live just because it builds.
+
+## Host on your own Linux PC, private to your tailnet
+
+For an always-on PC with Tailscale, this replaces the proxy steps below. Turn on HTTPS certificates for the tailnet first (machine names then appear in public certificate logs). From a copy of this repository on the PC:
+
+```bash
+sudo bash deploy/mobile/install-tailnet-host.sh --label "your PC" --timezone Area/City --seed /path/to/seed
+sudo flyd-mobile-admin pair      # once for Safari, again for the Home Screen app
+sudo flyd-mobile-admin revoke    # signs every phone out
+```
+
+The installer creates the `flyd` user, uses the system Node at `/usr/bin/node` (building with a pinned npm 10, because Ubuntu's npm 9 cannot read this package), asks for an OpenCode Go key at a hidden prompt, installs `flyd-mobile.service` with its CPU and memory limits, and publishes `127.0.0.1:4819` with `tailscale serve` on 443. It never uses Funnel. Run it again to update; it keeps the environment file and any state already there.
+
+`--seed` is optional: a folder holding `USER.md`, `TASTE.md`, `MEMORY.md`, `SOUL.md` (if you have one), copied once from `~/.flyd`. Only those four files are copied. The Mac stays the canonical copy and keeps writing its own memory; the PC's copy is a separate fork, not a cutover. Nothing syncs afterwards: memories made from the phone stay on the PC. Conversations, accounts and WhatsApp are not copied. The PC does not run Scout, so the phone shows no news.
+
+A normal `systemctl restart` waits for the running turn to finish. A turn cut off by a crash or a hard kill is marked unknown and is never run again.
 
 ## Validate before deployment
 
@@ -25,7 +41,7 @@ Run `script/flyd-mobile-preflight` privately on the actual Hetzner host. Audit R
 
 Use a dedicated unprivileged service account with home `/var/lib/flyd`; state is `/var/lib/flyd/.flyd`. Until all legacy `homedir()` paths are consolidated, mobile deliberately rejects a `FLYD_DIR` elsewhere. Do not run as the Rails user or root, mount sibling credentials, or copy your whole Mac home.
 
-The checked-in `deploy/mobile` files are examples for a systemd/Nginx host, not instructions to replace existing ingress. If the host already uses containers/Kamal/a different proxy, translate the isolation and routing settings to that system. Adjust resource limits from measurements. Build on a matching OS/architecture without competing with Rails peak loads; use `npm ci`, `npm run lint`, `npm run build` in `cli/` and inspect any failures before activating.
+For other hosts: `flyd-mobile.service` is the unit the installer above uses, while `mobile.env.example` and `nginx.conf.example` are examples for a systemd/Nginx host, not instructions to replace existing ingress. If the host already uses containers/Kamal/a different proxy, translate the isolation and routing settings to that system. Adjust resource limits from measurements. Build on a matching OS/architecture without competing with Rails peak loads; use `npm ci`, `npm run lint`, `npm run build` in `cli/` and inspect any failures before activating.
 
 ## Start and pair
 
@@ -35,7 +51,7 @@ The checked-in `deploy/mobile` files are examples for a systemd/Nginx host, not 
 4. Over the existing private SSH admin connection, run the same entry with `pair` as the same service user/home. Enter its printed one-use code in the phone's login page. Do not paste the code into chat, URLs, source or service logs. Run `revoke` to invalidate all phones and outstanding pairing codes; Sign out revokes that phone.
 5. Add Flyd to Home Screen using Safari's Share menu and test its standalone session independently. Pairing supports additional devices without sharing the Core's bearer token.
 
-The service takes an exclusive SQLite owner lock for its state directory and refuses a live local desktop Core; desktop Core/view now refuse a live mobile owner. This protects local ownership only. It is not a distributed cross-host lock. Never run writable Mac and Hetzner copies of the same personal state; migration/cutover must explicitly stop the former.
+The service takes an exclusive SQLite owner lock for its state directory and refuses a live local desktop Core; desktop Core/view now refuse a live mobile owner. This protects local ownership only. It is not a distributed cross-host lock. Never run writable Mac and Hetzner copies of the same personal state; migration/cutover must explicitly stop the former. The one exception is the one-time seed above: the two copies diverge and are never treated as the same state.
 
 ## Accounts and memory cutover
 

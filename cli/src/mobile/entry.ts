@@ -1,3 +1,4 @@
+import { realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -42,7 +43,7 @@ export async function runMobile(args: string[] = []): Promise<void> {
     const mail = accounts ? new (await import("./mail.js")).MobileMail(db) : undefined;
     const scout = await import("../council/scout.js");
     const server = new MobileServer({
-      origin, auth, requests,
+      origin, auth, requests, hostLabel: process.env.FLYD_MOBILE_HOST_LABEL?.trim(),
       // A canonical-owner's Google meeting attempts also appear in mobile Flyd chat.
       // On a separate remote host with no synchronized authority, this is empty rather than fake.
       meetingCards: () => {
@@ -103,6 +104,7 @@ export async function runMobile(args: string[] = []): Promise<void> {
     try { await close?.(); } finally { releaseOwner(); }
   }
 }
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+// Node names the module by its real path, and the service starts it through the release symlink.
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   runMobile(process.argv.slice(2)).catch(error => { console.error(`Flyd mobile: ${error instanceof Error ? error.message : "could not start"}`); process.exitCode = 1; });
 }

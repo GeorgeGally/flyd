@@ -21,7 +21,7 @@ Flyd may **observe and reason only within active source consent**. It may **act 
 
 ### Optional server presence
 
-George may run the same TypeScript intelligence runtime on a personally administered server and access it through the mobile web adapter. Explicit invocation input and approved personal state then reside on that host; configured provider egress and source retention still apply. This is a deployment choice, not a second intelligence or permission to export ambient desktop sensing. PRESENT remains unchanged. Only one canonical writable owner may be active; Mac capability execution requires a separately paired companion (not yet implemented). Operational limits and cutover requirements: [mobile setup](flyd-mobile-setup.md).
+George may run the same TypeScript intelligence runtime on a personally administered server and access it through the mobile web adapter. Explicit invocation input and approved personal state then reside on that host; configured provider egress and source retention still apply. This is a deployment choice, not a second intelligence or permission to export ambient desktop sensing. PRESENT remains unchanged. Only one canonical writable owner may be active. A phone host may instead start from a one-time copy of approved profile, taste and curated memory: the Mac stays canonical, the two diverge, and nothing syncs them; Mac capability execution requires a separately paired companion (not yet implemented). Operational limits and cutover requirements: [mobile setup](flyd-mobile-setup.md).
 
 ## 2. Canonical intelligence state
 
