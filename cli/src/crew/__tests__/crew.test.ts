@@ -948,6 +948,16 @@ describe("a crew task of erased chat", () => {
     expect(relaunch).not.toHaveBeenCalled();
     expect(erased(task.id)).toEqual({ ...SHELL, status: "ready" });
   });
+
+  it("keeps a tested task's shell when a late review fails after the erasure", async () => {
+    const task = await dispatchCrewTask({ repo, outcome: WORDS, doneWhen: [`${WORDS} works`], launch: fakeCrewmate() });
+    await superviseCrew({ alive: () => false, runCommand: async () => ({ ok: true, output: "all good" }), review: async () => { throw new Error("down"); }, notify: vi.fn(async () => {}) });
+    expect(readTask(task.id)?.status).toBe("ready");
+    const review = vi.fn(async (): Promise<string> => { scrubErasedTasks(() => true); throw new Error("down again"); });
+    await superviseCrew({ alive: () => false, runCommand: async () => ({ ok: true, output: "all good" }), review, notify: vi.fn(async () => {}) });
+    expect(review).toHaveBeenCalledTimes(1);
+    expect(erased(task.id)).toEqual({ ...SHELL, status: "ready" });
+  });
 });
 
 describe("what stopped a failed task", () => {
