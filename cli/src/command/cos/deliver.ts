@@ -3,7 +3,7 @@ import { recordEntourageChat, type ChatResult } from "../../conversation-view/en
 
 /**
  * What one write of a Chief of Staff result did. `written` and `already` mean George can read it, so the report counts
- * as told; `failed` means he cannot, so the report stays untold and the next tick writes it again.
+ * as told; `failed` means he cannot, so the report stays untold and is written again once its two-minute claim lapses.
  */
 export type Receipt = "written" | "already" | "failed";
 
