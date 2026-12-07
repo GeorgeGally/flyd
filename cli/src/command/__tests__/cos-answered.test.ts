@@ -67,7 +67,7 @@ const CHAIN = () => JSON.stringify({
 });
 
 /** Fake teams; the checker answers from `acceptance` (met by default). No `say` is injected: the real path runs. */
-function harness(plan: string, options: { acceptance?: string[]; sent?: Array<{ run: string; kind: string }> } = {}) {
+function harness(plan: string, options: { acceptance?: string[]; sent?: Array<{ run: string; kind: string }>; answer?: string; prompts?: string[] } = {}) {
   const store = new IntelligenceEventStore({ path: join(home, "intelligence.sqlite") });
   const acceptance = [...(options.acceptance ?? [])];
   const dispatched: string[] = [];
@@ -87,8 +87,9 @@ function harness(plan: string, options: { acceptance?: string[]; sent?: Array<{ 
   const deps: CosTickDeps = {
     store, dispatch, send, answerDir, now: () => new Date(now),
     complete: async (prompt: string) => {
+      options.prompts?.push(prompt);
       if (prompt.includes("Flyd handed you this piece")) return plan;
-      if (prompt.startsWith("Say this result")) return JSON.stringify({ answer: "" });
+      if (prompt.startsWith("Answer George's question")) return JSON.stringify({ answer: options.answer ?? "" });
       if (prompt.includes("writing the brief for the next step")) return JSON.stringify({ brief: "Use the trace and the findings." });
       return acceptance.shift() ?? JSON.stringify({ met: true });
     },
@@ -108,6 +109,31 @@ function chatObjective(words: string, urgency?: Objective["urgency"]) {
 }
 
 describe("chat is the delivery surface for chat-origin work", () => {
+  it("composes a short answer without internal wording, paths, or stale figures posed as current", async () => {
+    const prompts: string[] = [];
+    const h = harness(ONE_RUN, {
+      prompts,
+      answer: "I reviewed the screenshot.\nThe current result is +$40.88 from Oct 29-Nov 4 UTC at /Users/george/project/run.json.\nStarted: Inspect the live CoS task.",
+    });
+    const { id } = chatObjective("How is Polybot trading?");
+    await cosTick(h.deps);
+    h.finishRun(`${id}-r1`, "completed", "Verified paper baseline: +$40.88 simulated net across 5,226 settled fills, Oct 29-Nov 4 UTC. No hourly updates or test delivery are active. Next: verify a delivery path before promising scheduled updates.");
+    await cosTick(h.deps);
+    const answer = h.answers()[0]?.text ?? "";
+    const prompt = prompts.find((item) => item.startsWith("Answer George's question")) ?? "";
+    expect(answer).not.toMatch(/screenshot|\/Users\/|Started:|live CoS task/i);
+    expect(answer).toContain("Oct 29-Nov 4 UTC");
+    expect(answer).toMatch(/historical|not current/i);
+    expect(answer).not.toMatch(/current result|current figures|current trading|currently/i);
+    expect(answer.match(/[.!?](?:\s|$)/g)?.length ?? 0).toBeLessThanOrEqual(3);
+    expect(prompt).toMatch(/current date|as of/i);
+    expect(prompt).toMatch(/next step|what happens next/i);
+    expect(prompt).not.toContain("/Users/");
+    expect(prompt).toMatch(/no hourly updates or test delivery are active/i);
+    expect(prompt).toMatch(/verify a delivery path/i);
+    h.store.close();
+  });
+
   it("T0: a delegate-route turn that hands off waits for its answer under his message instead of a promise", async () => {
     vi.stubEnv("FLYD_COS", "1");
     vi.stubEnv("FLYD_ROOM", "0");
@@ -188,7 +214,8 @@ describe("chat is the delivery surface for chat-origin work", () => {
   });
 
   it("T2: a failed run ends in one answer saying what was found, not a clipped brief", async () => {
-    const h = harness(ONE_RUN);
+    const prompts: string[] = [];
+    const h = harness(ONE_RUN, { prompts });
     const { id } = chatObjective("why won't the app download on my iPhone?");
     await cosTick(h.deps);
     h.finishRun(`${id}-r1`, "failed", "Checked TestFlight and the storefront; the build is not in his region.");
@@ -198,6 +225,7 @@ describe("chat is the delivery surface for chat-origin work", () => {
     expect(answers[0]!.text).toMatch(/^I couldn't finish/);
     expect(answers[0]!.text).toContain("Find out why the app will not download onto his iPhone from the App Store, and what fixes it");
     expect(answers[0]!.text).toContain("the build is not in his region");
+    expect(prompts.some((prompt) => prompt.startsWith("Answer George's question"))).toBe(true);
     expect(readObjective(id)?.status).toBe("done");
     h.store.close();
   });
@@ -293,7 +321,8 @@ describe("nothing stalls silently", () => {
     await cosTick(h.deps);
     const answers = h.answers();
     expect(answers).toHaveLength(1);
-    expect(answers[0]!.text).toContain("I did not stop the crew work and the background job");
+    expect(answers[0]!.text).toContain("I did not stop the work");
+    expect(answers[0]!.text).not.toMatch(/crew|background job/i);
     expect(answers[0]!.text).not.toMatch(/I closed it/);
     expect(crewStops.discarded).toEqual([]);
     const plan = planOf(readObjective(id)!);

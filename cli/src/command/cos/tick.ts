@@ -7,6 +7,7 @@ import type { ExecutiveDecisionRecord } from "../../intelligence/executive/decis
 import { reportFromRun, unfitForHim } from "../../runtime/delivery.js";
 import { plainLine } from "../../lib/reaches-george.js";
 import { clipAtThought } from "../../lib/clip-text.js";
+import { sentencesOf } from "../../council/standard.js";
 import { TEAMS } from "../../runtime/turn-plan.js";
 import { sendRunMessage } from "../messages.js";
 import { listDomainRuns, mutateDomainRun, readDomainRun } from "../store.js";
@@ -227,8 +228,8 @@ async function report(objective: Objective, made: CosReport, deps: CosTickDeps, 
       if (!latest || latest.status === "cancelled" ||
           (latest.briefRevision ?? 0) !== (objective.briefRevision ?? 0)) return;
       const refs = planOf(objective).filter((run) => run.ref).map((run) => run.ref!);
-      // A result that fell short is already said whole, as one thread, in its own outcome.
-      const said = made.kind === "blocked" ? made.outcome : await answerFrom(objective, refs.map((ref) => resultText(ref)).filter(Boolean).join("\n\n") || made.detail || made.outcome, deps);
+      const source = made.kind === "blocked" ? made.outcome : refs.map((ref) => resultText(ref)).filter(Boolean).join("\n\n") || made.detail || made.outcome;
+      const said = await answerFrom(objective, source, deps);
       if (!stillCurrent()) return; // Source changed while the wording model ran.
       const { deliverDeferredAnswer } = await import("../../conversation-view/deferred-answer.js");
       deliverDeferredAnswer({ runId: refs.at(-1) ?? objective.id, sessionId: objective.origin.sessionId!.replace(/^view:/, ""), turnId: objective.origin.turnId!, text: answerNote ? `${said}\n\n${answerNote}` : said, at: now.toISOString() }, deps.answerDir);
@@ -289,14 +290,57 @@ async function report(objective: Objective, made: CosReport, deps: CosTickDeps, 
   });
 }
 
-/** The result as George's answer: status lines dropped, then said briefly in Flyd's voice; the trimmed text when the rewrite fails. */
+const ANSWER_PATH = /(?:~\/|\/(?:Users|home|private|tmp|var|opt|Volumes)\/)[^\s,;)\]}]*/gi;
+const ANSWER_STATUS = /^\s*(?:status|run(?: id)?|team|owner|started|trying again|checking on it|start time recorded)\s*[:\-]/i;
+const ANSWER_PROCESS = /\b(?:screenshots?|start time recorded|latest status I can see|eligibility check was still marked|here'?s what I found|nothing came back that I can show you)\b/i;
+const MONTHS = new Map(["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"].map((month, index) => [month, index]));
+
+function oldDatedRange(raw: string, now: Date): string | undefined {
+  const range = /\b(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\s+(\d{1,2})\s*[-–—]\s*(?:(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\s+)?(\d{1,2})(?:,?\s*(\d{4}))?\b/i.exec(raw);
+  if (!range) return undefined;
+  const startMonth = MONTHS.get(range[1]!.slice(0, 3).toLowerCase())!;
+  const endMonth = range[3] ? MONTHS.get(range[3].slice(0, 3).toLowerCase())! : startMonth;
+  const explicitYear = range[5] !== undefined;
+  let startYear = Number(range[5] ?? now.getFullYear());
+  if (explicitYear && endMonth < startMonth) startYear -= 1;
+  if (!explicitYear && new Date(startYear, startMonth, Number(range[2])).getTime() - now.getTime() > 180 * 24 * 60 * 60_000) startYear -= 1;
+  const endYear = explicitYear ? Number(range[5]) : endMonth < startMonth ? startYear + 1 : startYear;
+  const end = new Date(endYear, endMonth, Number(range[4]), 23, 59, 59, 999);
+  return now.getTime() - end.getTime() > 7 * 24 * 60 * 60_000 ? range[0] : undefined;
+}
+
+function answerText(text: string, maxSentences = 2): string {
+  const prose = text.split(/\n+/)
+    .filter((line) => !ANSWER_STATUS.test(line) && !/^\s*(?:evidence|artifact) references?\s*:/i.test(line))
+    .map((line) => line.replace(ANSWER_PATH, "").replace(/https?:\/\/\S+/gi, "").replace(/\b(?:in|at|from|under)\s*$/i, "").trim())
+    .filter(Boolean);
+  return sentencesOf(prose.join("\n"))
+    .map((sentence) => sentence
+      .replace(/\b(?:the )?crew work and (?:the )?background job\b/i, "the work")
+      .replace(/\b(?:the )?(?:crew|team|background)\s+(?:work|job)\b/gi, "the work"))
+    .filter((sentence) => !ANSWER_PROCESS.test(sentence) && !unfitForHim(sentence).length)
+    .slice(0, maxSentences)
+    .join(" ")
+    .trim();
+}
+
+/** The result as George's answer: status and process details dropped, then said briefly in Flyd's voice. */
 async function answerFrom(objective: Objective, raw: string, deps: CosTickDeps): Promise<string> {
-  const trimmed = raw.split("\n").filter((line) => !/^\s*(?:status|run(?: id)?|team|owner)\s*[:\-]/i.test(line)).join("\n").trim().slice(0, 6000);
+  const trimmed = answerText(raw, 40).slice(0, 6000);
+  const date = deps.now?.() ?? new Date();
+  const staleRange = oldDatedRange(trimmed, date);
+  const prompt = `Answer George's question in one to three short sentences. Lead with the outcome, then say what is true now and what happens next when known. Use only facts supported by the result. Never mention screenshots, paths, internal briefs, start times, retries, status labels, or team process. Do not present dated figures as current: keep their dates and call figures older than a week historical, not current. Current date: ${date.toISOString().slice(0, 10)}. Reply as JSON: {"answer": "..."}.\n\nHis question: ${objective.words}\n\nResult:\n${trimmed}`;
+  let answer = "";
   try {
-    const said = JSON.parse((await (deps.complete ?? defaultComplete)(`Say this result to George as the answer to his question, in a few plain sentences in Flyd's own first-person voice. Keep every fact, name and number; drop status lines, team names and process. Reply as JSON: {"answer": "..."}.\n\nHis question: ${objective.words}\n\nResult:\n${trimmed}`)).replace(/^```(?:json)?\s*|\s*```$/g, "")) as Record<string, unknown>;
-    const answer = typeof said.answer === "string" ? said.answer.trim() : "";
-    return answer || trimmed;
-  } catch { return trimmed; }
+    const said = JSON.parse((await (deps.complete ?? defaultComplete)(prompt)).replace(/^```(?:json)?\s*|\s*```$/g, "")) as Record<string, unknown>;
+    answer = typeof said.answer === "string" ? answerText(said.answer) : "";
+  } catch {}
+  answer ||= trimmed;
+  if (staleRange) {
+    answer = answer.replace(/\b(?:is|are)\s+not\s+current(?:ly)?\b/gi, "").replace(/\bcurrent(?:ly)?\b/gi, "");
+    answer = `${answer.replace(/[.!?]+$/, "")}. The figures are from ${staleRange} and are historical, not a current update.`;
+  }
+  return sentencesOf(answer).slice(0, 3).join(" ");
 }
 
 /** The result as it came back, whole and plain: the latest leads, earlier results of the same request follow in the one message. */
