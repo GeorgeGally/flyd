@@ -197,13 +197,19 @@ describe("approving crew follow-ups at dispatch", () => {
 
 describe("decideToolCall keeps follow-ups about existing work out of dispatch", () => {
   beforeEach(() => resetSessionAllowances());
-  const followUp = { tainted: false, followUpObjectiveId: "obj-mx4r76ds-128b22ad" };
+  const followUp = { tainted: false, followUp: true };
 
   it("refuses to hand off a follow-up about work already under way, even at full autonomy", () => {
     for (const level of ["trusted", "full"] as const) {
       const decision = decideToolCall("hand_off", { words: "how's it going?", notes: "" }, followUp, level);
       expect(decision).toMatchObject({ kind: "deny", category: "local" });
       expect(decision.kind === "deny" ? decision.redirect : undefined).toContain("work_status");
+    }
+  });
+
+  it("refuses every other way of opening new work for that follow-up", () => {
+    for (const name of ["pass_on_question", "start_coding_task", "start_knowledge_task", "start_design_task", "background_task"]) {
+      expect(decideToolCall(name, {}, followUp, "full")).toMatchObject({ kind: "deny" });
     }
   });
 

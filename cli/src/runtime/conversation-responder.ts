@@ -3,6 +3,7 @@ import { askedAboutFlyd } from "../command/cos/intake.js";
 import { cosEnabled } from "../command/cos/enabled.js";
 import { readObjective } from "../command/cos/objectives.js";
 import { readDomainRun } from "../command/store.js";
+import { isSettled } from "../command/run-state.js";
 import { shellEnv } from "../lib/shell-env.js";
 import { writeContextTrace } from "./context-trace.js";
 import { budgetPersonalContext, budgetHistory, type ContextRoute } from "./context-budget.js";
@@ -579,14 +580,17 @@ function ownerOf(owner: boolean | TurnOwner): TurnOwner {
   return owner === true ? "george" : owner === false ? "worker" : owner;
 }
 
-/** The open objective a reply written on a work item belongs to. Finished work can't be steered, so it holds nothing back. */
-function followUpObjectiveId(targetTaskId: string | undefined): string | undefined {
-  if (!targetTaskId) return undefined;
+const FOLLOW_UP_KINDS = new Set(["question", "correction", "decision", "priority_change", "cancel"]);
+
+/** Whether the work item he wrote on is still open. Finished work can't be steered, so it holds nothing back. */
+function onOpenWork(targetTaskId: string | undefined): boolean {
+  if (!targetTaskId) return false;
   try {
-    const id = targetTaskId.startsWith("obj-") ? targetTaskId : readDomainRun(targetTaskId)?.request.objectiveId;
-    const objective = id ? readObjective(id) : null;
-    return objective && objective.status !== "done" && objective.status !== "cancelled" ? objective.id : undefined;
-  } catch { return undefined; }
+    const run = targetTaskId.startsWith("obj-") ? null : readDomainRun(targetTaskId);
+    if (run && !run.request.objectiveId) return !isSettled(run.status);
+    const objective = readObjective(run?.request.objectiveId ?? targetTaskId);
+    return Boolean(objective) && objective!.status !== "done" && objective!.status !== "cancelled";
+  } catch { return false; }
 }
 
 /** The same ownership rule is enforced on calls, not just the advertised tool list. */
@@ -709,6 +713,7 @@ function createToolHandler(
   articleChat = false,
   outside = false,
   mobileSurface = false,
+  followUp = false,
 ): ToolHandler {
   const canonicalRoot = (value: string): string | null => {
     try { return realpathSync(resolve(value)); } catch { return null; }
@@ -739,9 +744,7 @@ function createToolHandler(
     return full.startsWith(`${root}${sep}`) || full === root ? full : null;
   };
 
-  const followUpObjective = followUpObjectiveId(assistantContext.targetTaskId);
-  const policy: ToolPolicyState = { tainted: articleChat || outside, article: articleChat,
-    ...(followUpObjective ? { followUpObjectiveId: followUpObjective } : {}) };
+  const policy: ToolPolicyState = { tainted: articleChat || outside, article: articleChat, followUp };
   const execute = async (name: string, input: Record<string, unknown>): Promise<string> => {
     if (PERSONAL_TOOL_NAMES.has(name)) return runPersonalTool(name, input, { fetchFn, ...personalToolDeps });
     if (ASSISTANT_TOOL_NAMES.has(name)) return runAssistantTool(name, input, assistantContext);
@@ -1466,7 +1469,8 @@ export async function respondToConversation(
     onCodingHandoff: input.onCodingHandoff,
     background: Boolean(personalToolDeps.background),
     ...(input.sessionId ? { sessionId: input.sessionId } : {}),
-  }, input.sessionId?.match(/^job-([0-9a-f]{8})$/)?.[1], input.signal, input.onAction, personalToolDeps, Boolean(input.article), Boolean(input.outside), mobile);
+  }, input.sessionId?.match(/^job-([0-9a-f]{8})$/)?.[1], input.signal, input.onAction, personalToolDeps, Boolean(input.article), Boolean(input.outside), mobile,
+    FOLLOW_UP_KINDS.has(fast?.commandKind ?? "") && onOpenWork(input.targetTaskId));
   // A failed attempt may only be replayed on another provider if it changed nothing.
   let attemptMutated = false;
   const repeats = createRepeatGuard();

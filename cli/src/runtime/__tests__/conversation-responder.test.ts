@@ -1519,70 +1519,67 @@ describe("conversation action tools", () => {
     expect(existsSync("must-not-write.txt")).toBe(false);
   });
 
-  it("keeps a status follow-up about existing work in the chat instead of handing it off again", async () => {
+  async function writtenOnWork(message: string, commandKind: "question" | "correction" | "new_request", target: { status: string } | { legacyRun: true }, reply?: string) {
     vi.stubEnv("FLYD_COS", "1");
+    vi.stubEnv("FLYD_FIRSTMATE", "0");
     const root = mkdtempSync(join(tmpdir(), "flyd-follow-up-"));
-    const objectiveId = "obj-followup-test0001";
-    mkdirSync(join(root, "objectives"), { recursive: true });
-    const at = new Date().toISOString();
-    writeFileSync(join(root, "objectives", `${objectiveId}.json`), JSON.stringify({
-      id: objectiveId, revision: 0, createdAt: at, updatedAt: at, origin: { surface: "chat" },
-      words: "sort out the WhatsApp draft", flydNotes: "", contextRefs: [], status: "working", runs: [], reportIds: [],
-    }));
     vi.stubEnv("FLYD_COMMAND_DIR", root);
+    const at = new Date().toISOString();
+    const targetTaskId = "legacyRun" in target ? "run-followup-test0001" : "obj-followup-test0001";
+    const dir = join(root, "legacyRun" in target ? "runs" : "objectives");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, `${targetTaskId}.json`), JSON.stringify("legacyRun" in target
+      ? { id: targetTaskId, status: "running", createdAt: at, updatedAt: at, request: { domain: "coding", intendedOutcome: "sort out the draft" } }
+      : { id: targetTaskId, revision: 0, createdAt: at, updatedAt: at, origin: { surface: "chat" },
+          words: "sort out the WhatsApp draft", flydNotes: "", contextRefs: [], status: target.status, runs: [], reportIds: [] }));
     const outputs: string[] = [];
+    let answer = "";
     try {
       await respondToConversation({
-        message: "how's it going?",
-        history: [], memory: { verdict: "insufficient", matches: [] }, situation: null,
-        targetTaskId: objectiveId,
-        onToken: () => undefined,
+        message, history: [], memory: { verdict: "insufficient", matches: [] }, situation: null, targetTaskId,
+        onToken: (token) => { answer += token; },
       }, {
-        routeTurn: async () => ({ route: "delegate", domain: "coding", confidence: 0.93, source: "jev", decided: true }),
+        routeTurn: async () => ({ route: "delegate", domain: "coding", commandKind, confidence: 0.93, source: "jev", decided: true }),
         runAgentLoop: async (_system, _prompt, _tools, onToolCall) => {
-          outputs.push(await onToolCall("hand_off", { words: "how's it going?", notes: "" }));
+          if (reply) return `<final>${reply}</final>`;
+          outputs.push(await onToolCall("hand_off", { words: message, notes: "" }));
           return "<final>It's still under way; nothing needs you yet.</final>";
         },
         persistReceipt: async (input) => input as never,
       });
+      const recorded = (name: string) => existsSync(join(root, name)) ? readdirSync(join(root, name)).filter((file) => file.endsWith(".json")).length : 0;
+      return { output: outputs[0], answer, objectives: recorded("objectives"), runs: recorded("runs") };
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
-    expect(outputs[0]).toMatch(/^Not approved: hand off "how's it going\?" \(this work is already under way\)/);
-    expect(outputs[0]).toContain("work_status");
-    expect(outputs[0]).toContain("tell_work");
+  }
+
+  it("keeps a status follow-up about existing work in the chat instead of handing it off again", async () => {
+    const { output } = await writtenOnWork("how's it going?", "question", { status: "working" });
+    expect(output).toMatch(/^Not approved: hand off "how's it going\?" \(this work is already under way\)/);
+    expect(output).toContain("work_status");
+    expect(output).toContain("tell_work");
   });
 
-  it("lets a new task written on finished work be handed off", async () => {
-    vi.stubEnv("FLYD_COS", "1");
-    const root = mkdtempSync(join(tmpdir(), "flyd-finished-follow-up-"));
-    const objectiveId = "obj-followup-test0001";
-    mkdirSync(join(root, "objectives"), { recursive: true });
-    const at = new Date().toISOString();
-    writeFileSync(join(root, "objectives", `${objectiveId}.json`), JSON.stringify({
-      id: objectiveId, revision: 0, createdAt: at, updatedAt: at, origin: { surface: "chat" },
-      words: "sort out the WhatsApp draft", flydNotes: "", contextRefs: [], status: "done", runs: [], reportIds: [],
-    }));
-    vi.stubEnv("FLYD_COMMAND_DIR", root);
-    const outputs: string[] = [];
-    try {
-      await respondToConversation({
-        message: "now add a dark mode toggle",
-        history: [], memory: { verdict: "insufficient", matches: [] }, situation: null,
-        targetTaskId: objectiveId,
-        onToken: () => undefined,
-      }, {
-        routeTurn: async () => ({ route: "delegate", domain: "coding", confidence: 0.93, source: "jev", decided: true }),
-        runAgentLoop: async (_system, _prompt, _tools, onToolCall) => {
-          outputs.push(await onToolCall("hand_off", { words: "now add a dark mode toggle", notes: "" }));
-          return "<final>It's still under way; nothing needs you yet.</final>";
-        },
-        persistReceipt: async (input) => input as never,
-      });
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
-    expect(outputs[0]).toMatch(/^Work recorded/);
+  it("keeps a status follow-up about an unfinished legacy run in the chat", async () => {
+    const { output } = await writtenOnWork("how's it going?", "question", { legacyRun: true });
+    expect(output).toMatch(/^Not approved/);
+  });
+
+  it("does not pass a status follow-up on when the reply only promises to look", async () => {
+    const result = await writtenOnWork("how's it going?", "question", { status: "working" }, "I'll look into it.");
+    expect(result).toMatchObject({ objectives: 1, runs: 0 });
+    expect(result.answer).not.toContain("I've asked for this to be looked into");
+  });
+
+  it("hands off a new task written on work still under way", async () => {
+    const { output } = await writtenOnWork("now add a dark mode toggle", "new_request", { status: "working" });
+    expect(output).toMatch(/^Work recorded/);
+  });
+
+  it("holds nothing back on finished work", async () => {
+    const { output } = await writtenOnWork("make the button blue instead", "correction", { status: "done" });
+    expect(output).toMatch(/^Work recorded/);
   });
 
   it.each(["1", "0"])("keeps the fast handoff unchanged with optimism=%s and records the supplied policy", async (enabled) => {

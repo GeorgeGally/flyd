@@ -30,9 +30,11 @@ export interface ToolPolicyState {
   article?: boolean;
   /** Kinds of action George said no to this turn. A no holds for the turn: no rephrased retry, no second ask. */
   declined?: Set<ActionCategory>;
-  /** The objective this turn is a follow-up about, when he wrote on existing work. */
-  followUpObjectiveId?: string;
+  /** He wrote on unfinished work, and the message only asks about it or steers it. */
+  followUp?: boolean;
 }
+
+const NEW_WORK = new Set(["hand_off", "pass_on_question", "start_coding_task", "start_knowledge_task", "start_design_task", "background_task"]);
 
 export function autonomyLevel(value = process.env.FLYD_AUTONOMY): AutonomyLevel {
   const level = value?.trim().toLowerCase();
@@ -319,7 +321,7 @@ export function semanticActionForToolCall(
   const category = classifyToolCall(name, input);
   if (category === "read") return undefined;
   // A dispatch the policy refuses for following up on existing work never runs, so it is not an Action.
-  if (name === "hand_off" && state.followUpObjectiveId) return undefined;
+  if (state.followUp && NEW_WORK.has(name)) return undefined;
   const decision = decideToolCall(name, input, state, level);
   const operation = describe(name, input);
   const id = `action:${actionIdentity(name, input)}`;
@@ -427,7 +429,7 @@ export function decideToolCall(
   // A follow-up about work already handed off is answered from that work or
   // steered; handing it off again would open a second objective and land in
   // FirstMate as a status poll.
-  if (name === "hand_off" && state.followUpObjectiveId) {
+  if (state.followUp && NEW_WORK.has(name)) {
     return { kind: "deny", category, reason: `${describe(name, input)} (this work is already under way)`,
       redirect: "Answer it from that work with work_status, or steer it with tell_work; don't send it as a new task." };
   }
