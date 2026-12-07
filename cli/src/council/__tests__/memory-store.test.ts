@@ -85,6 +85,18 @@ describe("tiered memory store", () => {
     store.close();
   });
 
+  it("hides legacy journal claims, without deleting them, while the event store will not open", () => {
+    vi.stubEnv("FLYD_DIR", dir);
+    applyMemoryOps([
+      { op: "add", section: "People", text: "An old machine summary copied from legacy chat.", sources: ["j:abc123"] },
+      { op: "add", section: "Who he is", text: "An independent authored and unsourced note." },
+    ], { paths });
+    writeFileSync(join(dir, "intelligence.sqlite"), "not a database ".repeat(100));
+    const before = readFileSync(paths.memory, "utf8");
+    expect(readMemoryEntries(paths).map(x => x.text)).toEqual(["An independent authored and unsourced note."]);
+    expect(readFileSync(paths.memory, "utf8")).toBe(before);
+  });
+
   it("physically purges only erased original-only curated claims while preserving authored notes and mixed-source facts", async () => {
     vi.stubEnv("FLYD_DIR", dir);
     const { IntelligenceEventStore } = await import("../../intelligence/event-store.js");

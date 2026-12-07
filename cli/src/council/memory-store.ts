@@ -130,13 +130,15 @@ function legacyJournalSource(ref: string): boolean {
 /** A revoked original must not be reintroduced by machine-curated legacy prose. */
 function survivingSourcedEntries(
   entries: MemoryEntry[], sources: Record<string, string[]>, store: IntelligenceEventStore | null,
+  unreadable: boolean,
 ): MemoryEntry[] {
   return entries.filter(entry => {
     const refs = sources[entry.id] ?? [];
     // Unsourced, user-edited, and independently sourced authorial text is
     // retained; a machine claim backed *only* by events fails closed.
     if (!refs.length) return true;
-    const revoked = store ? store.latestTombstone("chat.cognition") !== null : false;
+    // A store that will not open cannot show that chat was never erased.
+    const revoked = unreadable || (!!store && store.latestTombstone("chat.cognition") !== null);
     const originalOnly = refs.every(ref => canonicalOriginalReference(ref) ||
       (legacyJournalSource(ref) && revoked));
     if (!originalOnly) return true;
@@ -159,14 +161,18 @@ export function readMemoryEntries(paths = memoryPaths(), effective = true, snaps
     return refs.length > 0 && refs.every(ref => canonicalOriginalReference(ref) !== null || legacyJournalSource(ref));
   });
   let store: IntelligenceEventStore | null = null;
+  let unreadable = false;
   if (needsOriginals && existsSync(defaultIntelligenceDbPath())) {
-    try { store = new IntelligenceEventStore(); } catch { /* fail closed for event-only claims */ }
+    try { store = new IntelligenceEventStore(); } catch { unreadable = true; /* fail closed for event-only claims */ }
   }
   try {
     // Reuse the one canonical snapshot connection for both claims and source
     // validity when possible, instead of opening SQLite twice per turn.
-    const view = snapshot ?? readEffectiveKnowledge(store ?? undefined);
-    return survivingSourcedEntries(entries, sources, store)
+    // Without the store there are no repairs to apply; reading is all this does,
+    // so hidden lines stay in the file.
+    const view = snapshot ?? (unreadable ? { state: { current: [], governedScopeHashes: [] } } as unknown as EffectiveKnowledge
+      : readEffectiveKnowledge(store ?? undefined));
+    return survivingSourcedEntries(entries, sources, store, unreadable)
       .filter(entry => !isGovernedLegacyFact(entry.text, view) || effectiveLegacyClaim(entry.text, view))
       .map(entry => {
         const claim = effectiveLegacyClaim(entry.text, view);
