@@ -47,7 +47,7 @@ it("delivers a delegated follow-up once to its originating conversation", async 
     // Read twice: as delivered, then from the saved record. The main chat shows every item both times.
     for (let read = 0; read < 2; read++) {
       const { question, answer } = desk.exchanges(session)[0]!;
-      const shown = new SnapshotDiffer().next({ sessionId: session, messages: [question, answer!] } as ConversationSnapshot).messages.find((message) => message.role === "assistant")!;
+      const shown = new SnapshotDiffer().next({ sessionId: session, messages: [question, answer!] } as unknown as ConversationSnapshot).messages.find((message) => message.role === "assistant")!;
       expect(shown.summary).toBeUndefined();
       for (const name of ["Starling", "Wren", "Plover", "Siskin", "Dunlin"]) expect(shown.html).toContain(name);
     }
