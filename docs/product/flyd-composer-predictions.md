@@ -26,6 +26,8 @@ apps, rewrite dictation, or automatically draft complete follow-up messages.
   clipboard, screens, attachments, relayed updates or backstage wake messages.
   Obvious credential drafts are excluded and credential-containing context
   messages omitted.
+- Every model call first checks whether the `composer` source is revoked. If it
+  is, or the event store will not open, nothing is sent.
 - The model returns a confidence with each suggestion; below 0.55 the box shows
   nothing, since a wrong guess costs more than no guess.
 - Provider calls have a 1.5 second deadline (Claude Haiku answers in about 0.9–1.3s), 96 output-token ceiling, 12-word /

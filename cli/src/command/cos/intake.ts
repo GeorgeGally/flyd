@@ -229,8 +229,9 @@ const ITS_OUTPUT = /\b(?:cards?|messages?|notifications?|alerts?|pings?|replies|
 /**
  * Whether his words are a question or complaint about Flyd itself, which
  * nothing outside Flyd can answer: it is looked into in Flyd's own
- * repository, and a failed start never asks him to say more. A question about the world ("why is the sky
- * blue?") or about a project ("why is the page blank?") is not one. Pure.
+ * repository, and a failed start never asks him to say more. A question
+ * about the world ("why is the sky blue?") or about a project ("why is the
+ * page blank?") is not one. Pure.
  */
 export function askedAboutFlyd(words: string): boolean {
   const said = words.replace(/\s+/g, " ").trim();
