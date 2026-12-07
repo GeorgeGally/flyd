@@ -17,6 +17,14 @@ export interface AvoidConstraint {
   updatedAt: string;
 }
 
+/** One sourced line of what Flyd knows that a team is told with its brief (cos/team-context.ts). */
+export interface KnownLine {
+  kind: "chat" | "memory" | "taste" | "tried";
+  text: string;
+  /** Where it came from: `event:<id>`, `MEMORY.md:<id>`, `TASTE.md:<id>` or `objective:<id>:run:<key>`. */
+  source: string;
+}
+
 /** One run intake plans: a team's brief, and the runs (by key) it waits on. */
 export interface RunBrief {
   /** "r1", "r2", …: the run's key in its objective; its first request id is `<objective>-<key>`. */
@@ -67,6 +75,8 @@ export interface PlannedRun extends Omit<RunBrief, "after"> {
   sent?: string;
   /** Fingerprint of the sealed negative constraints when this attempt started. */
   avoidDigest?: string;
+  /** The sourced context sealed into `sent` with this attempt; replayed only while each source still stands. */
+  known?: KnownLine[];
   /** The objective's `briefRevision` this run's result holds for; an older one is kept and never delivered. */
   validFor: number;
   /** Stable fingerprint of an internal question CoS already answered/sent back, so a second worker update cannot loop silently. */

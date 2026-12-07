@@ -401,6 +401,17 @@ export class IntelligenceEventStore {
     return rows.map(row => this.mapRow(row)).sort((a, b) => a.sequence - b.sequence);
   }
 
+  /** One chat session's newest live turns captured at or before `beforeIso`, newest first; never another session's text. */
+  sessionTurnsBefore(sessionId: string, beforeIso: string, limit = 3): StoredEvent[] {
+    if (!sessionId) return [];
+    const rows = this.db.prepare(
+      "SELECT * FROM personal_events WHERE erased = 0 AND redacted = 0 AND source_id = 'chat.cognition'" +
+      " AND json_extract(payload_json, '$.conversation.sessionId') = ? AND captured_at <= ?" +
+      " ORDER BY sequence DESC LIMIT ?",
+    ).all(sessionId, beforeIso, Math.max(1, Math.min(limit, 20))) as Array<Record<string, unknown>>;
+    return rows.map(row => this.mapRow(row));
+  }
+
   /** Original-session navigation; identifiers contain no raw text. */
   conversationSessions(limit = 30): Array<{ sessionId: string; turns: number; firstAt: string; lastAt: string }> {
     const rows = this.db.prepare(

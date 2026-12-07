@@ -23,6 +23,7 @@ import { beyondEnvelope } from "../result.js";
 import type { DomainRun } from "../types.js";
 import { dispatchBrief, type Dispatch, type Dispatched, type SentBrief } from "./dispatch.js";
 import { avoidDigest, avoidLines, originalBriefSourcesAuthorized, sealedBriefStillAuthorized, selectAvoid } from "./project-attempts.js";
+import { knownLines, knownStillValid, teamContext } from "./team-context.js";
 import { intakeObjective, readRun, type Complete } from "./intake.js";
 import { askedAboutFlyd, routeWork } from "./routing.js";
 import { cosEnabled, listObjectives, mutateObjective, readObjective } from "./objectives.js";
@@ -553,12 +554,18 @@ function sentBrief(objective: Objective, run: PlannedRun, found?: { synthesis: s
     ...(run.prior?.length ? ["Your earlier result is attached as prior work; keep what still holds."] : []),
     ...(run.failure ? [`Last attempt: ${run.failure}. Take that into account this time.`] : []),
     ...(run.avoid?.length ? [avoidLines(run.avoid).join("\n")] : []),
+    ...(run.known?.length ? [knownLines(run.known).join("\n")] : []),
   ].join("\n\n");
   return {
     team: run.team, outcome: text, doneWhen: run.doneWhen, ...(run.project ? { project: run.project } : {}),
     ...(run.avoid?.length ? { avoid: run.avoid } : {}),
     decisions: objective.brief?.decisions ?? { comesBack: [], settledByPolicy: [] }, ...(refs.length ? { contextRefs: [...new Set(refs)] } : {}),
   };
+}
+
+/** A sealed brief may go out (again) only while its request, its learned negatives and every source its context quotes still stand. */
+function sealedStillAuthorized(objective: Objective, run: PlannedRun, store: IntelligenceEventStore): boolean {
+  return sealedBriefStillAuthorized(objective, run, store) && knownStillValid(run, store);
 }
 
 function linkOf(ref: string): string {
@@ -590,10 +597,10 @@ function resultText(ref: string, jobs?: Array<{ id: string; result?: string }>, 
 
 /** Asks the executor where a run left `dispatching` stands, by its request id; one that can't answer leaves it `unknown`. */
 async function reconcile(objective: Objective, run: PlannedRun, deps: CosTickDeps, store: IntelligenceEventStore): Promise<void> {
-  if (!sealedBriefStillAuthorized(objective, run, store)) {
+  if (!sealedStillAuthorized(objective, run, store)) {
     // Might have reached the executor before the crash. Never replay stale
     // original bytes just to discover whether it started.
-    await dispatched(objective.id, run.key, { unknown: "Sealed correction evidence was revoked; cannot safely replay" }, deps, store, true);
+    await dispatched(objective.id, run.key, { unknown: "Evidence sealed into this brief was erased or changed; cannot safely replay" }, deps, store, true);
     return;
   }
   const answer = await (deps.dispatch ?? dispatchBrief)(objective, sentBrief(objective, run), planRequestId(objective.id, run), { replay: true })
@@ -635,10 +642,10 @@ async function dispatched(id: string, key: string, answer: Dispatched, deps: Cos
  * A late receipt still unblocks the same objective, without ever blindly repeating an external effect.
  */
 async function confirm(objective: Objective, run: PlannedRun, deps: CosTickDeps, store: IntelligenceEventStore, now: Date): Promise<void> {
-  const answer: Dispatched = sealedBriefStillAuthorized(objective, run, store)
+  const answer: Dispatched = sealedStillAuthorized(objective, run, store)
     ? await (deps.dispatch ?? dispatchBrief)(objective, sentBrief(objective, run), planRequestId(objective.id, run), { replay: true })
       .catch((error: unknown): Dispatched => ({ unknown: error instanceof Error ? error.message : String(error) }))
-    : { unknown: "Sealed correction evidence was revoked; no replay permitted" };
+    : { unknown: "Evidence sealed into this brief was erased or changed; no replay permitted" };
   if ("ref" in answer) return dispatched(objective.id, run.key, answer, deps, store, true);
   const since = Date.parse(run.unknownAt ?? "");
   // Left unknown before the wait was bounded: the bound starts now.
@@ -969,7 +976,9 @@ async function release(id: string, deps: CosTickDeps, store: IntelligenceEventSt
       // instruction between intake and release cannot leak a stale avoid.
       const effectiveAvoid = run.project && process.env.FLYD_PROJECT_ATTEMPTS !== "0"
         ? selectAvoid(run.project, store) : [];
-      Object.assign(run, { state: "dispatching", attempt, avoid: effectiveAvoid,
+      // What the team should know is read here too, so a line erased or changed since intake is never sent.
+      const known = teamContext(current, run.project ?? current.brief?.project, store, run.outcome);
+      Object.assign(run, { state: "dispatching", attempt, avoid: effectiveAvoid, known: known.length ? known : undefined,
         dispatching: { pid: process.pid, at: now.toISOString() }, validFor: current.briefRevision ?? 0 });
       run.sent = sentBrief(current, { ...run, sent: undefined }, join).outcome;
       run.avoidDigest = avoidDigest(run.avoid ?? []);
@@ -997,7 +1006,7 @@ async function release(id: string, deps: CosTickDeps, store: IntelligenceEventSt
         ? { state: "queued", dispatching: undefined } : null);
       continue;
     }
-    if (!sealedBriefStillAuthorized(claimed, run, store)) {
+    if (!sealedStillAuthorized(claimed, run, store)) {
       if (!originalBriefSourcesAuthorized(claimed, store)) {
         // Chat/request consent was erased. Never loop this request through
         // requeue, even after dropping all optional learned negatives.
@@ -1011,7 +1020,7 @@ async function release(id: string, deps: CosTickDeps, store: IntelligenceEventSt
         // process, so a later tick can safely create a fresh request ID.
         changeRun(id, run.key, current => current.state === "dispatching" &&
           current.attempt === run.attempt && current.dispatching?.pid === process.pid
-          ? { state: "queued", sent: undefined, avoid: [], avoidDigest: undefined, dispatching: undefined }
+          ? { state: "queued", sent: undefined, avoid: [], avoidDigest: undefined, known: undefined, dispatching: undefined }
           : null);
       }
       continue;

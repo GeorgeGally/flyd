@@ -135,12 +135,21 @@ export function selectAvoid(
 /** Project-specific verified work shortfalls, not user rejections and NEVER
  * blanket prohibited approaches. Read the original COS run state on demand,
  * instead of copying failed worker prose into a new memory store. */
-export function recentProjectFailureLines(
+export function recentProjectFailures(
   hint: { name?: string; root?: string } | undefined,
   store: IntelligenceEventStore,
   projects: readonly Project[] = readProjects(),
   limit = 3,
-): string[] {
+): Array<{ at: string; text: string; sourceRef: string }> {
+  return projectFailures(hint, store, projects).slice(0, Math.max(1, Math.min(5, limit)));
+}
+
+/** Every such shortfall still on record for the project, newest first: what a sealed brief that quoted one checks against. */
+export function projectFailures(
+  hint: { name?: string; root?: string } | undefined,
+  store: IntelligenceEventStore,
+  projects: readonly Project[] = readProjects(),
+): Array<{ at: string; text: string; sourceRef: string }> {
   const projectId = projectIdentity(hint, projects);
   if (!projectId || process.env.FLYD_PROJECT_ATTEMPTS === "0") return [];
   const erasedBefore = store.latestTombstone("chat.cognition")?.erasedAt ?? "";
@@ -152,11 +161,19 @@ export function recentProjectFailureLines(
     const why = run.failure.replace(/\s+/g, " ").trim().slice(0, 125);
     if (/(?:password|api.?key|secret|token|credit.?card|bank account|medical|diagnosis|home address)/i.test(why)) return [];
     const attempted = run.outcome.replace(/\s+/g, " ").trim().slice(0, 95);
-    return [{ at: objective.updatedAt, text: "- " + objective.updatedAt.slice(0, 10) +
-      ": Unfinished attempt: " + attempted + ". Technical shortfall: " + why +
-      " [objective:" + objective.id + ":run:" + run.key + "] (not a rejected creative direction)" }];
-  })).sort((a,b)=>b.at.localeCompare(a.at))
-    .slice(0, Math.max(1, Math.min(5, limit))).map(item=>item.text);
+    return [{ at: objective.updatedAt, sourceRef: "objective:" + objective.id + ":run:" + run.key,
+      text: objective.updatedAt.slice(0, 10) + ": Unfinished attempt: " + attempted + ". Technical shortfall: " + why }];
+  })).sort((a,b)=>b.at.localeCompare(a.at));
+}
+
+export function recentProjectFailureLines(
+  hint: { name?: string; root?: string } | undefined,
+  store: IntelligenceEventStore,
+  projects: readonly Project[] = readProjects(),
+  limit = 3,
+): string[] {
+  return recentProjectFailures(hint, store, projects, limit).map(item =>
+    "- " + item.text + " [" + item.sourceRef + "] (not a rejected creative direction)");
 }
 
 /** A persisted outbound brief is immutable for idempotent replay, but must

@@ -6,7 +6,8 @@ import {
   asksWhichProject, DOMAIN_IDS, flydRepository, isTeam, projectFromNotes, projectFromRecentWork, RECENT_MS,
   reportsProblem, sortProblem, TEAMS, type TeamId,
 } from "./routing.js";
-import type { CosBrief, Objective, RunBrief } from "./types.js";
+import type { CosBrief, KnownLine, Objective, RunBrief } from "./types.js";
+import { knownLines } from "./team-context.js";
 import { LEADS } from "../entourage/leads.js";
 import { activeResponsibility, responsibilityStatus } from "../entourage/responsibilities.js";
 
@@ -25,6 +26,8 @@ export interface IntakeContext {
   recent?: string[];
   /** Original-source-backed, project-scoped negative attempts. No generic log noise. */
   attempts?: string[];
+  /** The sourced chat turns, MEMORY.md and TASTE.md lines the team will be told (cos/team-context.ts). */
+  known?: KnownLine[];
 }
 
 const DIDNT_RESOLVE = "intake asked George which project he meant instead of resolving it from Flyd's notes and his recent work";
@@ -91,6 +94,7 @@ export function intakePrompt(objective: Objective, context: IntakeContext = {}):
     ...(objective.general ? ["He asked in Flyd's general chat, not in any project's. It is for a project when his words name one, or when Flyd's notes or his recent work below name the one he means (\"the security fixes\", \"that\", \"it\"); otherwise not."] : []),
     ...(context.recent?.length ? ["His recent and open work, newest in this chat first (evidence for what \"it\", \"that\" and \"the fixes\" mean; follow it only when his message refers back to it, a message that stands on its own is read on its own):", ...context.recent] : []),
     ...(context.attempts?.length ? ["What was explicitly rejected in THIS project before (source-backed context, not permission to invent other preferences):", ...context.attempts.slice(0, 5)] : []),
+    ...(context.known?.length ? [...knownLines(context.known), "The team is sent these lines with your brief; write the brief so it does not need to ask him what they already answer."] : []),
     ...(context.work && !objective.general ? [`What he is working on: ${context.work}`] : []),
     ...(context.profile ? ["What George has said about himself (USER.md):", context.profile.slice(0, 3_000)] : []),
     "",
@@ -201,6 +205,17 @@ export async function intakeObjective(objective: Objective, complete: Complete, 
       import("../../lib/user-profile.js"), import("../../work/work-hypothesis/store.js"),
     ]);
     ctx = { profile: readUserProfile(), work: projectHypothesisLine(readPresentModel()), recent: recentLines(objective) };
+    if (process.env.FLYD_COS_TEAM_CONTEXT !== "0") {
+      const [{ IntelligenceEventStore }, { teamContext }] = await Promise.all([
+        import("../../intelligence/event-store.js"), import("./team-context.js"),
+      ]);
+      try {
+        const store = new IntelligenceEventStore();
+        // Earlier tries reach intake through `attempts` below; the rest is what the team will also be told.
+        try { ctx = { ...ctx, known: teamContext(objective, objective.project, store).filter(line => line.kind !== "tried") }; }
+        finally { store.close(); }
+      } catch { /* no store: intake reads without it, and dispatch reads it again */ }
+    }
   }
   // Flyd's own notes and his recent work already say the project: it is the brief's, whatever the model makes of "general".
   const known = publicMeeting ? undefined : objective.project?.root ? objective.project : projectFromNotes(objective.flydNotes) ?? projectFromRecentWork(objective.words, objective.origin, listObjectives());
