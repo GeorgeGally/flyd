@@ -23,6 +23,22 @@ const { root } = vi.hoisted(() => {
     FLYD_SCOUT_DIR: "flyd/scout",
     FLYD_AGENDA_DIR: "flyd/agenda",
     FLYD_FIRSTMATE_HOME: "firstmate",
+    FLYD_USER_PROFILE: "flyd/USER.md",
+    FLYD_SOUL_PATH: "flyd/SOUL.md",
+    FLYD_ADVISORIES_PATH: "flyd/council/advisories.jsonl",
+    FLYD_SELF_IMPROVE_DIR: "flyd/self-improve",
+    FLYD_SELF_REVIEW_DIR: "flyd/self-review",
+    FLYD_CREW_DIR: "flyd/crew",
+    FLYD_CREW_WORKTREES: "worktrees",
+    FLYD_INVESTIGATOR_DIR: "flyd/investigator",
+    FLYD_MORNING_PATH: "flyd/morning.json",
+    FLYD_CONNECTOR_DIR: "flyd/connectors",
+    FLYD_ROUTINES_DB: "flyd/routines.sqlite",
+    FLYD_INITIATIVE_DB: "flyd/initiative.sqlite",
+    FLYD_CLAUDE_PROJECTS: "claude-projects",
+    FLYD_CLAUDE_SPEND_FILE: "flyd/claude-spend.json",
+    XDG_CACHE_HOME: "cache",
+    XDG_CONFIG_HOME: "config",
   };
   for (const [name, path] of Object.entries(dirs)) process.env[name] = `${root}/${path}`;
   process.env.FLYD_COS_BRIDGE = "1";
@@ -65,7 +81,7 @@ const KNOWN_LEAKS = new Set<string>([
   "route: GET /api/cos-teams",
   "route: GET /api/switchboard",
   "route: conversation window",
-  "route: event store rows",
+  "route: other event store rows",
 ]);
 
 const PHRASE = "quokka-lantern-7731";
@@ -92,6 +108,7 @@ const holds = (path: string): boolean => existsSync(path) && readFileSync(path).
 /** Seeds every store and returns, by name, the files that must not keep the phrase. */
 function seed(): Record<string, string[]> {
   const at = new Date().toISOString();
+  mkdirSync(join(root, "cache", "qmd"), { recursive: true });
   const store = new IntelligenceEventStore();
   store.append({
     pathKind: "interface", kind: "observation", sourceId: "chat.cognition",
@@ -225,7 +242,8 @@ const ROUTES: Record<string, () => unknown> = {
   "route: memory": () => readMemoryEntries(),
   "route: pending skill proposals": () => listPendingProposals(),
   "route: loaded skills": () => loadSkills(),
-  "route: event store rows": () => withStore((store) => store.readFrom(0)),
+  "route: erased chat event rows": () => withStore((store) => store.readSource("chat.cognition")),
+  "route: other event store rows": () => withStore((store) => store.readFrom(0).filter((event) => event.sourceId !== "chat.cognition")),
 };
 
 const before: Record<string, boolean> = {};
