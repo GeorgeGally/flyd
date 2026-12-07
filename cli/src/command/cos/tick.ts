@@ -15,6 +15,7 @@ import { outcomeOf } from "./outcome.js";
 import { canRecoverInternally, judgeRecovery, maxAutonomousAttempts, type RecoveryInput, type RecoveryDisposition } from "./recovery.js";
 import { recordDslRollout } from "./decision-workflows/rollout-audit.js";
 import { resolveStrategicQuestion, type StrategicDecision } from "./strategic-judgment.js";
+import type { consultFlydUserContext } from "./context-question.js";
 import { cameBack, isAtWork } from "../run-state.js";
 import { shownLine } from "../report.js";
 import type { DomainRun } from "../types.js";
@@ -66,6 +67,8 @@ export interface CosTickDeps {
   operationalJudge?: (question: OperationalQuestion) => Promise<OperationalDisposition>;
   /** Flyd's private higher-reasoning review for exceptional internal ambiguity. */
   strategicJudge?: (question: OperationalQuestion, reason: string) => Promise<StrategicDecision>;
+  /** Flyd's answer to a question about George's context (context-question.ts), injectable for offline tests. */
+  consultContext?: typeof consultFlydUserContext;
   /** Bounded recovery judgment, injectable for offline tests. */
   recoveryJudge?: (input: RecoveryInput) => Promise<RecoveryDisposition>;
   /** The executive review of a settled run (scheduler.ts `decideRun`). */
@@ -656,9 +659,9 @@ async function settle(objective: Objective, run: PlannedRun, deps: CosTickDeps, 
       run.operationalQuestionId !== currentQuestionKey &&
       process.env.FLYD_COS_CONTEXT_QUESTIONS === "1"
       ? await (async () => {
-        const { consultFlydUserContext } = await import("./context-question.js");
+        const consult = deps.consultContext ?? (await import("./context-question.js")).consultFlydUserContext;
         const originalRevision = objective.briefRevision ?? 0;
-        return consultFlydUserContext({
+        return consult({
           objective, question,
           current: () => {
             const latest = readObjective(objective.id);
