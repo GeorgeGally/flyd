@@ -54,6 +54,15 @@ function sourceCurrent(objective: Objective | null | undefined): objective is Ob
   } catch { return false; } // Missing/unreadable source authority fails closed.
 }
 
+/** One event-store snapshot for a cohort; avoid an SQLite open per Objective. */
+function authorizedObjectives(candidates: Objective[]): Objective[] {
+  try {
+    const db = new IntelligenceEventStore();
+    try { return candidates.filter(obj => originalBriefSourcesAuthorized(obj, db)); }
+    finally { db.close(); }
+  } catch { return []; }
+}
+
 function short(words: string, max = 60): string {
   const line = words.replace(/\s+/g, " ").trim();
   return line.length > max ? `${line.slice(0, max - 1).replace(/\s+\S*$/, "")}…` : line;
@@ -637,7 +646,7 @@ export async function tellWork(
   }
   // An erased Objective can still have an old "working" JSON file. Do not
   // ask about or act on it in an ambiguous batch of user corrections.
-  candidates = candidates.filter(sourceCurrent);
+  candidates = authorizedObjectives(candidates);
   if (!words || candidates.length === 0) return { delivered: false, reason: "no_active_work" };
   if (candidates.length > 1) {
     return { delivered: false, reason: "ambiguous", ask: `Which is this for: ${candidates.map((objective) => `“${short(objective.words)}”`).join(" or ")}?` };
@@ -751,9 +760,8 @@ export function workStatus(objectiveId?: string, now = new Date()): string {
     }
     return lines.join("\n");
   }
-  const shown = listObjectives().filter((objective) =>
-    (OPEN.has(objective.status) || now.getTime() - Date.parse(objective.updatedAt) < RECENT_MS) &&
-    sourceCurrent(objective));
+  const shown = authorizedObjectives(listObjectives().filter((objective) =>
+    OPEN.has(objective.status) || now.getTime() - Date.parse(objective.updatedAt) < RECENT_MS));
   if (!shown.length) return "No work handed off lately.";
   return ["Last-known CoS snapshot (not a live domain-boss check).", ...shown.map((objective) => {
     const stage = objective.snooze ? `snoozed until ${objective.snooze.until}` : objective.parked ? "parked"
