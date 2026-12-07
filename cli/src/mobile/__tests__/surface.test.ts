@@ -32,16 +32,16 @@ afterEach(() => { vi.unstubAllGlobals(); document.body.innerHTML = ""; });
 
 describe("phone reconnect and microphone lifecycle", () => {
   // Ask (phone hosted on a PC): say where it runs and that phone memories stay there.
+  it("tells the phone which machine it runs on and where its memories stay", async () => {
+    new Function(MOBILE_SCRIPT)(); await flush();
+    expect(document.getElementById("availability")!.textContent).toBe("Running on your PC. Memories from this phone stay there. Flyd cannot control your Mac or iPhone from here.");
+  });
   it("names every unconnected service when accounts are off", async () => {
     state.accountsEnabled = false;
     try {
       new Function(MOBILE_SCRIPT)(); await flush();
       expect(document.getElementById("availability")!.textContent).toContain("Mail, messages and Drive are not connected.");
     } finally { state.accountsEnabled = true; }
-  });
-  it("tells the phone which machine it runs on and where its memories stay", async () => {
-    new Function(MOBILE_SCRIPT)(); await flush();
-    expect(document.getElementById("availability")!.textContent).toBe("Running on your PC. Memories from this phone stay there. Flyd cannot control your Mac or iPhone from here.");
   });
   it("renders an approval as text and sends the selected decision", async () => {
     state.confirm = { id: "approval-id", prompt: "Allow <script>this</script>?" };

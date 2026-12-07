@@ -17,6 +17,12 @@ done
 [ "$(id -u)" = 0 ] || { echo "Run with sudo." >&2; exit 1; }
 repo="$(cd "$(dirname "$0")/../.." && pwd)"
 port=4819
+seed_files="USER.md SOUL.md TASTE.md MEMORY.md"
+if [ -n "$seed" ]; then
+  found=""
+  for file in $seed_files; do [ -f "$seed/$file" ] && found=1; done
+  [ -n "$found" ] || { echo "No seed file ($seed_files) in $seed. Nothing was changed." >&2; exit 1; }
+fi
 
 # Refuse to take over a Serve or Funnel entry someone else set up, before changing anything.
 serving="$(tailscale serve status --json)"
@@ -67,7 +73,7 @@ fi
 
 # A one-time copy of these files only: never overwrite what the phone has since learned.
 if [ -n "$seed" ]; then
-  for file in USER.md SOUL.md TASTE.md MEMORY.md; do
+  for file in $seed_files; do
     target="/var/lib/flyd/.flyd/$file"
     if [ -f "$seed/$file" ] && [ ! -e "$target" ]; then install -o flyd -g flyd -m 0600 "$seed/$file" "$target"; fi
   done
