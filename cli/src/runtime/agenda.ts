@@ -25,6 +25,12 @@ export interface AgendaItem {
   lastRunAt?: string;
   lastStatus?: "ok" | "failed";
   runs: number;
+  /** ISO: no run is scheduled after this. */
+  until?: string;
+  /** ISO: when George last asked to keep a repeating reminder about a project going; its four weeks count from here. */
+  renewedAt?: string;
+  /** Why a repeating item stopped on its own (end date, or a project reminder that ran its course). */
+  endedReason?: string;
 }
 
 export interface InboxEntry {
@@ -108,7 +114,7 @@ export function nextOccurrence(previous: Date, repeat: AgendaRepeat, after: Date
 }
 
 export function addAgendaItem(
-  input: { task: string; when: string; repeat?: AgendaRepeat },
+  input: { task: string; when: string; repeat?: AgendaRepeat; until?: string },
   paths = agendaPaths(),
   now = new Date(),
 ): AgendaItem {
@@ -122,6 +128,12 @@ export function addAgendaItem(
     if (repeat === "none") throw new Error(`${input.when} is in the past`);
     first = nextOccurrence(when, repeat, now)!;
   }
+  let until: Date | null = null;
+  if (input.until?.trim()) {
+    until = parseLocalDateTime(input.until) ?? parseLocalDateTime(`${input.until.trim()} 23:59`);
+    if (!until) throw new Error(`until must be local YYYY-MM-DD or YYYY-MM-DD HH:MM, got "${input.until}"`);
+    if (until.getTime() < first.getTime()) throw new Error(`until ${input.until} is before the first run`);
+  }
   const item: AgendaItem = {
     id: randomUUID().slice(0, 8),
     task,
@@ -130,9 +142,90 @@ export function addAgendaItem(
     enabled: true,
     createdAt: now.toISOString(),
     runs: 0,
+    ...(until && repeat !== "none" ? { until: until.toISOString() } : {}),
   };
   writeAgenda([...readAgenda(paths), item], paths);
   return item;
+}
+
+/** Start a stopped repeating item again (or give a running project reminder four more weeks), at its next slot. */
+export function renewAgendaItem(id: string, paths = agendaPaths(), now = new Date()): AgendaItem | null {
+  const items = readAgenda(paths);
+  const found = items.find((item) => item.id === id);
+  if (!found || found.repeat === "none") return null;
+  const due = new Date(found.nextRunAt);
+  const next = due.getTime() > now.getTime() ? due : nextOccurrence(due, found.repeat, now)!;
+  const { endedReason: _ended, until, ...rest } = found;
+  const renewed: AgendaItem = {
+    ...rest,
+    // An end date already behind it would stop it again at once; it is dropped so the renewal stands.
+    ...(until && new Date(until).getTime() > next.getTime() ? { until } : {}),
+    enabled: true,
+    nextRunAt: next.toISOString(),
+    renewedAt: now.toISOString(),
+  };
+  writeAgenda(items.map((item) => item.id === id ? renewed : item), paths);
+  return renewed;
+}
+
+/** Stopped repeating items, which renewAgendaItem can start again. */
+export function endedAgenda(paths = agendaPaths()): AgendaItem[] {
+  return readAgenda(paths).filter((item) => !item.enabled && item.endedReason);
+}
+
+/**
+ * A repeating reminder about one project runs for this long, then stops and
+ * tells George once, unless he renews it. Repo activity cannot stand in for
+ * "he still works on it": agents commit under his name, so a project he left
+ * weeks ago still shows fresh commits.
+ */
+export const PROJECT_REMINDER_LIFETIME_MS = 28 * 24 * 60 * 60 * 1000;
+
+/** The project a reminder is about, as projects.json records it. */
+export interface AgendaProject { name: string; status: string }
+
+/**
+ * The one project an agenda task names (council/projects.ts projectNamed).
+ * Flyd itself is never one, since briefings mention "Flyd agenda results".
+ * projects.json can hold a stray second record under the same name with no
+ * code (a "DIR" beside "DIR (Dead Internet Radio)"); when several match, the
+ * only one with repos is the project.
+ */
+async function namedProject(task: string): Promise<AgendaProject | null> {
+  const { projectNamed, projectsPath, readProjects } = await import("../council/projects.js");
+  const named = readProjects(projectsPath(), false)
+    .filter((project) => project.id !== "flyd" && projectNamed(task, [project]) !== null);
+  if (named.length === 1) return named[0]!;
+  const withCode = named.filter((project) => project.repos.length > 0);
+  return withCode.length === 1 ? withCode[0]! : null;
+}
+
+const REPEAT_WORD: Record<AgendaRepeat, string> = { none: "", hourly: "hourly", daily: "daily", weekdays: "weekday", weekly: "weekly" };
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+// Built by hand: ICU's en-GB short month is "Sept", which varies across Node builds.
+function shortDay(date: Date): string {
+  return `${date.getDate()} ${MONTHS[date.getMonth()]}`;
+}
+
+/** Why a due repeating item should stop instead of running, and the one line George hears; null to run it. */
+export function staleAgendaItem(item: AgendaItem, project: AgendaProject | null, now: Date): { reason: string; line: string } | null {
+  if (item.repeat === "none" || !project) return null;
+  const what = `${REPEAT_WORD[item.repeat]} reminder about ${project.name}`;
+  const back = "Tell me if you want it back.";
+  if (project.status === "paused" || project.status === "done") {
+    return { reason: `${project.name} is ${project.status}`, line: `I've stopped the ${what}, since it's ${project.status}. ${back}` };
+  }
+  const since = new Date(item.renewedAt ?? item.createdAt);
+  if (now.getTime() - since.getTime() >= PROJECT_REMINDER_LIFETIME_MS) {
+    const ran = item.runs === 1 ? "once" : `${item.runs} times`;
+    return {
+      reason: `four weeks since ${item.renewedAt ? "renewed" : "set up"}`,
+      line: `I've stopped the ${what}. It ran ${ran} since ${shortDay(since)}. ${back}`,
+    };
+  }
+  return null;
 }
 
 export function cancelAgendaItem(id: string, paths = agendaPaths()): AgendaItem | null {
@@ -150,8 +243,9 @@ export function upcomingAgenda(paths = agendaPaths()): AgendaItem[] {
 }
 
 export function describeAgendaItem(item: AgendaItem): string {
+  const repeat = item.repeat === "none" ? "" : ` (${item.repeat}${item.until ? ` until ${formatLocalDateTime(new Date(item.until))}` : ""})`;
+  if (!item.enabled && item.endedReason) return `[${item.id}] stopped: ${item.endedReason}${repeat} — ${item.task}`;
   const when = formatLocalDateTime(new Date(item.nextRunAt));
-  const repeat = item.repeat === "none" ? "" : ` (${item.repeat})`;
   return `[${item.id}] ${when}${repeat} — ${item.task}`;
 }
 
@@ -320,10 +414,14 @@ export interface RunDueDependencies {
   /** Runs one agenda task as an agent turn and returns Flyd's answer; onTool hears each tool the turn ran. */
   runTask(task: string, item: AgendaItem, onTool: (name: string) => void): Promise<string>;
   notify?: (title: string, message: string, kind?: GeorgeKind) => Promise<void>;
+  /** The project a task is about; read from George's projects by default. */
+  projectFor?: (task: string) => Promise<AgendaProject | null>;
 }
 
 export interface RunDueResult {
   ran: Array<{ id: string; task: string; status: "ok" | "failed" }>;
+  /** Repeating items that stopped instead of running. */
+  ended?: Array<{ id: string; task: string; reason: string }>;
   skipped?: "locked";
 }
 
@@ -335,17 +433,31 @@ export async function runDueAgenda(deps: RunDueDependencies): Promise<RunDueResu
   }
   if (!acquireLock(paths.lock)) return { ran: [], skipped: "locked" };
   const ran: RunDueResult["ran"] = [];
+  const ended: NonNullable<RunDueResult["ended"]> = [];
   try {
     const due = readAgenda(paths).filter((item) => item.enabled && new Date(item.nextRunAt).getTime() <= now.getTime());
     for (const item of due) {
+      // A reminder about a project he has left, or one that has run its four weeks, stops and says so once instead of running again.
+      const project = item.repeat === "none" ? null : await (deps.projectFor ?? namedProject)(item.task);
+      const stale = staleAgendaItem(item, project, now);
+      if (stale) {
+        writeAgenda(readAgenda(paths).map((existing) => existing.id !== item.id ? existing : { ...existing, enabled: false, endedReason: stale.reason }), paths);
+        appendInbox({ id: randomUUID().slice(0, 8), itemId: item.id, task: item.task, at: now.toISOString(), status: "ok", result: stale.line, read: false }, paths);
+        await (deps.notify ?? notifyMac)("Flyd", stale.line, "deliverable").catch(() => undefined);
+        ended.push({ id: item.id, task: item.task, reason: stale.reason });
+        continue;
+      }
       // Advance the schedule before running so a crash cannot re-run the item in a loop.
-      const next = nextOccurrence(new Date(item.nextRunAt), item.repeat, now);
+      let next = nextOccurrence(new Date(item.nextRunAt), item.repeat, now);
+      const pastEnd = next !== null && item.until !== undefined && next.getTime() > new Date(item.until).getTime();
+      if (pastEnd) next = null;
       writeAgenda(readAgenda(paths).map((existing) => existing.id !== item.id ? existing : {
         ...existing,
         enabled: next !== null,
         nextRunAt: next ? next.toISOString() : existing.nextRunAt,
         lastRunAt: now.toISOString(),
         runs: existing.runs + 1,
+        ...(pastEnd ? { endedReason: "its end date passed" } : {}),
       }), paths);
       let status: "ok" | "failed" = "ok";
       let result: string;
@@ -380,5 +492,5 @@ export async function runDueAgenda(deps: RunDueDependencies): Promise<RunDueResu
   } finally {
     try { unlinkSync(paths.lock); } catch { /* already gone */ }
   }
-  return { ran };
+  return ended.length ? { ran, ended } : { ran };
 }

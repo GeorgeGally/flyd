@@ -19,9 +19,11 @@ Reference for the processes behind Flyd's one voice. Product authority: [persona
 
 `cli/src/council/investigator.ts`, `flyd council investigate|backfill`: fills gaps from George's own data — calendar, reminders, captures, past conversations, and his other assistants' memories (Hermes/OpenClaw) — into MEMORY.md, never USER.md.
 
-## Agenda (`flyd agenda [list|add|cancel|inbox|run-due|install]`)
+## Agenda (`flyd agenda [list|add|cancel|renew|inbox|run-due|install]`)
 
 Flyd's proactive agenda: self-scheduled follow-ups/briefings run unattended (Core every 5 min + optional launchd). Results go to the inbox + an island notification via Core `/notify` + the next session's opening briefing.
+
+Repeating items end: `--until YYYY-MM-DD` (or the `schedule` tool's `until`) sets a last day. A repeating reminder whose task names one project in `projects.json` (never Flyd itself) stops instead of running once it is four weeks old, or at once when the project is paused or done, and George hears one line saying so. `flyd agenda renew <id>` (or `schedule` action `renew`) starts it again with four more weeks. Repo commits are not used as a sign he still works on a project: agents commit under his name.
 
 ## Council (`flyd council [status|run [--all]|advisories]`, `cli/src/council/`)
 

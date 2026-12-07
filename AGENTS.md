@@ -199,7 +199,7 @@ cd cli && npm run dev -- doctor      # evidence capability diagnostics during de
 cd cli && npm run evals:chat         # live chat evals (read-only; --only id,id --model provider:model; LLM-judged via FLYD_EVAL_JUDGE_MODEL; ~/.flyd/evals/chat/). Pick chat models with this, not by reputation
 flyd doctor [--json]                 # installed CLI diagnostics incl. live chat-model failover chain probe
 flyd evidence research "topic" [--deep] [--json]
-flyd agenda [list|add|cancel|inbox|run-due|install]           # proactive agenda          → docs/product/flyd-backstage.md
+flyd agenda [list|add|cancel|renew|inbox|run-due|install]     # proactive agenda          → docs/product/flyd-backstage.md
 flyd council [status|run [--all]|advisories|investigate|backfill]  # memory/projects curation → docs/product/flyd-backstage.md
 flyd initiative [status|stats|doctor|enable|disable|pause|revoke|renew|run|research-enable|research-disable|research-revoke|research-run|authorize-readonly <project-id>|revoke-mandates|review <candidate-id> helpful|not_helpful]  # v10 source-backed local hypotheses + separate opt-in PUBLIC research + user-accepted read-only CoS evidence report; no private model egress or repo edits → docs/product/flyd-self-initiated-intelligence.md
 flyd scout [show|run|watch|evolve|more N|less N|sources|taste]     # personal news          → docs/product/flyd-backstage.md
