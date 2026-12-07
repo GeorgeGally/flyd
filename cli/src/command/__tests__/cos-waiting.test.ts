@@ -9,7 +9,7 @@ import { mutateObjective, openObjective, readObjective } from "../cos/objectives
 import { planOf } from "../cos/plan.js";
 import { plainStatus, tellWork, workStatus } from "../cos/steer.js";
 import { cosTick, UNCONFIRMED_MS } from "../cos/tick.js";
-import type { CosReport, PlannedRun } from "../cos/types.js";
+import type { CosReport, Objective, PlannedRun } from "../cos/types.js";
 import type { sendRunMessage } from "../messages.js";
 import { createDomainRun, readDomainRun, updateDomainRun } from "../store.js";
 import type { DomainRun } from "../types.js";
@@ -255,6 +255,99 @@ describe("a result that fell short", () => {
     expect(readObjective(id)?.parked?.reason).toContain("Paddle's payout fees");
     expect(readObjective(id)?.waitingOn).toBeUndefined();
     expect(h.said.map((report) => report.kind)).toEqual(["blocked"]);
+    h.store.close();
+  });
+
+  it("reroutes a short knowledge result once to coding when coding already owns part of the same objective", async () => {
+    const h = harness("{}");
+    const deps = { ...h.deps, complete: async () => JSON.stringify({ met: false, missing: "the original routing evidence" }) };
+    const id = openObjective({ words: "investigate Flyd's routing", flydNotes: "", origin: { surface: "chat" } }).id;
+    const projectRoot = join(home, "flyd");
+    mkdirSync(join(projectRoot, ".git"), { recursive: true });
+    const objective = readObjective(id)!;
+    const coding = await h.deps.dispatch(objective, {
+      team: "coding", outcome: "Inspect Flyd's routing", doneWhen: ["routing evidence found"],
+      project: { name: "flyd", root: projectRoot }, decisions: { comesBack: [], settledByPolicy: [] },
+    }, `${id}-r1`);
+    const knowledge = await h.deps.dispatch(objective, {
+      team: "knowledge", outcome: "Report the routing findings", doneWhen: ["original evidence cited"],
+      project: { name: "flyd", root: projectRoot }, decisions: { comesBack: [], settledByPolicy: [] },
+    }, `${id}-r2-3`);
+    if (!("ref" in coding) || !("ref" in knowledge)) throw new Error("test dispatch failed");
+    h.finishRun(coding.ref);
+    h.finishRun(knowledge.ref);
+    mutateObjective(id, (current) => current && ({
+      ...current,
+      status: "working",
+      project: { name: "flyd", root: projectRoot },
+      brief: {
+        team: "knowledge", outcome: "Investigate Flyd's routing", doneWhen: ["cause found"],
+        project: { name: "flyd", root: projectRoot },
+        decisions: { comesBack: [], settledByPolicy: [] },
+        runs: [
+          { key: "r1", team: "coding", outcome: "Inspect Flyd's routing", doneWhen: ["routing evidence found"], project: { name: "flyd", root: projectRoot }, after: [] },
+          { key: "r2", team: "knowledge", outcome: "Report the routing findings", doneWhen: ["original evidence cited"], project: { name: "flyd", root: projectRoot }, after: ["r1"] },
+        ],
+      },
+      runs: [coding.ref, knowledge.ref],
+      plan: [
+        { key: "r1", team: "coding", outcome: "Inspect Flyd's routing", doneWhen: ["routing evidence found"], project: { name: "flyd", root: projectRoot }, state: "completed", attempt: 1, validFor: 0, ref: coding.ref },
+        { key: "r2", team: "knowledge", outcome: "Report the routing findings", doneWhen: ["original evidence cited"], project: { name: "flyd", root: projectRoot }, state: "completed", attempt: 3, validFor: 0, ref: knowledge.ref },
+      ],
+      after: { r2: ["r1"] },
+    }));
+    await cosTick(deps);
+    const rerouted = planOf(readObjective(id)!)[1]!;
+    expect([rerouted.team, rerouted.state, rerouted.attempt, readObjective(id)?.told?.at(-1)?.line, h.said])
+      .toEqual(["coding", "dispatched", 4, expect.stringContaining("coding"), []]);
+    h.finishRun(`${id}-r2-4`);
+    await cosTick(deps);
+    expect([readObjective(id)?.status, readObjective(id)?.parked?.failure, planOf(readObjective(id)!)[1]?.team, h.said.length])
+      .toEqual(["done", true, "coding", 1]);
+    h.store.close();
+  });
+
+  it("picks up once an already closed short report, and leaves every other closed one alone", async () => {
+    const h = harness("{}");
+    const deps = { ...h.deps, complete: async () => JSON.stringify({ met: false, missing: "a concrete next step" }) };
+    const root = join(home, "flyd");
+    mkdirSync(root, { recursive: true });
+    const closedShort = async (words: string, extra: Partial<Objective> = {}, codingRoot = root) => {
+      const id = openObjective({ words, flydNotes: "", origin: { surface: "chat" } }).id;
+      const run = (key: string, team: PlannedRun["team"], attempt: number, ref: string, at = root): PlannedRun =>
+        ({ key, team, outcome: `Report ${key}`, doneWhen: ["evidence cited"], project: { name: "flyd", root: at }, state: "completed", attempt, validFor: 0, ref, reviewed: `${ref}:completed` });
+      const plan = [run("r1", "coding", 1, `${id}-r1`, codingRoot), run("r2", "knowledge", 1, `${id}-r2`), run("r3", "knowledge", 3, `${id}-r3-3`)];
+      for (const item of plan) {
+        await h.deps.dispatch(readObjective(id)!, { team: item.team, outcome: item.outcome, doneWhen: item.doneWhen, decisions: { comesBack: [], settledByPolicy: [] } }, item.ref!);
+        h.finishRun(item.ref!);
+      }
+      const reportId = `${id}:short:${id}-r3-3:completed`;
+      mutateObjective(id, (current) => current && ({
+        ...current, status: "done", lead: "librarian", plan, after: { r3: ["r1", "r2"] }, runs: plan.map((item) => item.ref!), reportIds: [reportId],
+        brief: { team: "knowledge", outcome: "Check eligibility", doneWhen: ["next step given"], decisions: { comesBack: [], settledByPolicy: [] } },
+        finalOutcome: { state: "short", reportId, briefRevision: 0, at: h.clock().toISOString(), evidenceRefs: [] },
+        parked: { at: h.clock().toISOString(), reason: "Acceptance shortfall: a concrete next step", failure: true },
+        ...extra,
+      }));
+      return id;
+    };
+    const stuck = await closedShort("check whether the app can be installed");
+    const left = [
+      await closedShort("check the second listing", { status: "cancelled" }),
+      await closedShort("check the third listing", { parked: { at: h.clock().toISOString(), reason: "he parked it" } }),
+      await closedShort("check why the deploy failed"),
+      await closedShort("check the fourth listing", {}, join(home, "elsewhere")),
+    ];
+    const before = left.map((id) => readObjective(id));
+    await cosTick(deps);
+    const resumed = readObjective(stuck)!;
+    expect([resumed.status, resumed.lead, planOf(resumed)[2]?.team, planOf(resumed)[2]?.state, planOf(resumed)[2]?.attempt])
+      .toEqual(["working", "firstmate", "coding", "dispatched", 4]);
+    h.finishRun(`${stuck}-r3-4`);
+    await cosTick(deps);
+    await cosTick(deps);
+    expect([readObjective(stuck)?.status, planOf(readObjective(stuck)!)[2]?.attempt, h.said.length]).toEqual(["done", 4, 1]);
+    expect(left.map((id) => readObjective(id))).toEqual(before);
     h.store.close();
   });
 

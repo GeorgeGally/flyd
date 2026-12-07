@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { validateEnvelope } from "../../intelligence/context-envelope.js";
 import { IntelligenceEventStore } from "../../intelligence/event-store.js";
@@ -9,7 +10,8 @@ import { TEAMS } from "../../runtime/turn-plan.js";
 import { sendRunMessage } from "../messages.js";
 import { listDomainRuns, mutateDomainRun, readDomainRun } from "../store.js";
 import { judgeOperationalQuestion, operationalQuestionKey, type OperationalQuestion, type OperationalDisposition } from "./operational-judgment.js";
-import { judgeRecovery, type RecoveryInput, type RecoveryDisposition } from "./recovery.js";
+import { outcomeOf } from "./outcome.js";
+import { canRecoverInternally, judgeRecovery, maxAutonomousAttempts, type RecoveryInput, type RecoveryDisposition } from "./recovery.js";
 import { recordDslRollout } from "./decision-workflows/rollout-audit.js";
 import { resolveStrategicQuestion, type StrategicDecision } from "./strategic-judgment.js";
 import { cameBack, isAtWork } from "../run-state.js";
@@ -986,6 +988,43 @@ async function reviewWithLead(objective: Objective, finals: PlannedRun[], report
   return current;
 }
 
+const SHORTFALL = "Acceptance shortfall: ";
+
+/** The final run that can be sent back to its team: a job or crew task is never run again on its own. */
+function retryable(finals: PlannedRun[]): PlannedRun | undefined {
+  return finals.find((run) => run.ref && !run.ref.startsWith("job:") && !run.ref.startsWith("crew:"));
+}
+
+/**
+ * A knowledge result still short at its attempt limit goes once to coding, to investigate only, when coding already
+ * holds a result for the same project and nothing about the work risks an outward effect.
+ */
+function rerouteShortKnowledge(objective: Objective, retry: PlannedRun, missing: string, more: Partial<Objective> = {}): boolean {
+  const root = retry.project?.root;
+  if (retry.team !== "knowledge" || retry.attempt < maxAutonomousAttempts() || !root || !existsSync(root)) return false;
+  if (!planOf(objective).some((run) => run.team === "coding" && run.project?.root === root && isValid(run, objective))) return false;
+  if (!canRecoverInternally({ objective, run: retry, failure: SHORTFALL + missing, retryable: true, effectKnownInternal: true }, retry.attempt + 1)) return false;
+  const reason = `The knowledge report still fell short after ${retry.attempt} attempts; reroute it once to coding, which already examined this project. Shortfall: ${missing}`;
+  return Boolean(changeRun(objective.id, retry.key, (run, current) => current.status === objective.status && run.state === "completed" && run.team === "knowledge"
+    ? requeue(run, { team: "coding", outcome: `Investigation only (coding re-check, change no files): ${run.outcome}`, adapted: true, failure: reason })
+    : null,
+  (current) => ({
+    ...more,
+    ...(current.lead === "librarian" && !current.responsibilityId ? { lead: "firstmate" as const } : {}),
+    adaptations: [...(current.adaptations ?? []), adaptation(retry.key, "rebrief", reason)],
+  })));
+}
+
+/** Work already closed short in the shape above is picked up again; the run is coding's afterwards, so only once. */
+function resumeShort(id: string): void {
+  const objective = readObjective(id);
+  if (!objective?.finalOutcome || outcomeOf(objective) !== "short" || !standingAuthorized(objective)) return;
+  const parked = objective.parked;
+  if (!parked?.failure || !parked.reason.startsWith(SHORTFALL)) return;
+  const retry = retryable(sinks(objective));
+  if (retry) rerouteShortKnowledge(objective, retry, parked.reason.slice(SHORTFALL.length), { status: "working", parked: undefined, finalOutcome: undefined });
+}
+
 /**
  * The one delivery: only once every run holds for the latest revision (the delivery rule, in code), and the result
  * meets done_when. Short of it, the final run gets its one alternative; after that, George gets one decision.
@@ -1030,10 +1069,10 @@ async function finish(id: string, deps: CosTickDeps, store: IntelligenceEventSto
   }
   if (!verdict.met) {
     const missing = verdict.missing || "it does not yet meet what done means";
-    const retry = finals.find((run) => run.ref && !run.ref.startsWith("job:") && !run.ref.startsWith("crew:"));
+    const retry = retryable(finals);
     if (retry) {
       const resolution = await (deps.recoveryJudge ?? judgeRecovery)({
-        objective, run: retry, failure: "Acceptance shortfall: " + missing,
+        objective, run: retry, failure: SHORTFALL + missing,
         retryable: true, effectKnownInternal: !retry.ref?.includes(":"),
       });
       if (resolution.action === "rebrief") {
@@ -1045,6 +1084,7 @@ async function finish(id: string, deps: CosTickDeps, store: IntelligenceEventSto
         }));
         return;
       }
+      if (rerouteShortKnowledge(objective, retry, missing)) return;
     }
     // What came back is his to read, whole, even though it fell short: never only a short "still incomplete" while the
     // objective sits `working`.
@@ -1058,7 +1098,7 @@ async function finish(id: string, deps: CosTickDeps, store: IntelligenceEventSto
     // shortfall kept (`parked`) rather than left `working` for ever.
     await report(objective, made, deps, store, async () => (deps.say ?? defaultSay)(made), "done", undefined, undefined, "short");
     mutateObjective(id, (current) => current && ({
-      ...current, parked: { at: new Date().toISOString(), reason: "Acceptance shortfall: " + missing, failure: true },
+      ...current, parked: { at: new Date().toISOString(), reason: SHORTFALL + missing, failure: true },
     }));
     return;
   }
@@ -1462,6 +1502,7 @@ export async function cosTick(deps: CosTickDeps = {}): Promise<void> {
           stage = "intake";
           await intake(reconciled, deps, store, now);
         }
+        resumeShort(objective.id);
         const ready = readObjective(objective.id);
         // An intake refusal must close its originating Flyd turn too. A
         // cancelled Objective without a report is not otherwise projected by

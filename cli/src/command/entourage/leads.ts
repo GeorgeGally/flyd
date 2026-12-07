@@ -62,6 +62,7 @@ export function leadForWork(words: string, brief: Pick<CosBrief, "team" | "runs"
   if (COACH.test(words)) return "guru";
   if (ENGINEERING.test(words)) return "firstmate";
   if (CREATIVE.test(words)) return "creative-director";
+  if (brief.team === "knowledge" && brief.runs?.some((run) => run.team === "coding")) return "firstmate";
   if (KNOWLEDGE.test(words) && !/\b(?:implement|code|build|fix)\b/i.test(words)) return "librarian";
   const domains = brief.runs?.map((run) => run.team) ?? [brief.team];
   if (brief.team === "creative" || (domains.includes("creative") && !domains.includes("coding"))) return "creative-director";
