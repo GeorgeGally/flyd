@@ -1434,6 +1434,20 @@ export async function cosTick(deps: CosTickDeps = {}): Promise<void> {
           await intake(reconciled, deps, store, now);
         }
         const ready = readObjective(objective.id);
+        // An intake refusal must close its originating Flyd turn too. A
+        // cancelled Objective without a report is not otherwise projected by
+        // #431 or the generic Objective-card path and was silently lost.
+        if (ready?.status === "cancelled" && ready.answerTurn && ready.intakeFailed &&
+            !ready.runs.length && ready.origin.sessionId && ready.origin.turnId &&
+            originalBriefSourcesAuthorized(ready, store)) {
+          const { deliverDeferredAnswer } = await import("../../conversation-view/deferred-answer.js");
+          deliverDeferredAnswer({
+            runId: ready.id, sessionId: ready.origin.sessionId.replace(/^view:/, ""),
+            turnId: ready.origin.turnId,
+            text: "I couldn't start this request. No work was dispatched, and I haven't completed it.",
+            at: ready.intakeFailed.at,
+          }, deps.answerDir);
+        }
         if (ready && (ready.status === "working" || ready.status === "needs_george")) {
           // Accepted steering is durable; replay it before observing executor results.
           stage = "steering";
