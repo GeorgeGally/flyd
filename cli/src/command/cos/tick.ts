@@ -242,12 +242,15 @@ async function report(objective: Objective, made: CosReport, deps: CosTickDeps, 
   // What a finished report says wherever it lands: a lead, then the result as it came back, whole.
   const caveat = answer?.caveat ?? (made.kind === "blocked" ? made.outcome : "");
   const resultOf = (): string => answer?.result ?? (caveat ? "" : sinks(objective).flatMap((run) => run.ref ? [resultText(run.ref, undefined, undefined, true)] : []).filter(Boolean).join("\n\n") || made.detail || made.outcome);
-  const wholeText = (): string => {
-    if (status !== "done") return made.outcome;
+  // A note on the result (`note`) stays with the lead, before the result.
+  const wholeText = (note = ""): string => {
+    if (status !== "done") return made.outcome + note;
     const raw = resultOf();
     const result = answerText(raw) || raw.trim();
     const lead = caveat ? bareNames(caveat) : made.outcome;
-    return !result || lead.includes(result) ? lead : result.includes(lead) ? result : `${lead}\n\n${result}`;
+    if (!result || lead.includes(result)) return lead + note;
+    if (result.includes(lead)) return note ? `${note.trim()}\n\n${result}` : result;
+    return `${lead}${note}\n\n${result}`;
   };
   // Nothing to write (meeting prep stays silent, a run told George itself) leaves nothing owed.
   let receipt: Receipt = "written";
@@ -279,7 +282,7 @@ async function report(objective: Objective, made: CosReport, deps: CosTickDeps, 
         // general chat, not a separate notification or an invisible backstage log.
         // Source/brief authorization and report dedupe still gate the projection.
         const sessionId = objective.origin.sessionId?.replace(/^view:/, "") || "conversation";
-        const text = finalOutcome === "accepted_as_is" ? wholeText() + " (accepted as is; not independently verified)" : wholeText();
+        const text = wholeText(finalOutcome === "accepted_as_is" ? " (accepted as is; not independently verified)" : "");
         receipt = await deliver({ to: "chat", chat: {
           reportId: made.id, objectiveId: objective.id, sessionId,
           briefRevision: objective.briefRevision ?? 0, kind: status === "needs_george" ? "decision" : "outcome",
@@ -300,12 +303,14 @@ async function report(objective: Objective, made: CosReport, deps: CosTickDeps, 
   }
   if (receipt === "failed") {
     if (handover?.token) releaseHandoverClaim(handover.key, handover.token);
-    // George cannot read it, so it is not reported: the claim is left expired, and the next tick's recovery writes the
-    // same recorded report again under the same key.
-    mutateObjective(objective.id, (current) => current?.pendingReport?.token === token
+    // George cannot read it, so it is not reported: recovery writes the same recorded report again under the same key.
+    // A first failure leaves the claim expired so the next tick retries; a retry that fails keeps its lease, so a write
+    // that keeps failing is retried (and its answer worded by the model) once a lease, not every tick.
+    const retrying = objective.pendingReport?.id === made.id;
+    if (!retrying) mutateObjective(objective.id, (current) => current?.pendingReport?.token === token
       ? { ...current, pendingReport: { ...current.pendingReport, at: new Date(now.getTime() - CLAIM_LEASE_MS).toISOString() } }
       : null);
-    return;
+    throw new Error("Chief of Staff report not written");
   }
   if (handover?.token) acknowledgeHandover(handover.key, handover.token, now);
   mutateObjective(objective.id, (current) => {

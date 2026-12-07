@@ -1,6 +1,6 @@
 import { discoverCommands, type SlashCommand } from "./commands.js";
 import { articleChat, listArticleChats } from "./article-chat.js";
-import { generalChatDay, type FlydDesk } from "./flyd-desk.js";
+import { workResultsIn, type FlydDesk } from "./flyd-desk.js";
 import { readEntourageChat } from "./entourage-chat.js";
 import { readCosObjectiveChat } from "./cos-objective-chat.js";
 import { readMeetingPrepChat } from "../runtime/meeting-prep.js";
@@ -51,12 +51,8 @@ export class FlydConversationSource implements ConversationSource {
     const exchanges = this.options.desk.exchanges(sessionId);
     // Only real, accepted, same-session entourage outcomes and George-only decisions.
     const project = this.options.desk.project(sessionId);
-    const work = (id: string) => [...readEntourageChat(id, undefined, project), ...readCosObjectiveChat(id, undefined, project)];
-    // Work results for the general chat are kept under "conversation", which the view shows a day at a time: each
-    // lands in the day it was said.
-    const general = sessionId.startsWith("day:")
-      ? work(FLYD_CONVERSATION_ID).filter((message) => message.timestamp && generalChatDay(message.timestamp) === sessionId) : [];
-    const messages = [...messagesForFlyd(exchanges), ...work(sessionId), ...general, ...readMeetingPrepChat(sessionId, undefined, undefined, undefined, project)].sort((a, b) =>
+    const work = workResultsIn(sessionId, (id) => [...readEntourageChat(id, undefined, project), ...readCosObjectiveChat(id, undefined, project)]);
+    const messages = [...messagesForFlyd(exchanges), ...work, ...readMeetingPrepChat(sessionId, undefined, undefined, undefined, project)].sort((a, b) =>
       (a.timestamp ?? "").localeCompare(b.timestamp ?? ""));
     const replyStatus = replyStatusFor(exchanges);
     const active = exchanges.filter((exchange) => !exchange.answer && !exchange.waitingFailed).at(-1);

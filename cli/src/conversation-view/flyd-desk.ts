@@ -241,6 +241,7 @@ interface ReadDocument { name: string; path: string; text: string | null; cut?: 
 const MAX_READ_CHARS = 40_000;
 /** Room a follow-up's history gives the words of each document an earlier question attached. */
 const HISTORY_READ_CHARS = 2_000;
+const WORK_RESULT_HISTORY_CHARS = 4_000;
 
 /** What a question's screenshots show and its documents say, in words, apart from his own. */
 function attachedWords(record: AskRecord, documentRoom: number): string {
@@ -319,6 +320,15 @@ function conversationOf(record: AskRecord): string {
 export function generalChatDay(iso: string): string {
   const at = new Date(iso);
   return `${DAY_PREFIX}${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, "0")}-${String(at.getDate()).padStart(2, "0")}`;
+}
+
+/**
+ * The work results that belong to a session, from `read` (one session's results by id). Results for the general chat
+ * are kept under "conversation"; in a day of the general chat, those said that day belong to it too.
+ */
+export function workResultsIn(sessionId: string, read: (id: string) => ConversationMessage[]): ConversationMessage[] {
+  if (!sessionId.startsWith(DAY_PREFIX)) return read(sessionId);
+  return [...read(sessionId), ...read("conversation").filter((message) => message.timestamp && generalChatDay(message.timestamp) === sessionId)];
 }
 
 function dayLabel(at: string): string {
@@ -548,7 +558,10 @@ export class FlydDesk {
         { role: "assistant" as const, content: earlier.artefact && !earlier.answer!.includes(earlier.artefact) ? `${earlier.answer!}\n\n${earlier.artefact}` : earlier.answer! },
       ]),
       // Genuine CoS outcomes are part of this conversation, not an unseen notification stream.
-      ...readEntourageChat(conversation, undefined, this.project(conversation)).slice(-4).map((event) => ({ role: "assistant" as const, content: event.text })),
+      // Whole on screen; the model reads each to WORK_RESULT_HISTORY_CHARS.
+      ...workResultsIn(conversation, (id) => readEntourageChat(id, undefined, this.project(conversation)))
+        .sort((a, b) => (a.timestamp ?? "").localeCompare(b.timestamp ?? "")).slice(-4)
+        .map((event) => ({ role: "assistant" as const, content: clipKeepingLinks(event.text, WORK_RESULT_HISTORY_CHARS, 40) })),
     ];
     // Each attempt is its own: a first attempt's late steps never touch the one asking again.
     const attempt = {};

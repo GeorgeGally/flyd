@@ -15,9 +15,8 @@ import type { Objective } from "../cos/types.js";
 import { acceptResponsibility, linkResponsibilityObjective } from "../entourage/responsibilities.js";
 import { createDomainRun, readDomainRun, updateDomainRun } from "../store.js";
 
-// The approved result-delivery plan (Flyd architecture review, finding 1 and bug 2): a Chief of Staff result counts as
-// told only after its write succeeded, and arrives whole: a short lead, then the full result with its links and list.
-// One journey per place a result lands, from cosTick to what the conversation view reads.
+// A Chief of Staff result counts as told only once it is written, and arrives whole: a short lead, then the full result
+// with its links and list. One journey per place a result lands, from cosTick to what the conversation view reads.
 
 const notified = vi.hoisted(() => [] as string[]);
 vi.mock("../../runtime/delivered.js", () => ({
@@ -49,6 +48,7 @@ beforeEach(async () => {
   delete process.env.FLYD_COS_BRIDGE;
   store = new IntelligenceEventStore();
   notified.length = 0;
+  worded = 0;
   desk = new FlydDesk({ dir: join(home, "view", "asks"), answer: async (question, _history, _step, turn) => {
     if (question === "hello") return "Hello.";
     openObjective({ words: question, flydNotes: "", answerTurn: true, origin: { surface: "chat", sessionId: turn!.source.sessionId, turnId: turn!.source.turnId } });
@@ -69,6 +69,8 @@ afterEach(() => {
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
+let worded = 0;
+
 function deps(): CosTickDeps {
   const dispatch: Dispatch = async (objective, brief, requestId) => {
     if (!readDomainRun(requestId)) {
@@ -87,7 +89,7 @@ function deps(): CosTickDeps {
     leadReview: async () => JSON.stringify({ met: true, missing: "", decision: "The list answers the brief." }),
     complete: async (prompt: string) => prompt.includes("Flyd handed you this piece")
       ? JSON.stringify({ team: "knowledge", outcome: "Find venues for the launch", done_when: ["venues listed with booking links"] })
-      : prompt.startsWith("Answer George's question") ? JSON.stringify({ answer: "There are 120 venues that fit; every booking link is below." })
+      : prompt.startsWith("Answer George's question") ? (worded++, JSON.stringify)({ answer: "There are 120 venues that fit; every booking link is below." })
       : JSON.stringify({ met: true }),
   };
 }
@@ -167,7 +169,7 @@ describe("a Chief of Staff result reaches the conversation whole, once, and only
     expect(readObjective(unsafe.id)!.reportIds).toHaveLength(1);
   });
 
-  it("leaves a failed write untold, writes it on the next tick, and never twice", async () => {
+  it("leaves a failed write untold and counted, retries it once a lease, and writes it once", async () => {
     mkdirSync(answerDir(), { recursive: true });
     chmodSync(answerDir(), 0o500);
     const objective = await windowObjective("Find venues for the launch");
@@ -176,9 +178,18 @@ describe("a Chief of Staff result reaches the conversation whole, once, and only
     expect(failed.reportIds).toEqual([]);
     expect(failed.told?.some((line) => line.id.startsWith("report:"))).toBeFalsy();
     expect(failed.status).toBe("working");
+    expect(failed.recoveryFailures?.count).toBe(1);
     expect((await shown("window:abcdefgh")).filter((text) => text.includes("Venue 1:"))).toEqual([]);
 
+    // The first failure is retried on the next tick; a retry that fails waits out its two-minute lease.
+    await cosTick(deps());
+    expect(worded).toBe(2);
+    await cosTick(deps());
+    expect(worded).toBe(2);
+    expect(readObjective(objective.id)!.reportIds).toEqual([]);
+
     chmodSync(answerDir(), 0o700);
+    vi.setSystemTime(new Date(Date.now() + 2 * 60_000));
     await cosTick(deps());
     await cosTick(deps());
     const told = readObjective(objective.id)!;
@@ -200,8 +211,7 @@ describe("a Chief of Staff result reaches the conversation whole, once, and only
     expect(readObjective(objective.id)!.reportIds).toEqual([reportId]);
     expect(readDeferredAnswers(answerDir())).toHaveLength(1);
 
-    // Before answers were keyed by report, a second objective ending on the same run found the first one's file there
-    // and its answer was lost. That old file is another turn's, so this one still gets its own answer.
+    // The file under this run's id is another turn's answer, so this turn still gets its own.
     const second = await windowObjective("Find venues for the second launch", "window:bcdefghi");
     const legacy = join(answerDir(), `${createHash("sha256").update(`${second.id}-r1`).digest("hex")}.json`);
     writeFileSync(legacy, JSON.stringify({ runId: `${second.id}-r1`, sessionId: "window:abcdefgh", turnId: "ask:someone-else", text: "Another turn's answer.", at: new Date().toISOString() }));
