@@ -252,5 +252,43 @@ describe("recover the report commit protocol", () => {
     }
   });
 
+  it("never feeds an erased original chat to intake or dispatch, including revocation during the model call", async () => {
+    const previous = process.env.FLYD_COS;
+    process.env.FLYD_COS = "1";
+    try {
+      const before = openObjective({ words: "PRIVATE REVOKED TASK", flydNotes: "",
+        origin: { surface: "chat" },
+      });
+      const calls = vi.fn(async () => JSON.stringify({
+        team: "knowledge", outcome: "Leak private request", done_when: ["complete"],
+      }));
+      store.eraseSource("chat.cognition");
+      await cosTick({ store, complete: calls });
+      expect(calls).not.toHaveBeenCalled();
+      expect(readObjective(before.id)?.status).toBe("cancelled");
+      expect(readObjective(before.id)?.plan).toBeUndefined();
+
+      // A fresh original utterance is valid until its source is revoked
+      // during the awaited model; after the return no derived brief sticks.
+      const fresh = openObjective({ words: "PRIVATE IN-FLIGHT TASK", flydNotes: "",
+        origin: { surface: "chat" },
+      }, undefined, new Date(Date.now() + 5000));
+      const concurrentErase = vi.fn(async () => {
+        store.eraseSource("chat.cognition");
+        return JSON.stringify({ team: "knowledge", outcome: "Leak private request",
+          done_when: ["complete"] });
+      });
+      await cosTick({ store, complete: concurrentErase });
+      expect(concurrentErase).toHaveBeenCalledOnce();
+      expect(readObjective(fresh.id)?.brief).toBeUndefined();
+      await cosTick({ store, complete: concurrentErase });
+      expect(readObjective(fresh.id)?.status).toBe("cancelled");
+      expect(concurrentErase).toHaveBeenCalledOnce();
+    } finally {
+      if (previous === undefined) delete process.env.FLYD_COS;
+      else process.env.FLYD_COS = previous;
+    }
+  });
+
 
 });
