@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { writeFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { IntelligenceEventStore } from "../../event-store.js";
-import { checkFinished, finishedLine, plainLabel, type FinishedReaders } from "../finished-check.js";
+import { checkFinished, finishedLine, plainLabel, pullProof, type FinishedReaders } from "../finished-check.js";
 import { processFirstmateChange } from "../firstmate-decision.js";
 
 const PR = "https://github.com/GeorgeGally/flyd/pull/251";
@@ -127,5 +127,34 @@ describe("finished work, checked by Flyd", () => {
     // Read back from the store on a restart, the same record stands.
     expect(await processFirstmateChange(change, options)).toEqual(first);
     store.close();
+  });
+});
+
+describe("what Flyd reads about a result's pull requests", () => {
+  const work = { repos: [new URL(PR).pathname.split("/").slice(1, 3).join("/")], since: "2026-12-01T00:00:00Z" };
+  const read = (over: { conclusion?: string; status?: string; total?: number; mergedAt?: string; changed?: number } = {}) => async (path: string) =>
+    path.includes("/check-runs") ? { total_count: over.total ?? 1, check_runs: [{ name: "test", conclusion: over.conclusion ?? "success" }] }
+      : path.includes("/status?") ? { statuses: over.status ? [{ context: "deploy", state: over.status }] : [] }
+        : path.includes("/files") ? [{ filename: "cli/src/a.ts" }]
+          : { merged: true, merged_at: over.mergedAt ?? "2026-12-02T00:00:00Z", title: "fix: tabs", changed_files: over.changed ?? 1, head: { sha: "abc" } };
+
+  it("keeps its own reading apart from the text written on GitHub", async () => {
+    expect(await pullProof(`done ${PR} and again ${PR}`, work, read())).toEqual({
+      facts: `${PR}: merged; all 1 checks passed`,
+      quoted: `${PR}: title: fix: tabs; files changed: cli/src/a.ts`,
+    });
+  });
+
+  it("never says all passed over a failing status or an incomplete list", async () => {
+    expect((await pullProof(PR, work, read({ status: "failure" }))).facts).toContain("1 of 2 checks read not passed");
+    expect((await pullProof(PR, work, read({ total: 140 }))).facts).toContain("checks could not all be read");
+    expect((await pullProof(PR, work, read({ changed: 300 }))).quoted).toContain("incomplete: 1 of 300");
+  });
+
+  it("counts only the work's own repository, merged since it was sent", async () => {
+    const empty = { facts: "", quoted: "" };
+    expect(await pullProof(PR, { ...work, repos: ["someone/else"] }, read())).toEqual(empty);
+    expect(await pullProof(PR, work, read({ mergedAt: "2026-11-30T00:00:00Z" }))).toEqual(empty);
+    expect(await pullProof(PR, work, async () => null)).toEqual(empty);
   });
 });

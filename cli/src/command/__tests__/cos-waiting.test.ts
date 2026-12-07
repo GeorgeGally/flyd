@@ -520,6 +520,26 @@ describe("a run handed to the crew", () => {
   });
 });
 
+describe("accepting merged FirstMate work", () => {
+  it("hands the checker what Flyd read about the pull request, and closes it verified", async () => {
+    const h = harness(JSON.stringify({ team: "coding", outcome: "Pin the tabs", done_when: ["tabs stay"], project: { name: "shop", root: home } }));
+    const { id } = openObjective({ words: "pin the tabs", flydNotes: "", origin: { surface: "chat" } });
+    const prompts: string[] = [];
+    const deps = {
+      ...h.deps,
+      proof: async () => ({ facts: "https://github.com/a/b/pull/1: merged; all 8 checks passed", quoted: "" }),
+      check: async (prompt: string) => { prompts.push(prompt); return JSON.stringify({ met: prompt.includes("all 8 checks passed") }); },
+    };
+    await cosTick(deps);
+    h.finishRun(readObjective(id)!.runs[0]!);
+    await cosTick(deps);
+    await cosTick(deps);
+    expect(prompts[0]).toContain("Checked by Flyd itself on GitHub");
+    expect(readObjective(id)!.finalOutcome?.state).toBe("verified");
+    h.store.close();
+  });
+});
+
 describe("a FirstMate step that did not succeed", () => {
   const CODE = (outcome: string) => JSON.stringify({ team: "coding", outcome, done_when: ["no overlap"], project: { name: "shop", root: home } });
 

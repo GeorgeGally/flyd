@@ -104,21 +104,36 @@ describe("organisation graph projection", () => {
     const o = objective({ status: "done", briefRevision: 1, lead: "mentor" });
     o.plan![0]!.state = "completed";
     o.plan![0]!.reviewed = "domain-1:completed:2026-12-03T00:00:00Z";
-    expect(organisationGraph([o], [], NOW).nodes.at(-1)?.state).toBe("unknown");
+    expect(organisationGraph([o], [], NOW).nodes.at(-1)?.state).toBe("closed");
     o.reportIds = ["r:short"];
     o.finalOutcome = { state: "short", reportId: "r:short", briefRevision: 1, at: o.updatedAt, evidenceRefs: [] };
-    expect(organisationGraph([o], [], NOW).nodes.at(-1)?.state).toBe("failed");
+    expect(organisationGraph([o], [], NOW).nodes.at(-1)?.state).toBe("closed");
     expect(organisationGraph([o], [], NOW).nodes.find((node) => node.id.startsWith("objective_"))?.label).toContain("Mentor");
     o.reportIds = ["r:unverified"];
     o.finalOutcome = { state: "unverified", reportId: "r:unverified", briefRevision: 1, at: o.updatedAt, evidenceRefs: [] };
-    expect(organisationGraph([o], [], NOW).nodes.at(-1)?.state).toBe("unknown");
+    expect(organisationGraph([o], [], NOW).nodes.at(-1)?.state).toBe("closed");
   });
-  it("keeps work from an old brief in review", () => {
+  it("keeps stuck for open work: a closed goal's failed run reads as closed", () => {
+    const o = objective();
+    o.plan![0]!.state = "failed";
+    expect(organisationGraph([o], [], NOW).nodes.at(-1)?.state).toBe("failed");
+    o.status = "done";
+    const closed = organisationGraph([o], [], NOW).nodes;
+    expect(closed.at(-1)).toMatchObject({ state: "closed" });
+    expect(closed.some((node) => node.state === "failed" || node.state === "unknown")).toBe(false);
+  });
+  it("promises no further check on a closed goal taken as is", () => {
+    const o = objective({ status: "done", briefRevision: 1, takenAsIs: true as never });
+    o.plan![0]!.state = "completed";
+    expect(organisationGraph([o], [], NOW).nodes.filter((node) => node.state === "review")).toEqual([]);
+    expect(organisationGraph([o], [], NOW).nodes.at(-1)?.state).toBe("closed");
+  });
+  it("closes work from an old brief on a closed goal as not confirmed", () => {
     const o = objective({ status: "done", briefRevision: 2 });
     o.plan![0]!.state = "completed";
     o.plan![0]!.validFor = 1;
     o.plan![0]!.reviewed = "domain-1:completed:2026-12-03T00:00:00Z";
-    expect(organisationGraph([o], [], NOW).nodes.at(-1)?.state).toBe("review");
+    expect(organisationGraph([o], [], NOW).nodes.at(-1)?.state).toBe("closed");
   });
   it("does not show cancelled work, and never as a failure", () => {
     const o = objective();

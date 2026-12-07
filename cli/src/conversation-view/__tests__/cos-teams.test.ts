@@ -109,7 +109,7 @@ describe("CosTeamsReader", () => {
     ]);
   });
 
-  it("shows one request per objective per team, nothing that was never sent, and unverified closed work as not checked", () => {
+  it("shows one request per objective per team, nothing that was never sent, and unverified closed work as not confirmed", () => {
     objective("obj-closed-66666666", [
       { key: "r1", team: "coding", outcome: "Fix the nav", doneWhen: [], state: "completed", attempt: 1, ref: "obj-closed-66666666-r1", validFor: 0 },
       { key: "r2", team: "coding", outcome: "Fix the menu", doneWhen: [], state: "completed", attempt: 1, ref: "obj-closed-66666666-r2", validFor: 0 },
@@ -123,7 +123,7 @@ describe("CosTeamsReader", () => {
     expect(teams.map((team) => team.team)).toEqual(["coding"]);
     expect(teams[0]!.turns.filter((turn) => turn.who === "flyd")).toHaveLength(1);
     expect(teams[0]!.turns[0]!.who).toBe("flyd");
-    expect(new Set(teams[0]!.turns.map((turn) => turn.status))).toEqual(new Set(["unchecked"]));
+    expect(new Set(teams[0]!.turns.map((turn) => turn.status))).toEqual(new Set(["closed"]));
   });
 
   it("reads work held for his acceptance as needing a decision, not still being checked", () => {

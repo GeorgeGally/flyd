@@ -335,7 +335,7 @@ export class CosTalkReader {
       ...initiatedTurns(told, []).map(({ who, at, words, initiated }) => ({ who, at, words, ...(initiated ? { initiated } : {}) })),
     ];
     const outcome = outcomeOf(objective);
-    const state: TalkState = objective.status === "done" ? outcome === "verified" ? "done" : "stuck"
+    const state: TalkState = objective.status === "done" ? outcome === "verified" ? "done" : "stopped"
       : objective.status === "cancelled" ? "stopped" : objective.status === "needs_george" ? "waiting" : "working";
     const label = objective.status === "done" && outcome !== "verified" ? outcomeWords(outcome)
       : { done: "Done", stopped: "Stopped", waiting: "Needs your decision", working: "Under way", stuck: "Didn't work out" }[state];

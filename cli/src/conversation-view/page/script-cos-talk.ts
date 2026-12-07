@@ -116,7 +116,7 @@ export const COS_TALK_SCRIPT = `
       var lead = turn.direct ? "Flyd" : "Chief of Staff";
       var route = turn.who === "flyd" ? "Flyd → Chief of Staff" : turn.who === "team" ? team.name + " → " + lead : lead + " → " + team.name;
       var state = statusByWork[turn.work];
-      var status = state ? { waiting: "Waiting", working: "Working", review: "Checking", blocked: "Needs a decision", done: "Done", unchecked: "Finished, not checked", failed: "Didn't work out", stopped: "Stopped", unknown: "Status unclear" }[state] : "";
+      var status = state ? { waiting: "Waiting", working: "Working", review: "Checking", blocked: "Needs a decision", done: "Done", closed: "Closed, not confirmed", unchecked: "Finished, not checked", failed: "Didn't work out", stopped: "Stopped", unknown: "Status unclear" }[state] : "";
       return {
         side: turn.who === "cos" ? "assistant" : "user",
         at: turn.at,
