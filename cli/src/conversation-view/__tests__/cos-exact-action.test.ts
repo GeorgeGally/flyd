@@ -65,4 +65,36 @@ describe("canonical human-decision choice", () => {
     expect(choices).toContainEqual([a.objective.id,a.reportId]);
     expect(choices).toContainEqual([b.objective.id,b.reportId]);
   });
+  it("binds even a reused report ID to the exact accepted brief revision and withdraws stale choices", () => {
+    const objective = openObjective({ words: "Check recipient", flydNotes: "",
+      origin: { surface: "chat", sessionId: "conversation" },
+    });
+    const reportId = objective.id + ":approval";
+    const message: ConversationMessage = {
+      id: "cos:offer:" + objective.id + ":" + reportId,
+      role: "assistant", text: "Approve delivery?", aside: true,
+    };
+    mutateObjective(objective.id, current => current && ({
+      ...current, status: "needs_george", briefRevision: 1, reportIds: [reportId],
+      waitingOn: { reportId, briefRevision: 1, kind: "question",
+        question: "Approve delivery?", at: new Date().toISOString() },
+    }));
+    const shown = new SnapshotDiffer().next({ messages: [message], working: false });
+    expect(shown.messages.find(m => m.id === message.id)?.choice).toMatchObject({
+      expectedReportId: reportId, expectedBriefRevision: 1,
+    });
+    mutateObjective(objective.id, current => current && ({
+      ...current, briefRevision: 2,
+    }));
+    const stale = new SnapshotDiffer().next({ messages: [message], working: false });
+    expect(stale.messages.find(m => m.id === message.id)?.choice).toBeUndefined();
+    mutateObjective(objective.id, current => current && ({
+      ...current, waitingOn: { ...current.waitingOn!, briefRevision: 2 },
+    }));
+    const revised = new SnapshotDiffer().next({ messages: [message], working: false });
+    expect(revised.messages.find(m => m.id === message.id)?.choice).toMatchObject({
+      expectedReportId: reportId, expectedBriefRevision: 2,
+    });
+  });
+
 });
