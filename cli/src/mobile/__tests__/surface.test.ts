@@ -36,6 +36,7 @@ describe("phone reconnect and microphone lifecycle", () => {
     new Function(MOBILE_SCRIPT)(); await flush();
     expect(document.getElementById("availability")!.textContent).toBe("Running on your PC. Memories from this phone stay there. Flyd cannot control your Mac or iPhone from here.");
   });
+  // Ask (phone hosted on a PC): a truthful line about what this host connects to.
   it("names every unconnected service when accounts are off", async () => {
     state.accountsEnabled = false;
     try {
