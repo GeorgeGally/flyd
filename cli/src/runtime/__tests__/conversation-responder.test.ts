@@ -1519,6 +1519,40 @@ describe("conversation action tools", () => {
     expect(existsSync("must-not-write.txt")).toBe(false);
   });
 
+  it("keeps a status follow-up about existing work in the chat instead of handing it off again", async () => {
+    vi.stubEnv("FLYD_COS", "1");
+    const root = mkdtempSync(join(tmpdir(), "flyd-follow-up-"));
+    const objectiveId = "obj-followup-test0001";
+    mkdirSync(join(root, "objectives"), { recursive: true });
+    const at = new Date().toISOString();
+    writeFileSync(join(root, "objectives", `${objectiveId}.json`), JSON.stringify({
+      id: objectiveId, revision: 0, createdAt: at, updatedAt: at, origin: { surface: "chat" },
+      words: "sort out the WhatsApp draft", flydNotes: "", contextRefs: [], status: "working", runs: [], reportIds: [],
+    }));
+    vi.stubEnv("FLYD_COMMAND_DIR", root);
+    const outputs: string[] = [];
+    try {
+      await respondToConversation({
+        message: "how's it going?",
+        history: [], memory: { verdict: "insufficient", matches: [] }, situation: null,
+        targetTaskId: objectiveId,
+        onToken: () => undefined,
+      }, {
+        routeTurn: async () => ({ route: "delegate", domain: "coding", confidence: 0.93, source: "jev", decided: true }),
+        runAgentLoop: async (_system, _prompt, _tools, onToolCall) => {
+          outputs.push(await onToolCall("hand_off", { words: "how's it going?", notes: "" }));
+          return "<final>It's still under way; nothing needs you yet.</final>";
+        },
+        persistReceipt: async (input) => input as never,
+      });
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+    expect(outputs[0]).toMatch(/^Not approved: hand off "how's it going\?" \(this work is already under way\)/);
+    expect(outputs[0]).toContain("work_status");
+    expect(outputs[0]).toContain("tell_work");
+  });
+
   it.each(["1", "0"])("keeps the fast handoff unchanged with optimism=%s and records the supplied policy", async (enabled) => {
     const previous = process.env.FLYD_OPTIMISTIC_DECISIONS;
     process.env.FLYD_OPTIMISTIC_DECISIONS = enabled;

@@ -1,6 +1,8 @@
 import { admitsDefeat, askedAboutItself, handOnQuestion, isPureGiveUp, promisesFix, repliedAsAsked } from "./unanswered.js";
 import { askedAboutFlyd } from "../command/cos/intake.js";
 import { cosEnabled } from "../command/cos/enabled.js";
+import { readObjective } from "../command/cos/objectives.js";
+import { readDomainRun } from "../command/store.js";
 import { shellEnv } from "../lib/shell-env.js";
 import { writeContextTrace } from "./context-trace.js";
 import { budgetPersonalContext, budgetHistory, type ContextRoute } from "./context-budget.js";
@@ -577,6 +579,15 @@ function ownerOf(owner: boolean | TurnOwner): TurnOwner {
   return owner === true ? "george" : owner === false ? "worker" : owner;
 }
 
+/** The objective a reply written on a work item belongs to, so a follow-up stays with that work. */
+function followUpObjectiveId(targetTaskId: string | undefined): string | undefined {
+  if (!targetTaskId) return undefined;
+  try {
+    if (targetTaskId.startsWith("obj-")) return readObjective(targetTaskId)?.id;
+    return readDomainRun(targetTaskId)?.request.objectiveId;
+  } catch { return undefined; }
+}
+
 /** The same ownership rule is enforced on calls, not just the advertised tool list. */
 export function flydMayCall(name: string, owner: boolean | TurnOwner): boolean {
   if (!cosEnabled()) return true;
@@ -727,7 +738,9 @@ function createToolHandler(
     return full.startsWith(`${root}${sep}`) || full === root ? full : null;
   };
 
-  const policy: ToolPolicyState = { tainted: articleChat || outside, article: articleChat };
+  const followUpObjective = followUpObjectiveId(assistantContext.targetTaskId);
+  const policy: ToolPolicyState = { tainted: articleChat || outside, article: articleChat,
+    ...(followUpObjective ? { followUpObjectiveId: followUpObjective } : {}) };
   const execute = async (name: string, input: Record<string, unknown>): Promise<string> => {
     if (PERSONAL_TOOL_NAMES.has(name)) return runPersonalTool(name, input, { fetchFn, ...personalToolDeps });
     if (ASSISTANT_TOOL_NAMES.has(name)) return runAssistantTool(name, input, assistantContext);
@@ -933,7 +946,9 @@ function createToolHandler(
     let semanticAction = semanticActionForToolCall(name, input, policy);
     if (semanticAction) onAction?.(semanticAction);
     if (decision.kind === "deny") {
-      return `Not approved: ${decision.reason}. Do not try another way; tell him what you would do and let him run it or approve it.`;
+      return decision.redirect
+        ? `Not approved: ${decision.reason}. ${decision.redirect}`
+        : `Not approved: ${decision.reason}. Do not try another way; tell him what you would do and let him run it or approve it.`;
     }
     if (decision.kind === "confirm") {
       const approved = askUser ? await askUser(`Flyd wants to ${decision.reason}.\n\nAction: ${name}\nDetails: ${JSON.stringify(input)}\n\nAllow?`) : false;
