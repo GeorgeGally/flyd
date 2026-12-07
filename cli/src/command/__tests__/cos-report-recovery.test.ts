@@ -193,4 +193,38 @@ describe("recover the report commit protocol", () => {
     }
   });
 
+  it("closes an orphaned committed approval truthfully and replies to its originating turn once", async () => {
+    const obj = openObjective({ words: "Approve sending a report",
+      flydNotes: "", answerTurn: true,
+      origin: { surface: "chat", sessionId: "window:12345678", turnId: "first-question" },
+    });
+    const now = new Date();
+    const reportId = obj.id + ":lost-approval";
+    mutateObjective(obj.id, current => current && ({
+      ...current, status: "needs_george", waitingOn: {
+        reportId, kind: "question", question: "May I send this?",
+        at: new Date(now.getTime() - 3 * 60_000).toISOString(),
+      },
+      pendingReport: {
+        id: reportId, token: "lost-archive", committedWait: true,
+        targetStatus: "needs_george", briefRevision: 0,
+        at: new Date(now.getTime() - 3 * 60_000).toISOString(),
+        wait: { kind: "question", question: "May I send this?" },
+      },
+    }));
+    const answerDir = join(dir, "answers-missing-evidence");
+    const say = vi.fn(async () => undefined);
+    await recoverPendingCosReport(readObjective(obj.id)!, { store, now: () => now, say, answerDir }, store, now);
+    expect(readObjective(obj.id)?.status).toBe("cancelled");
+    expect(readObjective(obj.id)?.pendingReport).toBeUndefined();
+    expect(readObjective(obj.id)?.waitingOn).toBeUndefined();
+    expect(readObjective(obj.id)?.intakeFailed?.reason).toContain("evidence");
+    expect(say).not.toHaveBeenCalled();
+    expect(readDeferredAnswers(answerDir)).toMatchObject([{
+      sessionId: "window:12345678", turnId: "first-question",
+    }]);
+    await recoverPendingCosReport(readObjective(obj.id)!, { store, now: () => now, say, answerDir }, store, now);
+    expect(readDeferredAnswers(answerDir)).toHaveLength(1);
+  });
+
 });
