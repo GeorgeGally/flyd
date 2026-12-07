@@ -105,7 +105,7 @@ describe("the Chief of Staff posts its review of each result", () => {
     h.finishRun(`${id}-r1`);
     await cosTick(h.deps);
     expect(readObjective(id)?.status).toBe("done");
-    expect(lines(id)).toContainEqual(["review", "Reviewed Review the Flyd mobile app's usability: Five findings ranked by impact, each with the screen it came from."]);
+    expect(lines(id)).toContainEqual(["review", "My review: Five findings ranked by impact, each with the screen it came from."]);
     h.store.close();
   });
 
@@ -115,7 +115,7 @@ describe("the Chief of Staff posts its review of each result", () => {
     await cosTick(h.deps);
     h.finishRun(`${id}-r1`);
     await cosTick(h.deps);
-    expect(lines(id)).toContainEqual(["review", "Reviewed Review the Flyd mobile app's usability: short of what you asked for (no finding names a screen)."]);
+    expect(lines(id)).toContainEqual(["review", "My review: short of what you asked for (no finding names a screen)."]);
     h.store.close();
   });
 });

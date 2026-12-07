@@ -1069,11 +1069,10 @@ export function acceptancePrompt(objective: Objective, finals: Array<{ run: Plan
 }
 
 /** The review line for a checked result: what it does against what he asked, or what it is short of. Pure. */
-function reviewLine(objective: Objective, met: boolean, missing: string, review: string): string {
-  const work = workOf(objective);
+function reviewLine(met: boolean, missing: string, review: string): string {
   const said = review ? bareNames(review) : "";
-  if (met) return `Reviewed ${work}: ${said && fitToShow(said) ? said : "it meets what you asked for."}`;
-  return `Reviewed ${work}: short of what you asked for${missing && fitToShow(missing) ? ` (${missing.replace(/\.+$/, "")})` : ""}.`;
+  if (met) return `My review: ${said && fitToShow(said) ? said : "it meets what you asked for."}`;
+  return `My review: short of what you asked for${missing && fitToShow(missing) ? ` (${missing.replace(/\.+$/, "")})` : ""}.`;
 }
 
 /**
@@ -1210,7 +1209,7 @@ async function finish(id: string, deps: CosTickDeps, store: IntelligenceEventSto
   if (!taken && verdict.checked) {
     // His Chief of Staff's own review of what came back, told whether it passes or is sent back.
     const said = "review" in verdict && typeof verdict.review === "string" ? verdict.review : leader?.decision ?? "";
-    noteTold(id, `review:${reportId}`, "review", reviewLine(objective, verdict.met, verdict.missing, said), now);
+    noteTold(id, `review:${reportId}`, "review", reviewLine(verdict.met, verdict.missing, said), now);
   }
   if (!verdict.checked) {
     // The checker could not be read (`accept` already asked it twice): the result is his now, said as unverified,
