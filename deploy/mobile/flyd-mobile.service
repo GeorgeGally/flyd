@@ -1,5 +1,5 @@
-# Example only. Confirm paths, Node version, resource budget and existing ingress
-# with script/flyd-mobile-preflight before installing on a shared host.
+# Installed as is by install-tailnet-host.sh. On another host, confirm paths, Node
+# version, resource budget and ingress with script/flyd-mobile-preflight first.
 [Unit]
 Description=Flyd mobile presence (TypeScript Core adapter)
 After=network-online.target
@@ -35,7 +35,7 @@ ProtectControlGroups=true
 RestrictSUIDSGID=true
 LockPersonality=true
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
-# Initial containment values only; validate under load before activation.
+# Containment values; adjust from measurements under load.
 CPUQuota=50%
 MemoryHigh=512M
 MemoryMax=768M

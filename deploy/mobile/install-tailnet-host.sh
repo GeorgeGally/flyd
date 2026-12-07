@@ -65,13 +65,11 @@ ENV
   )
 fi
 
-# A one-time copy: never overwrite what the phone has since learned.
+# A one-time copy of these files only: never overwrite what the phone has since learned.
 if [ -n "$seed" ]; then
-  (cd "$seed" && find . -type f -print0) | while IFS= read -r -d '' file; do
-    target="/var/lib/flyd/.flyd/${file#./}"
-    [ -e "$target" ] && continue
-    install -d -o flyd -g flyd -m 0700 "$(dirname "$target")"
-    install -o flyd -g flyd -m 0600 "$seed/$file" "$target"
+  for file in USER.md SOUL.md TASTE.md MEMORY.md; do
+    target="/var/lib/flyd/.flyd/$file"
+    if [ -f "$seed/$file" ] && [ ! -e "$target" ]; then install -o flyd -g flyd -m 0600 "$seed/$file" "$target"; fi
   done
 fi
 
