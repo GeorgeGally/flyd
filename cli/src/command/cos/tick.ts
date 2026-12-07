@@ -1337,11 +1337,23 @@ export async function recoverPendingCosReport(objective: Objective, deps: CosTic
   if (staleIntent) {
     mutateObjective(objective.id, current => {
       if (current?.pendingReport?.token !== pending.token) return null;
-      if (!sourceGone) return { ...current, pendingReport: undefined };
-      // An erased origin cannot retain an actionable old question. The
-      // delivery surface independently hides its source-derived contents.
+      if (sourceGone) {
+        // An erased origin cannot retain an actionable old question.
+        const { waitingOn: _wait, snooze: _snooze, ...rest } = current;
+        return { ...rest, pendingReport: undefined, status: "cancelled" };
+      }
+      // A correction may supersede the report *after* its wait was committed.
+      // Clear only this exact obsolete offer, preserving any newer one. An
+      // old pendingReport must never leave the previous approval actionable.
+      if (current.waitingOn?.reportId !== pending.id) {
+        return { ...current, pendingReport: undefined };
+      }
       const { waitingOn: _wait, snooze: _snooze, ...rest } = current;
-      return { ...rest, pendingReport: undefined, status: "cancelled" };
+      return {
+        ...rest, pendingReport: undefined,
+        status: current.status === "needs_george" ? "working" : current.status,
+        progressAt: now.toISOString(),
+      };
     });
     return;
   }
