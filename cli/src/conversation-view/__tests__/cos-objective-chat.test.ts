@@ -69,6 +69,25 @@ describe("canonical CoS Objective chat projection", () => {
     expect(revised[0]?.text).toContain("DIFFERENT");
   });
 
+  it("withdraws an unchanged-text decision immediately when a correction changes brief revision", () => {
+    const obj = ask();
+    mutateObjective(obj.id, current => current && ({
+      ...current, briefRevision: 0,
+      waitingOn: { ...current.waitingOn!, briefRevision: 0 },
+    }));
+    expect(readCosObjectiveChat("window:12345678")).toHaveLength(1);
+    mutateObjective(obj.id, current => current && ({
+      ...current, briefRevision: 1,
+      // Simulate the crash seam: old approval has not yet been cleaned up.
+    }));
+    expect(readCosObjectiveChat("window:12345678")).toEqual([]);
+    mutateObjective(obj.id, current => current && ({
+      ...current, waitingOn: { ...current.waitingOn!, briefRevision: 1, reportId: obj.id + ":new-revision" },
+      pendingReport: { ...current.pendingReport!, id: obj.id + ":new-revision" },
+    }));
+    expect(readCosObjectiveChat("window:12345678")).toHaveLength(1);
+  });
+
   it("does not leak project A work into project B or a different conversation", () => {
     ask("window:12345678", "Project A");
     expect(readCosObjectiveChat("window:12345678", undefined, "Project B")).toEqual([]);
