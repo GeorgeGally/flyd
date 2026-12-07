@@ -187,9 +187,16 @@ export const SWITCHBOARD_SCRIPT = `
     }
     var ends = group(BOARD_ENDS.map(function (e) { return [e, boardEndName(e, shown)]; }), function (r) { return r.end; }).filter(function (n) { return n.requests.length; });
     // The ends are named in the line under the title, so the right column is only their dots, centred under its title.
-    var endHalf = boardMeasure(picture, "Where it stands", "stage", 13) / 2;
-    var x0 = leftW + 14, x3 = W - Math.max(6, endHalf);
-    var span = x3 - x0;
+    var endTitle, endHalf, x0 = leftW + 14, x3, span;
+    function endFit(title) {
+      endTitle = title;
+      endHalf = boardMeasure(picture, title, "stage", 13) / 2;
+      x3 = W - Math.max(6, endHalf);
+      span = x3 - x0;
+    }
+    endFit("Where it stands");
+    // A narrow window shortens the last title when it would run into the check's, even with the check moved left.
+    if (boardMeasure(picture, "The check", "stage", 13) / 2 + endHalf + 16 > span * 0.4) endFit("Now");
     var roomy = span * 0.32 >= 180;
     // The check's long title only where it clears the last title; when even the short one is tight, the check moves left a little.
     var checkTitle = "The Chief of Staff's check";
@@ -200,7 +207,7 @@ export const SWITCHBOARD_SCRIPT = `
       { title: "You asked", nodes: shown.map(function (r) { return { requests: [r], solo: true }; }) },
       { title: roomy ? "Team, one dot per attempt" : "Team", nodes: group(BOARD_TEAMS, function (r) { return r.attempts ? r.team : "none"; }).filter(function (n) { return n.requests.length; }) },
       { title: checkTitle, nodes: group(BOARD_CHECKS, function (r) { return r.check; }).filter(function (n) { return n.requests.length || n.key === "accepted"; }) },
-      { title: "Where it stands", nodes: ends }
+      { title: endTitle, nodes: ends }
     ];
     var frac = [0, 0.36 * checkAt / 0.68, checkAt, 1], spot = {}, tightest = 12;
     stages.forEach(function (st, si) {
