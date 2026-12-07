@@ -103,7 +103,28 @@ describe("remote boundary", () => {
   it("disables integrations and audio unless explicitly configured", async () => {
     await start(); expect((await request("/api/whatsapp", { name: "whatsapp_send", input: { id: "draft" } })).status).toBe(503);
     expect((await request("/api/transcribe", {})).status).toBe(503);
-    const state = await (await request("/api/state")).json(); expect(state.mac).toBe("not_connected"); expect(state.voice).toBe(false);
+    const state = await (await request("/api/state")).json(); expect(state.voice).toBe(false);
+  });
+  // Ask (phone hosted on a PC): the phone names the machine it is really talking to.
+  it("reports the configured host to the phone", async () => {
+    await start({ hostLabel: "your PC" });
+    expect((await (await request("/api/state")).json()).host).toBe("your PC");
+  });
+  // Ask (iPhone Home Screen icon): iOS fetches PNG icons, without the session cookie.
+  it("serves the Home Screen PNG icons at their declared sizes before pairing", async () => {
+    await start();
+    const manifest = await (await request("/manifest.webmanifest", undefined, { Cookie: "" })).json();
+    const login = await (await request("/", undefined, { Cookie: "" })).text();
+    const touch = login.match(/rel="apple-touch-icon" href="([^"]+)"/)![1];
+    const icons = [{ src: touch, sizes: "180x180" }, ...manifest.icons];
+    expect(icons.map(icon => icon.sizes)).toEqual(["180x180", "192x192", "512x512"]);
+    for (const icon of icons) {
+      const response = await request(icon.src, undefined, { Cookie: "" });
+      expect(response.headers.get("content-type")).toBe("image/png");
+      const png = Buffer.from(await response.arrayBuffer());
+      expect(png.subarray(1, 4).toString()).toBe("PNG");
+      expect(`${png.readUInt32BE(16)}x${png.readUInt32BE(20)}`).toBe(icon.sizes);
+    }
   });
   it("drains an in-flight People operation before releasing service resources", async () => {
     let release!: () => void;

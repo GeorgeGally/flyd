@@ -4,11 +4,14 @@ import { COOKIE, MobileAuth, type Session } from "./auth.js";
 import { MobileRequests } from "./requests.js";
 import { renderMarkdown } from "../conversation-view/markdown.js";
 import { renderWhatsAppPage } from "../conversation-view/whatsapp-page.js";
+import { MOBILE_PNG_ICONS } from "./icons.js";
 import { MAIL_PAGE, MAIL_SCRIPT } from "./mail-surface.js";
 import { MOBILE_PAGE, LOGIN_PAGE, MOBILE_STYLE, MOBILE_SCRIPT, MOBILE_ICON } from "./surface.js";
 
 export interface MobileServerOptions {
   origin: string;
+  /** What the phone calls the machine serving it, such as "your PC". */
+  hostLabel?: string;
   auth: MobileAuth;
   requests: MobileRequests;
   /** Read-only projection from the canonical local meeting-prep store, never mobile task authority. */
@@ -123,14 +126,16 @@ export class MobileServer {
     if (url.origin !== this.origin.origin) throw new HttpError(400, "Invalid URL");
     if (req.headers["sec-fetch-site"] === "cross-site") throw new HttpError(403, "Wrong origin");
     const path = url.pathname;
-    const asset = (type: string, content: string): void => { res.writeHead(200, { "Content-Type": type }); res.end(content); };
+    const asset = (type: string, content: string | Buffer): void => { res.writeHead(200, { "Content-Type": type }); res.end(content); };
     if (req.method === "GET") {
       if (path === "/healthz") { json(res, 200, { ok: true }); return; }
       if (path === "/mobile.css") { asset("text/css", MOBILE_STYLE); return; }
       if (path === "/mail.js") { asset("text/javascript", MAIL_SCRIPT); return; }
       if (path === "/mobile.js") { asset("text/javascript", MOBILE_SCRIPT); return; }
       if (path === "/icon.svg") { asset("image/svg+xml", MOBILE_ICON); return; }
-      if (path === "/manifest.webmanifest") { json(res, 200, { name: "Flyd", short_name: "Flyd", start_url: "/", display: "standalone", background_color: "#f5f4ef", theme_color: "#f5f4ef", icons: [{ src: "/icon.svg", sizes: "any", type: "image/svg+xml", purpose: "any maskable" }] }); return; }
+      const png = MOBILE_PNG_ICONS.get(path);
+      if (png) { asset("image/png", png); return; }
+      if (path === "/manifest.webmanifest") { json(res, 200, { name: "Flyd", short_name: "Flyd", start_url: "/", display: "standalone", background_color: "#f5f4ef", theme_color: "#f5f4ef", icons: [192, 512].map(size => ({ src: `/icon-${size}.png`, sizes: `${size}x${size}`, type: "image/png", purpose: "any maskable" })) }); return; }
     }
     if (path === "/auth/login" && req.method === "POST") {
       if (!this.validOrigin(req)) throw new HttpError(403, "Wrong origin");
@@ -162,7 +167,7 @@ export class MobileServer {
       asset("text/html; charset=utf-8", page); return;
     }
     if (req.method === "GET" && path === "/api/state") {
-      json(res, 200, { csrf: session.csrf, accountsEnabled: !!this.options.whatsapp, mac: "not_connected", voice: !!this.options.transcribe,
+      json(res, 200, { csrf: session.csrf, accountsEnabled: !!this.options.whatsapp, host: this.options.hostLabel || "your Flyd host", voice: !!this.options.transcribe,
         news: this.news(),
         confirm: [...this.confirmations.entries()].filter(([, item]) => item.session === session.digest).map(([id, item]) => ({ id, requestId: item.requestId, prompt: item.prompt }))[0],
         requests: [...this.options.requests.list().slice(-40).map(row => ({ ...row, html: row.answer ? renderMarkdown(row.answer) : undefined })), ...(this.options.meetingCards?.() ?? [])] }); return;

@@ -15,9 +15,25 @@ Implemented 2026-10-18. This is a server-native web adapter to the existing Type
 
 ## What remains unavailable
 
-There is no paired Mac execution bridge in this release. The UI reports this truthfully; mobile cannot control Mac/iPhone apps, run FirstMate jobs or queue desktop operations. No LIVE/background voice, push notifications, offline submission, uploaded-file analysis, account OAuth setup in the phone, or generated executable HTML artefacts are exposed. Static assets may load online; no service worker caches private data.
+There is no paired Mac execution bridge in this release. The page says which machine it runs on (`FLYD_MOBILE_HOST_LABEL`), that memories made from the phone stay on that machine, and that it cannot control your Mac or iPhone; mobile cannot control Mac/iPhone apps, run FirstMate jobs or queue desktop operations. No LIVE/background voice, push notifications, offline submission, uploaded-file analysis, account OAuth setup in the phone, or generated executable HTML artefacts are exposed. Static assets may load online; no service worker caches private data.
 
 The broader [implementation plan](flyd-mobile-hetzner-implementation-plan.md) still has outstanding companion, automatic migration tooling, scheduler ownership/cutover and full operational acceptance work. This release does not start the desktop Core's schedulers. Do not claim it implements all plan phases or is live just because it builds.
+
+## Host on your own Linux PC, private to your tailnet
+
+For an always-on PC with Tailscale, this replaces the proxy steps below. Turn on HTTPS certificates for the tailnet first (machine names then appear in public certificate logs). From a copy of this repository on the PC:
+
+```bash
+sudo bash deploy/mobile/install-tailnet-host.sh --label "your PC" --timezone Area/City --seed /path/to/seed
+sudo flyd-mobile-admin pair      # once for Safari, again for the Home Screen app
+sudo flyd-mobile-admin revoke    # signs every phone out
+```
+
+The installer creates the `flyd` user, uses the system Node at `/usr/bin/node`, asks for an OpenCode Go key at a hidden prompt, installs `flyd-mobile.service` with its CPU and memory limits, and publishes `127.0.0.1:4819` with `tailscale serve` on 443. It never uses Funnel. Run it again to update; it keeps the environment file and any state already there.
+
+`--seed` is optional: a folder holding `USER.md`, `TASTE.md`, `MEMORY.md`, `SOUL.md` (if you have one) and `scout/sources.json`, copied once from `~/.flyd`. Nothing syncs afterwards: memories made from the phone stay on the PC. Conversations, accounts and WhatsApp are not copied. The PC does not run Scout, so the phone shows no news.
+
+A normal `systemctl restart` waits for the running turn to finish. A turn cut off by a crash or a hard kill is marked unknown and is never run again.
 
 ## Validate before deployment
 

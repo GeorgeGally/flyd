@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+# Installs or updates Flyd mobile on a systemd host and publishes it to the tailnet only.
+# Run from a copy of this repository:
+#   sudo bash deploy/mobile/install-tailnet-host.sh [--label "your PC"] [--timezone Area/City] [--seed DIR]
+set -euo pipefail
+umask 022
+
+label="your PC"; zone=""; seed=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --label) label="$2"; shift 2 ;;
+    --timezone) zone="$2"; shift 2 ;;
+    --seed) seed="$2"; shift 2 ;;
+    *) echo "Unknown option $1" >&2; exit 2 ;;
+  esac
+done
+[ "$(id -u)" = 0 ] || { echo "Run with sudo." >&2; exit 1; }
+repo="$(cd "$(dirname "$0")/../.." && pwd)"
+port=4819
+
+# Refuse to take over a Serve or Funnel entry someone else set up, before changing anything.
+serving="$(tailscale serve status --json)"
+if [ "$(printf '%s' "$serving" | tr -d '[:space:]')" != "{}" ] && ! printf '%s' "$serving" | grep -q "127.0.0.1:$port"; then
+  echo "Tailscale Serve already publishes something else on this host. Nothing was changed." >&2; exit 1
+fi
+if printf '%s' "$serving" | tr -d '[:space:]' | grep -q '"AllowFunnel":{[^}]*true'; then
+  echo "Tailscale Funnel is on for this host. Turn it off first. Nothing was changed." >&2; exit 1
+fi
+
+if [ ! -x /usr/bin/node ] || [ ! -x /usr/bin/npm ]; then
+  apt-get update && apt-get install -y nodejs npm build-essential python3
+fi
+[ "$(/usr/bin/node -p 'process.versions.node.split(".")[0]')" -ge 22 ] || { echo "Flyd needs Node 22 or newer at /usr/bin/node." >&2; exit 1; }
+id flyd >/dev/null 2>&1 || useradd --system --user-group --home-dir /var/lib/flyd --shell /usr/sbin/nologin flyd
+install -d -o flyd -g flyd -m 0700 /var/lib/flyd /var/lib/flyd/.flyd
+install -d -m 0700 /etc/flyd
+install -d -m 0755 /opt/flyd /opt/flyd/releases
+
+# Build as the unprivileged user: package install scripts must not run as root.
+build="$(mktemp -d)"; trap 'rm -rf "$build"' EXIT
+cp -R "$repo/cli" "$build/cli"
+rm -rf "$build/cli/node_modules" "$build/cli/dist" "$build/cli/vendor/rounds-ui/node_modules"
+chown -R flyd:flyd "$build"
+runuser -u flyd -- env HOME="$build" PATH=/usr/bin:/bin bash -c 'cd "$HOME/cli" && npm ci --no-audit --no-fund && npm run build'
+release="/opt/flyd/releases/$(date -u +%Y%m%d%H%M%S)"
+install -d -m 0755 "$release"
+mv "$build/cli" "$release/cli"
+chown -R root:root "$release"
+chmod -R a+rX,go-w "$release"
+ln -sfn "$release" /opt/flyd/current
+
+origin="https://$(tailscale status --json | /usr/bin/node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).Self.DNSName.replace(/\.$/,"")))')"
+if [ ! -f /etc/flyd/mobile.env ]; then
+  read -rsp "OpenCode Go API key (typed here only, not shown): " key; echo
+  [ -n "$key" ] || { echo "A model key is required." >&2; exit 1; }
+  (umask 077; cat > /etc/flyd/mobile.env <<ENV
+FLYD_MOBILE_ORIGIN=$origin
+FLYD_MOBILE_PORT=$port
+FLYD_MOBILE_HOST_LABEL="$label"
+FLYD_MOBILE_ACCOUNTS=0
+FLYD_MOBILE_VOICE=0
+OPENCODE_API_KEY=$key
+TZ=${zone:-$(timedatectl show -p Timezone --value)}
+ENV
+  )
+fi
+
+# A one-time copy: never overwrite what the phone has since learned.
+if [ -n "$seed" ]; then
+  (cd "$seed" && find . -type f -print0) | while IFS= read -r -d '' file; do
+    target="/var/lib/flyd/.flyd/${file#./}"
+    [ -e "$target" ] && continue
+    install -d -o flyd -g flyd -m 0700 "$(dirname "$target")"
+    install -o flyd -g flyd -m 0600 "$seed/$file" "$target"
+  done
+fi
+
+install -m 0644 "$repo/deploy/mobile/flyd-mobile.service" /etc/systemd/system/flyd-mobile.service
+cat > /usr/local/bin/flyd-mobile-admin <<'ADMIN'
+#!/usr/bin/env bash
+# sudo flyd-mobile-admin pair|revoke
+case "${1:-}" in pair|revoke) ;; *) echo "Usage: sudo flyd-mobile-admin pair|revoke" >&2; exit 2 ;; esac
+cd /opt/flyd/current/cli && exec runuser -u flyd -- env HOME=/var/lib/flyd /usr/bin/node dist/mobile/entry.js "$1"
+ADMIN
+chmod 0755 /usr/local/bin/flyd-mobile-admin
+systemctl daemon-reload
+systemctl enable flyd-mobile >/dev/null
+systemctl restart flyd-mobile
+
+host="${origin#https://}"
+for _ in $(seq 1 30); do
+  curl -fsS -H "Host: $host" "http://127.0.0.1:$port/healthz" >/dev/null 2>&1 && break
+  sleep 1
+done
+curl -fsS -H "Host: $host" "http://127.0.0.1:$port/healthz" >/dev/null || { journalctl -u flyd-mobile -n 30 --no-pager >&2; exit 1; }
+
+tailscale serve --bg --https=443 "http://127.0.0.1:$port"
+echo "Flyd is at $origin (tailnet only). For a one-use pairing code: sudo flyd-mobile-admin pair"

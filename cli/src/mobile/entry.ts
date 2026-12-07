@@ -42,7 +42,7 @@ export async function runMobile(args: string[] = []): Promise<void> {
     const mail = accounts ? new (await import("./mail.js")).MobileMail(db) : undefined;
     const scout = await import("../council/scout.js");
     const server = new MobileServer({
-      origin, auth, requests,
+      origin, auth, requests, hostLabel: process.env.FLYD_MOBILE_HOST_LABEL?.trim(),
       // A canonical-owner's Google meeting attempts also appear in mobile Flyd chat.
       // On a separate remote host with no synchronized authority, this is empty rather than fake.
       meetingCards: () => {
