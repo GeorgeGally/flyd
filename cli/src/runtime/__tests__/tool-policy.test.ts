@@ -195,6 +195,41 @@ describe("approving crew follow-ups at dispatch", () => {
 
 
 
+describe("decideToolCall keeps follow-ups about existing work out of dispatch", () => {
+  beforeEach(() => resetSessionAllowances());
+  const followUp = { tainted: false, followUp: true };
+
+  it("refuses to hand off a follow-up about work already under way, even at full autonomy", () => {
+    for (const level of ["trusted", "full"] as const) {
+      const decision = decideToolCall("hand_off", { words: "how's it going?", notes: "" }, followUp, level);
+      expect(decision).toMatchObject({ kind: "deny", category: "local" });
+      expect(decision.kind === "deny" ? decision.redirect : undefined).toContain("work_status");
+    }
+  });
+
+  it("refuses every other way of opening new work for that follow-up", () => {
+    for (const name of ["pass_on_question", "start_coding_task", "start_knowledge_task", "start_design_task", "background_task"]) {
+      expect(decideToolCall(name, {}, followUp, "full")).toMatchObject({ kind: "deny" });
+    }
+  });
+
+  it("still hands off an explicit new task, which follows up on no existing work", () => {
+    expect(decideToolCall("hand_off", { words: "add a dark mode toggle", notes: "DIR" }, { tainted: false }, "trusted"))
+      .toEqual({ kind: "allow" });
+  });
+
+  it("leaves answering and steering that work alone", () => {
+    expect(decideToolCall("tell_work", { message: "make the button blue", kind: "correction" }, followUp, "full"))
+      .toEqual({ kind: "allow" });
+    expect(decideToolCall("work_status", {}, followUp, "full")).toEqual({ kind: "allow" });
+  });
+
+  it("puts no dispatch card on his screen for a follow-up it refuses", () => {
+    expect(semanticActionForToolCall("hand_off", { words: "how's it going?", notes: "" }, followUp, "full"))
+      .toBeUndefined();
+  });
+});
+
 describe("semantic Action lifecycle", () => {
   const clean = { tainted: false };
 

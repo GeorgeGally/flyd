@@ -1,6 +1,9 @@
 import { admitsDefeat, askedAboutItself, handOnQuestion, isPureGiveUp, promisesFix, repliedAsAsked } from "./unanswered.js";
 import { askedAboutFlyd } from "../command/cos/intake.js";
 import { cosEnabled } from "../command/cos/enabled.js";
+import { readObjective } from "../command/cos/objectives.js";
+import { readDomainRun } from "../command/store.js";
+import { isSettled } from "../command/run-state.js";
 import { shellEnv } from "../lib/shell-env.js";
 import { writeContextTrace } from "./context-trace.js";
 import { budgetPersonalContext, budgetHistory, type ContextRoute } from "./context-budget.js";
@@ -577,6 +580,19 @@ function ownerOf(owner: boolean | TurnOwner): TurnOwner {
   return owner === true ? "george" : owner === false ? "worker" : owner;
 }
 
+const FOLLOW_UP_KINDS = new Set(["status", "correction", "decision", "priority_change", "cancel"]);
+
+/** Whether the work item he wrote on is still open. Finished work can't be steered, so it holds nothing back. */
+function onOpenWork(targetTaskId: string | undefined): boolean {
+  if (!targetTaskId) return false;
+  try {
+    const run = targetTaskId.startsWith("obj-") ? null : readDomainRun(targetTaskId);
+    if (run && !run.request.objectiveId) return !isSettled(run.status);
+    const objective = readObjective(run?.request.objectiveId ?? targetTaskId);
+    return Boolean(objective) && objective!.status !== "done" && objective!.status !== "cancelled";
+  } catch { return false; }
+}
+
 /** The same ownership rule is enforced on calls, not just the advertised tool list. */
 export function flydMayCall(name: string, owner: boolean | TurnOwner): boolean {
   if (!cosEnabled()) return true;
@@ -697,6 +713,7 @@ function createToolHandler(
   articleChat = false,
   outside = false,
   mobileSurface = false,
+  followUp = false,
 ): ToolHandler {
   const canonicalRoot = (value: string): string | null => {
     try { return realpathSync(resolve(value)); } catch { return null; }
@@ -727,7 +744,7 @@ function createToolHandler(
     return full.startsWith(`${root}${sep}`) || full === root ? full : null;
   };
 
-  const policy: ToolPolicyState = { tainted: articleChat || outside, article: articleChat };
+  const policy: ToolPolicyState = { tainted: articleChat || outside, article: articleChat, followUp };
   const execute = async (name: string, input: Record<string, unknown>): Promise<string> => {
     if (PERSONAL_TOOL_NAMES.has(name)) return runPersonalTool(name, input, { fetchFn, ...personalToolDeps });
     if (ASSISTANT_TOOL_NAMES.has(name)) return runAssistantTool(name, input, assistantContext);
@@ -933,7 +950,9 @@ function createToolHandler(
     let semanticAction = semanticActionForToolCall(name, input, policy);
     if (semanticAction) onAction?.(semanticAction);
     if (decision.kind === "deny") {
-      return `Not approved: ${decision.reason}. Do not try another way; tell him what you would do and let him run it or approve it.`;
+      return decision.redirect
+        ? `Not approved: ${decision.reason}. ${decision.redirect}`
+        : `Not approved: ${decision.reason}. Do not try another way; tell him what you would do and let him run it or approve it.`;
     }
     if (decision.kind === "confirm") {
       const approved = askUser ? await askUser(`Flyd wants to ${decision.reason}.\n\nAction: ${name}\nDetails: ${JSON.stringify(input)}\n\nAllow?`) : false;
@@ -1280,6 +1299,7 @@ export async function respondToConversation(
   // deliberately narrower than ordinary routing: if ownership is ambiguous,
   // Flyd keeps the message and resolves it instead of guessing.
   let domainDeliveryNote = "";
+  let domainDelivered = false;
   const steering = !input.jobComment && !mobile && !dependencies.readOnly && fast?.domain && fast.domain !== "general"
     && fast.commandKind && ["correction", "decision", "priority_change", "cancel"].includes(fast.commandKind);
   if (steering && cosEnabled()) {
@@ -1294,6 +1314,7 @@ export async function respondToConversation(
         kind: fast!.commandKind as "correction" | "decision" | "priority_change" | "cancel",
         body: input.message,
       });
+      domainDelivered = outcome.delivered;
       domainDeliveryNote = outcome.delivered
         ? `Your active-work message was delivered verbatim to the uniquely matching ${fast.domain} domain run. Do not send it again; continue as Flyd and tell George plainly that the active work has the correction/decision.`
         : outcome.reason === "ambiguous_active_runs"
@@ -1435,6 +1456,7 @@ export async function respondToConversation(
     userMessage: input.message,
     ...(dependencies.capture ? { capture: dependencies.capture } : {}),
   };
+  const followUp = FOLLOW_UP_KINDS.has(fast?.commandKind ?? "") && onOpenWork(input.targetTaskId);
   const handler = createToolHandler(defaultRoot, knownRepos, input.onToken, input.askUser, dependencies.fetchFn, dependencies.readOnly, {
     presentHypothesis: input.presentHypothesis,
     situation: input.situation ? { project: input.situation.project, projectRoot: input.situation.projectRoot } : null,
@@ -1450,7 +1472,7 @@ export async function respondToConversation(
     onCodingHandoff: input.onCodingHandoff,
     background: Boolean(personalToolDeps.background),
     ...(input.sessionId ? { sessionId: input.sessionId } : {}),
-  }, input.sessionId?.match(/^job-([0-9a-f]{8})$/)?.[1], input.signal, input.onAction, personalToolDeps, Boolean(input.article), Boolean(input.outside), mobile);
+  }, input.sessionId?.match(/^job-([0-9a-f]{8})$/)?.[1], input.signal, input.onAction, personalToolDeps, Boolean(input.article), Boolean(input.outside), mobile, followUp);
   // A failed attempt may only be replayed on another provider if it changed nothing.
   let attemptMutated = false;
   const repeats = createRepeatGuard();
@@ -1619,7 +1641,9 @@ export async function respondToConversation(
     // allowlist can wave a name through.
     const groundingText = [facts, evidence, request.grounding, input.attached ?? "", ...toolOutputs].join("\n");
     const flagged = ungroundedSpans(final, groundingText, input.message);
-    const problems = [...unsupportedClaims(final, toolCalls, isMutatingToolCall), ...styleProblems(final), ...retiredPhraseProblems(final), ...roleProblems(final), ...groundingProblems(flagged)];
+    const problems = [...unsupportedClaims(final, toolCalls, isMutatingToolCall), ...styleProblems(final), ...retiredPhraseProblems(final), ...roleProblems(final), ...groundingProblems(flagged),
+      ...(followUp && !domainDelivered && promisesFix(final) && !toolCalls.some((call) => call.succeeded && DELEGATIONS.has(call.name))
+        ? ["It promises to do something, but nothing new was started in this turn. Drop the promise and say plainly that nothing new was started."] : [])];
     if (problems.length) {
       // One honest rewrite; if that fails, the original stands rather than nothing.
       const rewrite = dependencies.rewrite ?? (async (prompt: string) => (process.env.VITEST ? "" : (await import("../lib/llm.js")).query(prompt, usedModel)));

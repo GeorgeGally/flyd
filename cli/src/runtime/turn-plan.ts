@@ -67,7 +67,7 @@ export const MAX_NOTES = 10;
 
 /** How the route was decided: Jev when it's sure (~0.3s), else the LLM room reading (~10s). */
 export type TurnDomain = "coding" | "knowledge" | "creative" | "life" | "general";
-export type TurnCommandKind = "new_request" | "correction" | "decision" | "priority_change" | "question" | "cancel" | "general";
+export type TurnCommandKind = "new_request" | "correction" | "decision" | "priority_change" | "status" | "question" | "cancel" | "general";
 
 export interface RouteReading {
   preparation?: PreparationReading | null;
@@ -374,7 +374,7 @@ export async function routeWithJev(
   const commandKindChoice = commandKindAnswer?.choice as TurnCommandKind | undefined;
   const commandKindConfidence = commandKindAnswer?.confidence ?? 0;
   const commandKind = commandKindChoice
-    && ["new_request", "correction", "decision", "priority_change", "question", "cancel", "general"].includes(commandKindChoice)
+    && ["new_request", "correction", "decision", "priority_change", "status", "question", "cancel", "general"].includes(commandKindChoice)
     && commandKindConfidence >= predicateThreshold("chat_turn_command_kind")
     ? commandKindChoice
     : null;

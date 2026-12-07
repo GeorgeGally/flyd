@@ -21,7 +21,7 @@ export type AutonomyLevel = "full" | "trusted" | "ask";
 export type ToolDecision =
   | { kind: "allow" }
   | { kind: "confirm"; reason: string; category: ActionCategory }
-  | { kind: "deny"; reason: string; category: ActionCategory };
+  | { kind: "deny"; reason: string; category: ActionCategory; redirect?: string };
 
 export interface ToolPolicyState {
   /** True once web or other external content has been read this turn. */
@@ -30,7 +30,11 @@ export interface ToolPolicyState {
   article?: boolean;
   /** Kinds of action George said no to this turn. A no holds for the turn: no rephrased retry, no second ask. */
   declined?: Set<ActionCategory>;
+  /** He wrote on unfinished work, and the message only asks about it or steers it. */
+  followUp?: boolean;
 }
+
+const NEW_WORK = new Set(["hand_off", "pass_on_question", "start_coding_task", "start_knowledge_task", "start_design_task", "background_task"]);
 
 export function autonomyLevel(value = process.env.FLYD_AUTONOMY): AutonomyLevel {
   const level = value?.trim().toLowerCase();
@@ -290,6 +294,8 @@ function describe(name: string, input: Record<string, unknown>): string {
       return `design "${clip(String(input.outcome ?? ""), 80)}"`;
     case "pass_on_question":
       return `pass on the question "${clip(String(input.question ?? ""), 80)}"`;
+    case "hand_off":
+      return `hand off "${clip(String(input.words ?? ""), 80)}"`;
     case "domain_work":
       return input.action === "ask" ? `ask a domain boss: "${clip(String(input.question ?? ""), 80)}"` : `inspect domain work ${clip(String(input.id ?? ""), 40)}`;
     default: return `use ${name}`;
@@ -314,6 +320,8 @@ export function semanticActionForToolCall(
 ): SemanticObject | undefined {
   const category = classifyToolCall(name, input);
   if (category === "read") return undefined;
+  // A dispatch the policy refuses for following up on existing work never runs, so it is not an Action.
+  if (state.followUp && NEW_WORK.has(name)) return undefined;
   const decision = decideToolCall(name, input, state, level);
   const operation = describe(name, input);
   const id = `action:${actionIdentity(name, input)}`;
@@ -417,6 +425,13 @@ export function decideToolCall(
   // People page's Send, after he has seen it; no autonomy level or "always" covers it.
   if (name === "whatsapp_send") {
     return { kind: "deny", category, reason: `${describe(name, input)} (show George the draft's recipient and full body; he sends it himself by typing Send WhatsApp draft ${clip(String(input.id ?? "<id>"), 40)})` };
+  }
+  // A follow-up about work already handed off is answered from that work or
+  // steered; handing it off again would open a second objective and land in
+  // FirstMate as a status poll.
+  if (state.followUp && NEW_WORK.has(name)) {
+    return { kind: "deny", category, reason: `${describe(name, input)} (this work is already under way)`,
+      redirect: "Answer it from that work with work_status, or steer it with tell_work; don't send it as a new task." };
   }
   if (category === "read" || level === "full" || sessionAllowed.has(category)) return { kind: "allow" };
   const decision = confirmOrAllow(name, input, category, state, level);
