@@ -662,7 +662,8 @@ export async function runAssistantTool(
           + " reserved or unresolved, of $" + budget.cap?.toFixed(2)
           + " configured monthly; " + budget.unknownUsage
           + " request(s) with unknown final charge. Figures are local estimates, not provider invoices.";
-        if (process.env.FLYD_COS_BRIDGE !== "1") return current + budgetLine;
+        const { cosBridgeEnabled } = await import("../command/cos/enabled.js");
+        if (!cosBridgeEnabled()) return current + budgetLine;
         const { readFlydCosInbox } = await import("../command/cos/bridge.js");
         const exchange = readFlydCosInbox();
         const pending = exchange.filter(item => item.direction === "cos_to_flyd" && item.handling === "input");

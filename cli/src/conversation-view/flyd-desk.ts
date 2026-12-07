@@ -312,7 +312,12 @@ export function defaultAsksDir(): string {
 /** The conversation a record belongs to: its own session, or for the old single thread, the calendar day it was asked on. */
 function conversationOf(record: AskRecord): string {
   if (record.sessionId && record.sessionId !== "conversation") return record.sessionId;
-  const at = new Date(record.at);
+  return generalChatDay(record.at);
+}
+
+/** The general chat is shown a day at a time; the day's session that something said at this time belongs to. */
+export function generalChatDay(iso: string): string {
+  const at = new Date(iso);
   return `${DAY_PREFIX}${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, "0")}-${String(at.getDate()).padStart(2, "0")}`;
 }
 

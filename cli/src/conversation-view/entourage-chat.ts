@@ -11,7 +11,7 @@ import { originalBriefSourcesAuthorized } from "../command/cos/project-attempts.
 import { IntelligenceEventStore, defaultIntelligenceDbPath } from "../intelligence/event-store.js";
 import type { ConversationMessage } from "./types.js";
 
-interface ChatResult {
+export interface ChatResult {
   reportId: string;
   objectiveId: string;
   sessionId: string;
@@ -32,13 +32,18 @@ function pathFor(reportId: string, dir = commandDir()): string {
 
 export const SAFE_SESSION = /^(?:conversation|window:[A-Za-z0-9-]{8,64})$/;
 
-export function recordEntourageChat(input: ChatResult, dir = commandDir()): boolean {
-  if (!SAFE_SESSION.test(input.sessionId) || !input.reportId || !input.objectiveId || !input.text.trim()) return false;
+/**
+ * Kept whole; `already` when this report was recorded before. A session id the reader cannot match lands in Flyd's
+ * general chat rather than nowhere. A record that cannot be written, or input with nothing to say, is `failed`.
+ */
+export function recordEntourageChat(input: ChatResult, dir = commandDir()): "written" | "already" | "failed" {
+  if (!input.reportId || !input.objectiveId || !input.text.trim()) return "failed";
+  const sessionId = SAFE_SESSION.test(input.sessionId) ? input.sessionId : "conversation";
   const path = pathFor(input.reportId, dir);
   return withFileLock(path, () => {
-    if (existsSync(path)) return false;
-    writeJsonFile(path, { ...input, text: input.text.slice(0, 4000) });
-    return true;
+    if (existsSync(path)) return "already" as const;
+    writeJsonFile(path, { ...input, sessionId });
+    return "written" as const;
   });
 }
 

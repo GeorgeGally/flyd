@@ -524,7 +524,7 @@ describe("the entourage speaks through Flyd chat and not through a second notifi
     expect(recordEntourageChat({
       objectiveId: objective.id, reportId: "report:1", sessionId: "window:12345678",
       briefRevision: 0, kind: "outcome", text: "The positioning is verified.", at: new Date().toISOString(),
-    })).toBe(true);
+    })).toBe("written");
     expect(readEntourageChat("window:12345678").map((message) => message.text)).toEqual(["The positioning is verified."]);
     expect(readEntourageChat("window:87654321")).toEqual([]);
     expect(readEntourageChat("window:12345678", undefined, "Grafix")).toEqual([]);
@@ -533,7 +533,7 @@ describe("the entourage speaks through Flyd chat and not through a second notifi
     expect(recordEntourageChat({
       objectiveId: objective.id, reportId: "report:1", sessionId: "window:12345678",
       briefRevision: 0, kind: "outcome", text: "Duplicate report", at: new Date().toISOString(),
-    })).toBe(false);
+    })).toBe("already");
     mutateObjective(objective.id, (o) => o && ({ ...o, briefRevision: 1 }));
     expect(readEntourageChat("window:12345678")).toEqual([]);
   });
@@ -548,7 +548,7 @@ describe("the entourage speaks through Flyd chat and not through a second notifi
     expect(recordEntourageChat({
       objectiveId: objective.id, reportId: "decision:1", sessionId: "window:12345678",
       briefRevision: 0, kind: "decision", text: "Choose the commercial direction?", at: new Date().toISOString(),
-    })).toBe(true);
+    })).toBe("written");
     expect(readEntourageChat("window:12345678")).toHaveLength(1);
     mutateObjective(objective.id, (o) => o && ({ ...o, status: "working", waitingOn: undefined }));
     expect(readEntourageChat("window:12345678")).toEqual([]);

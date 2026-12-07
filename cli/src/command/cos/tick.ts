@@ -35,7 +35,7 @@ import type { VerifiedOutcome } from "./outcome.js";
 import { LEADS, leaderReviewPrompt, entourageEnabled, type LeadId } from "../entourage/leads.js";
 import { activeResponsibility, recordLeaderDecision } from "../entourage/responsibilities.js";
 import { claimDecisionHandover, acknowledgeHandover, releaseHandoverClaim } from "../entourage/decisions.js";
-import { recordEntourageChat } from "../../conversation-view/entourage-chat.js";
+import { deliver, type Receipt } from "./deliver.js";
 
 // The Chief of Staff's tick (on by default; FLYD_COS=0 rolls it back). Called from the command tick, and
 // kicked at once by hand_off. For each objective it:
@@ -239,6 +239,19 @@ async function report(objective: Objective, made: CosReport, deps: CosTickDeps, 
       (!wait || latest.waitingOn?.reportId === made.id) &&
       originalBriefSourcesAuthorized(latest, store);
   };
+  // What a finished report says wherever it lands: a lead, then the result as it came back, whole.
+  const caveat = answer?.caveat ?? (made.kind === "blocked" ? made.outcome : "");
+  const resultOf = (): string => answer?.result ?? (caveat ? "" : sinks(objective).flatMap((run) => run.ref ? [resultText(run.ref, undefined, undefined, true)] : []).filter(Boolean).join("\n\n") || made.detail || made.outcome);
+  const wholeText = (): string => {
+    if (status !== "done") return made.outcome;
+    const raw = resultOf();
+    const result = answerText(raw) || raw.trim();
+    const lead = caveat ? bareNames(caveat) : made.outcome;
+    return !result || lead.includes(result) ? lead : result.includes(lead) ? result : `${lead}\n\n${result}`;
+  };
+  // Nothing to write (meeting prep stays silent, a run told George itself) leaves nothing owed.
+  let receipt: Receipt = "written";
+  let wholeLine: string | undefined;
   try {
     // Work asked for in his window is answered once, under the message that asked for it, when it ends: the result, or
     // what was found and why it stopped. Progress before that is a status line under his message (`told`), never a reply.
@@ -248,12 +261,12 @@ async function report(objective: Objective, made: CosReport, deps: CosTickDeps, 
       if (!latest || latest.status === "cancelled" ||
           (latest.briefRevision ?? 0) !== (objective.briefRevision ?? 0)) return;
       const refs = planOf(objective).filter((run) => run.ref).map((run) => run.ref!);
-      const caveat = answer?.caveat ?? (made.kind === "blocked" ? made.outcome : "");
-      const result = answer?.result ?? (caveat ? "" : sinks(objective).flatMap((run) => run.ref ? [resultText(run.ref, undefined, undefined, true)] : []).filter(Boolean).join("\n\n") || made.detail || made.outcome);
-      const said = [bareNames(caveat), await answerFrom(objective, result, deps)].filter(Boolean).join("\n\n");
+      const said = [bareNames(caveat), await answerFrom(objective, resultOf(), deps)].filter(Boolean).join("\n\n");
       if (!stillCurrent()) return; // Source changed while the wording model ran.
-      const { deliverDeferredAnswer } = await import("../../conversation-view/deferred-answer.js");
-      deliverDeferredAnswer({ runId: refs.at(-1) ?? objective.id, sessionId: objective.origin.sessionId!.replace(/^view:/, ""), turnId: objective.origin.turnId!, text: said, at: now.toISOString() }, deps.answerDir);
+      receipt = await deliver({ to: "window", dir: deps.answerDir, answer: {
+        reportId: made.id, runId: refs.at(-1) ?? objective.id, sessionId: objective.origin.sessionId!.replace(/^view:/, ""),
+        turnId: objective.origin.turnId!, text: said, at: now.toISOString(),
+      } });
     }
     const chatOnly = Boolean(objective.responsibilityId && !objective.answerTurn);
     if (chatOnly) {
@@ -262,30 +275,39 @@ async function report(objective: Objective, made: CosReport, deps: CosTickDeps, 
       const relevant = (status === "done" || status === "needs_george") && (!handover || handover.notify)
         && originalBriefSourcesAuthorized(objective, store);
       if (relevant && stillCurrent()) {
-        const sessionId = objective.origin.sessionId?.replace(/^view:/, "") || "conversation";
-        const text = finalOutcome === "accepted_as_is" ? made.outcome + " (accepted as is; not independently verified)"
-          : made.outcome;
-        const saved = recordEntourageChat({
-          reportId: made.id, objectiveId: objective.id, sessionId,
-          briefRevision: objective.briefRevision ?? 0, kind: status === "needs_george" ? "decision" : "outcome",
-          text, at: now.toISOString(),
-        });
         // A standing responsibility without an originating window lands in Flyd's
         // general chat, not a separate notification or an invisible backstage log.
         // Source/brief authorization and report dedupe still gate the projection.
-        void saved;
+        const sessionId = objective.origin.sessionId?.replace(/^view:/, "") || "conversation";
+        const text = finalOutcome === "accepted_as_is" ? wholeText() + " (accepted as is; not independently verified)" : wholeText();
+        receipt = await deliver({ to: "chat", chat: {
+          reportId: made.id, objectiveId: objective.id, sessionId,
+          briefRevision: objective.briefRevision ?? 0, kind: status === "needs_george" ? "decision" : "outcome",
+          text, at: now.toISOString(),
+        } });
       }
     } else if (!silentMeetingPrep && !answering && !(status === "working" && made.kind === "blocked") && (!handover || handover.notify)) {
       // Where work stands while it carries on is its status line, not a message; the watchdog in `watch` ends it.
-      if (stillCurrent()) await tell();
+      // The notification says the outcome; the chat card for this work (cos-objective-chat.ts) reads the whole result.
+      if (status === "done") wholeLine = wholeText();
+      if (stillCurrent()) receipt = await deliver({ to: "notification", send: tell });
     }
-    if (handover?.token) acknowledgeHandover(handover.key, handover.token, now);
   } catch (error) {
     if (handover?.token) releaseHandoverClaim(handover.key, handover.token);
     // Keep the durable claim until its lease expires; then the same keyed
     // delivery is retried. Never mark a failed send as reported.
     throw error;
   }
+  if (receipt === "failed") {
+    if (handover?.token) releaseHandoverClaim(handover.key, handover.token);
+    // George cannot read it, so it is not reported: the claim is left expired, and the next tick's recovery writes the
+    // same recorded report again under the same key.
+    mutateObjective(objective.id, (current) => current?.pendingReport?.token === token
+      ? { ...current, pendingReport: { ...current.pendingReport, at: new Date(now.getTime() - CLAIM_LEASE_MS).toISOString() } }
+      : null);
+    return;
+  }
+  if (handover?.token) acknowledgeHandover(handover.key, handover.token, now);
   mutateObjective(objective.id, (current) => {
     if (!current || current.pendingReport?.token !== token) return null;
     // George may have answered while delivery was in flight, or revoked
@@ -306,7 +328,7 @@ async function report(objective: Objective, made: CosReport, deps: CosTickDeps, 
       reportIds: current.reportIds.includes(made.id) ? current.reportIds : [...current.reportIds, made.id],
       ...(finalOutcome && status === "done" && (current.briefRevision ?? 0) === (objective.briefRevision ?? 0)
         ? { finalOutcome: { state: finalOutcome, reportId: made.id, briefRevision: current.briefRevision ?? 0, at: now.toISOString(), evidenceRefs: made.evidenceRefs } } : {}),
-      ...toldWith(current, `report:${made.id}`, toldKindOf(made, status), made.outcome, now),
+      ...toldWith(current, `report:${made.id}`, toldKindOf(made, status), made.outcome, now, wholeLine),
     };
   });
 }
@@ -1576,28 +1598,20 @@ export async function recoverPendingCosReport(objective: Objective, deps: CosTic
     // But if a wait WAS committed, its formerly archived report has been
     // lost/erased. It cannot remain an invisible, actionable ghost forever.
     const orphaned = objective.waitingOn?.reportId === pending.id;
-    const failure = "The evidence for a pending decision is missing. I did not treat it as approved or repeat the action.";
-    let closed = false;
+    const failure = EVIDENCE_MISSING;
     mutateObjective(objective.id, current => {
       if (current?.pendingReport?.token !== pending.token) return null;
       if (!orphaned || current.waitingOn?.reportId !== pending.id)
         return { ...current, pendingReport: undefined };
       const { waitingOn: _wait, snooze: _snooze, ...rest } = current;
-      closed = true;
       return {
         ...rest, pendingReport: undefined, status: "cancelled",
         intakeFailed: { at: now.toISOString(), reason: failure, attempts: 1 },
       };
     });
-    if (closed && objective.answerTurn && objective.origin.sessionId && objective.origin.turnId) {
-      // #431 still owns the one original-turn closure, rather than a
-      // second unsolicited notification or a replacement live approval.
-      const { deliverDeferredAnswer } = await import("../../conversation-view/deferred-answer.js");
-      deliverDeferredAnswer({
-        runId: objective.id, sessionId: objective.origin.sessionId.replace(/^view:/, ""),
-        turnId: objective.origin.turnId, text: failure, at: now.toISOString(),
-      }, deps.answerDir);
-    }
+    // The turn it asked in is answered now; a write that fails is written again by every later tick (`closeFailedTurn`).
+    const closed = readObjective(objective.id);
+    if (closed) await closeFailedTurn(closed, deps, store);
     return;
   }
   const waiting = objective.waitingOn?.reportId === pending.id ? objective.waitingOn : pending.wait;
@@ -1610,6 +1624,29 @@ export async function recoverPendingCosReport(objective: Objective, deps: CosTic
     waiting ? { kind: waiting.kind, question: waiting.question,
       runId: waiting.runId, sourceVersion: waiting.sourceVersion } : undefined,
     undefined, pending.verifiedState);
+}
+
+/** Said when a pending decision's recorded report is gone: the work is closed, never taken as approved. */
+const EVIDENCE_MISSING = "The evidence for a pending decision is missing. I did not treat it as approved or repeat the action.";
+
+/**
+ * Work from his window that closed without a report (an intake refusal, or a decision whose evidence was lost) still
+ * answers the message that asked for it, once. Run every tick: until a write succeeds the next tick writes it again,
+ * and once one has, the answer on disk makes the next write `already`.
+ */
+async function closeFailedTurn(objective: Objective, deps: CosTickDeps, store: IntelligenceEventStore): Promise<Receipt | undefined> {
+  const failed = objective.intakeFailed;
+  if (objective.status !== "cancelled" || !objective.answerTurn || !failed ||
+      !objective.origin.sessionId || !objective.origin.turnId || !originalBriefSourcesAuthorized(objective, store)) return undefined;
+  const lostEvidence = failed.reason === EVIDENCE_MISSING;
+  // Only these two close a turn here; a cancelled objective with runs behind it is answered by its own report.
+  if (objective.runs.length && !lostEvidence) return undefined;
+  return deliver({ to: "window", dir: deps.answerDir, answer: {
+    reportId: `${objective.id}:closed`, runId: objective.id,
+    sessionId: objective.origin.sessionId.replace(/^view:/, ""), turnId: objective.origin.turnId,
+    text: lostEvidence ? EVIDENCE_MISSING : "I couldn't start this request. No work was dispatched, and I haven't completed it.",
+    at: failed.at,
+  } });
 }
 
 /** One pass over the open objectives. A no-op when rolled back with FLYD_COS=0 (unless a test passes its own deps). */
@@ -1666,20 +1703,7 @@ export async function cosTick(deps: CosTickDeps = {}): Promise<void> {
         }
         resumeShort(objective.id);
         const ready = readObjective(objective.id);
-        // An intake refusal must close its originating Flyd turn too. A
-        // cancelled Objective without a report is not otherwise projected by
-        // #431 or the generic Objective-card path and was silently lost.
-        if (ready?.status === "cancelled" && ready.answerTurn && ready.intakeFailed &&
-            !ready.runs.length && ready.origin.sessionId && ready.origin.turnId &&
-            originalBriefSourcesAuthorized(ready, store)) {
-          const { deliverDeferredAnswer } = await import("../../conversation-view/deferred-answer.js");
-          deliverDeferredAnswer({
-            runId: ready.id, sessionId: ready.origin.sessionId.replace(/^view:/, ""),
-            turnId: ready.origin.turnId,
-            text: "I couldn't start this request. No work was dispatched, and I haven't completed it.",
-            at: ready.intakeFailed.at,
-          }, deps.answerDir);
-        }
+        if (ready) await closeFailedTurn(ready, deps, store);
         if (ready && (ready.status === "working" || ready.status === "needs_george")) {
           // Accepted steering is durable; replay it before observing executor results.
           stage = "steering";

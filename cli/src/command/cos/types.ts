@@ -103,7 +103,11 @@ export type DecisionReceipt = { reportId: string; submissionId: string; digest: 
 
 /** What the Chief of Staff told Flyd on its own, in one plain line, kept on the objective: the Chief of Staff tab reads it back. */
 export type ToldKind = "took" | "started" | "ready" | "done" | "stuck" | "decision" | "review" | "again";
-export interface Told { id: string; at: string; kind: ToldKind; line: string }
+export interface Told {
+  id: string; at: string; kind: ToldKind; line: string;
+  /** A finished report's whole result, for the chat card that shows it; `line` stays the one-line telling. */
+  text?: string;
+}
 
 export interface Objective {
   id: string;
