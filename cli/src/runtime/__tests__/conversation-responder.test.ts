@@ -1553,6 +1553,38 @@ describe("conversation action tools", () => {
     expect(outputs[0]).toContain("tell_work");
   });
 
+  it("lets a new task written on finished work be handed off", async () => {
+    vi.stubEnv("FLYD_COS", "1");
+    const root = mkdtempSync(join(tmpdir(), "flyd-finished-follow-up-"));
+    const objectiveId = "obj-followup-test0001";
+    mkdirSync(join(root, "objectives"), { recursive: true });
+    const at = new Date().toISOString();
+    writeFileSync(join(root, "objectives", `${objectiveId}.json`), JSON.stringify({
+      id: objectiveId, revision: 0, createdAt: at, updatedAt: at, origin: { surface: "chat" },
+      words: "sort out the WhatsApp draft", flydNotes: "", contextRefs: [], status: "done", runs: [], reportIds: [],
+    }));
+    vi.stubEnv("FLYD_COMMAND_DIR", root);
+    const outputs: string[] = [];
+    try {
+      await respondToConversation({
+        message: "now add a dark mode toggle",
+        history: [], memory: { verdict: "insufficient", matches: [] }, situation: null,
+        targetTaskId: objectiveId,
+        onToken: () => undefined,
+      }, {
+        routeTurn: async () => ({ route: "delegate", domain: "coding", confidence: 0.93, source: "jev", decided: true }),
+        runAgentLoop: async (_system, _prompt, _tools, onToolCall) => {
+          outputs.push(await onToolCall("hand_off", { words: "now add a dark mode toggle", notes: "" }));
+          return "<final>It's still under way; nothing needs you yet.</final>";
+        },
+        persistReceipt: async (input) => input as never,
+      });
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+    expect(outputs[0]).toMatch(/^Work recorded/);
+  });
+
   it.each(["1", "0"])("keeps the fast handoff unchanged with optimism=%s and records the supplied policy", async (enabled) => {
     const previous = process.env.FLYD_OPTIMISTIC_DECISIONS;
     process.env.FLYD_OPTIMISTIC_DECISIONS = enabled;

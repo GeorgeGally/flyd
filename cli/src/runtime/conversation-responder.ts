@@ -579,12 +579,13 @@ function ownerOf(owner: boolean | TurnOwner): TurnOwner {
   return owner === true ? "george" : owner === false ? "worker" : owner;
 }
 
-/** The objective a reply written on a work item belongs to, so a follow-up stays with that work. */
+/** The open objective a reply written on a work item belongs to. Finished work can't be steered, so it holds nothing back. */
 function followUpObjectiveId(targetTaskId: string | undefined): string | undefined {
   if (!targetTaskId) return undefined;
   try {
-    if (targetTaskId.startsWith("obj-")) return readObjective(targetTaskId)?.id;
-    return readDomainRun(targetTaskId)?.request.objectiveId;
+    const id = targetTaskId.startsWith("obj-") ? targetTaskId : readDomainRun(targetTaskId)?.request.objectiveId;
+    const objective = id ? readObjective(id) : null;
+    return objective && objective.status !== "done" && objective.status !== "cancelled" ? objective.id : undefined;
   } catch { return undefined; }
 }
 
