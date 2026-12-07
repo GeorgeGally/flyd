@@ -76,6 +76,16 @@ describe("canonical CoS Objective chat projection", () => {
     expect(readCosObjectiveChat("window:87654321", undefined, "Project A")).toEqual([]);
   });
 
+  it("fails closed when project-private work has a checkout root but no display name", () => {
+    const objective = ask();
+    mutateObjective(objective.id, current => current && ({
+      ...current, project: { root: "/private/client-a" }, general: undefined,
+    }));
+    expect(readCosObjectiveChat("window:12345678")).toEqual([]);
+    expect(readCosObjectiveChat("window:12345678", undefined, "Project B")).toEqual([]);
+    expect(readCosObjectiveChat("window:12345678", undefined, "client-a")).toHaveLength(1);
+  });
+
   it("shows a final truthful outcome only when it is source-committed, and never duplicates #431 answer turns", () => {
     const objective = ask();
     const reportId = objective.id + ":complete";
