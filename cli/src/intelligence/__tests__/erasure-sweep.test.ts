@@ -296,8 +296,12 @@ describe("sweepErasures", () => {
     const initiative = openObjective({ words: `initiative ${PHRASE}`, flydNotes: "", origin: { surface: "initiative" } });
     // cognition/curator/knowledge-maintenance.ts: a repair run, stamped "chat" like every knowledge run, but unattended.
     const repairAt = new Date().toISOString();
+    const repairJob = write(join(flyd, "jobs", "rspec001.json"), {
+      id: "rspec001", contract: { task: `Original request: verify ${PHRASE}`, doneWhen: [], background: true }, prompt: `Original request: verify ${PHRASE}`,
+      status: "ok", pid: 1, startedAt: repairAt, updatedAt: repairAt, progress: "Completed", attempts: 1, checks: [], result: `verified ${PHRASE}`,
+    });
     createDomainRun({
-      id: "repair-1", owner: "Librarian", status: "completed", createdAt: repairAt, updatedAt: repairAt,
+      id: "repair-1", owner: "Librarian", status: "completed", createdAt: repairAt, updatedAt: repairAt, specialists: [{ role: "Fact Checker", jobId: "rspec001" }],
       request: { id: "repair-1", domain: "knowledge", originalMessage: `verify ${PHRASE}`, intendedOutcome: `verified ${PHRASE}`, doneWhen: [], createdAt: repairAt, source: "chat", background: true },
       transport: { kind: "native", requestId: "repair-1" },
     });
@@ -308,7 +312,7 @@ describe("sweepErasures", () => {
     await new Promise((resolve) => setTimeout(resolve, 5));
     const later = openObjective({ words: `later ${PHRASE}`, flydNotes: "", origin: { surface: "view", sessionId: `view:${SESSION}` } });
     const objectives = join(flyd, "command", "objectives");
-    const kept = [join(objectives, `${agenda.id}.json`), join(objectives, `${initiative.id}.json`), join(objectives, `${later.id}.json`), join(flyd, "command", "runs", "repair-1.json"), profile, taste];
+    const kept = [join(objectives, `${agenda.id}.json`), join(objectives, `${initiative.id}.json`), join(objectives, `${later.id}.json`), join(flyd, "command", "runs", "repair-1.json"), repairJob, profile, taste];
     const before = kept.map((path) => readFileSync(path, "utf8"));
 
     await sweepErasures({ send });
