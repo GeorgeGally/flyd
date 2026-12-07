@@ -188,6 +188,21 @@ describe("organisation graph projection", () => {
     expect(result.nodes.find((node) => node.label === "Direct work")?.parent).toBe("flyd");
     expect(result.nodes.find((node) => node.id === "flyd")?.state).toBe("blocked");
   });
+  it("shows a retried piece of work as one row, its team's check said on that row", () => {
+    const outcome = "Combine the trace and eligibility findings into a report";
+    const request = { ...domainRun().request, domain: "knowledge" as const, intendedOutcome: outcome, objectiveId: "objective-1" };
+    const o = objective({
+      runs: ["domain-1", "domain-1-2"],
+      plan: [{ key: "r1", team: "knowledge", outcome, doneWhen: [], state: "dispatched", attempt: 2, ref: "domain-1-2", validFor: 1 }],
+    });
+    const result = organisationGraph([o], [
+      domainRun({ id: "domain-1", owner: "Librarian", status: "completed", phase: "done", updatedAt: "2026-12-03T11:55:00Z", request: { ...request, id: "domain-1" } }),
+      domainRun({ id: "domain-1-2", owner: "Librarian", status: "working", phase: "checking", updatedAt: "2026-12-03T11:58:00Z", request: { ...request, id: "domain-1-2" } }),
+    ], NOW);
+    const runs = result.nodes.filter((node) => node.id.startsWith("run_"));
+    expect(runs.map((node) => [node.label, node.state, node.word])).toEqual([[plainTitle(outcome), "working", "checking"]]);
+    expect(result.nodes.some((node) => node.label === "Direct work")).toBe(false);
+  });
   it("does not show a run twice when a goal already plans it", () => {
     const result = organisationGraph([objective()], [domainRun()], NOW);
     expect(result.nodes.filter((node) => node.id.startsWith("run_"))).toHaveLength(1);

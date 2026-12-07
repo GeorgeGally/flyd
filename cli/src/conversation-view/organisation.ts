@@ -321,6 +321,8 @@ export function organisationGraph(
         ...(artifact ? { evidenceUrl: artifact } : {}),
         ...(file ? { resultPath: file } : {}),
         ...(delivered ? { delivered: true } : {}),
+        // The team's own check of its result is a stage of this run, said on its row.
+        ...(state === "working" && domain?.phase === "checking" ? { word: "checking" } : {}),
         ...(detailFor(state, delivered) ? { blocker: detailFor(state, delivered) } : {}),
       };
       teams.set(run.team, [...(teams.get(run.team) ?? []), item]);
@@ -432,8 +434,13 @@ function directBranch(
   now: number,
   exists: (path: string) => boolean,
 ): { objective: OrgNode; teams: Array<{ team: OrgNode; runs: OrgNode[] }> } | null {
+  // A goal owns every run it ever sent, not only the latest attempt its plan points at: an earlier attempt is that
+  // same piece of work, never a second item of "direct work".
   const claimed = new Set<string>();
-  for (const objective of objectives) for (const run of objective.plan ?? []) if (run.ref) claimed.add(run.ref);
+  for (const objective of objectives) {
+    for (const ref of objective.runs ?? []) claimed.add(ref);
+    for (const run of objective.plan ?? []) if (run.ref) claimed.add(run.ref);
+  }
   const found = domainRuns
     .filter((run) => !claimed.has(run.id) && TEAMS.includes(run.request.domain))
     .map((run) => ({ run, state: directState(run, now) }))
