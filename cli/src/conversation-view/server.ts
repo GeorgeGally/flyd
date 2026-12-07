@@ -664,7 +664,7 @@ export class SnapshotDiffer {
       // shows whole when it fits a glance and else leads with its first few lines.
       // A long answer to his own question reads whole in the chat, even when Artefacts keeps a copy.
       const parts: (Pick<RenderedMessage, "summary" | "compare" | "routine" | "expanded"> & { body: string; whole?: true }) | null = canonicalWork ? { body: message.text } : message.form ? { body: message.text } : message.role !== "assistant" ? { body: plainNote(message.text).thread ? plainNote(message.text).words : message.text }
-        : (artifact || message.artefact) && !message.aside && (toHim || message.answers?.startsWith("ask:")) ? { body: wholeAnswer(message), whole: true }
+        : message.whole || ((artifact || message.artefact) && !message.aside && (toHim || message.answers?.startsWith("ask:"))) ? { body: wholeAnswer(message), whole: true }
         : artifact ? { body: authorSummary(message.text)?.rest ?? message.text, summary: { html: renderMarkdown(`**${artifact.title}**: ${artifact.steps.length} ${artifact.options ? "options" : "steps"}, kept in Artefacts.`), source: "flyd" } }
           : relay && relay.kind !== "absorbed" ? { body: message.text, summary: { html: renderMarkdown(georgeMarkdown(relay)), source: "flyd" } }
             : !message.answers ? (message.aside ? this.relaySummary(message, fresh, toHim, asked) : this.summarize(message, fresh))

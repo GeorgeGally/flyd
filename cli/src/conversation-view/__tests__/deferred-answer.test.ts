@@ -10,6 +10,10 @@ import { cosTick } from "../../command/cos/tick.js";
 import { createDomainRun, updateDomainRun } from "../../command/store.js";
 import { readDeferredAnswers } from "../deferred-answer.js";
 import { FlydDesk } from "../flyd-desk.js";
+import { SnapshotDiffer } from "../server.js";
+import type { ConversationSnapshot } from "../types.js";
+
+const names = "Five names:\n\n1. Starling\n2. Wren\n3. Plover\n4. Siskin\n5. Dunlin";
 
 it("delivers a delegated follow-up once to its originating conversation", async () => {
   const dir = mkdtempSync(join(tmpdir(), "flyd-deferred-"));
@@ -37,10 +41,16 @@ it("delivers a delegated follow-up once to its originating conversation", async 
     const tell = vi.fn(async () => {});
     const deps = { store, dispatch, tell, answerDir: join(dir, "deferred-answers"), decide: async () => decision, complete: async (prompt: string) => prompt.startsWith("Say this result") ? JSON.stringify({ answer: "It is 1920 × 1080." }) : prompt.includes("check the finished result") ? JSON.stringify({ met: true }) : JSON.stringify({ team: "knowledge", outcome: "Find the video size", done_when: ["size identified"] }) };
     await cosTick(deps);
-    updateDomainRun(runRequestId({ id: objectiveId }), (run) => ({ ...run, status: "completed", result: { format: "structured", brief: "Status: done\nThe video is 1920 × 1080.", detailedReport: "", decisionsMade: [], unresolvedQuestions: [], risks: [], evidence: [], artifacts: [], specialistOutputs: [], raw: [], informationLossRisk: "low" } }));
+    updateDomainRun(runRequestId({ id: objectiveId }), (run) => ({ ...run, status: "completed", result: { format: "structured", brief: `Status: done\n${names}`, detailedReport: "", decisionsMade: [], unresolvedQuestions: [], risks: [], evidence: [], artifacts: [], specialistOutputs: [], raw: [], informationLossRisk: "low" } }));
     await cosTick(deps);
     await cosTick(deps);
-    expect(desk.exchanges(session)[0]?.answer?.text).toBe("It is 1920 × 1080.");
+    // Read twice: as delivered, then from the saved record. The main chat shows every item both times.
+    for (let read = 0; read < 2; read++) {
+      const { question, answer } = desk.exchanges(session)[0]!;
+      const shown = new SnapshotDiffer().next({ sessionId: session, messages: [question, answer!] } as unknown as ConversationSnapshot).messages.find((message) => message.role === "assistant")!;
+      expect(shown.summary).toBeUndefined();
+      for (const name of ["Starling", "Wren", "Plover", "Siskin", "Dunlin"]) expect(shown.html).toContain(name);
+    }
     expect(tell).not.toHaveBeenCalled();
     expect(readDeferredAnswers(join(dir, "deferred-answers"))).toHaveLength(1);
     desk.resumeInterrupted(Date.now());

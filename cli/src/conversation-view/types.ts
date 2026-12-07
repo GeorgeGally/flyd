@@ -42,6 +42,8 @@ export interface ConversationMessage {
   artefact?: string;
   /** An assistant message that answers the captain message with this id. */
   answers?: string;
+  /** The answer carries the result of work Flyd handed off: it reads whole, never cut to its lead lines. */
+  whole?: true;
   /** An assistant message relayed from the assistant's own session: not an answer to the captain message above it. */
   aside?: boolean;
   /** An assistant reply to firstmate's supervision (a watcher wake, an operational input) rather than to anything the captain said. */

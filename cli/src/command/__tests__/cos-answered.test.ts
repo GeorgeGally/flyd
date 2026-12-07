@@ -12,6 +12,7 @@ import { planOf } from "../cos/plan.js";
 import { cosTick, sweepOrphanedRuns, type CosTickDeps } from "../cos/tick.js";
 import type { Objective } from "../cos/types.js";
 import type { sendRunMessage } from "../messages.js";
+import { parseDomainResult } from "../result.js";
 import { createDomainRun, readDomainRun, updateDomainRun } from "../store.js";
 import type { DomainResult, DomainRun } from "../types.js";
 
@@ -67,7 +68,7 @@ const CHAIN = () => JSON.stringify({
 });
 
 /** Fake teams; the checker answers from `acceptance` (met by default). No `say` is injected: the real path runs. */
-function harness(plan: string, options: { acceptance?: string[]; sent?: Array<{ run: string; kind: string }> } = {}) {
+function harness(plan: string, options: { acceptance?: string[]; sent?: Array<{ run: string; kind: string }>; answer?: string; prompts?: string[] } = {}) {
   const store = new IntelligenceEventStore({ path: join(home, "intelligence.sqlite") });
   const acceptance = [...(options.acceptance ?? [])];
   const dispatched: string[] = [];
@@ -87,8 +88,9 @@ function harness(plan: string, options: { acceptance?: string[]; sent?: Array<{ 
   const deps: CosTickDeps = {
     store, dispatch, send, answerDir, now: () => new Date(now),
     complete: async (prompt: string) => {
+      options.prompts?.push(prompt);
       if (prompt.includes("Flyd handed you this piece")) return plan;
-      if (prompt.startsWith("Say this result")) return JSON.stringify({ answer: "" });
+      if (prompt.startsWith("Answer George's question")) return JSON.stringify({ answer: options.answer ?? "" });
       if (prompt.includes("writing the brief for the next step")) return JSON.stringify({ brief: "Use the trace and the findings." });
       return acceptance.shift() ?? JSON.stringify({ met: true });
     },
@@ -108,6 +110,114 @@ function chatObjective(words: string, urgency?: Objective["urgency"]) {
 }
 
 describe("chat is the delivery surface for chat-origin work", () => {
+  it("leads with at most three sentences and keeps the dated result below, without status lines or local paths", async () => {
+    const prompts: string[] = [];
+    const h = harness(ONE_RUN, {
+      prompts,
+      answer: "Paper trading was +$40.88 for Oct 29-Nov 4 UTC. Hourly updates are not currently active. Next is a delivery path. A fourth sentence.\nStarted: Inspect the live task.",
+    });
+    const { id } = chatObjective("How is Polybot trading?");
+    await cosTick(h.deps);
+    h.finishRun(`${id}-r1`, "completed", "Verified paper baseline: +$40.88 simulated net, Oct 29-Nov 4 UTC.\nStatus: complete\nThe ledger is at /Users/george/project/run.json.");
+    await cosTick(h.deps);
+    expect(h.answers()[0]?.text).toBe("Paper trading was +$40.88 for Oct 29-Nov 4 UTC. Hourly updates are not currently active. Next is a delivery path.\n\nVerified paper baseline: +$40.88 simulated net, Oct 29-Nov 4 UTC.\nThe ledger is at run.json.");
+    expect(prompts.find((item) => item.startsWith("Answer George's question"))).not.toContain("/Users/");
+    h.store.close();
+  });
+
+  it("keeps a long result with links and lists whole, after the warning, when the check fails or the rewrite does", async () => {
+    const long = [
+      "The Cloudflare Worker serves the screenshot feature. See [the docs](https://example.com/home/docs).",
+      ...Array.from({ length: 200 }, (_, index) => `- option ${index}: https://github.com/o/r/pull/${index}`),
+    ].join("\n");
+    for (const acceptance of [["not json", "not json"], [JSON.stringify({ met: false, missing: "no source" })]]) {
+      for (const answer of ["", "It is ready."]) {
+        const h = harness(ONE_RUN, { acceptance: [...acceptance], answer });
+        const { id } = chatObjective(`list the options ${acceptance.length} ${answer}`);
+        await cosTick(h.deps);
+        h.finishRun(`${id}-r1`, "completed", long);
+        await cosTick(h.deps);
+        const text = h.answers().find((item) => item.turnId === `ask:list the options ${acceptance.length} ${answer}`)?.text ?? "";
+        expect(text.split("\n")[0]).toMatch(/couldn't verify|came back short/);
+        expect(text).toContain(long);
+        h.store.close();
+      }
+    }
+  });
+
+  it("leaves commands in fenced and inline code exactly as returned", async () => {
+    const code = "Run `rm -rf /tmp/build` first.\n\n```sh\nstatus: keep\nrm -rf /tmp/build\n```";
+    const h = harness(ONE_RUN);
+    const { id } = chatObjective("how do I clear the build?");
+    await cosTick(h.deps);
+    h.finishRun(`${id}-r1`, "completed", `${code}\nStatus: complete\nLogs are in /tmp/logs/build.log.`);
+    await cosTick(h.deps);
+    expect(h.answers()[0]?.text).toBe(`${code}\nLogs are in build.log.`);
+    h.store.close();
+  });
+
+  it("names the work by his own words in a warning when the brief shows a path", async () => {
+    const plan = JSON.stringify({ team: "knowledge", outcome: "In /Users/george/Documents/flyd, update the chat", done_when: ["updated"] });
+    const h = harness(plan, { acceptance: [JSON.stringify({ met: false, missing: "no change in /Users/george/Documents/flyd/chat.ts" })] });
+    const { id } = chatObjective("update the chat");
+    await cosTick(h.deps);
+    h.finishRun(`${id}-r1`, "completed", "Looked at the chat.");
+    await cosTick(h.deps);
+    expect(h.answers()[0]?.text).toMatch(/^update the chat came back short/);
+    expect(h.answers()[0]?.text).not.toContain("/Users/");
+    h.store.close();
+  });
+
+  it("keeps hyphenated lines and the warning, and leaves reference lists out of the chat answer", async () => {
+    const plan = JSON.stringify({ team: "knowledge", outcome: "Team-page redesign", done_when: ["redesigned"] });
+    const h = harness(plan, { acceptance: [JSON.stringify({ met: false, missing: "no source" })] });
+    const { id } = chatObjective("redo the team page");
+    await cosTick(h.deps);
+    h.finishRun(`${id}-r1`, "completed", "Team-wide pricing is $12 a seat. See https://example.com/pricing.");
+    updateDomainRun(`${id}-r1`, (run) => ({ ...run, result: { ...run.result!, evidence: ["domain-run:abc"], artifacts: ["/Users/george/lab/index.html"] } }));
+    await cosTick(h.deps);
+    expect(h.answers()[0]?.text).toBe("Team-page redesign came back short of what you asked for: no source.\n\nTeam-wide pricing is $12 a seat. See https://example.com/pricing.");
+    h.store.close();
+  });
+
+  it("shows each parsed team reply once, never its envelope", async () => {
+    const long = `The listing is region-locked ${"because of the storefront ".repeat(15)}setting.`;
+    const replies = [
+      { reply: `${long}\nChange the storefront.`, shown: `${long}\nChange the storefront.` },
+      { reply: JSON.stringify({ status: "completed", brief: "Not eligible yet.", evidence: ["domain-run:abc"] }), shown: "Not eligible yet." },
+      { reply: "status: completed\nbrief: Not eligible yet.", shown: "Not eligible yet." },
+      { reply: "status: completed\nbrief: Not eligible yet.\nevidence:\n- domain-run:abc\n\n1. Enrol.\n2. Resubmit.", shown: "Not eligible yet.\n\n1. Enrol.\n2. Resubmit." },
+      { reply: `Enrol first.\n\n${JSON.stringify({ brief: "Not eligible yet.", evidence: ["domain-run:abc"] })}`, shown: "Not eligible yet.\n\nEnrol first." },
+      { reply: JSON.stringify({ status: "completed", brief: "Not eligible yet.", detailed_report: "Not eligible yet. Enrol first." }), shown: "Not eligible yet. Enrol first." },
+    ];
+    for (const [index, { reply, shown }] of replies.entries()) {
+      const h = harness(ONE_RUN);
+      const { id } = chatObjective(`am I eligible ${index}?`);
+      await cosTick(h.deps);
+      h.finishRun(`${id}-r1`);
+      // The Librarian keeps its own reply first in `raw`, then each specialist's report (command/librarian.ts).
+      const parsed = parseDomainResult(reply).result;
+      updateDomainRun(`${id}-r1`, (run) => ({ ...run, result: { ...parsed, raw: [...parsed.raw!, "Retriever: nothing on file."] } }));
+      await cosTick(h.deps);
+      expect(h.answers().find((item) => item.turnId === `ask:am I eligible ${index}?`)?.text).toBe(shown);
+      h.store.close();
+    }
+  });
+
+  it("answers with the final run's chat copy only, not earlier steps or the team's working", async () => {
+    const h = harness(CHAIN());
+    const { id } = chatObjective("get it downloading");
+    await cosTick(h.deps);
+    h.finishRun(`${id}-r1`, "completed", "Trace timeline.");
+    h.finishRun(`${id}-r2`, "completed", "Eligibility findings.");
+    await cosTick(h.deps);
+    h.finishRun(`${id}-r3`, "completed", "Round 1: scored 7/10");
+    updateDomainRun(`${id}-r3`, (run) => ({ ...run, result: { ...run.result!, chat: "It installs now." } }));
+    await cosTick(h.deps);
+    expect(h.answers()[0]?.text).toBe("It installs now.");
+    h.store.close();
+  });
+
   it("T0: a delegate-route turn that hands off waits for its answer under his message instead of a promise", async () => {
     vi.stubEnv("FLYD_COS", "1");
     vi.stubEnv("FLYD_ROOM", "0");
@@ -188,7 +298,8 @@ describe("chat is the delivery surface for chat-origin work", () => {
   });
 
   it("T2: a failed run ends in one answer saying what was found, not a clipped brief", async () => {
-    const h = harness(ONE_RUN);
+    const prompts: string[] = [];
+    const h = harness(ONE_RUN, { prompts });
     const { id } = chatObjective("why won't the app download on my iPhone?");
     await cosTick(h.deps);
     h.finishRun(`${id}-r1`, "failed", "Checked TestFlight and the storefront; the build is not in his region.");
@@ -198,7 +309,26 @@ describe("chat is the delivery surface for chat-origin work", () => {
     expect(answers[0]!.text).toMatch(/^I couldn't finish/);
     expect(answers[0]!.text).toContain("Find out why the app will not download onto his iPhone from the App Store, and what fixes it");
     expect(answers[0]!.text).toContain("the build is not in his region");
+    expect(prompts.some((prompt) => prompt.startsWith("Answer George's question"))).toBe(true);
     expect(readObjective(id)?.status).toBe("done");
+    h.store.close();
+  });
+
+  it("T2b: work that keeps failing never gives Flyd's own retry instruction as the reason", async () => {
+    const h = harness(ONE_RUN);
+    delete h.deps.recoveryJudge;
+    chatObjective("look into the trader setup");
+    for (let step = 0; step < 12 && !h.answers().length; step += 1) {
+      await cosTick(h.deps);
+      for (const id of h.dispatched) {
+        if (readDomainRun(id)?.status !== "working") continue;
+        h.finishRun(id, "failed", "Looked at the setup.");
+        updateDomainRun(id, (run) => ({ ...run, failure: "CoS found no repo at /Users/george/Documents/trader" }));
+      }
+    }
+    expect(h.dispatched.length).toBeGreaterThan(1);
+    expect(h.answers()[0]?.text).toMatch(/^I couldn't finish/);
+    expect(h.answers()[0]?.text).not.toMatch(/internal approach|done_when|\/Users\/|CoS/);
     h.store.close();
   });
 
@@ -293,7 +423,8 @@ describe("nothing stalls silently", () => {
     await cosTick(h.deps);
     const answers = h.answers();
     expect(answers).toHaveLength(1);
-    expect(answers[0]!.text).toContain("I did not stop the crew work and the background job");
+    expect(answers[0]!.text).toContain("I did not stop the work");
+    expect(answers[0]!.text).not.toMatch(/crew|background job/i);
     expect(answers[0]!.text).not.toMatch(/I closed it/);
     expect(crewStops.discarded).toEqual([]);
     const plan = planOf(readObjective(id)!);

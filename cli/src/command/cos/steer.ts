@@ -721,6 +721,24 @@ export function plainStatus(run: PlannedRun, objective: Pick<Objective, "triage"
 /** How long finished objectives stay in the overview. */
 const RECENT_MS = 48 * 60 * 60_000;
 
+const TEAM_NAMES: Partial<Record<PlannedRun["team"], string>> = { knowledge: "librarian library", coding: "firstmate", creative: "design" };
+const GENERIC_STEMS = new Set(["workin", "anythi", "someth", "update", "progre", "status", "please", "really", "should", "before", "alread", "finish"]);
+
+function stems(text: string): string[] {
+  return (text.replace(/(?:~|\.{1,2})?\/[^\s,;)]+/g, " ").toLowerCase().match(/[a-z0-9]{6,}/g) ?? []).map((word) => word.slice(0, 6)).filter((stem) => !GENERIC_STEMS.has(stem));
+}
+
+/** A question naming open handed-off work or its team: it is answered from the records read now, never from the chat. */
+export function asksAboutWork(message: string): boolean {
+  const asked = message.includes("?") ? stems(message) : [];
+  if (!asked.length) return false;
+  return authorizedObjectives(listObjectives().filter((objective) => OPEN.has(objective.status))).some((objective) => {
+    const named = new Set(stems([objective.words, objective.brief?.outcome ?? "",
+      ...planOf(objective).flatMap((run) => [run.outcome, TEAM_NAMES[run.team] ?? ""])].join(" ")));
+    return asked.some((stem) => named.has(stem));
+  });
+}
+
 /** What his handed-off work is doing, or one objective's retained result for a follow-up. Read-only. */
 export function workStatus(objectiveId?: string, now = new Date()): string {
   if (objectiveId) {

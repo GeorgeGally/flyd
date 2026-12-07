@@ -82,6 +82,8 @@ export interface DomainResult {
   /** Whether the domain boss honoured the layered machine handoff contract. */
   format: "structured" | "raw";
   brief: string;
+  /** What chat shows in place of the brief and report, when those hold the team's own working. */
+  chat?: string;
   recommendation?: DomainRecommendation;
   detailedReport: string;
   decisionsMade: string[];

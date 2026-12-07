@@ -7,6 +7,7 @@ import type { ExecutiveDecisionRecord } from "../../intelligence/executive/decis
 import { reportFromRun, unfitForHim } from "../../runtime/delivery.js";
 import { plainLine } from "../../lib/reaches-george.js";
 import { clipAtThought } from "../../lib/clip-text.js";
+import { sentencesOf } from "../../council/standard.js";
 import { TEAMS } from "../../runtime/turn-plan.js";
 import { sendRunMessage } from "../messages.js";
 import { listDomainRuns, mutateDomainRun, readDomainRun } from "../store.js";
@@ -17,6 +18,7 @@ import { recordDslRollout } from "./decision-workflows/rollout-audit.js";
 import { resolveStrategicQuestion, type StrategicDecision } from "./strategic-judgment.js";
 import { cameBack, isAtWork } from "../run-state.js";
 import { shownLine } from "../report.js";
+import { beyondEnvelope } from "../result.js";
 import type { DomainRun } from "../types.js";
 import { dispatchBrief, type Dispatch, type Dispatched, type SentBrief } from "./dispatch.js";
 import { avoidDigest, avoidLines, originalBriefSourcesAuthorized, sealedBriefStillAuthorized, selectAvoid } from "./project-attempts.js";
@@ -120,16 +122,32 @@ function shortWords(words: string): string {
   return line.length > 60 ? clipAtThought(line, 60, 100).replace(/\.+$/, "") : line;
 }
 
+/** Brief or team text he may be shown: never a path or internal wording. Pure. */
+function fitToShow(text: string): boolean {
+  return !unfitForHim(text).length && text.search(ANSWER_PATH) < 0 && !/\bCoS\b/.test(text);
+}
+
+/** A piece of work in a few words: its brief when that is fit to show him, else his own words. */
+function workName(outcome: string | undefined, words: string): string {
+  return shortWords(outcome && fitToShow(outcome) ? outcome : words);
+}
+
+/** The line under his message when work goes out. */
+function startedLine(outcome: string, attempt: number): string {
+  const verb = attempt > 1 ? "Trying again" : "Started";
+  return fitToShow(outcome) ? `${verb}: ${shortWords(outcome)}` : `${verb} on it`;
+}
+
 /** The objective's work in a few words, for a report's lead line. */
 function workOf(objective: Objective): string {
-  return shortWords(objective.brief?.outcome ?? objective.words);
+  return workName(objective.brief?.outcome, objective.words);
 }
 
 /**
  * One report, recorded on the objective and told; nothing when it was told already. A report that leaves the objective
  * waiting on George records what it waits on (`wait`), so his reply resumes it; any other ends the wait.
  */
-async function report(objective: Objective, made: CosReport, deps: CosTickDeps, store: IntelligenceEventStore, tell: () => Promise<unknown>, status: Objective["status"], wait?: { kind: WaitKind; question?: string; runId?: string; sourceVersion?: string }, answerNote?: string, finalOutcome?: VerifiedOutcome): Promise<void> {
+async function report(objective: Objective, made: CosReport, deps: CosTickDeps, store: IntelligenceEventStore, tell: () => Promise<unknown>, status: Objective["status"], wait?: { kind: WaitKind; question?: string; runId?: string; sourceVersion?: string }, answer?: { caveat: string; result: string }, finalOutcome?: VerifiedOutcome): Promise<void> {
   if (objective.reportIds.includes(made.id)) return;
   // A derived report is itself a copy of user-authored intent. Do not append
   // it to the separate event spine after the original chat was erased.
@@ -227,11 +245,12 @@ async function report(objective: Objective, made: CosReport, deps: CosTickDeps, 
       if (!latest || latest.status === "cancelled" ||
           (latest.briefRevision ?? 0) !== (objective.briefRevision ?? 0)) return;
       const refs = planOf(objective).filter((run) => run.ref).map((run) => run.ref!);
-      // A result that fell short is already said whole, as one thread, in its own outcome.
-      const said = made.kind === "blocked" ? made.outcome : await answerFrom(objective, refs.map((ref) => resultText(ref)).filter(Boolean).join("\n\n") || made.detail || made.outcome, deps);
+      const caveat = answer?.caveat ?? (made.kind === "blocked" ? made.outcome : "");
+      const result = answer?.result ?? (caveat ? "" : sinks(objective).flatMap((run) => run.ref ? [resultText(run.ref, undefined, undefined, true)] : []).filter(Boolean).join("\n\n") || made.detail || made.outcome);
+      const said = [bareNames(caveat), await answerFrom(objective, result, deps)].filter(Boolean).join("\n\n");
       if (!stillCurrent()) return; // Source changed while the wording model ran.
       const { deliverDeferredAnswer } = await import("../../conversation-view/deferred-answer.js");
-      deliverDeferredAnswer({ runId: refs.at(-1) ?? objective.id, sessionId: objective.origin.sessionId!.replace(/^view:/, ""), turnId: objective.origin.turnId!, text: answerNote ? `${said}\n\n${answerNote}` : said, at: now.toISOString() }, deps.answerDir);
+      deliverDeferredAnswer({ runId: refs.at(-1) ?? objective.id, sessionId: objective.origin.sessionId!.replace(/^view:/, ""), turnId: objective.origin.turnId!, text: said, at: now.toISOString() }, deps.answerDir);
     }
     const chatOnly = Boolean(objective.responsibilityId && !objective.answerTurn);
     if (chatOnly) {
@@ -289,14 +308,39 @@ async function report(objective: Objective, made: CosReport, deps: CosTickDeps, 
   });
 }
 
-/** The result as George's answer: status lines dropped, then said briefly in Flyd's voice; the trimmed text when the rewrite fails. */
+const ANSWER_PATH = /(?<![\w.:/-])(?:~\/|\/(?:Users|home|private|tmp|var|opt|Volumes)\/)[^\s,;)\]}`'"]*/g;
+const ANSWER_STATUS = /^\s*(?:status|run(?: id)?|team|owner|started|trying again|checking on it|start time recorded)(?:\s*:|[ \t]+-[ \t])/i;
+
+const ANSWER_CODE = /^[ \t]*(?<fence>```|~~~)[\s\S]*?(?:^[ \t]*\k<fence>[^\n]*$|(?![\s\S]))|(?<tick>`+)[^\n]*?\k<tick>/;
+const ANSWER_STATUS_LINES = new RegExp(`(${ANSWER_CODE.source})|${ANSWER_STATUS.source}.*\\n?`, "gim");
+const ANSWER_PATHS = new RegExp(`(${ANSWER_CODE.source})|${ANSWER_PATH.source}`, "gim");
+
+/** Outside code, a local path is said by its file name. Pure. */
+function bareNames(text: string): string {
+  return text.replace(ANSWER_PATHS, (found: string, code: string | undefined) => {
+    if (code) return found;
+    const trail = /[.:!?]*$/.exec(found)![0];
+    return `${found.slice(0, found.length - trail.length).split("/").filter(Boolean).at(-1)}${trail}`;
+  }).trim();
+}
+
+/** The text as he reads it: outside code, status label lines are dropped too. Pure. */
+function answerText(text: string): string {
+  return bareNames(text.replace(ANSWER_STATUS_LINES, (found: string, code: string | undefined) => code ? found : ""));
+}
+
+/** The result as George's answer: a short lead in Flyd's voice, then the whole result below it. */
 async function answerFrom(objective: Objective, raw: string, deps: CosTickDeps): Promise<string> {
-  const trimmed = raw.split("\n").filter((line) => !/^\s*(?:status|run(?: id)?|team|owner)\s*[:\-]/i.test(line)).join("\n").trim().slice(0, 6000);
+  const whole = answerText(raw) || raw.trim();
+  if (!whole) return "";
+  const date = deps.now?.() ?? new Date();
+  const prompt = `Answer George's question in one to three short sentences. Lead with the outcome, then say what is true now and what happens next when known. Use only facts supported by the result. Never mention screenshots, paths, internal briefs, start times, retries, status labels, or team process. Do not present dated figures as current: keep their dates and call figures older than a week historical, not current. The full result is shown to him below your answer. Current date: ${date.toISOString().slice(0, 10)}. Reply as JSON: {"answer": "..."}.\n\nHis question: ${objective.words}\n\nResult:\n${whole}`;
+  let lead = "";
   try {
-    const said = JSON.parse((await (deps.complete ?? defaultComplete)(`Say this result to George as the answer to his question, in a few plain sentences in Flyd's own first-person voice. Keep every fact, name and number; drop status lines, team names and process. Reply as JSON: {"answer": "..."}.\n\nHis question: ${objective.words}\n\nResult:\n${trimmed}`)).replace(/^```(?:json)?\s*|\s*```$/g, "")) as Record<string, unknown>;
-    const answer = typeof said.answer === "string" ? said.answer.trim() : "";
-    return answer || trimmed;
-  } catch { return trimmed; }
+    const said = JSON.parse((await (deps.complete ?? defaultComplete)(prompt)).replace(/^```(?:json)?\s*|\s*```$/g, "")) as Record<string, unknown>;
+    lead = typeof said.answer === "string" ? sentencesOf(answerText(said.answer)).slice(0, 3).join(" ") : "";
+  } catch {}
+  return whole.includes(lead) ? whole : `${lead}\n\n${whole}`;
 }
 
 /** The result as it came back, whole and plain: the latest leads, earlier results of the same request follow in the one message. */
@@ -305,10 +349,10 @@ async function heldResult(finals: PlannedRun[]): Promise<string> {
   const jobs = finals.some((run) => run.ref?.startsWith("job:")) ? listJobs() : [];
   const crew = await crewTasks(finals);
   const thread = finals.flatMap((run) => [run.ref, ...[...(run.prior ?? [])].reverse()]).filter((ref): ref is string => Boolean(ref));
-  const texts = thread.map((ref) => resultText(ref, jobs, crew)).filter(Boolean);
+  const texts = thread.map((ref) => resultText(ref, jobs, crew, true)).filter(Boolean);
   if (!texts.length) return "";
   const [latest, ...earlier] = texts;
-  return [latest, ...(earlier.length ? [`Earlier results of the same request:\n${earlier.join("\n\n---\n\n")}`] : [])].join("\n\n").slice(0, 6000);
+  return [latest, ...(earlier.length ? [`Earlier results of the same request:\n${earlier.join("\n\n---\n\n")}`] : [])].join("\n\n");
 }
 
 /** The wait for work that couldn't start: his words brief it again — unless he asked about Flyd, where a failed start never asks him for more. */
@@ -320,7 +364,7 @@ function couldntStart(objective: Objective): string {
 async function blocked(objective: Objective, reason: string, deps: CosTickDeps, store: IntelligenceEventStore, kind: "intake" | "retry", key: string, work?: string): Promise<void> {
   if (readObjective(objective.id)?.status === "cancelled") return;
   // One plain sentence: what happened, and the answers it takes. The reason stays on the record.
-  const outcome = kind === "intake" ? couldntStart(objective) : `I couldn't hand over “${shortWords(work ?? objective.words)}”. Try another way, or drop it?`;
+  const outcome = kind === "intake" ? couldntStart(objective) : `I couldn't hand over “${workName(work, objective.words)}”. Try another way, or drop it?`;
   const made = { ...plainReport(objective, "blocked", outcome, key), detail: reason, options: [...WAIT_ANSWERS[kind]] };
   await report(objective, made, deps, store, async () => (deps.say ?? defaultSay)(made), "needs_george", { kind });
 }
@@ -494,11 +538,18 @@ function linkOf(ref: string): string {
 }
 
 /** A run's retained result as text: a domain run's layered result, a job's, or a crew task's summary. */
-function resultText(ref: string, jobs?: Array<{ id: string; result?: string }>, crew?: Array<{ id: string; summary?: string; diffStat?: string }>): string {
+function resultText(ref: string, jobs?: Array<{ id: string; result?: string }>, crew?: Array<{ id: string; summary?: string; diffStat?: string }>, forChat = false): string {
   if (ref.startsWith("job:")) return jobs?.find((job) => job.id === ref.slice(4))?.result ?? "";
   if (ref.startsWith("crew:")) { const task = crew?.find((found) => found.id === ref.slice(5)); return [task?.summary, task?.diffStat].filter(Boolean).join("\n\n"); }
   const result = readDomainRun(ref)?.result;
   if (!result) return "";
+  if (forChat) {
+    if (result.chat) return result.chat;
+    const brief = result.brief.trim();
+    let report = result.detailedReport.trim();
+    if (result.format === "structured" && report === result.raw?.[0]?.trim()) report = beyondEnvelope(report);
+    return report.startsWith(brief) ? report : [brief, report].filter(Boolean).join("\n\n");
+  }
   // Keep source references visible to CoS review and downstream briefs;
   // they are claims to inspect, not automatic proof of a successful effect.
   return [
@@ -531,7 +582,7 @@ async function dispatched(id: string, key: string, answer: Dispatched, deps: Cos
       // Found after all: a wait on whether it was handed over is over once nothing else is unconfirmed.
       const settled = objective.status === "needs_george" && objective.waitingOn?.kind === "unconfirmed" && !planOf(objective).some((run) => run.key !== key && run.state === "unknown");
       const began = planOf(objective).find((run) => run.key === key);
-      const said = began ? toldWith(objective, `started:${key}:${began.attempt}`, began.attempt > 1 ? "again" : "started", `${began.attempt > 1 ? "Trying again" : "Started"}: ${shortWords(began.outcome)}`) : {};
+      const said = began ? toldWith(objective, `started:${key}:${began.attempt}`, began.attempt > 1 ? "again" : "started", startedLine(began.outcome, began.attempt)) : {};
       return settled ? { runs, status: backTo(objective), waitingOn: undefined, snooze: undefined, parked: undefined, ...said }
         : objective.parked?.reason.startsWith("Unconfirmed handoff") ? { runs, parked: undefined, ...said } : { runs, ...said };
     });
@@ -567,7 +618,7 @@ async function confirm(objective: Objective, run: PlannedRun, deps: CosTickDeps,
   if (now.getTime() - since < UNCONFIRMED_MS) return;
   const current = readObjective(objective.id);
   if (!current || current.waitingOn || !["working", "needs_george"].includes(current.status)) return;
-  const made: CosReport = { ...plainReport(current, "blocked", `I could not verify whether “${shortWords(run.outcome)}” was handed over, so I held it to avoid duplicating the action.`, `unconfirmed:${run.key}:${run.attempt}`), detail: run.failure ?? "" };
+  const made: CosReport = { ...plainReport(current, "blocked", `I could not verify whether “${workName(run.outcome, current.words)}” was handed over, so I held it to avoid duplicating the action.`, `unconfirmed:${run.key}:${run.attempt}`), detail: run.failure ?? "" };
   await report(current, made, deps, store, async () => (deps.say ?? defaultSay)(made), "working");
   mutateObjective(current.id, (latest) => latest && ({
     ...latest, parked: { at: now.toISOString(), reason: "Unconfirmed handoff: do not resend without evidence" },
@@ -598,7 +649,7 @@ async function settle(objective: Objective, run: PlannedRun, deps: CosTickDeps, 
     const key = `${ref}:${task.status}`;
     if (run.reviewed === key) return;
     if (task.status === "ready" && task.objectiveId === objective.id) {
-      const outcome = `${shortWords(run.outcome)} is ready for your /land; it has not been merged yet.`;
+      const outcome = `${workName(run.outcome, objective.words)} is ready for your /land; it has not been merged yet.`;
       const made = { ...plainReport(objective, "decision", outcome, key), id: crewReadyReportId(objective.id, ref), detail: task.summary ?? "", evidenceRefs: [linkOf(ref)] };
       await report(objective, made, deps, store, async () => (deps.say ?? defaultSay)(made), "needs_george", { kind: "run", question: outcome });
       if (readObjective(objective.id)?.reportIds.includes(made.id)) changeRun(objective.id, run.key, () => ({ reviewed: key }));
@@ -663,7 +714,7 @@ async function settle(objective: Objective, run: PlannedRun, deps: CosTickDeps, 
         changeRun(objective.id, run.key, () => ({
           operationalQuestionId: currentQuestionKey,
           reviewed: `${ref}:${domain.status}:${sent.run?.updatedAt ?? domain.updatedAt}`,
-        }), (current) => toldWith(current, `question:${key}:${run.attempt}:${currentQuestionKey}`, "review", `${shortWords(run.outcome)}: the team asked ${shortWords(question.question) || "a question"}. I answered it myself and sent it back to carry on.`));
+        }), (current) => toldWith(current, `question:${key}:${run.attempt}:${currentQuestionKey}`, "review", `${workName(run.outcome, objective.words)}: the team asked ${fitToShow(question.question) && shortWords(question.question) || "a question"}. I answered it myself and sent it back to carry on.`));
         return;
       }
       // A failed send is retried by its stable message ID, not as user approval.
@@ -673,7 +724,7 @@ async function settle(objective: Objective, run: PlannedRun, deps: CosTickDeps, 
       // A failed private reasoning attempt does not become a technical
       // implementation decision for George. Keep the objective inspectable.
       const made = { ...plainReport(objective, "blocked",
-        `I could not safely resolve “${shortWords(question.question)}”.`,
+        `I could not safely resolve ${fitToShow(question.question) ? `“${shortWords(question.question)}”` : "the team's question"}.`,
         `strategic:${currentQuestionKey}`), detail: strategic.reason };
       changeRun(objective.id, run.key, () => ({ reviewed: key }));
       await report(objective, made, deps, store, async () => (deps.say ?? defaultSay)(made), "working");
@@ -686,7 +737,7 @@ async function settle(objective: Objective, run: PlannedRun, deps: CosTickDeps, 
   if (decision) decisions.set(ref, decision);
   if (domain.status === "completed") {
     const pull = run.validFor === (objective.briefRevision ?? 0) ? pullRequestOf(resultText(ref)) : undefined;
-    if (pull) noteTold(objective.id, `ready:${pull}`, "ready", `Ready: ${shortWords(run.outcome)}, ${pull}`);
+    if (pull) noteTold(objective.id, `ready:${pull}`, "ready", `Ready: ${workName(run.outcome, objective.words)}, ${pull}`);
     return completed(objective, run, key);
   }
   if (domain.status === "failed") return failed(objective, run, key, plainLine(domain.failure ?? domain.result.brief ?? ""), domain.result.brief, deps, store, !ended);
@@ -718,7 +769,7 @@ function completed(objective: Objective, run: PlannedRun, key: string): void {
  * never ask George to pick a debugging tactic.
  */
 async function failed(objective: Objective, run: PlannedRun, key: string, why: string, detail: string, deps: CosTickDeps, store: IntelligenceEventStore, retryable: boolean): Promise<void> {
-  const reason = why && !unfitForHim(why).length ? why : "";
+  const reason = why && fitToShow(why) ? why : "";
   const recoveryInput: RecoveryInput = {
     objective, run,
     failure: reason || "A team could not finish the work.",
@@ -759,17 +810,18 @@ async function failed(objective: Objective, run: PlannedRun, key: string, why: s
       }),
       (current) => ({
         adaptations: [...(current.adaptations ?? []), adaptation(run.key, "rebrief", recovery.reason)],
-        ...toldWith(current, `rebrief:${key}:${run.attempt}`, "review", `${shortWords(run.outcome)} didn't work the first time${reason ? `: ${reason}` : ""}. I'm trying another way.`),
+        ...toldWith(current, `rebrief:${key}:${run.attempt}`, "review", `${workName(run.outcome, objective.words)} didn't work the first time${reason ? `: ${reason}` : ""}. I'm trying another way.`),
       }));
     return;
   }
-  const work = shortWords(run.outcome);
+  const work = workName(run.outcome, objective.words);
   const outcome = reason ? `${work} could not be completed: ${reason}.` : `${work} could not be completed.`;
   const made: CosReport = {
     ...plainReport(objective, "blocked", outcome, key), detail,
     evidenceRefs: run.ref ? [linkOf(run.ref)] : [],
   };
-  changeRun(objective.id, run.key, () => ({ state: "failed", reviewed: key, ...(reason ? { failure: reason } : {}) }));
+  // Replaces the retry instruction a rebrief left in `failure`: that is for the team, never his reason.
+  changeRun(objective.id, run.key, () => ({ state: "failed", reviewed: key, failure: reason || undefined }));
   // The result remains inspectable in Jobs. There is no "Try another way?"
   // prompt: the safe recovery budget is exhausted, not George's judgment.
   await report(objective, made, deps, store, async () => (deps.say ?? defaultSay)(made), "working");
@@ -1113,7 +1165,7 @@ async function finish(id: string, deps: CosTickDeps, store: IntelligenceEventSto
       ...plainReport(objective, "blocked", said ? `${said}\n\n${note}` : note, "unchecked:" + reportId), id: reportId,
       detail: finals.map((run) => resultText(run.ref!, jobs, crew)).filter(Boolean).join("\n\n"), evidenceRefs: finals.map((run) => linkOf(run.ref!)),
     };
-    await report(objective, made, deps, store, async () => told ? undefined : (deps.say ?? defaultSay)(made), "done", undefined, undefined, "unverified");
+    await report(objective, made, deps, store, async () => told ? undefined : (deps.say ?? defaultSay)(made), "done", undefined, { caveat: note, result: said }, "unverified");
     return;
   }
   if (!verdict.met) {
@@ -1138,14 +1190,14 @@ async function finish(id: string, deps: CosTickDeps, store: IntelligenceEventSto
     // What came back is his to read, whole, even though it fell short: never only a short "still incomplete" while the
     // objective sits `working`.
     const said = await heldResult(finals);
-    const note = `${workOf(objective)} came back short of what you asked for: ${missing}.`;
+    const note = `${workOf(objective)} came back short of what you asked for: ${fitToShow(missing) ? missing : "it does not yet meet what done means"}.`;
     const made: CosReport = {
       ...plainReport(objective, "blocked", said ? `${said}\n\n${note}` : `${note}`, shortKey),
       detail: said, evidenceRefs: finals.map((run) => linkOf(run.ref!)),
     };
     // He is told, not asked: the result is his, the shortfall is stated in it, and the objective is closed with the
     // shortfall kept (`parked`) rather than left `working` for ever.
-    await report(objective, made, deps, store, async () => (deps.say ?? defaultSay)(made), "done", undefined, undefined, "short");
+    await report(objective, made, deps, store, async () => (deps.say ?? defaultSay)(made), "done", undefined, { caveat: note, result: said }, "short");
     mutateObjective(id, (current) => current && ({
       ...current, parked: { at: new Date().toISOString(), reason: SHORTFALL + missing, failure: true },
     }));
@@ -1218,13 +1270,13 @@ async function advance(id: string, deps: CosTickDeps, store: IntelligenceEventSt
 function plainWhy(reason: string): string {
   if (/recoveries exhausted|cannot be safely repeated/i.test(reason)) return "it hit a problem the team could not get past";
   const said = plainLine(reason.replace(/^acceptance shortfall:\s*/i, "")).replace(/\s+/g, " ").trim();
-  return said && !unfitForHim(said).length ? clipAtThought(said, 200).replace(/[.!?]+$/, "") : "it stopped without a result";
+  return said && fitToShow(said) ? clipAtThought(said, 200).replace(/[.!?]+$/, "") : "it stopped without a result";
 }
 
 /** What the work was, whole enough to recognise: the brief when it is fit to show him, else his own words. */
 function plainWork(outcome: string | undefined, words: string): string {
-  const said = plainLine(outcome ?? "").replace(/\s+/g, " ").trim();
-  const line = said && !unfitForHim(said).length ? said : words.replace(/\s+/g, " ").trim();
+  const said = outcome && fitToShow(outcome) ? plainLine(outcome).replace(/\s+/g, " ").trim() : "";
+  const line = said || words.replace(/\s+/g, " ").trim();
   return clipAtThought(line, 200).replace(/[.!?]+$/, "");
 }
 
@@ -1273,7 +1325,7 @@ async function attend(id: string, deps: CosTickDeps, store: IntelligenceEventSto
     }
     const asked = planOf(objective).map((run) => (run.ref && !run.ref.includes(":") ? readDomainRun(run.ref) : null)).find((run) => run?.status === "needs_decision");
     const question = plainLine(asked?.result?.unresolvedQuestions[0] ?? "");
-    const made = plainReport(objective, "decision", `“${work}” is waiting on you for ${question && !unfitForHim(question).length ? question.replace(/[.?!]+$/, "") : "a decision"}.`, `waiting:${objective.progressAt ?? objective.updatedAt}`);
+    const made = plainReport(objective, "decision", `“${work}” is waiting on you for ${question && fitToShow(question) ? question.replace(/[.?!]+$/, "") : "a decision"}.`, `waiting:${objective.progressAt ?? objective.updatedAt}`);
     return report(objective, made, deps, store, async () => (deps.say ?? defaultSay)(made), "needs_george", { kind: asked ? "run" : "question", runId: asked?.id, sourceVersion: asked ? decisionSourceVersion(asked) : undefined });
   }
 }
@@ -1327,9 +1379,9 @@ async function watch(id: string, deps: CosTickDeps, store: IntelligenceEventStor
       if (domain && isAtWork(domain.status)) await (deps.send ?? sendRunMessage)({ run: domain, kind: "cancel", body: `No update for ${spoken(quiet)}; Flyd closed this with what was found so far.` }).catch(() => undefined);
       changeRun(id, run.key, (current) => OUT.has(current.state) ? { state: "cancelled" } : null);
     }
-    const running = [out.some((run) => run.ref?.startsWith("crew:")) && "the crew work", out.some((run) => run.ref?.startsWith("job:")) && "the background job"].filter(Boolean).join(" and ");
+    const running = out.some((run) => run.ref?.startsWith("crew:") || run.ref?.startsWith("job:"));
     const owner = stalled.ref && !stalled.ref.includes(":") ? readDomainRun(stalled.ref)?.owner : undefined;
-    return close(readObjective(id) ?? objective, plan, `it stalled at “${plainWork(stalled.outcome, objective.words)}”, with no update${owner ? ` from ${owner}` : ""} for ${spoken(quiet)}, so I stopped waiting on it${running ? `; I did not stop ${running}, which may still be running` : ""}`, deps, store);
+    return close(readObjective(id) ?? objective, plan, `it stalled at “${plainWork(stalled.outcome, objective.words)}”, with no update${owner ? ` from ${owner}` : ""} for ${spoken(quiet)}, so I stopped waiting on it${running ? "; I did not stop the work already under way, which may still be running" : ""}`, deps, store);
   }
   if (quiet < window || (Number.isFinite(nudged) && nudged >= quietSince)) return;
   for (const run of out) {
@@ -1355,12 +1407,13 @@ async function close(objective: Objective, plan: PlannedRun[], stalled: string, 
   const why = stalled || failures.find((line) => line !== "it stopped without a result") || (failures.length || objective.parked ? plainWhy(objective.parked?.reason ?? "") : "");
   // A failed one-off job or crew task leaves only its error behind; a team's failed run leaves what it found.
   const found = await heldResult([...plan].reverse().filter((run) => run.ref && !(run.state === "failed" && run.ref.includes(":") && run.reviewed?.endsWith(":failed"))));
-  const outcome = why
-    ? `I couldn't finish “${work}”: ${why}.\n\n${found ? `Here's what I found:\n\n${found}` : "Nothing came back that I can show you."}`
-    : `Here's what came back for “${work}”:\n\n${found || "nothing I can show you."}`;
+  const caveat = why
+    ? `I couldn't finish “${work}”: ${why}.${found ? "" : "\n\nNothing came back that I can show you."}`
+    : `Here's what came back for “${work}”:${found ? "" : " nothing I can show you."}`;
+  const outcome = found ? `${caveat}\n\n${why ? "Here's what I found:\n\n" : ""}${found}` : caveat;
   const key = `closed:${plan.map((run) => `${run.key}.${run.state}.${run.attempt}`).join("+")}`;
   const made: CosReport = { ...plainReport(objective, "blocked", outcome, key), detail: found, evidenceRefs: plan.filter((run) => run.ref).map((run) => linkOf(run.ref!)) };
-  await report(objective, made, deps, store, async () => (deps.say ?? defaultSay)(made), "done", undefined, undefined, "short");
+  await report(objective, made, deps, store, async () => (deps.say ?? defaultSay)(made), "done", undefined, { caveat, result: found }, "short");
 }
 
 const defaultComplete: Complete = async (prompt) => (await import("../../lib/llm.js")).quickQuery(prompt, { json: true, source: "command/cos/tick" });

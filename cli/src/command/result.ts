@@ -41,6 +41,10 @@ const STRUCTURED_KEYS = new Set([
   "unresolvedquestions", "informationlossrisk", "specialistoutputs",
 ]);
 
+const FIELD_LINE = /^\s*(?:[-*>#]+\s+)*((?:\*{1,2}|_{1,2})?[A-Za-z_][\w _-]*?(?:\*{1,2}|_{1,2})?)\s*:\s*(.+?)\s*$/;
+
+const fieldKey = (name: string): string => name.replace(/\*/g, "").toLowerCase().replace(/[\s_-]/g, "");
+
 /**
  * A reply written as "key: value" lines ("status: completed", "brief: done and
  * live…"), the staff's shorthand for the JSON contract. Read it as the same
@@ -52,9 +56,9 @@ function keyValueFields(raw: string): Record<string, unknown> | undefined {
   const fields: Record<string, string> = {};
   for (const line of raw.split("\n")) {
     // "- **Brief:** …" is the same field as "brief: …": list markers and the key's emphasis are dressing; the value stays as written.
-    const match = /^\s*(?:[-*>#]+\s+)*((?:\*{1,2}|_{1,2})?[A-Za-z_][\w _-]*?(?:\*{1,2}|_{1,2})?)\s*:\s*(.+?)\s*$/.exec(line);
+    const match = FIELD_LINE.exec(line);
     if (!match) continue;
-    const key = match[1]!.replace(/\*/g, "").toLowerCase().replace(/[\s_-]/g, "");
+    const key = fieldKey(match[1]!);
     if (!STRUCTURED_KEYS.has(key) || fields[key] !== undefined) continue;
     const value = /^[*_]/.test(match[1]!) && !/[*_]$/.test(match[1]!) ? match[2]!.replace(/^(?:\*{1,2}|_{1,2})\s*/, "") : match[2]!;
     if (value) fields[key] = value;
@@ -159,6 +163,33 @@ function jsonObject(raw: string): { object: Record<string, unknown>; whole: bool
   }
 }
 
+/** The structured reply a JSON object in the body carries, if it is the handoff. */
+function jsonResult(raw: string, json: ReturnType<typeof jsonObject>): ReturnType<typeof structuredResult> {
+  return json && structuredResult(raw, json.object, json.whole || ["brief", "detailedreport"].some((key) => canonicalKeys(json.object)[key] !== undefined));
+}
+
+/** What a structured reply says besides its handoff envelope: the status, brief and reference fields, or the JSON object holding them. Pure. */
+export function beyondEnvelope(body: string): string {
+  const raw = body.trim();
+  const json = jsonObject(raw);
+  if (jsonResult(raw, json)) return json!.whole ? "" : raw.replace(/(?:```[\w-]*\s*)?\{[\s\S]*\}(?:\s*```)?/, "").trim();
+  const unfenced = /^```[\w-]*\s*\n([\s\S]*?)\n?```$/.exec(raw)?.[1] ?? raw;
+  const dropped = new Set<string>();
+  let code = false;
+  let references = false;
+  return unfenced.split("\n").filter((line) => {
+    if (/^\s*(?:```|~~~)/.test(line)) code = !code;
+    if (code) return true;
+    if (references && /^\s*(?:[-*]|\d+\.)\s/.test(line)) return false;
+    const key = fieldKey(FIELD_LINE.exec(`${line} .`)?.[1] ?? "");
+    references = false;
+    if (!["status", "brief", "summary", "evidence", "artifacts"].includes(key) || dropped.has(key)) return true;
+    dropped.add(key);
+    references = (key === "evidence" || key === "artifacts") && /:[\s*_]*$/.test(line);
+    return false;
+  }).join("\n").trim();
+}
+
 /**
  * A domain boss's reply, read leniently: the structured JSON or "key: value" fields it carries are used, and
  * otherwise the whole reply, verbatim, is the report. No shape is required of it and nothing is asked again.
@@ -167,7 +198,7 @@ export function parseDomainResult(body: string): { status?: "completed" | "needs
   const raw = body.trim();
   const json = jsonObject(raw);
   // The durable raw reply still survives below when the object holds no handoff.
-  const built = json && structuredResult(raw, json.object, json.whole || ["brief", "detailedreport"].some((key) => canonicalKeys(json.object)[key] !== undefined));
+  const built = jsonResult(raw, json);
   if (built) return built;
   const fields = keyValueFields(raw);
   const read = fields && structuredResult(raw, fields);
