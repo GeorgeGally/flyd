@@ -165,6 +165,20 @@ describe("assistant tools", () => {
       const elsewhere = await runAssistantTool("hand_off", {}, { userMessage: "Make the box bigger", ...turn, turnId: "ask:2" });
       expect(elsewhere).toContain("will send him a notification");
       expect(elsewhere).not.toContain("report back here");
+
+      const { acceptResponsibility } = await import("../../command/entourage/responsibilities.js");
+      acceptResponsibility({ leadId: "mentor", subjectKind: "area", subject: "Art & Tech", userWords: "Look after Art & Tech's website." });
+      const led = (sessionId: string | undefined, turnId: string) =>
+        runAssistantTool("hand_off", {}, { userMessage: `Refresh the Art & Tech page ${turnId}`, sessionId, turnId });
+      for (const [sessionId, turnId] of [["window:abcdefgh", "ask:3"], ["view:window:abcdefgh", "ask:4"], ["conversation", "ask:5"]]) {
+        expect(await led(sessionId, turnId!)).toContain("will report back here");
+      }
+      for (const [sessionId, turnId] of [["cli-session-1", "ask:6"], [undefined, "ask:7"]]) {
+        const unheard = await led(sessionId, turnId!);
+        expect(unheard).toContain("do not promise a reply here or a notification");
+        expect(unheard).not.toContain("will report back here");
+        expect(unheard).not.toContain("will send him a notification");
+      }
     } finally {
       vi.unstubAllEnvs();
     }

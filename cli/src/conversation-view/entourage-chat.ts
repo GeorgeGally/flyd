@@ -30,7 +30,7 @@ function pathFor(reportId: string, dir = commandDir()): string {
   return join(chatFolder(dir), createHash("sha256").update(reportId).digest("hex").slice(0, 40) + ".json");
 }
 
-const SAFE_SESSION = /^(?:conversation|window:[A-Za-z0-9-]{8,64})$/;
+export const SAFE_SESSION = /^(?:conversation|window:[A-Za-z0-9-]{8,64})$/;
 
 export function recordEntourageChat(input: ChatResult, dir = commandDir()): boolean {
   if (!SAFE_SESSION.test(input.sessionId) || !input.reportId || !input.objectiveId || !input.text.trim()) return false;
