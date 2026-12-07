@@ -10,20 +10,24 @@ import { parseBacklog } from "./artefact.js";
 import { authorizedNow, cosOwners, namesOwnedWork } from "./cos-jobs.js";
 import { parseRecord } from "./firstmate-inbox.js";
 
-// The talk between Flyd and the Chief of Staff, read back in plain words from records that already exist:
-// the request, question and decision notes Flyd put in the Chief of Staff's inbox ($FM_HOME/state/inbox, and
-// handled/ once taken), the replies it recorded (.replies/<note id>), and Flyd's own run for each request
-// (~/.flyd/command/runs) for its project and outcome. It also reads what the Chief of Staff told Flyd without being
-// asked: the lines it kept on each objective (~/.flyd/command/objectives, `told`) and Firstmate's own status lines for
-// the task behind a request (state/<task>.status), shown in time order as turns marked `initiated`. Read-only: nothing
-// is written, nothing new is stored. Work whose originating words were erased is left out, notes and replies included.
+// The talk between Flyd and the Chief of Staff, read back in plain words from records that already exist, each turn
+// named by who said it. Work Flyd handed to the Chief of Staff (an objective, ~/.flyd/command/objectives) opens with
+// Flyd's hand-off (George's words, and Flyd's note on them), then George's corrections Flyd passed on and the lines
+// the Chief of Staff told Flyd (`told`). The Chief of Staff's own briefs and chases to FirstMate are its talk with that
+// team, shown in the Teams tab, not here; FirstMate's replies in its inbox ($FM_HOME/state/inbox/.replies) and the
+// status lines of the task behind a request (state/<task>.status) are shown under FirstMate's own name. Work Flyd gave
+// FirstMate directly (a request or note with no objective) is Flyd's talk with FirstMate and marked `direct`.
+// Read-only: nothing is written, nothing new is stored. Work whose originating words were erased is left out, notes and
+// replies included.
 
 export type TalkState = "done" | "working" | "waiting" | "stuck" | "stopped";
 
 /** Words as shown: a short lead, and the whole text behind "Show more" when it is longer. */
 export interface TalkText { text: string; more?: string }
+export type TalkSpeaker = "flyd" | "cos" | "firstmate";
 export interface TalkTurn {
-  who: "flyd" | "cos";
+  /** Who said it: Flyd, the Chief of Staff, or FirstMate (a reply in its inbox, a status line of its task). */
+  who: TalkSpeaker;
   at: string;
   words: TalkText;
   /** The Chief of Staff said it on its own: a milestone it told Flyd, not a reply to a question. */
@@ -37,6 +41,10 @@ export interface TalkEntry {
   /** The latest thing said on it, for ordering. */
   lastAt: string;
   project?: string;
+  /** What the work is about in a few words: the brief's outcome, which George's own short words ("yes - flyd app") are not. */
+  topic?: string;
+  /** Flyd gave this to FirstMate itself: the Chief of Staff was never part of it. */
+  direct?: true;
   turns: TalkTurn[];
   outcome: { state: TalkState; label: string; words?: TalkText };
 }
@@ -166,6 +174,26 @@ function followUpWords(seen: Seen): string {
   return paragraphs.join("\n\n").trim() || "Flyd passed on a decision.";
 }
 
+/** Flyd's hand-off to the Chief of Staff: George's words, with Flyd's own note on them behind "more". */
+function handOff(objective: Objective): TalkText {
+  const words = collapsed(objective.words);
+  const notes = scrub(objective.flydNotes ?? "");
+  if (!notes) return words;
+  return { text: words.text, more: `${words.more ?? words.text}\n\nFlyd's note: ${notes}`.slice(0, WHOLE) };
+}
+
+/** George's corrections, as Flyd passed them on. */
+function correctionTurns(objective: Objective): TalkTurn[] {
+  return (objective.corrections ?? []).flatMap((correction) => {
+    const words = collapsed(correction.text);
+    return words.text ? [{ who: "flyd" as const, at: correction.at, words }] : [];
+  });
+}
+
+function topicOf(objective: Objective): string | undefined {
+  return objective.brief?.outcome?.trim() ? scrub(objective.brief.outcome) : undefined;
+}
+
 export class CosTalkReader {
   private readonly notes = new Map<string, Seen | null>();
   private readonly replies = new Map<string, { at: string; body: string }>();
@@ -219,12 +247,22 @@ export class CosTalkReader {
     const allObjectives = listObjectives(this.options.commandDir);
     const shown = authorizedNow(allRuns, allObjectives);
     for (const name of withheld(this.notes, allRuns, allObjectives, shown, tasks)) present.delete(name);
-    // Every attempt at one planned run (`<objective>-r1`, `-r1-2`, `-r1-3`) is one piece of work, read as one thread.
-    const byRun = new Map<string, Seen[]>();
+    const objectives = shown.objectives.filter((objective) => !objective.answerTurn);
+    const runsById = new Map(allRuns.map((run) => [run.id, run]));
+    const objectiveOf = (runId: string): Objective | undefined => {
+      const named = runsById.get(runId)?.request.objectiveId;
+      return objectives.find((candidate) => runId === candidate.id || runId.startsWith(`${candidate.id}-`) || candidate.id === named);
+    };
+    // Everything on one objective (every planned run, every attempt at one) is one hand-off, read as one thread; work Flyd
+    // gave FirstMate directly is one thread per request, every attempt included.
+    const byWork = new Map<string, { objective?: Objective; notes: Seen[] }>();
     for (const [name, seen] of this.notes) {
       if (!seen || !present.has(name)) continue;
-      const key = seen.kind === "note" ? seen.run : firstAttempt(seen.run);
-      byRun.set(key, [...(byRun.get(key) ?? []), seen]);
+      const objective = seen.kind === "note" ? undefined : objectiveOf(seen.run);
+      const key = objective?.id ?? (seen.kind === "note" ? seen.run : firstAttempt(seen.run));
+      const held = byWork.get(key) ?? { ...(objective ? { objective } : {}), notes: [] };
+      held.notes.push(seen);
+      byWork.set(key, held);
     }
     // One reply recorded word for word on several notes at once was one answer: it stays with the latest of them.
     this.answered.clear();
@@ -238,31 +276,21 @@ export class CosTalkReader {
     }
     for (const seen of owner.values()) this.answered.add(seen.noteId);
     const entries: TalkEntry[] = [];
-    const objectives = shown.objectives.filter((objective) => !objective.answerTurn);
-    const objectiveOf = (runId: string): Objective | undefined => objectives.find((candidate) => runId === candidate.id || runId.startsWith(`${candidate.id}-`));
-    // What the Chief of Staff told Flyd is on the objective, not on one run: it is shown once, with the objective's latest request.
-    const toldWith = new Map<string, { runId: string; at: number }>();
-    for (const [runId, notes] of byRun) {
-      const objective = objectiveOf(runId);
-      const latest = Math.max(...notes.filter((note) => note.kind === "request").map((note) => Date.parse(note.at)));
-      if (!objective || !Number.isFinite(latest)) continue;
-      const held = toldWith.get(objective.id);
-      if (!held || latest > held.at) toldWith.set(objective.id, { runId, at: latest });
-    }
-    for (const [runId, notes] of byRun) {
+    const covered = new Set<string>();
+    for (const { objective, notes } of byWork.values()) {
       const own = notes.find((note) => note.kind === "note");
       if (own) { entries.push(this.noteEntry(own)); continue; }
       const requests = notes.filter((note) => note.kind === "request").sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
       if (!requests.length) continue;
-      const objective = objectiveOf(runId);
-      const told = objective && toldWith.get(objective.id)?.runId === runId ? objective.told ?? [] : [];
-      entries.push(this.entry(requests, notes.filter((note) => note.kind !== "request"), objective, told, tasks));
+      if (objective) covered.add(objective.id);
+      entries.push(this.entry(requests, notes.filter((note) => note.kind !== "request"), objective, objective?.told ?? [], tasks));
     }
-    const covered = new Set([...toldWith.keys()]);
-    // Work with no request note in the inbox (a job, a research task) still has what the Chief of Staff told Flyd about it.
+    // Work with no request note in the inbox (a job, a research task, a hand-off not yet briefed) still has Flyd's hand-off
+    // and what the Chief of Staff told Flyd about it.
+    const within = (iso: string): boolean => now - Date.parse(iso) < WINDOW_DAYS * 86_400_000;
     for (const objective of objectives) {
-      const told = (objective.told ?? []).filter((line) => now - Date.parse(line.at) < WINDOW_DAYS * 86_400_000);
-      if (covered.has(objective.id) || !told.length) continue;
+      const told = (objective.told ?? []).filter((line) => within(line.at));
+      if (covered.has(objective.id) || (!told.length && !within(objective.createdAt))) continue;
       entries.push(this.toldEntry(objective, told));
     }
     return entries.sort((a, b) => Date.parse(b.lastAt) - Date.parse(a.lastAt)).slice(0, MAX_ENTRIES);
@@ -281,58 +309,66 @@ export class CosTalkReader {
     return { noteId: id, run: requestId.split(":")[0]!, kind, at, body: record.body, taken };
   }
 
-  /** One piece of work: its first request, every later attempt at it and the follow-ups, each with its reply. */
+  /**
+   * One piece of work: Flyd's hand-off when the Chief of Staff has it, else Flyd's own request to FirstMate; every later
+   * attempt and follow-up, each with FirstMate's reply. The Chief of Staff's briefs and chases to FirstMate are not
+   * Flyd's words and are left to the Teams tab.
+   */
   private entry(requests: Seen[], followUps: Seen[], objective: Objective | undefined, told: readonly Told[], tasks: ReadonlyMap<string, TaskRecord>): TalkEntry {
     const request = requests[0]!;
     const latest = requests.at(-1)!;
     const runs = new Map(requests.map((note) => [note.run, readDomainRun(note.run, this.options.commandDir) ?? null]));
     const run = runs.get(latest.run) ?? runs.get(request.run) ?? null;
     const asked = collapsed(askedWords(request.body, runs.get(request.run) ?? null));
-    const turns: TalkTurn[] = [{ who: "flyd", at: request.at, words: asked }];
-    const said: Array<TalkTurn & { status?: string }> = [];
+    const opening = objective ? Date.parse(objective.createdAt) <= Date.parse(request.at) ? objective.createdAt : request.at : request.at;
+    const turns: TalkTurn[] = [{ who: "flyd", at: opening, words: objective ? handOff(objective) : asked }];
+    const said: Array<TalkTurn & { status?: string }> = objective ? correctionTurns(objective) : [];
     const askedBefore = new Set([asked.more ?? asked.text]);
     for (const note of [...requests, ...followUps]) {
-      if (note.kind === "request" && note !== request) {
+      // With the Chief of Staff in between, only FirstMate's answers to its notes are kept here.
+      if (!objective && note.kind === "request" && note !== request) {
         // A retry goes out under the same brief; the Chief of Staff's own "Trying again" says so, so the same ask is not repeated.
         const again = collapsed(askedWords(note.body, runs.get(note.run) ?? null));
         if (!askedBefore.has(again.more ?? again.text)) said.push({ who: "flyd", at: note.at, words: again });
         askedBefore.add(again.more ?? again.text);
-      } else if (note !== request) {
+      } else if (!objective && note !== request) {
         said.push({ who: "flyd", at: note.at, words: collapsed(followUpWords(note)) });
       }
       const reply = this.answered.has(note.noteId) ? this.replies.get(note.noteId) : undefined;
       if (!reply) continue;
       const read = readCosReply(reply.body);
-      if (read.words) said.push({ who: "cos", at: reply.at, words: collapsed(read.words), ...(read.status ? { status: read.status } : {}) });
+      if (read.words) said.push({ who: "firstmate", at: reply.at, words: collapsed(read.words), ...(read.status ? { status: read.status } : {}) });
     }
     const status = [...new Set(runs.values())].flatMap((each) => (each ? this.statusLines(each, objective, tasks) : []));
     said.push(...initiatedTurns(told, status));
     said.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
     const once = saidOnce(said);
     turns.push(...once.map(({ who, at, words, initiated, count }) => ({ who, at, words, ...(initiated ? { initiated } : {}), ...(count ? { count } : {}) })));
-    const lastReply = [...once].reverse().find((turn) => turn.who === "cos" && !turn.initiated);
-    const lastStatus = [...said].reverse().find((turn) => turn.who === "cos" && !turn.initiated && turn.status)?.status;
+    const lastReply = [...once].reverse().find((turn) => turn.who !== "flyd" && !turn.initiated);
+    const lastStatus = [...said].reverse().find((turn) => turn.who !== "flyd" && !turn.initiated && turn.status)?.status;
     const outcome = this.outcome(run, lastStatus, lastReply, latest.taken);
     const lastAt = turns.reduce((latest, turn) => (Date.parse(turn.at) > Date.parse(latest) ? turn.at : latest), request.at);
     const project = projectOf(request.body, runs.get(request.run) ?? run);
-    return { at: request.at, lastAt, ...(project ? { project } : {}), turns, outcome };
+    const topic = objective ? topicOf(objective) ?? (asked.more ?? asked.text) : undefined;
+    return { at: opening, lastAt, ...(project ? { project } : {}), ...(topic ? { topic } : {}), ...(objective ? {} : { direct: true as const }), turns, outcome };
   }
 
-  /** Flyd's own note to the Chief of Staff's side and the answer it got. */
+  /** Flyd's own note to FirstMate and the answer it got. */
   private noteEntry(note: Seen): TalkEntry {
     const turns: TalkTurn[] = [{ who: "flyd", at: note.at, words: collapsed(ownNoteWords(note.body) || "Flyd passed something on.") }];
     const reply = this.answered.has(note.noteId) ? this.replies.get(note.noteId) : undefined;
     const read = reply ? readCosReply(reply.body) : undefined;
-    if (reply && read?.words) turns.push({ who: "cos", at: reply.at, words: collapsed(read.words) });
+    if (reply && read?.words) turns.push({ who: "firstmate", at: reply.at, words: collapsed(read.words) });
     const outcome = read?.status ? stateWords(read.status) : reply ? { state: "working" as const, label: "Answered, nothing final yet" } : { state: "waiting" as const, label: note.taken ? "Waiting to start" : "Not picked up yet" };
-    return { at: note.at, lastAt: turns.at(-1)!.at, turns, outcome };
+    return { at: note.at, lastAt: turns.at(-1)!.at, direct: true, turns, outcome };
   }
 
   /** One work item with nothing in the inbox for it: what Flyd handed over, then what the Chief of Staff told it. */
   private toldEntry(objective: Objective, told: Told[]): TalkEntry {
     const turns: TalkTurn[] = [
-      { who: "flyd", at: objective.createdAt, words: collapsed(objective.brief?.outcome ?? objective.words) },
-      ...initiatedTurns(told, []).map(({ who, at, words, initiated }) => ({ who, at, words, ...(initiated ? { initiated } : {}) })),
+      { who: "flyd", at: objective.createdAt, words: handOff(objective) },
+      ...[...correctionTurns(objective), ...initiatedTurns(told, []).map(({ who, at, words, initiated }) => ({ who, at, words, ...(initiated ? { initiated } : {}) }))]
+        .sort((a, b) => Date.parse(a.at) - Date.parse(b.at)),
     ];
     const outcome = outcomeOf(objective);
     const state: TalkState = objective.status === "done" ? outcome === "verified" ? "done" : "stopped"
@@ -340,10 +376,11 @@ export class CosTalkReader {
     const label = objective.status === "done" && outcome !== "verified" ? outcomeWords(outcome)
       : { done: "Done", stopped: "Stopped", waiting: "Needs your decision", working: "Under way", stuck: "Didn't work out" }[state];
     const project = objective.brief?.project?.name ?? objective.project?.name;
-    return { at: objective.createdAt, lastAt: turns.reduce((latest, turn) => (Date.parse(turn.at) > Date.parse(latest) ? turn.at : latest), objective.createdAt), ...(project ? { project } : {}), turns, outcome: { state, label } };
+    const topic = topicOf(objective);
+    return { at: objective.createdAt, lastAt: turns.reduce((latest, turn) => (Date.parse(turn.at) > Date.parse(latest) ? turn.at : latest), objective.createdAt), ...(project ? { project } : {}), ...(topic ? { topic } : {}), turns, outcome: { state, label } };
   }
 
-  /** What Firstmate's own status file says for the worker behind a run, as lines the Chief of Staff would pass on. */
+  /** What Firstmate's own status file says for the worker behind a run: FirstMate's lines, said without being asked. */
   private statusLines(run: DomainRun, objective: Objective | undefined, tasks: ReadonlyMap<string, TaskRecord>): Array<TalkTurn & { status?: string }> {
     const lines: Array<TalkTurn & { status?: string }> = [];
     const told = objective?.told ?? [];
@@ -357,7 +394,7 @@ export class CosTalkReader {
         if (said.problem && quiet) continue;
         if (said.pull && told.some((line) => line.line.includes(said.pull!))) continue;
         if (!said.pull && said.kind === "done" && told.some((line) => line.kind === "done")) continue;
-        lines.push({ who: "cos", at: said.at, words: collapsed(said.line), initiated: true });
+        lines.push({ who: "firstmate", at: said.at, words: collapsed(said.line), initiated: true });
       }
     }
     return lines;
@@ -422,8 +459,9 @@ function firstAttempt(runId: string): string {
 }
 
 /**
- * Each thing said once: the same words twice in a row from one side become one turn with a count, and a reply already
- * shown is not shown again when it comes back as a report (that copy only lends its fuller text). Pure.
+ * Each thing said once: the same words twice in a row from one speaker become one turn with a count, and a reply already
+ * shown is not shown again when it comes back as a report, from FirstMate or the Chief of Staff (that copy only lends
+ * its fuller text). Pure.
  */
 function saidOnce<T extends TalkTurn & { status?: string }>(said: readonly T[]): T[] {
   const kept: T[] = [];
@@ -431,7 +469,7 @@ function saidOnce<T extends TalkTurn & { status?: string }>(said: readonly T[]):
   const whole = (words: TalkText): string => words.more ?? words.text;
   const lead = (words: TalkText): string => whole(words).split("\n\n")[0]!.trim();
   for (const turn of said) {
-    if (turn.who === "cos") {
+    if (turn.who !== "flyd") {
       const mine = whole(turn.words).trim();
       // A copy is the same reply: one text opens the other. Replies that only share a first paragraph differ and both stay.
       const shown = replies.get(lead(turn.words))?.find((each) => {
@@ -449,7 +487,7 @@ function saidOnce<T extends TalkTurn & { status?: string }>(said: readonly T[]):
       continue;
     }
     kept.push({ ...turn });
-    if (turn.who === "cos") replies.set(lead(turn.words), [...(replies.get(lead(turn.words)) ?? []), kept.at(-1)!]);
+    if (turn.who !== "flyd") replies.set(lead(turn.words), [...(replies.get(lead(turn.words)) ?? []), kept.at(-1)!]);
   }
   return kept;
 }
