@@ -56,7 +56,7 @@ import { condense, fitsAtAGlance, georgeMarkdown, staffLine, type GeorgeLine } f
 import { cardIntentOf } from "./card-intent.js";
 import { showOf, situationOf, titleOf, type ShowProject, type ShowScreen } from "./show.js";
 import { editJob, jobRunFromDomain, jobsFrom, type Job, type JobReport } from "./jobs.js";
-import { cosDecisionRun, cosJobRuns, readCosOwners, readCosReports } from "./cos-jobs.js";
+import { authorizedCosJobRuns, cosDecisionRun, readCosOwners, readCosReports } from "./cos-jobs.js";
 import { readDigests, scheduleDigest } from "./job-digest.js";
 import { exhaustedCardWords, readCardWords, scheduleCardWords } from "./card-words.js";
 import { ArtefactFeed, composeArtefact, type ArtefactInputs, type ArtefactRow } from "./artefact.js";
@@ -3034,8 +3034,19 @@ export class ConversationViewServer {
   private boardRuns(): ReturnType<typeof jobRunFromDomain>[] {
     const runs = listDomainRuns();
     const objectives = listObjectives();
-    if (!objectives.length) return runs.map(jobRunFromDomain);
-    return cosJobRuns(runs, objectives, this.cosReports(), Date.now(), cosEnabled());
+    // A revoked original Objective may still have a JSON file and child run.
+    // Treat the Jobs card as a derived Flyd view, never a bypass for erasure.
+    let source: IntelligenceEventStore | undefined;
+    try {
+      source = new IntelligenceEventStore();
+      return authorizedCosJobRuns(runs, objectives, this.cosReports(), source, Date.now(), cosEnabled());
+    } catch {
+      // If the canonical source cannot be checked, do not reveal any
+      // Objective-owned work through the legacy orphan-domain fallback.
+      return runs.filter(run => !run.request.objectiveId).map(jobRunFromDomain);
+    } finally {
+      source?.close();
+    }
   }
 
   private cosReports(): CosReport[] {
