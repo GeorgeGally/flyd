@@ -83,7 +83,8 @@ describe("canonical CoS Objective chat projection", () => {
     }));
     expect(readCosObjectiveChat("window:12345678")).toEqual([]);
     expect(readCosObjectiveChat("window:12345678", undefined, "Project B")).toEqual([]);
-    expect(readCosObjectiveChat("window:12345678", undefined, "client-a")).toHaveLength(1);
+    expect(readCosObjectiveChat("window:12345678", undefined, "client-a")).toEqual([]);
+    expect(readCosObjectiveChat("window:12345678", undefined, "/private/client-a")).toHaveLength(1);
   });
 
   it("shows a final truthful outcome only when it is source-committed, and never duplicates #431 answer turns", () => {
