@@ -7,9 +7,11 @@ import type { ExecutiveDecisionRecord } from "../../intelligence/executive/decis
 import { dispatchBrief, type Dispatch } from "../cos/dispatch.js";
 import { mutateObjective, openObjective, readObjective } from "../cos/objectives.js";
 import { planOf } from "../cos/plan.js";
+import { canRecoverInternally, type RecoveryInput } from "../cos/recovery.js";
 import { plainStatus, tellWork, workStatus } from "../cos/steer.js";
 import { cosTick, UNCONFIRMED_MS } from "../cos/tick.js";
 import type { CosReport, Objective, PlannedRun } from "../cos/types.js";
+import { syncFirstmateDomainRuns, type FirstmateDomainTransport } from "../firstmate.js";
 import type { sendRunMessage } from "../messages.js";
 import { createDomainRun, readDomainRun, updateDomainRun } from "../store.js";
 import type { DomainRun } from "../types.js";
@@ -515,5 +517,61 @@ describe("a run handed to the crew", () => {
     await cosTick(h.deps);
     expect([readObjective(id)?.status, planOf(readObjective(id)!)[0]?.state, h.said.length]).toEqual(["cancelled", "cancelled", 0]);
     h.store.close();
+  });
+});
+
+describe("a FirstMate step that did not succeed", () => {
+  const CODE = (outcome: string) => JSON.stringify({ team: "coding", outcome, done_when: ["no overlap"], project: { name: "shop", root: home } });
+
+  async function run(options: { status: "failed" | "completed"; reply?: (attempt: number) => string; body?: string; outcome?: string }) {
+    const h = harness(CODE(options.outcome ?? "Fix the gallery header"));
+    const { id } = openObjective({ words: "fix the gallery header", flydNotes: "", origin: { surface: "chat" } });
+    const reviewed: string[] = [];
+    const deps = {
+      ...h.deps,
+      decide: async (domain: DomainRun) => { reviewed.push(domain.id); return decision(); },
+      check: async () => JSON.stringify({ met: false, missing: "no proof" }),
+      recoveryJudge: async (input: RecoveryInput) => (canRecoverInternally(input) ? { action: "rebrief" as const, reason: "again" } : { action: "hold" as const, reason: "answered" }),
+    };
+    await cosTick(deps);
+    for (let pass = 0; pass < 10; pass += 1) {
+      const ref = readObjective(id)!.runs.at(-1)!;
+      if (readDomainRun(ref)?.status === "working" && options.body) {
+        const transport = { available: () => true, receipts: async () => ({ pending: [], handled: [{ id: ref, request_id: ref, reply: { body: options.body, cursor: "1" } }] }) };
+        await syncFirstmateDomainRuns({ transport: transport as unknown as FirstmateDomainTransport, judge: async () => "unclear" });
+      } else if (readDomainRun(ref)?.status === "working") {
+        h.finishRun(ref, options.status);
+        const reply = options.reply?.(readObjective(id)!.runs.length);
+        if (reply) updateDomainRun(ref, (domain) => ({ ...domain, failure: reply, result: { ...domain.result!, brief: reply, detailedReport: reply } }));
+      }
+      await cosTick(deps);
+    }
+    expect(h.said).toHaveLength(1);
+    h.store.close();
+    return { sends: readObjective(id)!.runs.length, reviewed: reviewed.length };
+  }
+
+  for (const status of ["failed", "completed"] as const) {
+    it(`is sent again, but not after the same ${status} reply twice`, async () => {
+      expect((await run({ status, reply: () => "No proof the header is fixed." })).sends).toBe(2);
+    });
+
+    it(`keeps its normal attempts while each ${status} reply differs`, async () => {
+      expect((await run({ status, reply: (attempt) => `Attempt ${attempt} fell over.` })).sends).toBe(3);
+    });
+  }
+
+  it("is neither reviewed for a send-back nor sent again when the failed reply says do not retry", async () => {
+    expect(await run({ status: "failed", reply: () => "The repository is gone. Do not retry." })).toEqual({ sends: 1, reviewed: 0 });
+  });
+
+  it("honours a FirstMate reply whose brief opens with do not retry and a colon", async () => {
+    const body = JSON.stringify({ status: "failed", brief: "Do not retry: this cannot be done by FirstMate. It asks to rewrite the live Chief of Staff task record, which FirstMate does not hand-edit. The findings are final and already sent (routing fixed in PR #438; Infinitary publicly compatible; account/device cause unknown). Re-sending the same step is a loop." });
+    expect(await run({ status: "failed", body })).toEqual({ sends: 1, reviewed: 0 });
+  });
+
+  it("is still sent again when the failed reply only describes something not retrying", async () => {
+    const result = await run({ status: "failed", reply: (attempt) => `Attempt ${attempt} timed out; the uploads still don't retry on 500.` });
+    expect(result).toEqual({ sends: 3, reviewed: 3 });
   });
 });

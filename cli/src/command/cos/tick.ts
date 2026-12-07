@@ -623,7 +623,9 @@ async function settle(objective: Objective, run: PlannedRun, deps: CosTickDeps, 
   // Only a line he was shown counts (command/report.ts): a screened or held one was never his.
   const shown = shownLine(domain);
   const told = shown ? { line: shown } : null;
-  const decision = told ? null : await (deps.decide ?? defaultDecide)(domain);
+  // A failed reply that says not to retry, or FirstMate repeating its last one, is neither sent back nor sent again.
+  const ended = domain.status === "failed" && (saysDoNotRetry(domain) || repeatsItself(run));
+  const decision = told || ended ? null : await (deps.decide ?? defaultDecide)(domain);
   // Sent back to its boss: it stays working, and the boss's next reply is reviewed afresh.
   if (decision?.action && decision.verification.status === "verified") return;
   // A domain's needs_decision is NOT evidence that George must decide. CoS
@@ -681,7 +683,7 @@ async function settle(objective: Objective, run: PlannedRun, deps: CosTickDeps, 
     if (pull) noteTold(objective.id, `ready:${pull}`, "ready", `Ready: ${shortWords(run.outcome)}, ${pull}`);
     return completed(objective, run, key);
   }
-  if (domain.status === "failed") return failed(objective, run, key, plainLine(domain.failure ?? domain.result.brief ?? ""), domain.result.brief, deps, store, true);
+  if (domain.status === "failed") return failed(objective, run, key, plainLine(domain.failure ?? domain.result.brief ?? ""), domain.result.brief, deps, store, !ended);
   // A call only he can make: told now, while the rest of the objective carries on.
   const id = `${objective.id}:${key}`;
   const made = told ? { ...plainReport(objective, "decision", told.line, ""), id, evidenceRefs: [`domain-run:${ref}`] } : runReport(objective, domain, decision!, id);
@@ -792,6 +794,7 @@ export function joinPrompt(objective: Objective, run: PlannedRun, results: Array
     ...(queued.length ? ["", "Steps queued but not started:", ...queued.map((other) => `- ${other.key} (${other.team}): ${other.outcome}`)] : []),
     "",
     "brief: what this step needs from those results, short and concrete, in his terms. cancel: queued steps these results make pointless (none is usual). then: steps that should follow this one now that the results are in (none is usual).",
+    "Flyd keeps its own task record (status, ownership, evidence, final report to him): never ask a step to update it.",
     'Return JSON only: {"brief":"...","cancel":[{"id":"...","reason":"..."}],"then":[{"team":"coding|knowledge|creative|life","outcome":"...","done_when":["..."]}]}',
   ].join("\n");
 }
@@ -928,6 +931,7 @@ export function acceptancePrompt(objective: Objective, finals: Array<{ run: Plan
     ...(objective.corrections?.length ? [`His corrections since: ${objective.corrections.map((item) => item.text).join("; ")}`] : []),
     "",
     "A worker saying done, a plausible summary, or an unverified reference is not independent proof. Judge each criterion against the concrete result and supporting evidence; if missing or contradictory, return met:false.",
+    "Flyd keeps its own task record (status, ownership, evidence, final report to him), written after this check: never count it as missing.",
     "The finished result:",
     ...finals.map(({ run, text }) => `--- ${run.team}: ${run.outcome}\n${text.slice(0, 6_000) || "(no written result)"}`),
     "",
@@ -989,6 +993,19 @@ async function reviewWithLead(objective: Objective, finals: PlannedRun[], report
 }
 
 const SHORTFALL = "Acceptance shortfall: ";
+
+/** FirstMate answering this attempt exactly as it answered the one before. */
+function repeatsItself(run: PlannedRun): boolean {
+  const now = run.ref ? readDomainRun(run.ref) : null;
+  const before = run.prior?.length ? readDomainRun(run.prior.at(-1)!) : null;
+  return now?.transport.kind === "firstmate" && before?.status === now.status
+    && before.result?.brief === now.result?.brief && before.result?.detailedReport === now.result?.detailedReport;
+}
+
+/** "Do not retry" as an instruction of its own, not words inside a description of the problem. */
+function saysDoNotRetry(run: DomainRun): boolean {
+  return /(?:^(?:\s*[-*•])?|[.!?]\s)\s*(?:do not|don['’]t) retry(?: this| it)?\s*(?:[.!:;—–]|-\s|$)/im.test(`${run.failure ?? ""}\n${run.result?.detailedReport ?? ""}`);
+}
 
 /** The final run that can be sent back to its team: a job or crew task is never run again on its own. */
 function retryable(finals: PlannedRun[]): PlannedRun | undefined {
@@ -1073,7 +1090,7 @@ async function finish(id: string, deps: CosTickDeps, store: IntelligenceEventSto
     if (retry) {
       const resolution = await (deps.recoveryJudge ?? judgeRecovery)({
         objective, run: retry, failure: SHORTFALL + missing,
-        retryable: true, effectKnownInternal: !retry.ref?.includes(":"),
+        retryable: !repeatsItself(retry), effectKnownInternal: !retry.ref?.includes(":"),
       });
       if (resolution.action === "rebrief") {
         changeRun(id, retry.key, (current) => current.state === "completed"
