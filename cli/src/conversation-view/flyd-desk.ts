@@ -750,7 +750,7 @@ export class FlydDesk {
       const delivered = !record.handedOff || record.answer ? undefined : answers.find((answer) => answer.turnId === question.id && (answer.sessionId === conversationOf(record) || answer.sessionId === record.sessionId));
       if (delivered) {
         this.write({ ...record, answer: delivered.text, answeredAt: delivered.at });
-        return { question, answer: { id: `answer:${record.id}`, role: "assistant" as const, text: inFlydsVoice(delivered.text), timestamp: delivered.at, answers: question.id }, waiting: "" };
+        return { question, answer: { id: `answer:${record.id}`, role: "assistant" as const, text: inFlydsVoice(delivered.text), timestamp: delivered.at, answers: question.id, whole: true as const }, waiting: "" };
       }
       if (record.answer) {
         const preparation = record.preparationId ? this.preparations.read(record.preparationId) : undefined;
@@ -762,7 +762,7 @@ export class FlydDesk {
         const said = record.form ? workingReply(record.form) ?? record.answer : record.answer;
         return {
           question,
-          answer: { id: `answer:${record.id}`, role: "assistant", ...(storedStatus(record.status) ? { status: storedStatus(record.status)! } : {}), text: inFlydsVoice(said) + prepared + failure, timestamp: record.answeredAt ?? record.at, answers: question.id, ...(record.artefact ? { artefact: record.artefact } : {}), ...(record.form && !prepared && !failure ? { form: record.form } : {}) },
+          answer: { id: `answer:${record.id}`, role: "assistant", ...(storedStatus(record.status) ? { status: storedStatus(record.status)! } : {}), text: inFlydsVoice(said) + prepared + failure, timestamp: record.answeredAt ?? record.at, answers: question.id, ...(record.handedOff && !record.replied ? { whole: true as const } : {}), ...(record.artefact ? { artefact: record.artefact } : {}), ...(record.form && !prepared && !failure ? { form: record.form } : {}) },
           waiting: "",
         };
       }
