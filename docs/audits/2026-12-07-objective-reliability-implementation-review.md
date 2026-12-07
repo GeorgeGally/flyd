@@ -31,6 +31,12 @@ The merged reconciler returned forever when `pendingReport` expired without arch
 
 **Fix in PR #434:** reconcile before intake/dispatch; release an expired pre-archive intent with no side effects; withdraw a source-erased old ask; close an orphaned committed decision with an explicit failure and #431 original-turn closure; block a second active report claim while an earlier lease is current.
 
+### P0: erased source could still reach CoS intake model before dispatch
+
+The merged `cosTick()` directly invoked `intake()` for a retained `intake` Objective. `intake()` did not check the source tombstone before calling `intakeObjective()`/a model, and rechecked only at a later dispatch boundary. Thus a deleted chat source could still become fresh LLM prompt content, even if dispatch was subsequently blocked.
+
+**Fix in PR #434:** check source authority at the CoS tick entry, before intake's first model call, after awaited model/preflight and during brief commit. Tests simulate both erase-before-intake and erase-during-intake to prove no model launch or persisted derived brief after revocation.
+
 ### P0: original source erasure did not fence ordinary steering and status
 
 The `tellWork` correction/comment route could still mutate an open but source-erased Objective, and `workStatus(objectiveId)` could still quote the private original request from retained Objective JSON. `pendingDecisionHandovers()` could also report the old question.
