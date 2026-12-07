@@ -72,6 +72,8 @@ export interface Job {
   ask: string;
   questionIdentity?: string;
   expectedReportId?: string;
+  /** Exact Objective brief revision of a source-owned approval. */
+  expectedBriefRevision?: number;
   because: string;
   shots: Array<{ src: string; label: string }>;
   links: Array<{ label: string; url: string }>;
@@ -114,6 +116,8 @@ export interface JobRun {
   question?: string;
   questionIdentity?: string;
   expectedReportId?: string;
+  /** Exact Objective brief revision of a source-owned approval. */
+  expectedBriefRevision?: number;
   /** A still-open CoS decision remains current until its objective resolves it. */
   persistentDecision?: boolean;
   options?: string[];
@@ -250,6 +254,8 @@ interface Signal {
   ask: string;
   questionIdentity?: string;
   expectedReportId?: string;
+  /** Exact Objective brief revision of a source-owned approval. */
+  expectedBriefRevision?: number;
   persistentDecision?: boolean;
   options?: string[];
   recommended?: string;
@@ -308,7 +314,9 @@ function runSignalOf(run: JobRun, now: number): Signal | null {
     if (run.source === "flyd") return null;
     // An ask left three days is stale: it is no longer his.
     if (!run.persistentDecision && now - Date.parse(at) > ASK_KEEP_MS) return null;
-    return { ...placed("asks"), at, next: run.question || run.outcome || "A decision is open", owner: "you", ask: run.question || run.outcome, questionIdentity: run.questionIdentity, expectedReportId: run.expectedReportId, ...(run.persistentDecision ? { persistentDecision: true } : {}), ...(run.options?.length ? { options: run.options, recommended: run.recommended } : {}), because: `Run ${run.id} is waiting on a decision`, ...(run.phase === "done" ? {} : { domainRun: run.id }) };
+    return { ...placed("asks"), at, next: run.question || run.outcome || "A decision is open", owner: "you", ask: run.question || run.outcome, questionIdentity: run.questionIdentity, expectedReportId: run.expectedReportId,
+      ...(run.expectedBriefRevision !== undefined ? { expectedBriefRevision: run.expectedBriefRevision } : {}),
+      ...(run.persistentDecision ? { persistentDecision: true } : {}), ...(run.options?.length ? { options: run.options, recommended: run.recommended } : {}), because: `Run ${run.id} is waiting on a decision`, ...(run.phase === "done" ? {} : { domainRun: run.id }) };
   }
   // Who on the staff does the work is Flyd's business: the card says only whether it is his move or Flyd's.
   if (run.status === "queued") return { ...placed("queued"), at, next: run.outcome || "Queued", owner: "Flyd", ask: "", because: `Run ${run.id} is queued` };
@@ -628,6 +636,7 @@ export function jobsFrom(input: {
       owner: notice ? "" : lead.owner,
       ask: notice ? "" : verbatim ? lead.ask : words ? (group === "needs" ? words.body : "") : lead.ask && forHim(plainSaid(lead.ask)),
       ...(lead.expectedReportId ? { expectedReportId: lead.expectedReportId } : {}),
+      ...(lead.expectedBriefRevision !== undefined ? { expectedBriefRevision: lead.expectedBriefRevision } : {}),
       ...(lead.questionIdentity ? { questionIdentity: lead.questionIdentity } : {}),
       because: lead.because,
       shots: shots.slice(0, 4),
