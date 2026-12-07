@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { listObjectives } from "../command/cos/objectives.js";
 import { outcomeOf } from "../command/cos/outcome.js";
+import { sinks } from "../command/cos/plan.js";
 import type { Objective, PlannedRun } from "../command/cos/types.js";
 import { repliedStillWorking } from "../command/result.js";
 import { listDomainRuns } from "../command/store.js";
@@ -65,6 +66,13 @@ function teamWords(run: DomainRun): string {
   return "";
 }
 
+function waitsOnHim(objective: Objective, planned: PlannedRun): boolean {
+  const wait = objective.status === "needs_george" ? objective.waitingOn : undefined;
+  if (wait?.kind === "accept") return sinks(objective).some((run) => run.key === planned.key);
+  if (wait?.kind === "unconfirmed") return planned.state === "unknown";
+  return !!wait?.runId && wait.runId === planned.ref;
+}
+
 /** Where one run or job stands. Only a current plan entry of a verified objective is done. */
 function statusOf(status: string | undefined, objective?: Objective, planned?: PlannedRun, stillWorking = false): TeamTurn["status"] {
   if (objective?.status === "cancelled" || planned?.state === "dropped" || planned?.state === "cancelled" || status === "cancelled" || status === "interrupted") return "stopped";
@@ -74,7 +82,7 @@ function statusOf(status: string | undefined, objective?: Objective, planned?: P
     const outcome = outcomeOf(objective);
     return outcome === "verified" ? "done" : outcome === "short" ? "failed" : "unchecked";
   }
-  if (status === "needs_decision" || status === "blocked") return "blocked";
+  if (status === "needs_decision" || status === "blocked" || (objective && planned && waitsOnHim(objective, planned))) return "blocked";
   if (stillWorking) return "working";
   if (status === "completed" || status === "ok" || status === "short") return planned ? "review" : "unchecked";
   if (status === "queued") return "waiting";

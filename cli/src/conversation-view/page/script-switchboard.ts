@@ -173,9 +173,7 @@ export const SWITCHBOARD_SCRIPT = `
     var HEAD = 30, across = H - HEAD - 16;
     // One screen: at least 15px a row, so the oldest requests give way when the window is short.
     var room = Math.max(4, Math.floor(across / 15));
-    var shown = all.length > room
-      ? boardSorted(all.slice().sort(function (a, b) { return Date.parse(b.askedAt) - Date.parse(a.askedAt); }).slice(0, room))
-      : all;
+    var shown = all.slice(0, room);
     boardHeader(shown);
     var picture = svg("svg", { viewBox: "0 0 " + W + " " + H, width: W, height: H, role: "img", "aria-label": "Every request as one cord, from asking to where it stands" });
     boardBox.replaceChildren(picture);

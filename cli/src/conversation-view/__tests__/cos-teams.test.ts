@@ -123,6 +123,22 @@ describe("CosTeamsReader", () => {
     expect(new Set(teams[0]!.turns.map((turn) => turn.status))).toEqual(new Set(["unchecked"]));
   });
 
+  it("reads work held for his acceptance as needing a decision, not still being checked", () => {
+    objective("obj-accept-77777777", [
+      { key: "r1", team: "knowledge", outcome: "Gather the sources", doneWhen: [], state: "completed", attempt: 1, ref: "obj-accept-77777777-r1", validFor: 0 },
+      { key: "r2", team: "coding", outcome: "Build the page", doneWhen: [], state: "completed", attempt: 1, ref: "obj-accept-77777777-r2", validFor: 0 },
+    ], {
+      status: "needs_george", after: { r2: ["r1"] },
+      waitingOn: { reportId: "short", kind: "accept", question: "Take it as it is?", at: "2026-12-03T10:00:00Z" },
+    });
+    run("obj-accept-77777777-r1", "knowledge", "Librarian", {}, { objectiveId: "obj-accept-77777777" });
+    run("obj-accept-77777777-r2", "coding", "FirstMate", {}, { objectiveId: "obj-accept-77777777" });
+
+    const teams = new CosTeamsReader({ commandDir: commands, jobsDir: jobs, now: () => NOW }).teams();
+
+    expect(teams.map((team) => [team.team, team.turns.at(-1)!.status])).toEqual([["coding", "blocked"], ["knowledge", "review"]]);
+  });
+
   it("says why a run failed, drops work older than the window, and is read-only", () => {
     objective("obj-bbbbbb-22222222", [{ key: "r1", team: "knowledge", outcome: "Research the market", doneWhen: [], state: "failed", attempt: 1, ref: "obj-bbbbbb-22222222-r1", validFor: 1 }]);
     run("obj-bbbbbb-22222222-r1", "knowledge", "Librarian", { status: "failed", failure: "no sources reachable" }, { objectiveId: "obj-bbbbbb-22222222" });
