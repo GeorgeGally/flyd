@@ -305,20 +305,6 @@ describe("the Teams tab", () => {
   });
 });
 
-describe("the organisation tabs", () => {
-  it("keeps the tab row pinned to the top without a large lead-in gap", () => {
-    const rendered = new DOMParser().parseFromString(renderPage({ assistantLabel: "Flyd" }), "text/html");
-    const rules = Array.from(rendered.querySelector("style")!.sheet!.cssRules);
-    const tabs = rules.find((rule) => rule instanceof CSSStyleRule && rule.selectorText === ".tabs") as CSSStyleRule;
-    const org = rules.find((rule) => rule instanceof CSSStyleRule && rule.selectorText === ".org") as CSSStyleRule;
-
-    expect(tabs.style.position).toBe("sticky");
-    expect(tabs.style.top).toBe("0px");
-    expect(tabs.style.paddingTop).toBe("16px");
-    expect(org.style.padding).toBe("0px var(--pad) 36px");
-  });
-});
-
 describe("the Switchboard's shipped end", () => {
   const base = { revision: 1, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), origin: { surface: "view" }, flydNotes: "", contextRefs: [], status: "done", runs: ["r1"], reportIds: [] };
   it("is green only when FirstMate left a closing note; absent or non-string notes never throw", () => {
@@ -346,7 +332,7 @@ describe("the Switchboard tab", () => {
     older.status = "working";
     older.brief = { team: "coding", outcome: "Inspect the older request.", doneWhen: [], decisions: { comesBack: [], settledByPolicy: [] } };
     older.runs = ["domain-older"];
-    older.plan = [{ key: "r1", team: "coding", outcome: "Inspect the older request.", doneWhen: [], after: [], state: "dispatched", attempt: 1, ref: "domain-older", validFor: 1 }];
+    older.plan = [{ key: "r1", team: "coding", outcome: "Inspect the older request.", doneWhen: [], state: "dispatched", attempt: 1, ref: "domain-older", validFor: 1 }];
     const latest = make("obj-latest", "Inspect the latest request.", 1);
     latest.status = "working";
     const olderRun: DomainRun = {

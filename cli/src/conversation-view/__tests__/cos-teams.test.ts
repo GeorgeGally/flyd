@@ -61,7 +61,7 @@ describe("CosTeamsReader", () => {
     expect(teams.map((team) => [team.team, team.name])).toEqual([["coding", "FirstMate"], ["creative", "Design Mate"], ["life", "Life"]]);
     const coding = teams[0]!;
     expect(coding.turns.map((turn) => [turn.who, turn.words.text, turn.project])).toEqual([
-      ["flyd", "do the thing", undefined],
+      ["flyd", "do the thing", "Logan"],
       ["cos", "Fix the footer", "Logan"],
       ["team", "Footer fixed and merged.", "Logan"],
     ]);
@@ -104,6 +104,23 @@ describe("CosTeamsReader", () => {
       ["cos", "Inspect the repository and report back.", "working"],
       ["team", "The worker has started and is still investigating.", "working"],
     ]);
+  });
+
+  it("shows one request per objective per team, nothing that was never sent, and unverified closed work as not checked", () => {
+    objective("obj-closed-66666666", [
+      { key: "r1", team: "coding", outcome: "Fix the nav", doneWhen: [], state: "completed", attempt: 1, ref: "obj-closed-66666666-r1", validFor: 0 },
+      { key: "r2", team: "coding", outcome: "Fix the menu", doneWhen: [], state: "completed", attempt: 1, ref: "obj-closed-66666666-r2", validFor: 0 },
+      { key: "r3", team: "life", outcome: "Book the room", doneWhen: [], state: "queued", attempt: 0, validFor: 0 },
+    ], { status: "done" });
+    run("obj-closed-66666666-r1", "coding", "FirstMate", {}, { objectiveId: "obj-closed-66666666" });
+    run("obj-closed-66666666-r2", "coding", "FirstMate", {}, { objectiveId: "obj-closed-66666666" });
+
+    const teams = new CosTeamsReader({ commandDir: commands, jobsDir: jobs, now: () => NOW }).teams();
+
+    expect(teams.map((team) => team.team)).toEqual(["coding"]);
+    expect(teams[0]!.turns.filter((turn) => turn.who === "flyd")).toHaveLength(1);
+    expect(teams[0]!.turns[0]!.who).toBe("flyd");
+    expect(new Set(teams[0]!.turns.map((turn) => turn.status))).toEqual(new Set(["unchecked"]));
   });
 
   it("says why a run failed, drops work older than the window, and is read-only", () => {

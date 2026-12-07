@@ -1,7 +1,9 @@
 import { readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { listObjectives } from "../command/cos/objectives.js";
+import { outcomeOf } from "../command/cos/outcome.js";
 import type { Objective, PlannedRun } from "../command/cos/types.js";
+import { repliedStillWorking } from "../command/result.js";
 import { listDomainRuns } from "../command/store.js";
 import type { DomainId, DomainRun } from "../command/types.js";
 import { FLYD_DIR } from "../lib/config.js";
@@ -19,7 +21,7 @@ export interface TeamTurn {
   /** The piece of work it belongs to (its run or job), so the thread knows when the topic changes. */
   work: string;
   project?: string;
-  status?: "waiting" | "working" | "review" | "blocked" | "done" | "failed" | "stopped" | "unknown";
+  status?: "waiting" | "working" | "review" | "blocked" | "done" | "unchecked" | "failed" | "stopped" | "unknown";
 }
 export interface TeamTalk {
   team: DomainId;
@@ -63,34 +65,20 @@ function teamWords(run: DomainRun): string {
   return "";
 }
 
-function statusOf(run: DomainRun, objective?: Objective): TeamTurn["status"] {
-  if (objective?.status === "cancelled" || run.status === "cancelled") return "stopped";
-  if (objective?.status === "needs_george" || run.status === "needs_decision") return "blocked";
-  if (run.status === "failed" || (objective?.status === "done" && objective.finalOutcome?.state === "short")) return "failed";
-  if (objective?.status === "done" && objective.finalOutcome?.state === "verified") return "done";
-  const reported = readCosReply(run.result?.raw?.at(-1) ?? run.result?.detailedReport ?? "").status?.toLowerCase().replace(/[\s-]+/g, "_");
-  if (reported === "still_working" || reported === "working") return "working";
-  if (run.status === "completed") return "review";
-  if (run.status === "queued") return "waiting";
-  if (run.status === "accepted" || run.status === "working" || run.status === "incomplete") return "working";
-  return "unknown";
-}
-
-function plannedStatus(run: PlannedRun): TeamTurn["status"] {
-  if (run.state === "queued" || run.state === "dispatching") return "waiting";
-  if (run.state === "completed") return "review";
-  if (run.state === "failed") return "failed";
-  if (run.state === "dropped" || run.state === "cancelled") return "stopped";
-  return "unknown";
-}
-
-function jobStatus(status: string | undefined): TeamTurn["status"] {
-  if (status === "ok" || status === "done") return "done";
-  if (status === "short" || status === "blocked") return "blocked";
-  if (status === "failed") return "failed";
-  if (status === "cancelled") return "stopped";
-  if (status === "running" || status === "verifying") return "working";
+/** Where one run or job stands. Only a current plan entry of a verified objective is done. */
+function statusOf(status: string | undefined, objective?: Objective, planned?: PlannedRun, stillWorking = false): TeamTurn["status"] {
+  if (objective?.status === "cancelled" || planned?.state === "dropped" || planned?.state === "cancelled" || status === "cancelled" || status === "interrupted") return "stopped";
+  if (status === "failed" || planned?.state === "failed") return "failed";
+  if (objective?.status === "done") {
+    if (planned?.validFor !== (objective.briefRevision ?? 0)) return "unchecked";
+    const outcome = outcomeOf(objective);
+    return outcome === "verified" ? "done" : outcome === "short" ? "failed" : "unchecked";
+  }
+  if (status === "needs_decision" || status === "blocked") return "blocked";
+  if (stillWorking) return "working";
+  if (status === "completed" || status === "ok" || status === "short") return planned ? "review" : "unchecked";
   if (status === "queued") return "waiting";
+  if (status === "accepted" || status === "working" || status === "incomplete" || status === "running" || status === "verifying") return "working";
   return "unknown";
 }
 
@@ -103,6 +91,7 @@ export class CosTeamsReader {
     const recent = (iso: string | undefined): boolean => { const at = Date.parse(iso ?? ""); return Number.isFinite(at) && now - at < WINDOW_DAYS * 86_400_000; };
     const runs = new Map(listDomainRuns(this.options.commandDir).map((run) => [run.id, run]));
     const work = new Map<DomainId, Map<string, TeamTurn[]>>();
+    const asks = new Map<string, Objective>();
     const add = (team: DomainId, key: string, turn: Omit<TeamTurn, "work" | "words"> & { text: string }): void => {
       const words = collapsed(turn.text);
       if (!words.text) return;
@@ -114,9 +103,9 @@ export class CosTeamsReader {
       }]);
       work.set(team, byWork);
     };
-    const fromRun = (team: DomainId, run: DomainRun, project: string | undefined, brief: string | undefined, objective?: Objective): void => {
-      const status = statusOf(run, objective);
-      if (objective) add(team, run.id, { who: "flyd", at: objective.createdAt, text: objective.words, status });
+    const fromRun = (team: DomainId, run: DomainRun, project: string | undefined, brief: string | undefined, objective?: Objective, planned?: PlannedRun): void => {
+      const status = statusOf(run.status, objective, planned, repliedStillWorking(run.result));
+      if (objective) asks.set(run.id, objective);
       add(team, run.id, { who: "cos", at: run.request.createdAt || objective?.createdAt || run.createdAt, text: brief || run.request.intendedOutcome, status, ...(project ? { project } : {}) });
       for (const message of run.messages ?? []) {
         // Status chases and cancel notes are bookkeeping; a correction, decision or comment is what was said.
@@ -134,25 +123,16 @@ export class CosTeamsReader {
         const project = projectName(null, objective, planned);
         if (planned.ref?.startsWith("job:")) {
           const job = readJob(planned.ref.slice(4), jobsDir);
-          const key = planned.ref;
-          const status = job ? jobStatus(job.status) : plannedStatus(planned);
-          add(planned.team, key, { who: "flyd", at: objective.createdAt, text: objective.words, status });
-          add(planned.team, key, { who: "cos", at: job?.startedAt ?? objective.createdAt, text: planned.sent ?? planned.outcome, status, ...(project ? { project } : {}) });
-          if (job?.result?.trim()) add(planned.team, key, { who: "team", at: job.updatedAt ?? job.startedAt ?? objective.createdAt, text: job.result, status: jobStatus(job.status), ...(project ? { project } : {}) });
+          if (!job) continue;
+          const status = statusOf(job.status, objective, planned);
+          asks.set(planned.ref, objective);
+          add(planned.team, planned.ref, { who: "cos", at: job.startedAt ?? objective.createdAt, text: planned.sent ?? planned.outcome, status, ...(project ? { project } : {}) });
+          if (job.result?.trim()) add(planned.team, planned.ref, { who: "team", at: job.updatedAt ?? job.startedAt ?? objective.createdAt, text: job.result, status, ...(project ? { project } : {}) });
         } else if (planned.ref && !planned.ref.startsWith("crew:")) {
           const run = runs.get(planned.ref);
-          if (run) covered.add(run.id);
-          if (run) fromRun(planned.team, run, projectName(run, objective, planned), planned.sent ?? planned.outcome, objective);
-          else {
-            const status = plannedStatus(planned);
-            add(planned.team, planned.ref, { who: "flyd", at: objective.createdAt, text: objective.words, status });
-            add(planned.team, planned.ref, { who: "cos", at: objective.updatedAt, text: planned.sent ?? planned.outcome, status });
-          }
-        } else if (!planned.ref) {
-          const key = `${objective.id}:${planned.key}`;
-          const status = plannedStatus(planned);
-          add(planned.team, key, { who: "flyd", at: objective.createdAt, text: objective.words, status });
-          add(planned.team, key, { who: "cos", at: objective.updatedAt, text: planned.sent ?? planned.outcome, status });
+          if (!run) continue;
+          covered.add(run.id);
+          fromRun(planned.team, run, projectName(run, objective, planned), planned.sent ?? planned.outcome, objective, planned);
         }
       }
       for (const id of objective.runs) {
@@ -175,6 +155,16 @@ export class CosTeamsReader {
         .map(([key, turns]) => ({ key, turns, last: Math.max(...turns.map((turn) => Date.parse(turn.at) || 0)) }))
         .sort((a, b) => b.last - a.last)
         .slice(0, MAX_WORK_PER_TEAM);
+      const asked = new Set<string>();
+      for (const { key, turns } of [...newest].reverse()) {
+        const objective = asks.get(key);
+        if (!objective || asked.has(objective.id)) continue;
+        const words = collapsed(objective.words);
+        if (!words.text) continue;
+        asked.add(objective.id);
+        const { project, status } = turns[0]!;
+        turns.unshift({ who: "flyd", at: objective.createdAt, words, work: key, ...(project ? { project } : {}), ...(status ? { status } : {}) });
+      }
       // Run and job ids mean nothing to George: the page only needs to tell one piece of work from another.
       const turns = newest.flatMap((entry, n) => entry.turns.map((turn) => ({ ...turn, work: String(n) }))).sort((a, b) => (Date.parse(a.at) || 0) - (Date.parse(b.at) || 0));
       if (turns.length) teams.push({ team, name: TEAM_NAMES[team], turns });

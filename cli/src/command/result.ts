@@ -191,6 +191,10 @@ export function parseDomainResult(body: string): { status?: "completed" | "needs
   };
 }
 
+export function repliedStillWorking(result: DomainResult | undefined): boolean {
+  return !!result && parseDomainResult(result.raw?.at(-1) ?? result.detailedReport ?? "").status === "working";
+}
+
 /** How a reply written in plain prose left the work: the staff often answers that way instead of the JSON contract. */
 export type ProseOutcome = "completed" | "needs_decision" | "failed" | "working" | "unclear";
 
