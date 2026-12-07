@@ -55,17 +55,25 @@ export const COS_TALK_SCRIPT = `
   }
   // Messages in time order, as the main chat draws them: side "user" is the grey bubble on the left, "assistant" the plain text on the right.
   // A topic line shows only where the topic changes, and one small time sits under each run of one side's messages.
-  function talkItems(messages) {
+  function talkItems(messages, teamMode) {
     var items = [];
     var group = null;
     var lastTopic = null;
     var lastKey = null;
     messages.forEach(function (message) {
       var changed = message.key !== lastKey;
-      if (changed && message.topic && message.topic !== lastTopic) items.push(el("li", "talk-topic", message.topic));
+      if (teamMode && changed && (message.topic || message.status)) {
+        var heading = el("li", "talk-status-row");
+        if (message.topic) heading.appendChild(el("span", "talk-project", message.topic));
+        if (message.status) heading.appendChild(el("span", "talk-status", message.status));
+        items.push(heading);
+      } else if (!teamMode && changed && message.topic && message.topic !== lastTopic) {
+        items.push(el("li", "talk-topic", message.topic));
+      }
       if (changed || !group || group.side !== message.side) {
         var item = el("li", "talk-group " + message.side);
         group = { side: message.side, item: item, time: null };
+        if (teamMode && message.route) item.appendChild(el("span", "talk-route", message.route));
         items.push(item);
       }
       var bubble = el("div", "msg " + message.side);
@@ -102,10 +110,23 @@ export const COS_TALK_SCRIPT = `
   }
   // One team and the Chief of Staff: the team is the grey bubble, the Chief of Staff the plain text, as in the other tab.
   function teamMessages(team) {
-    var firsts = {};
-    team.turns.forEach(function (turn) { if (!(turn.work in firsts)) firsts[turn.work] = turn.words.text; });
+    var statusByWork = {};
+    team.turns.forEach(function (turn) { if (turn.status) statusByWork[turn.work] = turn.status; });
     return talkByTime(team.turns.map(function (turn, n) {
-      return { side: turn.who === "team" ? "user" : "assistant", at: turn.at, words: turn.words, topic: talkTopic(turn.project, firsts[turn.work]), key: turn.work, order: n };
+      var lead = turn.direct ? "Flyd" : "Chief of Staff";
+      var route = turn.who === "flyd" ? "Flyd → Chief of Staff" : turn.who === "team" ? team.name + " → " + lead : lead + " → " + team.name;
+      var state = statusByWork[turn.work];
+      var status = state ? { waiting: "Waiting", working: "Working", review: "Checking", blocked: "Needs a decision", done: "Done", unchecked: "Finished, not checked", failed: "Didn't work out", stopped: "Stopped", unknown: "Status unclear" }[state] : "";
+      return {
+        side: turn.who === "cos" ? "assistant" : "user",
+        at: turn.at,
+        words: turn.words,
+        topic: turn.project || "",
+        status: status,
+        route: route,
+        key: turn.work,
+        order: n,
+      };
     }));
   }
   function talkScrollEnd() {
@@ -141,7 +162,7 @@ export const COS_TALK_SCRIPT = `
       var items = [];
       teams.forEach(function (team) {
         items.push(el("li", "talk-team", team.name));
-        items = items.concat(talkItems(teamMessages(team)));
+        items = items.concat(talkItems(teamMessages(team), true));
       });
       teamsList.replaceChildren.apply(teamsList, items);
     });

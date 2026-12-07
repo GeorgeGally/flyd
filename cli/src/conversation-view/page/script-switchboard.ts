@@ -38,10 +38,10 @@ export const SWITCHBOARD_SCRIPT = `
   var BOARD_HINT = "Point at a request to follow its cord. Click it to keep it open.";
 
   function boardIndex(list, key) { for (var i = 0; i < list.length; i++) if (list[i][0] === key) return i; return list.length; }
-  // Grouped by where each request stands, then by team, then oldest first: the cords cross as little as they can.
+  // The newest request stays first; ties keep related cords together.
   function boardSorted(requests) {
     return requests.slice().sort(function (a, b) {
-      return BOARD_ENDS.indexOf(a.end) - BOARD_ENDS.indexOf(b.end) || boardIndex(BOARD_TEAMS, a.team) - boardIndex(BOARD_TEAMS, b.team) || Date.parse(a.askedAt) - Date.parse(b.askedAt);
+      return Date.parse(b.askedAt) - Date.parse(a.askedAt) || BOARD_ENDS.indexOf(a.end) - BOARD_ENDS.indexOf(b.end) || boardIndex(BOARD_TEAMS, a.team) - boardIndex(BOARD_TEAMS, b.team);
     });
   }
   // Work still with a team names the team when there is only one.
@@ -173,9 +173,7 @@ export const SWITCHBOARD_SCRIPT = `
     var HEAD = 30, across = H - HEAD - 16;
     // One screen: at least 15px a row, so the oldest requests give way when the window is short.
     var room = Math.max(4, Math.floor(across / 15));
-    var shown = all.length > room
-      ? boardSorted(all.slice().sort(function (a, b) { return Date.parse(b.askedAt) - Date.parse(a.askedAt); }).slice(0, room))
-      : all;
+    var shown = all.slice(0, room);
     boardHeader(shown);
     var picture = svg("svg", { viewBox: "0 0 " + W + " " + H, width: W, height: H, role: "img", "aria-label": "Every request as one cord, from asking to where it stands" });
     boardBox.replaceChildren(picture);
@@ -183,7 +181,11 @@ export const SWITCHBOARD_SCRIPT = `
     var labels = shown.map(function (r) { return boardFit(picture, r.label, "label", 14, labelRoom); });
     var leftW = Math.min(labelRoom, Math.max.apply(null, labels.map(function (t) { return boardMeasure(picture, t, "label", 14); })));
     function group(keys, of) {
-      return keys.map(function (k) { return { key: k[0], name: k[1], requests: shown.filter(function (r) { return of(r) === k[0]; }) }; });
+      return keys.map(function (k) { return { key: k[0], name: k[1], requests: shown.filter(function (r) { return of(r) === k[0]; }) }; })
+        .sort(function (a, b) {
+          var newest = function (requests) { return requests.reduce(function (at, r) { return Math.max(at, Date.parse(r.askedAt) || 0); }, 0); };
+          return newest(b.requests) - newest(a.requests);
+        });
     }
     var ends = group(BOARD_ENDS.map(function (e) { return [e, boardEndName(e, shown)]; }), function (r) { return r.end; }).filter(function (n) { return n.requests.length; });
     // The ends are named in the line under the title, so the right column is only their dots, centred under its title.

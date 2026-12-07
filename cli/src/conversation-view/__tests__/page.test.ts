@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Objective } from "../../command/cos/types.js";
+import type { DomainRun } from "../../command/types.js";
 import { renderPage } from "../page.js";
 import { switchboard, type Switchboard } from "../switchboard.js";
 
@@ -270,13 +271,51 @@ describe("the Teams tab", () => {
     expect(mounted("panel-talk").hidden).toBe(true);
     expect(mounted("tab-teams").getAttribute("aria-selected")).toBe("true");
     expect(texts("#teams .talk-team")).toEqual(["FirstMate", "Life"]);
-    expect(texts("#teams .talk-topic")).toEqual(["Logan — Fix the footer", "Look into the slow deploy"]);
+    expect(texts("#teams .talk-project")).toEqual(["Logan"]);
+    expect(texts("#teams .talk-topic")).toEqual([]);
+    expect(texts("#teams .talk-route")).toEqual(["Chief of Staff → FirstMate", "FirstMate → Chief of Staff", "Chief of Staff → Life"]);
     // The team is the grey bubble, the Chief of Staff the plain text, as in the Chief of Staff tab.
     expect(texts("#teams .msg.user .talk-text")).toEqual(["Footer fixed."]);
     expect(texts("#teams .msg.assistant .talk-text")).toEqual(["Fix the footer.", "Look into the slow deploy. Report back."]);
     (mounted("tab-graph") as HTMLElement).click();
     expect(mounted("panel-teams").hidden).toBe(true);
     expect(mounted("panel-graph").hidden).toBe(false);
+    teamTalk = [];
+  });
+
+  it("names Flyd, not the Chief of Staff, on work Flyd gave a team itself", async () => {
+    teamTalk = [{
+      team: "creative", name: "Design Mate",
+      turns: [{ who: "cos", at: stamp(30), work: "a", direct: true, words: { text: "Redesign the landing page." } },
+        { who: "team", at: stamp(20), work: "a", direct: true, words: { text: "Three directions are ready." } }],
+    }];
+    load();
+    await settle();
+    (mounted("tab-teams") as HTMLElement).click();
+    await settle();
+
+    expect(texts("#teams .talk-route")).toEqual(["Flyd → Design Mate", "Design Mate → Flyd"]);
+    teamTalk = [];
+  });
+
+  it("shows each speaker and destination once per message group, with the work status but no duplicate brief title", async () => {
+    teamTalk = [{
+      team: "coding", name: "FirstMate",
+      turns: [
+        { who: "flyd", at: stamp(30), work: "a", words: { text: "Check why the build is slow." } },
+        { who: "cos", at: stamp(25), work: "a", words: { text: "Inspect the repository and report back." } },
+        { who: "team", at: stamp(20), work: "a", status: "working", words: { text: "The worker has started and is still investigating." } },
+      ],
+    }];
+    load();
+    await settle();
+    (mounted("tab-teams") as HTMLElement).click();
+    await settle();
+
+    expect(texts("#teams .talk-route")).toEqual(["Flyd → Chief of Staff", "Chief of Staff → FirstMate", "FirstMate → Chief of Staff"]);
+    expect(texts("#teams .talk-status")).toEqual(["Working"]);
+    expect(texts("#teams .talk-topic")).toEqual([]);
+    expect(texts("#teams .talk-text")).toEqual(["Check why the build is slow.", "Inspect the repository and report back.", "The worker has started and is still investigating."]);
     teamTalk = [];
   });
 });
@@ -297,6 +336,40 @@ describe("the Switchboard's shipped end", () => {
 });
 
 describe("the Switchboard tab", () => {
+  it("draws the newest request above older work in a different state", async () => {
+    const now = Date.now();
+    const at = (hoursAgo: number): string => new Date(now - hoursAgo * 3_600_000).toISOString();
+    const make = (id: string, words: string, hoursAgo: number): Objective => ({
+      id, revision: 1, createdAt: at(hoursAgo), updatedAt: at(hoursAgo), origin: { surface: "chat" },
+      words, flydNotes: "", contextRefs: [], status: "done", runs: [], reportIds: [],
+    } as Objective);
+    const older = make("obj-older", "Inspect the older request.", 2);
+    older.status = "working";
+    older.brief = { team: "coding", outcome: "Inspect the older request.", doneWhen: [], decisions: { comesBack: [], settledByPolicy: [] } };
+    older.runs = ["domain-older"];
+    older.plan = [{ key: "r1", team: "coding", outcome: "Inspect the older request.", doneWhen: [], state: "dispatched", attempt: 1, ref: "domain-older", validFor: 1 }];
+    const latest = make("obj-latest", "Inspect the latest request.", 1);
+    latest.status = "working";
+    const olderRun: DomainRun = {
+      id: "domain-older", owner: "FirstMate", status: "working", createdAt: at(2), updatedAt: at(2),
+      transport: { kind: "native", requestId: "domain-older" },
+      request: { id: "domain-older", domain: "coding", originalMessage: "Inspect the older request.", intendedOutcome: "Inspect the older request.", doneWhen: [], createdAt: at(2) },
+    };
+    board = switchboard([older, latest], [olderRun], now);
+    load();
+    await settle();
+    open("s1", []);
+    await settle();
+    const box = mounted("board");
+    Object.defineProperty(box, "clientWidth", { configurable: true, value: 1000 });
+    Object.defineProperty(box, "clientHeight", { configurable: true, value: 520 });
+    (mounted("tab-board") as HTMLElement).click();
+    await settle();
+
+    expect(Array.from(document.querySelectorAll("#board .label")).map((node) => node.firstChild?.textContent)).toEqual(["Latest request", "Older request"]);
+    board = { requests: [] };
+  });
+
   it("sits beside the unchanged team picture and draws where each real request went, one cord each", async () => {
     const now = Date.now();
     const at = (hoursAgo: number): string => new Date(now - hoursAgo * 3_600_000).toISOString();

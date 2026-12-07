@@ -113,15 +113,15 @@ textarea::placeholder { color: var(--muted); }
 .send { width: 36px; border-radius: 50%; background: var(--accent); color: var(--bg); font-weight: 600; }
 .send:disabled { background: var(--faint); color: var(--muted); cursor: default; }
 
-.org { --g-line: #34373d; --g-hair: #2a2d32; --g-rest: #5b5f67; min-width: 0; min-height: 0; overflow-y: auto; padding: 36px var(--pad) 36px; border-left: 1px solid var(--faint); background: var(--bg); color: var(--fg); font-size: 14px; scrollbar-width: thin; }
+.org { --g-line: #34373d; --g-hair: #2a2d32; --g-rest: #5b5f67; min-width: 0; min-height: 0; overflow-y: auto; padding: 0 var(--pad) 36px; border-left: 1px solid var(--faint); background: var(--bg); color: var(--fg); font-size: 14px; scrollbar-width: thin; }
 :root[data-theme="light"] .org { --bg: #fff; --fg: #2b2b2e; --strong: #111; --muted: #8b8b90; --faint: #e6e6e8; --tint: #f4f4f5; --accent: #2f6fed; --g-line: #d9d9de; --g-hair: #e6e6ea; --g-rest: #b4b4ba; }
 .org-bar { display: none; }
 .sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; list-style: none; }
 .diagram { min-width: 0; overflow: visible; }
 .diagram svg { display: block; width: 100%; height: auto; overflow: visible; }
-/* On a wide window the Team panel is exactly one screen tall (36px padding + 72px tabs above, 36px padding below): the picture's box takes what the key and any opened detail leave, and the script draws the picture to fill that box, centred, with the key centred under it. */
+/* On a wide window the Team panel is exactly one screen tall (81px of tabs and their margin above, 36px padding below): the picture's box takes what the key and any opened detail leave, and the script draws the picture to fill that box, centred, with the key centred under it. */
 @media (min-width: 761px) {
-  .graph-panel:not([hidden]) { display: flex; flex-direction: column; height: calc(100vh - 144px); height: calc(100dvh - 144px); }
+  .graph-panel:not([hidden]) { display: flex; flex-direction: column; height: calc(100vh - 117px); height: calc(100dvh - 117px); }
   .graph-panel .diagram { flex: 1 1 0; min-height: 0; display: flex; align-items: center; justify-content: center; overflow: auto; scrollbar-width: thin; }
   .graph-panel .diagram svg { flex: none; width: auto; height: auto; margin: auto; }
   .graph-panel .key { flex: none; justify-content: center; font-size: calc(12px * var(--org-scale, 1)); }
@@ -165,7 +165,7 @@ textarea::placeholder { color: var(--muted); }
 .detail input { flex: 1; min-width: 0; height: 40px; padding: 0 12px; border: 1px solid var(--faint); border-radius: 10px; background: var(--tint); color: var(--strong); font: inherit; }
 
 /* The tab beside the team picture: the talk between Flyd and the Chief of Staff, one plain thread, newest at the bottom. */
-.tabs { display: flex; gap: 24px; margin: 0 0 28px; border-bottom: 1px solid var(--faint); }
+.tabs { position: sticky; top: 0; z-index: 5; display: flex; gap: 24px; margin: 0 0 20px; padding-top: 16px; border-bottom: 1px solid var(--faint); background: var(--bg); }
 .tab { min-height: 44px; margin-bottom: -1px; padding: 0; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--muted); font: 500 15px/1.3 var(--sans); cursor: pointer; transition: color 160ms ease, border-color 160ms ease; }
 .tab:hover { color: var(--strong); }
 .tab[aria-selected="true"] { color: var(--strong); border-bottom-color: var(--strong); }
@@ -176,8 +176,15 @@ textarea::placeholder { color: var(--muted); }
 .talk-team { margin: 56px 0 0; color: var(--strong); font-size: 16px; font-weight: 600; line-height: 1.3; }
 .talk-team + .talk-topic { margin-top: 20px; }
 .talk-topic { margin: 44px 0 0; color: var(--muted); font-size: 14px; line-height: 1.4; }
+.talk-status-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 28px 0 0; }
+.talk-project { min-width: 0; color: var(--muted); font-size: 14px; line-height: 1.4; overflow-wrap: anywhere; }
+.talk-status { flex: none; padding: 3px 9px; border: 1px solid var(--faint); border-radius: 999px; color: var(--muted); font-size: 12px; line-height: 1.4; }
 .talk-group { display: flex; flex-direction: column; gap: 6px; margin: 28px 0 0; }
 .talk-topic + .talk-group, .talk-team + .talk-group { margin-top: 12px; }
+.talk-status-row + .talk-group { margin-top: 14px; }
+.talk-route { color: var(--muted); font-size: 13px; font-weight: 500; line-height: 1.35; }
+.talk-group.user .talk-route { align-self: flex-start; padding-inline-start: 16px; }
+.talk-group.assistant .talk-route { align-self: flex-end; padding-inline-end: 16px; text-align: right; }
 .talk > :first-child { margin-top: 0; }
 .talk-group.user { align-items: flex-start; }
 .talk-group.assistant { align-items: flex-end; }
@@ -206,8 +213,8 @@ textarea::placeholder { color: var(--muted); }
 .board-panel .end-shelved { --sb-end: var(--sb-shelved); }
 .board-panel .end-unsent { --sb-end: var(--sb-unsent); }
 .board-panel .end-dropped { --sb-end: var(--sb-dropped); }
-/* 36px padding + 72px tabs above, 36px padding below. */
-@media (min-width: 761px) { .board-panel:not([hidden]) { display: flex; flex-direction: column; height: calc(100vh - 144px); height: calc(100dvh - 144px); } .board-panel .board-foot:empty { display: block; } }
+/* 81px of tabs and their margin above, 36px padding below. */
+@media (min-width: 761px) { .board-panel:not([hidden]) { display: flex; flex-direction: column; height: calc(100vh - 117px); height: calc(100dvh - 117px); } .board-panel .board-foot:empty { display: block; } }
 .board-panel:not([hidden]) { animation: sb-fade 420ms linear; }
 @keyframes sb-fade { from { opacity: 0; } to { opacity: 1; } }
 .board-head { flex: none; }
@@ -289,7 +296,7 @@ textarea::placeholder { color: var(--muted); }
   .org-bar { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 44px; padding: 0 var(--pad); border: 0; background: var(--bg); cursor: pointer; color: var(--strong); font-size: 14px; font-weight: 500; text-align: left; }
   .org-bar-dots { display: flex; align-items: center; gap: 8px; min-width: 0; overflow: hidden; }
   .org-bar-dots .dot { width: 10px; height: 10px; animation: none; }
-  .org-tree { display: none; position: absolute; top: 100%; left: 0; right: 0; max-height: 60vh; max-height: 60dvh; overflow-y: auto; padding: 8px var(--pad) 16px; background: var(--bg); border-bottom: 1px solid var(--faint); }
+  .org-tree { display: none; position: absolute; top: 100%; left: 0; right: 0; max-height: 60vh; max-height: 60dvh; overflow-y: auto; padding: 0 var(--pad) 16px; background: var(--bg); border-bottom: 1px solid var(--faint); }
   .org.open .org-tree { display: block; }
   .stream { padding-top: 20px; }
 }

@@ -61,11 +61,14 @@ describe("CosTeamsReader", () => {
     expect(teams.map((team) => [team.team, team.name])).toEqual([["coding", "FirstMate"], ["creative", "Design Mate"], ["life", "Life"]]);
     const coding = teams[0]!;
     expect(coding.turns.map((turn) => [turn.who, turn.words.text, turn.project])).toEqual([
+      ["flyd", "do the thing", "Logan"],
       ["cos", "Fix the footer", "Logan"],
       ["team", "Footer fixed and merged.", "Logan"],
     ]);
     expect(teams[1]!.turns.map((turn) => [turn.who, turn.words.text])).toEqual([["cos", "Redesign the landing page"], ["team", "Three directions are ready."]]);
-    expect(teams[2]!.turns.map((turn) => [turn.who, turn.words.text])).toEqual([["cos", "Look into the slow deploy"], ["team", "It was the image build."]]);
+    expect(teams[1]!.turns.map((turn) => turn.direct)).toEqual([true, true]);
+    expect([...coding.turns, ...teams[2]!.turns].some((turn) => turn.direct)).toBe(false);
+    expect(teams[2]!.turns.map((turn) => [turn.who, turn.words.text])).toEqual([["flyd", "do the thing"], ["cos", "Look into the slow deploy"], ["team", "It was the image build."]]);
     expect(JSON.stringify(teams)).not.toMatch(/bookkeeping|obj-aaaaaa/);
   });
 
@@ -80,7 +83,62 @@ describe("CosTeamsReader", () => {
     }, { objectiveId: "obj-cccccc-44444444" });
 
     const turns = new CosTeamsReader({ commandDir: commands, jobsDir: jobs, now: () => NOW }).teams()[0]!.turns;
-    expect(turns.map((turn) => [turn.who, turn.words.text])).toEqual([["cos", "Fix the header"], ["cos", "Make the header darker."]]);
+    expect(turns.map((turn) => [turn.who, turn.words.text])).toEqual([["flyd", "do the thing"], ["cos", "Fix the header"], ["cos", "Make the header darker."]]);
+  });
+
+  it("shows a conversation turn's request, CoS brief, and progress reply with the live status", () => {
+    objective("obj-answer-55555555", [
+      { key: "r1", team: "coding", outcome: "Inspect the repository", doneWhen: [], state: "dispatched", attempt: 1, ref: "obj-answer-55555555-r1", validFor: 1, sent: "Inspect the repository and report back." },
+    ], { answerTurn: true, words: "Check why the build is slow." });
+    run("obj-answer-55555555-r1", "coding", "FirstMate", {
+      status: "completed",
+      result: {
+        brief: "The worker has started and is still investigating.",
+        detailedReport: JSON.stringify({ status: "still_working", brief: "The worker has started and is still investigating." }),
+        raw: [JSON.stringify({ status: "still_working", brief: "The worker has started and is still investigating." })],
+      },
+    }, { objectiveId: "obj-answer-55555555" });
+
+    const turns = new CosTeamsReader({ commandDir: commands, jobsDir: jobs, now: () => NOW }).teams()[0]!.turns;
+
+    expect(turns.map((turn) => [turn.who, turn.words.text, turn.status])).toEqual([
+      ["flyd", "Check why the build is slow.", "working"],
+      ["cos", "Inspect the repository and report back.", "working"],
+      ["team", "The worker has started and is still investigating.", "working"],
+    ]);
+  });
+
+  it("shows one request per objective per team, nothing that was never sent, and unverified closed work as not checked", () => {
+    objective("obj-closed-66666666", [
+      { key: "r1", team: "coding", outcome: "Fix the nav", doneWhen: [], state: "completed", attempt: 1, ref: "obj-closed-66666666-r1", validFor: 0 },
+      { key: "r2", team: "coding", outcome: "Fix the menu", doneWhen: [], state: "completed", attempt: 1, ref: "obj-closed-66666666-r2", validFor: 0 },
+      { key: "r3", team: "life", outcome: "Book the room", doneWhen: [], state: "queued", attempt: 0, validFor: 0 },
+    ], { status: "done" });
+    run("obj-closed-66666666-r1", "coding", "FirstMate", {}, { objectiveId: "obj-closed-66666666" });
+    run("obj-closed-66666666-r2", "coding", "FirstMate", {}, { objectiveId: "obj-closed-66666666" });
+
+    const teams = new CosTeamsReader({ commandDir: commands, jobsDir: jobs, now: () => NOW }).teams();
+
+    expect(teams.map((team) => team.team)).toEqual(["coding"]);
+    expect(teams[0]!.turns.filter((turn) => turn.who === "flyd")).toHaveLength(1);
+    expect(teams[0]!.turns[0]!.who).toBe("flyd");
+    expect(new Set(teams[0]!.turns.map((turn) => turn.status))).toEqual(new Set(["unchecked"]));
+  });
+
+  it("reads work held for his acceptance as needing a decision, not still being checked", () => {
+    objective("obj-accept-77777777", [
+      { key: "r1", team: "knowledge", outcome: "Gather the sources", doneWhen: [], state: "completed", attempt: 1, ref: "obj-accept-77777777-r1", validFor: 0 },
+      { key: "r2", team: "coding", outcome: "Build the page", doneWhen: [], state: "completed", attempt: 1, ref: "obj-accept-77777777-r2", validFor: 0 },
+    ], {
+      status: "needs_george", after: { r2: ["r1"] },
+      waitingOn: { reportId: "short", kind: "accept", question: "Take it as it is?", at: "2026-12-03T10:00:00Z" },
+    });
+    run("obj-accept-77777777-r1", "knowledge", "Librarian", {}, { objectiveId: "obj-accept-77777777" });
+    run("obj-accept-77777777-r2", "coding", "FirstMate", {}, { objectiveId: "obj-accept-77777777" });
+
+    const teams = new CosTeamsReader({ commandDir: commands, jobsDir: jobs, now: () => NOW }).teams();
+
+    expect(teams.map((team) => [team.team, team.turns.at(-1)!.status])).toEqual([["coding", "blocked"], ["knowledge", "review"]]);
   });
 
   it("says why a run failed, drops work older than the window, and is read-only", () => {
@@ -92,7 +150,7 @@ describe("CosTeamsReader", () => {
     const reader = new CosTeamsReader({ commandDir: commands, jobsDir: jobs, now: () => NOW });
     const teams = reader.teams();
     expect(teams).toHaveLength(1);
-    expect(teams[0]!.turns.map((turn) => [turn.who, turn.words.text])).toEqual([["cos", "Research the market"], ["team", "Didn't work out: no sources reachable"]]);
+    expect(teams[0]!.turns.map((turn) => [turn.who, turn.words.text])).toEqual([["flyd", "do the thing"], ["cos", "Research the market"], ["team", "Didn't work out: no sources reachable"]]);
     expect(reader.teams()).toEqual(teams);
   });
 });

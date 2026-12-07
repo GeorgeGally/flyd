@@ -470,6 +470,19 @@ describe("FirstMate domain transport", () => {
     expect(done!.result?.brief).toBe("Fixed.");
   });
 
+  it("keeps a structured still-working reply open for the Chief of Staff to track", async () => {
+    saveDomainRun(queuedRun());
+    const body = JSON.stringify({ status: "still_working", brief: "The worker has started and is still investigating." });
+    const exec: FirstmateExec = async () => ({ stdout: JSON.stringify({
+      pending: [], handled: [{ id: "note-1", request_id: "domain-test-1", acknowledged: true, reply: { id: "note-1", body, cursor: "1" } }],
+    }), stderr: "" });
+
+    const [progress] = await syncFirstmateDomainRuns({ transport: new FirstmateDomainTransport({ script: "/fake/fm-inbox.sh", exec }) });
+
+    expect(progress).toMatchObject({ status: "working", result: { brief: "The worker has started and is still investigating." } });
+    expect(progress!.report).toBeUndefined();
+  });
+
   it("keeps a contract-meeting structured reply without a status done, never read as prose", async () => {
     saveDomainRun({
       id: "domain-test-1", request: request(), owner: "FirstMate", status: "accepted",

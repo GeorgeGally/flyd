@@ -77,6 +77,7 @@ function keyValueFields(raw: string): Record<string, unknown> | undefined {
 function knownStatus(value: unknown): "completed" | "needs_decision" | "failed" | "working" | undefined {
   const status = String(value ?? "").trim().replace(/^[*_]+|[*_]+$/g, "").trim().toLowerCase().replace(/[\s-]+/g, "_");
   if (status === "done" || status === "finished") return "completed";
+  if (status === "still_working") return "working";
   return status === "needs_decision" || status === "failed" || status === "completed" || status === "working" ? status : undefined;
 }
 
@@ -188,6 +189,10 @@ export function parseDomainResult(body: string): { status?: "completed" | "needs
       informationLossRisk: "high",
     },
   };
+}
+
+export function repliedStillWorking(result: DomainResult | undefined): boolean {
+  return !!result && parseDomainResult(result.raw?.at(-1) ?? result.detailedReport ?? "").status === "working";
 }
 
 /** How a reply written in plain prose left the work: the staff often answers that way instead of the JSON contract. */

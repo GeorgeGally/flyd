@@ -3,6 +3,7 @@ import { realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { extname, join, sep } from "node:path";
 import type { DomainRun, DomainId } from "../command/types.js";
+import { repliedStillWorking } from "../command/result.js";
 import type { Objective, PlannedRun } from "../command/cos/types.js";
 import { outcomeOf } from "../command/cos/outcome.js";
 import { LEADS } from "../command/entourage/leads.js";
@@ -73,6 +74,11 @@ function stateOf(run: PlannedRun, objective: Objective, domain: DomainRun | unde
   if (domain?.status === "needs_decision") return "blocked";
   if (run.state === "queued") return "queued";
   if (domain?.status === "queued") return "delegated";
+  if (objective.status !== "done" && domain?.status === "completed" && repliedStillWorking(domain.result)) {
+    const updatedAt = Date.parse(domain.updatedAt);
+    if (!Number.isFinite(updatedAt)) return "unknown";
+    return now - updatedAt > STALE_AFTER_MS ? "stale" : "working";
+  }
   if (run.state === "completed") {
     if (objective.status !== "done" || run.validFor !== (objective.briefRevision ?? 0)) return "review";
     const outcome = outcomeOf(objective);

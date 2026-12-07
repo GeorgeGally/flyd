@@ -14,6 +14,7 @@ describe("key/value replies", () => {
     expect(parseDomainResult("Status: Completed\nSummary: The sidebar opens on Artefacts.").status).toBe("completed");
     expect(parseDomainResult("status: needs decision\nbrief: Keep the old sidebar or drop it?").status).toBe("needs_decision");
     expect(parseDomainResult("Status: done\nBrief: Shipped.").status).toBe("completed");
+    expect(parseDomainResult(JSON.stringify({ status: "still_working", brief: "Still making progress." })).status).toBe("working");
     for (const reply of ["Status: Blocked\nSummary: need your call on whether to keep the old sidebar", "Summary: the sidebar is half done"]) {
       const parsed = parseDomainResult(reply);
       expect(parsed.status).toBeUndefined();
@@ -56,6 +57,7 @@ describe("key/value replies", () => {
     expect(result).toMatchObject({ format: "raw", brief: "Done — swapped the headline everywhere.", detailedReport: prose, raw: [prose] });
   });
 });
+
 
 describe("JSON inside prose", () => {
   it("leaves a prose reply quoting an API error body raw, so the judge decides how it ended", () => {
@@ -126,4 +128,3 @@ describe("prose replies", () => {
     }
   });
 });
-
