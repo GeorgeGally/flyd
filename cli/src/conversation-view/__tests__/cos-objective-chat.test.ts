@@ -3,16 +3,20 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, afterEach, describe, expect, it } from "vitest";
 import { openObjective, mutateObjective } from "../../command/cos/objectives.js";
+import { IntelligenceEventStore } from "../../intelligence/event-store.js";
 import { readCosObjectiveChat } from "../cos-objective-chat.js";
 
 let dir: string;
 const previous = {
   command: process.env.FLYD_COMMAND_DIR,
   bridge: process.env.FLYD_COS_BRIDGE,
+  home: process.env.FLYD_DIR,
 };
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "flyd-obj-chat-"));
   process.env.FLYD_COMMAND_DIR = join(dir, "command");
+  process.env.FLYD_DIR = dir;
+  new IntelligenceEventStore().close();
   process.env.FLYD_COS_BRIDGE = "1";
 });
 afterEach(() => {
@@ -20,6 +24,8 @@ afterEach(() => {
   else process.env.FLYD_COMMAND_DIR = previous.command;
   if (previous.bridge === undefined) delete process.env.FLYD_COS_BRIDGE;
   else process.env.FLYD_COS_BRIDGE = previous.bridge;
+  if (previous.home === undefined) delete process.env.FLYD_DIR;
+  else process.env.FLYD_DIR = previous.home;
   rmSync(dir, { recursive: true, force: true });
 });
 
