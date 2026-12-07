@@ -75,6 +75,18 @@ In `cos/tick.ts`, non-`answerTurn`, non-standing reports still execute `tell()` 
 
 The corrective patch checks the initiating source before `recordCosReport()` and before late delivery and finalization. This prevents simple replay after erasure. It does **not** make an event-store append and an independent chat/source erasure transaction atomic. A revocation that commits between the authorization read and a queued provider/report write still needs a deterministic concurrent-kill/revoke test, and ideally a source-epoch compare-and-swap inside the append/write authority. The Google worker similarly checks its epoch around writes, but the read→write gap needs an independent-process race probe. Do not claim the strongest I9/G safety invariant proven until that evidence exists.
 
+## Second adversarial review — additional blockers corrected in #434
+
+**S1 — Stale human approval after a corrected brief (P0).** A report could have a committed `waitingOn` while `briefRevision` changed. Old recovery cleared only `pendingReport`, so the old offer remained actionable. Corrected recovery withdraws the exact obsolete wait and preserves a newer wait. Every newly committed offer now records `briefRevision`. CoS accepts and the Flyd chat/entourage projections display only the current revision.
+
+**S2 — Exact client identity omitted the brief revision (P0).** A UI button originally sent report ID/question but not the precise brief version. The view server, browser reply component, Jobs projection, legacy job-answer flow, job action buttons and conversation threads now carry the explicit version where available. A stale DOM button, reused report ID, stale note, or old answer thread cannot silently bind to a changed proposal. Older saved objectives without version metadata retain legacy compatibility; they cannot claim the stronger version-based guarantee without migration.
+
+**S3 — Jobs and orphan-domain privacy bypass (P0).** The legacy Jobs board projected retained Objective/worker text without the originating source authority check. The board now applies `originalBriefSourcesAuthorized` to Objectives before projecting them, excludes reports and child runs of unauthorized/missing Objectives, and withholds Objective-owned data if the source store is unavailable. Tests reproduce erased source content and orphan run reappearance.
+
+**S4 — Chat fail-open when source database missing (P0).** CoS and entourage projections previously used a nullable event store and skipped source validation when absent. They now fail closed until a valid canonical source store is available. Isolated tests initialize their own safe event store; a dedicated test asserts missing-store suppression.
+
+**Scope/remaining caveat:** These tests provide source-level negative assertions, not an atomic cross-store erasure transaction, actual Mac/iPhone render proof, consented Google provider verification, measured wake p95 or the complete 64-cell fault campaign. Future releases must not infer those from CI.
+
 ## Release gates
 
 - **Repository implementation merged:** yes, PR #433 → `08a61fb`.
