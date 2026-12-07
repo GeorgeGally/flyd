@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { IntelligenceEventStore } from "../../intelligence/event-store.js";
 import { openObjective, mutateObjective, readObjective } from "../cos/objectives.js";
-import { cosReports, recordCosReport, recoverPendingCosReport } from "../cos/tick.js";
+import { cosReports, recordCosReport, recoverPendingCosReport, cosTick } from "../cos/tick.js";
 import type { CosReport } from "../cos/types.js";
 import { readDeferredAnswers } from "../../conversation-view/deferred-answer.js";
 
@@ -141,6 +141,56 @@ describe("recover the report commit protocol", () => {
     expect(readObjective(obj.id)?.pendingReport).toBeUndefined();
     expect(readObjective(obj.id)?.waitingOn).toBeUndefined();
     expect(say).not.toHaveBeenCalled();
+  });
+
+  it("recovers an already selected report before intake can dispatch a second plan", async () => {
+    const previous = process.env.FLYD_COS;
+    process.env.FLYD_COS = "1";
+    try {
+      const obj = openObjective({ words: "Delegate exactly once", flydNotes: "", origin: { surface: "chat" } });
+      const now = new Date();
+      const id = obj.id + ":terminal";
+      mutateObjective(obj.id, current => current && ({
+        ...current, status: "intake", pendingReport: {
+          id, token: "old", targetStatus: "done", briefRevision: 0,
+          verifiedState: "short", at: new Date(now.getTime() - 3 * 60_000).toISOString(),
+        },
+      }));
+      recordCosReport(archivalReport(id, obj.id, "blocked"), store);
+      const complete = vi.fn(async () => { throw new Error("Unwanted second intake"); });
+      const say = vi.fn(async () => undefined);
+      await cosTick({ store, now: () => now, complete, say });
+      expect(complete).not.toHaveBeenCalled();
+      expect(readObjective(obj.id)?.status).toBe("done");
+      expect(readObjective(obj.id)?.reportIds).toEqual([id]);
+      expect(say).toHaveBeenCalledTimes(1);
+    } finally {
+      if (previous === undefined) delete process.env.FLYD_COS;
+      else process.env.FLYD_COS = previous;
+    }
+  });
+
+  it("does not start fresh intake while an unexpired report delivery claim is live", async () => {
+    const previous = process.env.FLYD_COS;
+    process.env.FLYD_COS = "1";
+    try {
+      const obj = openObjective({ words: "Do not double-start", flydNotes: "", origin: { surface: "chat" } });
+      const now = new Date();
+      mutateObjective(obj.id, current => current && ({
+        ...current, status: "intake", pendingReport: {
+          id: obj.id + ":in-flight", token: "still-delivering", targetStatus: "needs_george",
+          briefRevision: 0, at: now.toISOString(), wait: { kind: "question", question: "Approve?" },
+        },
+      }));
+      const complete = vi.fn(async () => { throw new Error("Unwanted intake during delivery"); });
+      await cosTick({ store, now: () => now, complete });
+      expect(complete).not.toHaveBeenCalled();
+      expect(readObjective(obj.id)?.pendingReport?.token).toBe("still-delivering");
+      expect(readObjective(obj.id)?.status).toBe("intake");
+    } finally {
+      if (previous === undefined) delete process.env.FLYD_COS;
+      else process.env.FLYD_COS = previous;
+    }
   });
 
 });
