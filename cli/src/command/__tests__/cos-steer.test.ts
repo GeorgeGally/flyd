@@ -8,7 +8,7 @@ import { planTurn } from "../../runtime/turn-plan.js";
 import { runAssistantTool } from "../../runtime/assistant-tools.js";
 import { listObjectives, mutateObjective, openObjective, readObjective } from "../cos/objectives.js";
 import type { Dispatch } from "../cos/dispatch.js";
-import { decisionSourceVersion, flushPendingCorrections, tellWork, workStatus } from "../cos/steer.js";
+import { commentOnWork, decisionSourceVersion, flushPendingCorrections, tellWork, workStatus } from "../cos/steer.js";
 import { cosTick } from "../cos/tick.js";
 import { IntelligenceEventStore } from "../../intelligence/event-store.js";
 import { sendRunMessage } from "../messages.js";
@@ -519,5 +519,28 @@ describe("Flyd with the Chief of Staff on", () => {
       else process.env.FLYD_DIR = priorDir;
     }
   });
+  it("does not expose erased Objective words or steer work by stale status and comments", async () => {
+    const priorDir = process.env.FLYD_DIR;
+    process.env.FLYD_DIR = join(home, "erased-work");
+    try {
+      const objectiveId = underWay("A PRIVATE SUPPLIER NAME", "knowledge");
+      const source = new IntelligenceEventStore();
+      try { source.eraseSource("chat.cognition"); }
+      finally { source.close(); }
+      const { send, sent } = recorder();
+      expect(workStatus(objectiveId)).not.toContain("A PRIVATE SUPPLIER NAME");
+      expect(workStatus()).not.toContain("A PRIVATE SUPPLIER NAME");
+      expect(await tellWork({ objectiveId, message: "Use private updated data",
+        kind: "correction" }, send)).toMatchObject({ delivered: false, reason: "no_active_work" });
+      expect(await commentOnWork({ objectiveId, message: "Send the original private data" }, send))
+        .toMatchObject({ delivered: false, reason: "no_active_work" });
+      expect(sent).toEqual([]);
+      expect(readObjective(objectiveId)?.flydNotes).not.toContain("private updated data");
+    } finally {
+      if (priorDir === undefined) delete process.env.FLYD_DIR;
+      else process.env.FLYD_DIR = priorDir;
+    }
+  });
+
 
 });
