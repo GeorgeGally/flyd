@@ -113,6 +113,13 @@ describe("standing entourage", () => {
         { key: "r2", team: "knowledge", outcome: "Report the findings", doneWhen: ["evidence cited"], after: ["r1"] },
       ],
     })).toBe("firstmate");
+    expect(leadForWork("Redesign the landing page", {
+      team: "creative",
+      runs: [
+        { key: "r1", team: "creative", outcome: "Explore directions", doneWhen: ["picked"], after: [] },
+        { key: "r2", team: "coding", outcome: "Build the picked version", doneWhen: ["built"], after: ["r1"] },
+      ],
+    })).toBe("creative-director");
   });
 
   it("treats polite explicit delegation as an assignment, but not a hypothetical", () => {
