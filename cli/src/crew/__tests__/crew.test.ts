@@ -925,7 +925,8 @@ describe("a crew task of erased chat", () => {
     let release!: () => void;
     const checking = new Promise<void>((resolve) => { reached = resolve; });
     const runCommand = vi.fn(async () => { reached(); await new Promise<void>((resolve) => { release = resolve; }); return { ok: true, output: "all good" }; });
-    const pass = superviseCrew({ alive: () => false, runCommand, notify: vi.fn(async () => {}) });
+    const review = vi.fn(async () => "MET 1: yes");
+    const pass = superviseCrew({ alive: () => false, runCommand, review, notify: vi.fn(async () => {}) });
     await checking;
     expect(readTask(task.id)?.status).toBe("verifying");
 
@@ -933,6 +934,19 @@ describe("a crew task of erased chat", () => {
     release();
     await pass;
     expect(erased(task.id)).toEqual(SHELL);
+    expect(review).not.toHaveBeenCalled();
+  });
+
+  it("keeps a tested task's shell when a late review returns after the erasure, and launches no re-run", async () => {
+    const task = await dispatchCrewTask({ repo, outcome: WORDS, doneWhen: [`${WORDS} works`], launch: fakeCrewmate() });
+    await superviseCrew({ alive: () => false, runCommand: async () => ({ ok: true, output: "all good" }), review: async () => { throw new Error("down"); }, notify: vi.fn(async () => {}) });
+    expect(readTask(task.id)?.status).toBe("ready");
+    const relaunch = vi.fn((_task: unknown, _brief: string) => 717171);
+    const review = vi.fn(async () => { scrubErasedTasks(() => true); return "UNMET 1: not done"; });
+    await superviseCrew({ alive: () => false, runCommand: async () => ({ ok: true, output: "all good" }), review, launch: relaunch, notify: vi.fn(async () => {}) });
+    expect(review).toHaveBeenCalledTimes(1);
+    expect(relaunch).not.toHaveBeenCalled();
+    expect(erased(task.id)).toEqual({ ...SHELL, status: "ready" });
   });
 });
 

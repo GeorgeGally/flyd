@@ -977,6 +977,8 @@ async function verifyFinishedTask(task: CrewTask, observed: CrewTask, deps: Supe
   // crewmate gets exactly one re-run with the findings before George hears about it.
   let review: AcceptanceCheck[] | undefined;
   if (verified) {
+    // A task erased or discarded while its checks ran sends nothing to the reviewer.
+    if (!stillVerifying()) return undefined;
     const criteria = acceptanceCriteria(task);
     try {
       const reply = await (deps.review ?? defaultReview)(reviewPrompt({ ...task, summary }, await reviewDiff(task)), task.model ?? crewModel());
@@ -1037,7 +1039,8 @@ async function superviseSettled(changed: CrewTask[], deps: SuperviseDependencies
     const retries = (unjudged.reviewRetries ?? 0) + 1;
     try {
       const reply = await (deps.review ?? defaultReview)(reviewPrompt(unjudged, await reviewDiff(unjudged)), unjudged.model ?? crewModel());
-      if (reply !== null && readTask(unjudged.id, dir)?.status === "ready") {
+      const current = readTask(unjudged.id, dir);
+      if (reply !== null && current?.status === "ready" && current.outcome !== ERASED_OUTCOME) {
         const judged: CrewTask = { ...unjudged, review: parseVerdicts(acceptanceCriteria(unjudged), reply), reviewRetries: retries, notified: false };
         // The late verdict carries the same weight as a prompt one.
         const settled = reviewFoundShort(judged.review) ? await failShortReview(judged, deps, now) : judged;
@@ -1045,7 +1048,7 @@ async function superviseSettled(changed: CrewTask[], deps: SuperviseDependencies
       }
     } catch (error) {
       console.warn("[crew] review retry failed:", error instanceof Error ? error.message : error);
-      saveFrom({ ...unjudged, reviewRetries: retries }, ["ready"], dir);
+      if (readTask(unjudged.id, dir)?.outcome !== ERASED_OUTCOME) saveFrom({ ...unjudged, reviewRetries: retries }, ["ready"], dir);
     }
   }
   // Flyd's own fixes land themselves once tested and checked against everything
