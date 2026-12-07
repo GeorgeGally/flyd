@@ -226,5 +226,31 @@ describe("recover the report commit protocol", () => {
     await recoverPendingCosReport(readObjective(obj.id)!, { store, now: () => now, say, answerDir }, store, now);
     expect(readDeferredAnswers(answerDir)).toHaveLength(1);
   });
+  it("closes a failed intake in the original user turn exactly once", async () => {
+    const previous = process.env.FLYD_COS;
+    process.env.FLYD_COS = "1";
+    try {
+      const obj = openObjective({ words: "Plan a supplier meeting", flydNotes: "",
+        answerTurn: true, origin: { surface: "chat", sessionId: "window:12345678", turnId: "origin-turn" },
+      });
+      const answerDir = join(dir, "intake-failure-answers");
+      const now = new Date();
+      const failIntake = vi.fn(async () => { throw new Error("untrusted provider detail"); });
+      await cosTick({ store, now: () => now, complete: failIntake, answerDir });
+      await cosTick({ store, now: () => now, complete: failIntake, answerDir });
+      expect(readObjective(obj.id)?.status).toBe("cancelled");
+      expect(readDeferredAnswers(answerDir)).toMatchObject([{
+        sessionId: "window:12345678", turnId: "origin-turn",
+        text: expect.stringContaining("couldn't start"),
+      }]);
+      await cosTick({ store, now: () => now, complete: failIntake, answerDir });
+      expect(readDeferredAnswers(answerDir)).toHaveLength(1);
+      expect(JSON.stringify(readDeferredAnswers(answerDir))).not.toContain("untrusted provider detail");
+    } finally {
+      if (previous === undefined) delete process.env.FLYD_COS;
+      else process.env.FLYD_COS = previous;
+    }
+  });
+
 
 });
