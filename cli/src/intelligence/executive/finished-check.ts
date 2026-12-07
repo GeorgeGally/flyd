@@ -56,13 +56,17 @@ function ghBinary(): string {
   return GH_CANDIDATES.find((path) => existsSync(path)) ?? "gh";
 }
 
-function ghApi(path: string): Promise<Record<string, unknown> | null> {
+async function ghApi(path: string): Promise<Record<string, unknown> | null> {
+  const parsed = await ghJson(path);
+  return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as Record<string, unknown> : null;
+}
+
+function ghJson(path: string): Promise<unknown> {
   return new Promise((resolve) => {
     execFile(ghBinary(), ["api", path], { timeout: READ_TIMEOUT_MS, maxBuffer: 2_000_000 }, (error, stdout) => {
       if (error) return resolve(null);
       try {
-        const parsed: unknown = JSON.parse(stdout);
-        resolve(parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as Record<string, unknown> : null);
+        resolve(JSON.parse(stdout));
       } catch {
         resolve(null);
       }
@@ -99,6 +103,31 @@ export const githubReaders: FinishedReaders = {
     return status === "identical" || status === "behind" ? true : status === "ahead" || status === "diverged" ? false : null;
   },
 };
+
+/**
+ * What Flyd itself reads about the pull requests a result names (at most three): merged or not, how their checks ended,
+ * and the files they change. Evidence for the acceptance check, which cannot open a link. Empty when none could be read.
+ */
+export async function pullProof(text: string, read: (path: string) => Promise<unknown> = ghJson): Promise<string> {
+  const found = new Map([...text.matchAll(PULL_URL)].map((match) => [match[0], match] as const));
+  const lines = await Promise.all([...found.values()].slice(0, 3).map(async ([url, repo, number]) => {
+    const pull = await read(`repos/${repo}/pulls/${number}`) as { merged?: boolean; state?: string; title?: string; head?: { sha?: string } } | null;
+    if (!pull) return "";
+    const sha = pull.head?.sha;
+    const [checks, files] = await Promise.all([
+      sha ? read(`repos/${repo}/commits/${sha}/check-runs?per_page=100`) as Promise<{ check_runs?: Array<{ name?: string; conclusion?: string | null }> } | null> : null,
+      read(`repos/${repo}/pulls/${number}/files?per_page=60`) as Promise<Array<{ filename?: string }> | null>,
+    ]);
+    const runs = checks?.check_runs ?? [];
+    const notPassed = runs.filter((run) => !["success", "neutral", "skipped"].includes(run.conclusion ?? ""));
+    const checked = !checks ? "checks could not be read" : !runs.length ? "no checks ran"
+      : notPassed.length ? `${notPassed.length} of ${runs.length} checks not passed: ${notPassed.map((run) => `${run.name} (${run.conclusion ?? "running"})`).join(", ")}`
+        : `all ${runs.length} checks passed`;
+    const changed = Array.isArray(files) ? files.map((file) => file.filename).filter(Boolean).join(", ") : "";
+    return `${url}: ${pull.merged ? "merged" : `not merged (${pull.state ?? "state unknown"})`}; ${checked}; title: ${pull.title ?? ""}${changed ? `; files changed: ${changed.slice(0, 1_500)}` : ""}`;
+  }));
+  return lines.filter(Boolean).join("\n");
+}
 
 /** Readers that read nothing: tests and evals never reach GitHub unless they pass their own. */
 export const offlineReaders: FinishedReaders = { pull: async () => null, commitOnDefault: async () => null };

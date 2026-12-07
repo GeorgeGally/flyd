@@ -11,10 +11,11 @@ import { LEADS } from "../command/entourage/leads.js";
 /**
  * Where a piece of delegated work stands, in the words of the orchestration itself:
  * waiting (not yet sent), delegated (sent to a team, not yet picked up), accepted, working,
- * review (done, not yet verified), blocked (needs George), done (verified), failed.
+ * review (done, not yet verified), blocked (needs George), done (verified), failed,
+ * closed (over, with nobody left to act, but the check did not confirm it).
  * `stale`, `unknown` and `cancelled` say the record cannot be trusted or the work was dropped.
  */
-export type OrgState = "queued" | "delegated" | "accepted" | "working" | "review" | "blocked" | "stale" | "done" | "failed" | "unknown" | "cancelled";
+export type OrgState = "queued" | "delegated" | "accepted" | "working" | "review" | "blocked" | "stale" | "closed" | "done" | "failed" | "unknown" | "cancelled";
 export interface OrgNode {
   id: string;
   label: string;
@@ -65,12 +66,13 @@ const TERMINAL_KEEP_MS = 6 * 60 * 60_000;
 const STALE_AFTER_MS = 24 * 60 * 60_000;
 /** Work handed straight to a team (no goal above it) shows while it is live; a day of silence is stale and left out. */
 const DIRECT_ACTIVE_KEEP_MS = STALE_AFTER_MS;
-const STATE_PRIORITY: OrgState[] = ["blocked", "failed", "unknown", "stale", "review", "working", "accepted", "delegated", "queued", "done"];
+const STATE_PRIORITY: OrgState[] = ["blocked", "failed", "unknown", "stale", "review", "working", "accepted", "delegated", "queued", "closed", "done"];
 
 function stateOf(run: PlannedRun, objective: Objective, domain: DomainRun | undefined, now: number): OrgState {
   if (objective.status === "cancelled" || run.state === "dropped" || run.state === "cancelled" || domain?.status === "cancelled") return "cancelled";
-  if (run.state === "failed" || domain?.status === "failed") return "failed";
-  if (run.state === "unknown") return "unknown";
+  // A closed goal has nothing waiting: what did not hold up is "not confirmed", never stuck.
+  if (run.state === "failed" || domain?.status === "failed") return objective.status === "done" ? "closed" : "failed";
+  if (run.state === "unknown") return objective.status === "done" ? "closed" : "unknown";
   if (domain?.status === "needs_decision") return "blocked";
   if (run.state === "queued") return "queued";
   if (domain?.status === "queued") return "delegated";
@@ -82,7 +84,7 @@ function stateOf(run: PlannedRun, objective: Objective, domain: DomainRun | unde
   if (run.state === "completed") {
     if (objective.status !== "done" || run.validFor !== (objective.briefRevision ?? 0)) return "review";
     const outcome = outcomeOf(objective);
-    return outcome === "verified" ? "done" : outcome === "short" ? "failed" : outcome === "unverified" || outcome === "unknown" ? "unknown" : "review";
+    return outcome === "verified" ? "done" : outcome === "accepted_as_is" ? "review" : "closed";
   }
   if (domain?.status === "completed" || domain?.status === "incomplete") return "review";
   if (run.state !== "dispatched" || !domain) return "unknown";
@@ -257,6 +259,7 @@ function detailFor(state: OrgState, delivered = false): string | undefined {
   if (state === "stale") return "There has been no recent update.";
   if (state === "unknown") return "The current state is unconfirmed.";
   if (state === "review") return "The result has not been verified yet.";
+  if (state === "closed") return "Closed. The check could not confirm the result.";
   if (state === "failed") return "This run did not finish.";
   if (state === "cancelled") return "This run was cancelled.";
   return undefined;
@@ -305,7 +308,7 @@ export function organisationGraph(
       const rawState = stateOf(run, objective, domain, now);
       const updatedAt = domain?.updatedAt ?? objective.progressAt ?? objective.updatedAt;
       // A result already delivered is finished work, not a live job and not a failure: it only awaits its final check.
-      const shortWithResult = rawState === "failed" && job?.status === "short" && Boolean(file);
+      const shortWithResult = (rawState === "failed" || rawState === "closed") && job?.status === "short" && Boolean(file);
       const state: OrgState = shortWithResult ? "review" : rawState;
       const quiet = now - Date.parse(updatedAt ?? "") > 10 * 60_000;
       const delivered = state === "review" && (shortWithResult || run.state === "completed" || Boolean(file)) && (Boolean(objective.parked) || quiet || shortWithResult);
@@ -329,6 +332,7 @@ export function organisationGraph(
         ...(delivered ? { delivered: true } : {}),
         // The team's own check of its result is a stage of this run, said on its row.
         ...(state === "working" && domain?.phase === "checking" ? { word: "checking" } : {}),
+        ...(state === "closed" && (run.state === "failed" || domain?.status === "failed") ? { word: "closed, not finished" } : {}),
         ...(detailFor(state, delivered) ? { blocker: detailFor(state, delivered) } : {}),
       };
       teams.set(run.team, [...(teams.get(run.team) ?? []), item]);
@@ -360,8 +364,8 @@ export function organisationGraph(
         ? aggregate([...teams.values()].flat().map((run) => run.state))
         : objective.status === "cancelled" ? "cancelled"
           : outcomeOf(objective) === "verified" ? "done"
-          : outcomeOf(objective) === "short" ? "failed"
-          : outcomeOf(objective) === "accepted_as_is" ? "review" : "unknown";
+          : outcomeOf(objective) === "accepted_as_is" ? "review"
+          : objective.status === "done" ? "closed" : "unknown";
     }
     if (!hasWork) continue;
     if (objective.lead) objectiveLabel = LEADS[objective.lead].name + " · " + objectiveLabel;

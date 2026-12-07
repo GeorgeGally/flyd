@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { writeFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { IntelligenceEventStore } from "../../event-store.js";
-import { checkFinished, finishedLine, plainLabel, type FinishedReaders } from "../finished-check.js";
+import { checkFinished, finishedLine, plainLabel, pullProof, type FinishedReaders } from "../finished-check.js";
 import { processFirstmateChange } from "../firstmate-decision.js";
 
 const PR = "https://github.com/GeorgeGally/flyd/pull/251";
@@ -127,5 +127,20 @@ describe("finished work, checked by Flyd", () => {
     // Read back from the store on a restart, the same record stands.
     expect(await processFirstmateChange(change, options)).toEqual(first);
     store.close();
+  });
+});
+
+describe("what Flyd reads about a result's pull requests", () => {
+  const read = (conclusion: string) => async (path: string) => path.includes("/check-runs") ? { check_runs: [{ name: "test", conclusion }] }
+    : path.includes("/files") ? [{ filename: "cli/src/a.ts" }] : { merged: true, title: "fix: tabs", head: { sha: "abc" } };
+
+  it("says merged, how the checks ended and what changed", async () => {
+    expect(await pullProof(`done ${PR} and again ${PR}`, read("success"))).toBe(`${PR}: merged; all 1 checks passed; title: fix: tabs; files changed: cli/src/a.ts`);
+    expect(await pullProof(PR, read("failure"))).toContain("1 of 1 checks not passed: test (failure)");
+  });
+
+  it("is empty when nothing is named or readable", async () => {
+    expect(await pullProof("no link", read("success"))).toBe("");
+    expect(await pullProof(PR, async () => null)).toBe("");
   });
 });

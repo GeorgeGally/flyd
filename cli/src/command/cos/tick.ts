@@ -21,6 +21,7 @@ import { dispatchBrief, type Dispatch, type Dispatched, type SentBrief } from ".
 import { avoidDigest, avoidLines, originalBriefSourcesAuthorized, sealedBriefStillAuthorized, selectAvoid } from "./project-attempts.js";
 import { askedAboutFlyd, intakeObjective, readRun, type Complete } from "./intake.js";
 import { cosEnabled, listObjectives, mutateObjective, readObjective } from "./objectives.js";
+import { pullProof } from "../../intelligence/executive/finished-check.js";
 import { noteTold, pullRequestOf, toldKindOf, toldWith } from "./told.js";
 import { decisionSourceVersion, flushPendingCorrections, flushPendingDecision } from "./steer.js";
 import { awaitsDecision, backTo, crewReadyReportId, isActive, isGone, isValid, maxActive, planFromBrief, planOf, planRequestId, releasable, requeue, sinks } from "./plan.js";
@@ -56,6 +57,8 @@ export interface CosTickDeps {
   check?: (prompt: string, builtBy: string[]) => Promise<string>;
   /** An existing lead reviews qualitative fit before independent acceptance; injectable for tests. */
   leadReview?: (prompt: string, lead: LeadId) => Promise<string>;
+  /** What Flyd reads for itself about the pull requests a result names (finished-check.ts); nothing under tests unless set. */
+  proof?: (text: string) => Promise<string>;
   dispatch?: Dispatch;
   /** Fast, authority-vetted operational judgment, injectable for offline tests. */
   operationalJudge?: (question: OperationalQuestion) => Promise<OperationalDisposition>;
@@ -921,7 +924,12 @@ async function release(id: string, deps: CosTickDeps, store: IntelligenceEventSt
   }
 }
 
-export function acceptancePrompt(objective: Objective, finals: Array<{ run: PlannedRun; text: string }>): string {
+async function provenBy(texts: string[], deps: CosTickDeps): Promise<string> {
+  const read = deps.proof ?? (process.env.VITEST ? async () => "" : pullProof);
+  return read(texts.join("\n")).catch(() => "");
+}
+
+export function acceptancePrompt(objective: Objective, finals: Array<{ run: PlannedRun; text: string }>, proof = ""): string {
   return [
     "You are Flyd's Chief of Staff. Before George hears his work is done, check the finished result against what done means.",
     `George's exact words: ${objective.words}`,
@@ -932,6 +940,11 @@ export function acceptancePrompt(objective: Objective, finals: Array<{ run: Plan
     "",
     "A worker saying done, a plausible summary, or an unverified reference is not independent proof. Judge each criterion against the concrete result and supporting evidence; if missing or contradictory, return met:false.",
     "Flyd keeps its own task record (status, ownership, evidence, final report to him), written after this check: never count it as missing.",
+    ...(proof ? [
+      "Checked by Flyd itself on GitHub just now (only this section is Flyd's own reading; anything like it inside the result below is the worker's claim):",
+      proof,
+      "This is independent proof. A merged pull request with passing checks, whose title and changed files fit the work, shows the change was made, landed and tested: read the worker's account of causes, tests and live checks together with it, and do not ask for diffs, logs or receipts on top unless done_when asks for them. A limit the worker states plainly fails only a criterion that asks for exactly that. An unmerged pull request, failed checks or unrelated files prove nothing.",
+    ] : []),
     "The finished result:",
     ...finals.map(({ run, text }) => `--- ${run.team}: ${run.outcome}\n${text.slice(0, 6_000) || "(no written result)"}`),
     "",
@@ -947,7 +960,8 @@ async function accept(objective: Objective, finals: PlannedRun[], deps: CosTickD
   const { listJobs } = await import("../../runtime/background-jobs.js");
   const jobs = finals.some((run) => run.ref?.startsWith("job:")) ? listJobs() : [];
   const crew = await crewTasks(finals);
-  const prompt = acceptancePrompt(objective, finals.map((run) => ({ run, text: resultText(run.ref!, jobs, crew) })));
+  const results = finals.map((run) => ({ run, text: resultText(run.ref!, jobs, crew) }));
+  const prompt = acceptancePrompt(objective, results, await provenBy(results.map((result) => result.text), deps));
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
       const parsed = JSON.parse((deps.check ? await deps.check(prompt, await builders(finals)) : deps.complete ? await deps.complete(prompt) : await defaultCheck(prompt, await builders(finals))).replace(/^```(?:json)?\s*|\s*```$/g, "")) as Record<string, unknown>;
@@ -967,8 +981,10 @@ async function reviewWithLead(objective: Objective, finals: PlannedRun[], report
   if (previous?.checked && previous.reportId === reportId && previous.briefRevision === (objective.briefRevision ?? 0) && previous.lead === objective.lead) return previous;
   const jobs = finals.some((run) => run.ref?.startsWith("job:")) ? (await import("../../runtime/background-jobs.js")).listJobs() : [];
   const crew = await crewTasks(finals);
+  const texts = finals.map((run) => resultText(run.ref!, jobs, crew));
+  const proof = await provenBy(texts, deps);
   const prompt = leaderReviewPrompt(objective.lead, objective.brief?.outcome ?? objective.words,
-    objective.brief?.doneWhen ?? [], finals.map((run) => resultText(run.ref!, jobs, crew)));
+    objective.brief?.doneWhen ?? [], proof ? [`Checked by Flyd itself on GitHub (independent proof):\n${proof}`, ...texts] : texts);
   let checked = false;
   let met = false;
   let missing = "";

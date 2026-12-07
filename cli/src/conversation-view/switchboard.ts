@@ -65,7 +65,7 @@ export const END_WORDS: Record<BoardEnd, string> = {
   unsent: "Never sent",
   dropped: "Dropped",
 };
-const END_STATE: Record<BoardEnd, OrgState> = { done: "done", shipped: "review", out: "working", you: "blocked", shelved: "failed", unsent: "queued", dropped: "cancelled" };
+const END_STATE: Record<BoardEnd, OrgState> = { done: "done", shipped: "review", out: "working", you: "blocked", shelved: "closed", unsent: "queued", dropped: "cancelled" };
 const CHECK_WORDS: Record<BoardCheck, string> = { accepted: "accepted", short: "not accepted", gaveup: "the Chief of Staff gave up", open: "not judged yet", none: "" };
 
 function closedNote(objective: Objective): string {

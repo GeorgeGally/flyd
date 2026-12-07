@@ -83,7 +83,7 @@ function statusOf(status: string | undefined, objective?: Objective, planned?: P
   if (objective?.status === "done") {
     if (planned?.validFor !== (objective.briefRevision ?? 0)) return "unchecked";
     const outcome = outcomeOf(objective);
-    return outcome === "verified" ? "done" : outcome === "short" ? "failed" : "unchecked";
+    return outcome === "verified" ? "done" : "unchecked";
   }
   if (status === "needs_decision" || status === "blocked" || (objective && planned && waitsOnHim(objective, planned))) return "blocked";
   if (stillWorking) return "working";

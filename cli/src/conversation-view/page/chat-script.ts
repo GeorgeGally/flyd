@@ -671,7 +671,7 @@ var __name = function (f) { return f; };
   // ---- The organisation: who is doing what for George, in plain words. Flyd at the top, anything waiting
   // for an answer as an ordinary line right under it, then each team with its job hanging off one trunk. The picture is the list:
   // no second list repeats it. A node opens on tap; nothing needs it.
-  var STATE_WORDS = { queued: "waiting", delegated: "waiting to start", accepted: "starting", working: "working", review: "checking the result", blocked: "waiting for an answer", stale: "gone quiet", done: "done", failed: "stuck", unknown: "no word yet", cancelled: "dropped", idle: "free" };
+  var STATE_WORDS = { queued: "waiting", delegated: "waiting to start", accepted: "starting", working: "working", review: "checking the result", blocked: "waiting for an answer", stale: "gone quiet", done: "done", failed: "stuck", closed: "finished, not confirmed", unknown: "no word yet", cancelled: "dropped", idle: "free" };
   var orgDiagram = document.getElementById("org-diagram");
   var orgList = document.getElementById("org-list");
   var orgDetail = document.getElementById("org-detail");
@@ -764,7 +764,7 @@ var __name = function (f) { return f; };
   }
   // What ended more than two hours ago fades toward the background until the server drops it.
   function orgFade(node) {
-    if (["done", "failed", "review", "unknown"].indexOf(node.state) === -1) return 1;
+    if (["done", "closed", "failed", "review", "unknown"].indexOf(node.state) === -1) return 1;
     var hours = (Date.now() - Date.parse(node.updatedAt || "")) / 3600000;
     // A delivered result that still waits on its check fades from half an hour; other ended work from two.
     var from = node.delivered ? 0.5 : 2;
@@ -834,8 +834,8 @@ var __name = function (f) { return f; };
     { key: "knowledge", name: "Librarian", side: -1 },
     { key: "life", name: "Life", side: 1 }
   ];
-  var ORG_ORDER = ["working", "accepted", "delegated", "blocked", "queued", "review", "unknown", "failed", "done"];
-  var ORG_PRIORITY = ["blocked", "failed", "unknown", "stale", "review", "working", "accepted", "delegated", "queued", "done"];
+  var ORG_ORDER = ["working", "accepted", "delegated", "blocked", "queued", "review", "unknown", "failed", "closed", "done"];
+  var ORG_PRIORITY = ["blocked", "failed", "unknown", "stale", "review", "working", "accepted", "delegated", "queued", "closed", "done"];
   var ORG_LIVE = ["working", "accepted", "delegated", "queued", "review"];
   var ORG_SHOWN = 5;
   function svg(tag, attrs, text) {
@@ -903,6 +903,8 @@ var __name = function (f) { return f; };
     if (needs) parts.push(needs + " waiting for an answer");
     if (live) parts.push(live + " in hand");
     if (done) parts.push(done + " finished");
+    var closed = runs.filter(function (n) { return n.state === "closed"; }).length;
+    if (closed) parts.push(closed + " not confirmed");
     if (stuck) parts.push(stuck + " stuck");
     return parts.length ? parts.join(" · ") : "Nothing in hand right now";
   }
@@ -1076,7 +1078,7 @@ var __name = function (f) { return f; };
           spoken.push(team.name + ": " + only.doing + ", " + orgStatus(only));
         } else {
           var live = runs.filter(function (r) { return ORG_LIVE.indexOf(r.state) !== -1 && !r.delivered; }).length;
-          var line = live ? live + (live === 1 ? " thing on the go" : " things on the go") : "finished " + runs.length;
+          var line = live ? live + (live === 1 ? " thing on the go" : " things on the go") : orgSummary(0, runs);
           last = orgLines(head, [line], nameX, ty + 24, 17, "t-sub", anchor);
           spoken.push(team.name + ": " + line);
         }
