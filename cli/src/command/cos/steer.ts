@@ -721,6 +721,11 @@ export function plainStatus(run: PlannedRun, objective: Pick<Objective, "triage"
 /** How long finished objectives stay in the overview. */
 const RECENT_MS = 48 * 60 * 60_000;
 
+/** A question about how handed-off work stands: it is answered from the records read now, never from the chat. Pure. */
+export function asksAboutWork(message: string): boolean {
+  return /\?/.test(message) && /\b(?:working on|stuck|any (?:progress|update|news)|status (?:of|on)|done yet|finished yet|how(?:'s|’s| is) .{1,60}\b(?:going|coming along))\b/i.test(message);
+}
+
 /** What his handed-off work is doing, or one objective's retained result for a follow-up. Read-only. */
 export function workStatus(objectiveId?: string, now = new Date()): string {
   if (objectiveId) {

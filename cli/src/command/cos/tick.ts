@@ -121,6 +121,12 @@ function shortWords(words: string): string {
   return line.length > 60 ? clipAtThought(line, 60, 100).replace(/\.+$/, "") : line;
 }
 
+/** The line under his message when work goes out: the piece by name only when that is fit to show him, never a brief or path. */
+function startedLine(outcome: string, attempt: number): string {
+  const verb = attempt > 1 ? "Trying again" : "Started";
+  return unfitForHim(outcome).length || outcome.search(ANSWER_PATH) >= 0 || /\bCoS\b/.test(outcome) ? `${verb} on it` : `${verb}: ${shortWords(outcome)}`;
+}
+
 /** The objective's work in a few words, for a report's lead line. */
 function workOf(objective: Objective): string {
   return shortWords(objective.brief?.outcome ?? objective.words);
@@ -575,7 +581,7 @@ async function dispatched(id: string, key: string, answer: Dispatched, deps: Cos
       // Found after all: a wait on whether it was handed over is over once nothing else is unconfirmed.
       const settled = objective.status === "needs_george" && objective.waitingOn?.kind === "unconfirmed" && !planOf(objective).some((run) => run.key !== key && run.state === "unknown");
       const began = planOf(objective).find((run) => run.key === key);
-      const said = began ? toldWith(objective, `started:${key}:${began.attempt}`, began.attempt > 1 ? "again" : "started", `${began.attempt > 1 ? "Trying again" : "Started"}: ${shortWords(began.outcome)}`) : {};
+      const said = began ? toldWith(objective, `started:${key}:${began.attempt}`, began.attempt > 1 ? "again" : "started", startedLine(began.outcome, began.attempt)) : {};
       return settled ? { runs, status: backTo(objective), waitingOn: undefined, snooze: undefined, parked: undefined, ...said }
         : objective.parked?.reason.startsWith("Unconfirmed handoff") ? { runs, parked: undefined, ...said } : { runs, ...said };
     });

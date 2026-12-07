@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { IntelligenceEventStore } from "../../intelligence/event-store.js";
 import type { Dispatch } from "../cos/dispatch.js";
 import { listObjectives, openObjective, readObjective } from "../cos/objectives.js";
+import { asksAboutWork } from "../cos/steer.js";
 import { noteTold, pullRequestOf, toldWith } from "../cos/told.js";
 import { cosTick } from "../cos/tick.js";
 import type { CosReport } from "../cos/types.js";
@@ -23,8 +24,8 @@ afterEach(() => {
   rmSync(home, { recursive: true, force: true });
 });
 
-const brief = () => JSON.stringify({
-  team: "coding", outcome: "Tidy the settings page", done_when: ["it is tidy"],
+const brief = (outcome = "Tidy the settings page") => JSON.stringify({
+  team: "coding", outcome, done_when: ["it is tidy"],
   project: { name: "flyd", root: home }, decisions: { comes_back: [], settled_by_policy: [] },
 });
 
@@ -46,6 +47,21 @@ describe("what the Chief of Staff tells Flyd is kept once", () => {
     await cosTick(run.deps);
     const told = readObjective(objective.id)!.told ?? [];
     expect(told.map((line) => [line.kind, line.line])).toEqual([["started", "Started: Tidy the settings page"]]);
+  });
+
+  it("never puts a brief's paths or internal wording under his message", async () => {
+    for (const outcome of ["In /Users/george/Documents/flyd, update the chat", "Inspect the live CoS task, routing state"]) {
+      const run = harness(async (_objective, _brief, requestId) => ({ ref: requestId }));
+      const objective = openObjective({ words: "update the chat", flydNotes: "", origin: { surface: "chat" } });
+      await cosTick({ ...run.deps, complete: async () => brief(outcome) });
+      expect(readObjective(objective.id)!.told?.find((line) => line.kind === "started")?.line).toBe("Started on it");
+    }
+  });
+
+  it("reads a question about work under way as one for the records", () => {
+    expect(asksAboutWork("When's the librarian working on App Store eligibility?")).toBe(true);
+    expect(asksAboutWork("I mean, why is the library working on it? And why is it stuck?")).toBe(true);
+    expect(asksAboutWork("What's the weather tomorrow?")).toBe(false);
   });
 
   it("keeps a report it sends as one line, even when the tick comes round again", async () => {
