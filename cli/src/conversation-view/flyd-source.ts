@@ -1,8 +1,6 @@
 import { discoverCommands, type SlashCommand } from "./commands.js";
 import { articleChat, listArticleChats } from "./article-chat.js";
 import { workResultsIn, type FlydDesk } from "./flyd-desk.js";
-import { readEntourageChat } from "./entourage-chat.js";
-import { readCosObjectiveChat } from "./cos-objective-chat.js";
 import { readMeetingPrepChat } from "../runtime/meeting-prep.js";
 import type { ChatScope, ConversationFollower, ReplyStatus, ConversationMessage, ConversationSnapshot, ConversationSource, Exchange, FileUpload, ImageData, ImageUpload, Recipient, SentMessage, SessionSummary } from "./types.js";
 
@@ -51,7 +49,7 @@ export class FlydConversationSource implements ConversationSource {
     const exchanges = this.options.desk.exchanges(sessionId);
     // Only real, accepted, same-session entourage outcomes and George-only decisions.
     const project = this.options.desk.project(sessionId);
-    const work = workResultsIn(sessionId, (id) => [...readEntourageChat(id, undefined, project), ...readCosObjectiveChat(id, undefined, project)]);
+    const work = workResultsIn(sessionId, project);
     const messages = [...messagesForFlyd(exchanges), ...work, ...readMeetingPrepChat(sessionId, undefined, undefined, undefined, project)].sort((a, b) =>
       (a.timestamp ?? "").localeCompare(b.timestamp ?? ""));
     const replyStatus = replyStatusFor(exchanges);

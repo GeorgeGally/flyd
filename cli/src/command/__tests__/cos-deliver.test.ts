@@ -49,8 +49,9 @@ beforeEach(async () => {
   store = new IntelligenceEventStore();
   notified.length = 0;
   worded = 0;
-  desk = new FlydDesk({ dir: join(home, "view", "asks"), answer: async (question, _history, _step, turn) => {
-    if (question === "hello") return "Hello.";
+  desk = new FlydDesk({ dir: join(home, "view", "asks"), answer: async (question, history, _step, turn) => {
+    heard = history.map((message) => String(message.content));
+    if (question === "hello" || question === "Which venue is first?") return "Hello.";
     openObjective({ words: question, flydNotes: "", answerTurn: true, origin: { surface: "chat", sessionId: turn!.source.sessionId, turnId: turn!.source.turnId } });
     return { deferred: true };
   } });
@@ -70,6 +71,8 @@ afterEach(() => {
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 let worded = 0;
+/** What the last answer in the conversation view was given as its history. */
+let heard: string[] = [];
 
 function deps(): CosTickDeps {
   const dispatch: Dispatch = async (objective, brief, requestId) => {
@@ -155,6 +158,13 @@ describe("a Chief of Staff result reaches the conversation whole, once, and only
     for (const card of cards) whole(card);
     // The notification still says only the outcome; the chat card carries the whole result.
     expect(notified).toEqual([`${general.id}-r1`, `${agenda.id}-r1`]);
+
+    // Flyd's next reply in that chat has both results in its history, each cut to 4,000 characters for the model.
+    desk.ask("Which venue is first?", [], "conversation");
+    await settle();
+    const results = heard.filter((content) => content.includes("Venue 1:"));
+    expect(results).toHaveLength(2);
+    for (const content of results) expect(content.length).toBeLessThanOrEqual(4_000);
   });
 
   it("keeps standing work's chat result whole, and lands an unreadable session's result in the general chat", async () => {

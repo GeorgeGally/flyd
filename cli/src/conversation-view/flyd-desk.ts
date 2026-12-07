@@ -1,5 +1,6 @@
 import { readDeferredAnswers, type DeferredAnswer } from "./deferred-answer.js";
 import { readEntourageChat } from "./entourage-chat.js";
+import { readCosObjectiveChat } from "./cos-objective-chat.js";
 import { listObjectives } from "../command/cos/objectives.js";
 import { PreparationStore } from "../runtime/preparation-store.js";
 import type { ConversationTurnSource } from "../runtime/conversation-turn.js";
@@ -323,12 +324,15 @@ export function generalChatDay(iso: string): string {
 }
 
 /**
- * The work results that belong to a session, from `read` (one session's results by id). Results for the general chat
- * are kept under "conversation"; in a day of the general chat, those said that day belong to it too.
+ * The Chief of Staff work a session shows (standing results, and general and agenda results and offers), oldest first.
+ * Work for the general chat is kept under "conversation"; in a day of the general chat, what was said that day belongs
+ * to it too.
  */
-export function workResultsIn(sessionId: string, read: (id: string) => ConversationMessage[]): ConversationMessage[] {
-  if (!sessionId.startsWith(DAY_PREFIX)) return read(sessionId);
-  return [...read(sessionId), ...read("conversation").filter((message) => message.timestamp && generalChatDay(message.timestamp) === sessionId)];
+export function workResultsIn(sessionId: string, project?: string): ConversationMessage[] {
+  const read = (id: string) => [...readEntourageChat(id, undefined, project), ...readCosObjectiveChat(id, undefined, project)];
+  const general = sessionId.startsWith(DAY_PREFIX)
+    ? read("conversation").filter((message) => message.timestamp && generalChatDay(message.timestamp) === sessionId) : [];
+  return [...read(sessionId), ...general].sort((a, b) => (a.timestamp ?? "").localeCompare(b.timestamp ?? ""));
 }
 
 function dayLabel(at: string): string {
@@ -559,8 +563,7 @@ export class FlydDesk {
       ]),
       // Genuine CoS outcomes are part of this conversation, not an unseen notification stream.
       // Whole on screen; the model reads each to WORK_RESULT_HISTORY_CHARS.
-      ...workResultsIn(conversation, (id) => readEntourageChat(id, undefined, this.project(conversation)))
-        .sort((a, b) => (a.timestamp ?? "").localeCompare(b.timestamp ?? "")).slice(-4)
+      ...workResultsIn(conversation, this.project(conversation)).slice(-4)
         .map((event) => ({ role: "assistant" as const, content: clipKeepingLinks(event.text, WORK_RESULT_HISTORY_CHARS, 40) })),
     ];
     // Each attempt is its own: a first attempt's late steps never touch the one asking again.
