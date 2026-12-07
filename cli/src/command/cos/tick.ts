@@ -1004,7 +1004,7 @@ function repeatsItself(run: PlannedRun): boolean {
 
 /** "Do not retry" as an instruction of its own, not words inside a description of the problem. */
 function saysDoNotRetry(run: DomainRun): boolean {
-  return /(?:^|[.!?]\s)\s*(?:do not|don['’]t) retry(?: this| it)?\s*(?:[.!]|$)/im.test(`${run.failure ?? ""}\n${run.result?.detailedReport ?? ""}`);
+  return /(?:^(?:\s*[-*•])?|[.!?]\s)\s*(?:do not|don['’]t) retry(?: this| it)?\s*(?:[.!:;—–]|-\s|$)/im.test(`${run.failure ?? ""}\n${run.result?.detailedReport ?? ""}`);
 }
 
 /** The final run that can be sent back to its team: a job or crew task is never run again on its own. */
