@@ -92,20 +92,40 @@ export function cosJobRuns(runs: DomainRun[], objectives: Objective[], reports: 
 
 /**
  * The work a user-facing view may draw: Objectives whose originating source is still authorised, and their runs.
- * Filtered as one unit, or a revoked Objective's words reappear through its runs as orphans. Without a store to
- * check against, no Objective-owned work is returned.
+ * Filtered as one unit, or a revoked Objective's words reappear through its runs as orphans. A chat-derived run with
+ * no Objective is left out when it is no newer than the chat erasure, which `erased` answers for any other record.
+ * Without a store to check against, no Objective-owned or chat-derived work is returned.
  */
 export function authorizedWork(
   runs: DomainRun[], objectives: Objective[], store?: IntelligenceEventStore,
-): { runs: DomainRun[]; objectives: Objective[] } {
+): { runs: DomainRun[]; objectives: Objective[]; erased: (at: string) => boolean } {
+  const erasedAt = store ? Date.parse(store.latestTombstone("chat.cognition")?.erasedAt ?? "") : Infinity;
+  const erased = (at: string) => Date.parse(at) <= erasedAt;
+  const chatDerived = ({ source, parentRequestId }: DomainRun["request"]) =>
+    source !== "self-improvement" && (source !== "system" || Boolean(parentRequestId));
   const allowed = store ? objectives.filter(obj => originalBriefSourcesAuthorized(obj, store)) : [];
   const ids = new Set(allowed.map(obj => obj.id));
   const hidden = new Set(objectives.filter(obj => !ids.has(obj.id))
     .flatMap(obj => [...(obj.runs ?? []), ...(obj.plan ?? []).flatMap(run => run.ref ? [run.ref] : [])]));
   return {
     objectives: allowed,
-    runs: runs.filter(run => run.request.objectiveId ? ids.has(run.request.objectiveId) : !hidden.has(run.id)),
+    runs: runs.filter(run => run.request.objectiveId ? ids.has(run.request.objectiveId)
+      : !hidden.has(run.id) && !(chatDerived(run.request) && erased(run.createdAt))),
+    erased,
   };
+}
+
+/** `authorizedWork` checked against the event store as it stands now; a store that will not open withholds it all. */
+export function authorizedNow(runs: DomainRun[], objectives: Objective[]): ReturnType<typeof authorizedWork> {
+  let store: IntelligenceEventStore | undefined;
+  try {
+    store = new IntelligenceEventStore();
+    return authorizedWork(runs, objectives, store);
+  } catch {
+    return authorizedWork(runs, objectives);
+  } finally {
+    store?.close();
+  }
 }
 
 /**

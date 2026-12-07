@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { IntelligenceEventStore } from "../../intelligence/event-store.js";
 import { CosTeamsReader } from "../cos-teams.js";
 
 let dir: string;
@@ -152,5 +153,27 @@ describe("CosTeamsReader", () => {
     expect(teams).toHaveLength(1);
     expect(teams[0]!.turns.map((turn) => [turn.who, turn.words.text])).toEqual([["flyd", "do the thing"], ["cos", "Research the market"], ["team", "Didn't work out: no sources reachable"]]);
     expect(reader.teams()).toEqual(teams);
+  });
+});
+
+describe("CosTeamsReader after chat is erased", () => {
+  it("shows none of the erased words, through the objective, its job or an orphan run", () => {
+    const phrase = "quokka-lantern";
+    objective("obj-eeeeee-55555555", [
+      { key: "r1", team: "coding", outcome: phrase, doneWhen: [], state: "completed", attempt: 1, ref: "obj-eeeeee-55555555-r1", validFor: 1 },
+      { key: "r2", team: "life", outcome: phrase, doneWhen: [], state: "completed", attempt: 1, ref: "job:erased123", validFor: 1 },
+    ], { words: phrase });
+    run("obj-eeeeee-55555555-r1", "coding", "FirstMate", { result: { brief: phrase } }, { objectiveId: "obj-eeeeee-55555555", intendedOutcome: phrase });
+    run("domain-orphan", "creative", "Design Mate", { result: { brief: phrase } }, { objectiveId: "obj-gone00-00000000", intendedOutcome: phrase });
+    run("domain-direct", "creative", "Design Mate", { createdAt: "2026-12-03T09:00:00Z", result: { brief: phrase } }, { intendedOutcome: phrase, source: "chat" });
+    job("erased123", { startedAt: "2026-12-03T09:10:00Z", result: phrase, status: "done" });
+    const reader = new CosTeamsReader({ commandDir: commands, jobsDir: jobs, now: () => NOW });
+    expect(JSON.stringify(reader.teams())).toContain(phrase);
+
+    const store = new IntelligenceEventStore();
+    store.eraseSource("chat.cognition");
+    store.close();
+
+    expect(reader.teams()).toEqual([]);
   });
 });

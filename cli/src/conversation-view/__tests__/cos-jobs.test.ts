@@ -55,7 +55,7 @@ describe("chief-of-staff jobs", () => {
     const store = new IntelligenceEventStore({ path: join(dir, "intelligence.sqlite") });
     try {
       const unrelated: DomainRun = { ...run, id: "legacy-standalone",
-        request: { ...run.request, id: "legacy-standalone", objectiveId: undefined,
+        request: { ...run.request, id: "legacy-standalone", objectiveId: undefined, source: "self-improvement",
           originalMessage: "Independent public run", intendedOutcome: "Independent public run" } };
       const before = authorizedCosJobRuns([run, unrelated], [objective], [report], store, now);
       expect(before.map(item => item.id).sort()).toEqual(["legacy-standalone", "obj-one"]);

@@ -8,6 +8,7 @@ import { repliedStillWorking } from "../command/result.js";
 import { listDomainRuns } from "../command/store.js";
 import type { DomainId, DomainRun } from "../command/types.js";
 import { FLYD_DIR } from "../lib/config.js";
+import { authorizedNow } from "./cos-jobs.js";
 import { collapsed, readCosReply, type TalkText } from "./cos-talk.js";
 
 // How the teams talk to the Chief of Staff, read back from records that already exist: what each objective's plan sent a
@@ -99,7 +100,8 @@ export class CosTeamsReader {
     const now = (this.options.now ?? Date.now)();
     const jobsDir = this.options.jobsDir ?? join(FLYD_DIR, "jobs");
     const recent = (iso: string | undefined): boolean => { const at = Date.parse(iso ?? ""); return Number.isFinite(at) && now - at < WINDOW_DAYS * 86_400_000; };
-    const runs = new Map(listDomainRuns(this.options.commandDir).map((run) => [run.id, run]));
+    const shown = authorizedNow(listDomainRuns(this.options.commandDir), listObjectives(this.options.commandDir));
+    const runs = new Map(shown.runs.map((run) => [run.id, run]));
     const work = new Map<DomainId, Map<string, TeamTurn[]>>();
     const asks = new Map<string, Objective>();
     const add = (team: DomainId, key: string, turn: Omit<TeamTurn, "work" | "words"> & { text: string }): void => {
@@ -129,7 +131,7 @@ export class CosTeamsReader {
     };
 
     const covered = new Set<string>();
-    for (const objective of listObjectives(this.options.commandDir)) {
+    for (const objective of shown.objectives) {
       if (!recent(objective.createdAt)) continue;
       for (const planned of objective.plan ?? []) {
         const project = projectName(null, objective, planned);

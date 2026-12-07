@@ -803,13 +803,13 @@ describe("ConversationViewServer", () => {
     vi.stubEnv("FLYD_COMMAND_DIR", join(dir, "command"));
     vi.stubEnv("FLYD_DIR", dir);
     const at = new Date().toISOString();
-    const save = (id: string, outcome: string, objectiveId?: string) => saveDomainRun({
+    const save = (id: string, outcome: string, objectiveId?: string, source: "chat" | "system" = "chat", createdAt = at) => saveDomainRun({
       id,
-      request: { id, domain: "coding", originalMessage: outcome, intendedOutcome: outcome, doneWhen: [], createdAt: at, source: "chat", ...(objectiveId ? { objectiveId } : {}) },
+      request: { id, domain: "coding", originalMessage: outcome, intendedOutcome: outcome, doneWhen: [], createdAt, source, ...(objectiveId ? { objectiveId } : {}) },
       owner: "FirstMate",
       status: "working",
-      createdAt: at,
-      updatedAt: at,
+      createdAt,
+      updatedAt: createdAt,
       transport: { kind: "firstmate", requestId: id },
     });
     const erased = openObjective({ words: "Repaint the zebra shed", flydNotes: "", origin: { surface: "chat" } });
@@ -824,10 +824,12 @@ describe("ConversationViewServer", () => {
     save("extra", "Repaint the zebra extra", erased.id);
     save("unbound", "Repaint the zebra unbound");
     save("lost", "Repaint the zebra lost", "obj-gone");
-    save("standalone", "Water the ferns");
+    save("direct", "Repaint the zebra direct");
+    save("housekeeping", "Dust the shelves", undefined, "system");
     const store = new IntelligenceEventStore();
     store.eraseSource("chat.cognition");
     store.close();
+    save("later", "Water the ferns", undefined, "chat", new Date(Date.now() + 1000).toISOString());
 
     const port = await start();
     const read = async () => {
@@ -840,13 +842,14 @@ describe("ConversationViewServer", () => {
     expect(after.graph).not.toMatch(/zebra/i);
     expect(after.graph).toContain("Water the ferns");
 
-    // No event store to check against: no Objective's work is shown at all.
+    // No event store to check against: no Objective-owned or chat-derived work is shown at all.
     rmSync(join(dir, "intelligence.sqlite"), { force: true });
     mkdirSync(join(dir, "intelligence.sqlite"));
     const blind = await read();
     expect(blind.board).not.toMatch(/zebra/i);
     expect(blind.graph).not.toMatch(/zebra/i);
-    expect(blind.graph).toContain("Water the ferns");
+    expect(blind.graph).not.toContain("Water the ferns");
+    expect(blind.graph).toContain("Dust the shelves");
   });
 
   it("delivers an organisation change that lands inside the throttle window without waiting for the heartbeat", async () => {

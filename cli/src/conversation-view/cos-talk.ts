@@ -4,9 +4,10 @@ import { listObjectives } from "../command/cos/objectives.js";
 import type { Objective, Told } from "../command/cos/types.js";
 import { outcomeOf, outcomeWords } from "../command/cos/outcome.js";
 import { firstmateTasksOfRun, type TaskRecord } from "../command/run-closure.js";
-import { readDomainRun } from "../command/store.js";
+import { listDomainRuns, readDomainRun } from "../command/store.js";
 import type { DomainRun } from "../command/types.js";
 import { parseBacklog } from "./artefact.js";
+import { authorizedNow, cosOwners, namesOwnedWork } from "./cos-jobs.js";
 import { parseRecord } from "./firstmate-inbox.js";
 
 // The talk between Flyd and the Chief of Staff, read back in plain words from records that already exist:
@@ -15,7 +16,7 @@ import { parseRecord } from "./firstmate-inbox.js";
 // (~/.flyd/command/runs) for its project and outcome. It also reads what the Chief of Staff told Flyd without being
 // asked: the lines it kept on each objective (~/.flyd/command/objectives, `told`) and Firstmate's own status lines for
 // the task behind a request (state/<task>.status), shown in time order as turns marked `initiated`. Read-only: nothing
-// is written, nothing new is stored.
+// is written, nothing new is stored. Work whose originating words were erased is left out, notes and replies included.
 
 export type TalkState = "done" | "working" | "waiting" | "stuck" | "stopped";
 
@@ -213,6 +214,11 @@ export class CosTalkReader {
       }
     }
 
+    const tasks = this.backlog();
+    const allRuns = listDomainRuns(this.options.commandDir);
+    const allObjectives = listObjectives(this.options.commandDir);
+    const shown = authorizedNow(allRuns, allObjectives);
+    for (const name of withheld(this.notes, allRuns, allObjectives, shown, tasks)) present.delete(name);
     // Every attempt at one planned run (`<objective>-r1`, `-r1-2`, `-r1-3`) is one piece of work, read as one thread.
     const byRun = new Map<string, Seen[]>();
     for (const [name, seen] of this.notes) {
@@ -232,8 +238,7 @@ export class CosTalkReader {
     }
     for (const seen of owner.values()) this.answered.add(seen.noteId);
     const entries: TalkEntry[] = [];
-    const objectives = listObjectives(this.options.commandDir).filter((objective) => !objective.answerTurn);
-    const tasks = this.backlog();
+    const objectives = shown.objectives.filter((objective) => !objective.answerTurn);
     const objectiveOf = (runId: string): Objective | undefined => objectives.find((candidate) => runId === candidate.id || runId.startsWith(`${candidate.id}-`));
     // What the Chief of Staff told Flyd is on the objective, not on one run: it is shown once, with the objective's latest request.
     const toldWith = new Map<string, { runId: string; at: number }>();
@@ -378,6 +383,37 @@ export class CosTalkReader {
     if (lastReply) return { state: "working", label: "Answered, nothing final yet" };
     return taken ? { state: "working", label: "Under way" } : { state: "waiting", label: "Not picked up yet" };
   }
+}
+
+/**
+ * The notes that must not be shown: those on work that is not authorised, on an Objective with no record left, or (for
+ * Flyd's own notes) naming such work. Flyd's own notes, and notes with no run on record, also go when no newer than
+ * the chat erasure.
+ */
+function withheld(
+  notes: ReadonlyMap<string, Seen | null>, runs: DomainRun[], objectives: Objective[],
+  shown: ReturnType<typeof authorizedNow>, tasks: ReadonlyMap<string, TaskRecord>,
+): string[] {
+  const recorded = new Set(runs.map((run) => run.id));
+  const allowedRuns = new Set(shown.runs.map((run) => run.id));
+  const allowed = new Set(shown.objectives.map((objective) => objective.id));
+  const hiddenRuns = runs.filter((run) => !allowedRuns.has(run.id));
+  const hiddenObjectives = objectives.filter((objective) => !allowed.has(objective.id));
+  const owners = cosOwners(hiddenRuns, hiddenObjectives, tasks);
+  const hidden = new Set([
+    ...owners.keys(),
+    ...hiddenRuns.map((run) => run.id),
+    ...hiddenObjectives.flatMap((objective) => [...(objective.runs ?? []), ...(objective.plan ?? []).flatMap((run) => (run.ref ? [run.ref] : []))]),
+  ]);
+  const gone = (seen: Seen): boolean => {
+    if (seen.kind === "note") {
+      const task = /^flyd-task-(.+)-[0-9a-f]{16}$/.exec(seen.run)?.[1] ?? "";
+      return shown.erased(seen.at) || namesOwnedWork(`${task}\n${seen.body}`, owners);
+    }
+    if (seen.run.startsWith("obj-")) return !shown.objectives.some((objective) => seen.run === objective.id || seen.run.startsWith(`${objective.id}-`));
+    return hidden.has(seen.run) || (!recorded.has(seen.run) && shown.erased(seen.at));
+  };
+  return [...notes].flatMap(([name, seen]) => (seen && gone(seen) ? [name] : []));
 }
 
 /** The first request id of a planned run, from any attempt at it: `<objective>-r1-3` is an attempt at `<objective>-r1`. */
