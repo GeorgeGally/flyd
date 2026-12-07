@@ -90,7 +90,10 @@ function sourceObjective(record: StandingResponsibility, checkpoint: AcceptedChe
       "Use only existing consented sources and prior evidence; report what changed and what remains unverified.",
       "Do not dispatch other domains from this checkpoint. If further action is useful, describe the next proposal to the owning leader.",
     ].join(" "),
-    contextRefs: [...prior.map((item) => "objective:" + item.id), ...priorEvidence],
+    // The first ref names the standing work this check-in belongs to (the remit's first objective), so the
+    // Switchboard folds it into that work's row; the rest are evidence.
+    contextRefs: [...new Set([...(record.objectiveIds[0] ? ["objective:" + record.objectiveIds[0]] : []),
+      ...prior.map((item) => "objective:" + item.id), ...priorEvidence])],
     ...(record.subject.kind === "project" ? { project: { name: record.subject.label } } : {}),
     status: "intake", runs: [], reportIds: [],
     brief: {

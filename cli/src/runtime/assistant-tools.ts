@@ -292,6 +292,17 @@ async function startDesignLab(input: import("../command/design.js").DesignDispat
   return designStartLine(start);
 }
 
+/** The `objective:<id>` ref of the work item a message was written on, through its run when it names one. */
+async function writtenOnObjective(targetTaskId: string | undefined): Promise<string | undefined> {
+  if (!targetTaskId) return undefined;
+  try {
+    const { readObjective } = await import("../command/cos/objectives.js");
+    const run = targetTaskId.startsWith("obj-") ? null : (await import("../command/store.js")).readDomainRun(targetTaskId);
+    const objective = readObjective(run?.request.objectiveId ?? targetTaskId);
+    return objective ? "objective:" + objective.id : undefined;
+  } catch { return undefined; }
+}
+
 export async function runAssistantTool(
   name: string,
   input: Record<string, unknown>,
@@ -540,9 +551,13 @@ export async function runAssistantTool(
           (item.subject.label.toLowerCase() === context.chatScope?.project?.toLowerCase()
             || words.toLowerCase().includes(item.subject.label.toLowerCase()))) : [];
         const owned = relevant.length === 1 ? relevant[0] : undefined;
+        // Written on a work item (a check on finished work, a question that needs looking into): the new objective
+        // names that work first, so it is shown as part of it rather than as separate work.
+        const parentRef = await writtenOnObjective(context.targetTaskId);
+        const contextRefs = [...(parentRef ? [parentRef] : []), ...(context.attachmentRefs ?? [])];
         const objective = openObjective({
           words, flydNotes: [aboutFlyd ? `George is asking about Flyd itself (its replies, cards or behaviour), not about a project of his. Investigate in Flyd's own repository${flyd ? ` (${flyd.root})` : ""} and its logs, and answer him plainly: what happened, why, and what is still open. Do not ask him anything.` : "", redactSensitiveText(String(input.notes ?? "").trim()).slice(0, 2_500)].filter(Boolean).join("\n"),
-          ...(context.attachmentRefs?.length ? { contextRefs: context.attachmentRefs } : {}),
+          ...(contextRefs.length ? { contextRefs } : {}),
           origin: { surface: "chat", ...(context.sessionId ? { sessionId: context.sessionId } : {}), ...(context.turnId ? { turnId: context.turnId } : {}) },
           ...(context.answerTurn && context.turnId && context.sessionId ? { answerTurn: true } : {}),
           ...(urgency ? { urgency } : {}), ...(project ? { project } : {}),

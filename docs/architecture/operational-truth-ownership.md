@@ -11,7 +11,8 @@ Flyd may have multiple stores and projections, but every semantic fact has exact
 | Truth | Canonical owner | Implementation | Consumers / projections | Disposition |
 |---|---|---|---|---|
 | User intent and requested outcome | Intent / policy layer | Core resolution + `RuntimeTaskRequest` | execution runtime, Present, intelligence | canonical; legacy manifest magic-phrase delegation is inert |
-| Executable task lifecycle | Execution Runtime | `AgentTask` in `cli/src/runtime/task-store.ts` | Present, UI, intelligence outcomes | canonical |
+| Delegated work lifecycle (what George asked for, which team has it, the check, where it stands) | Chief of Staff | `Objective` in `cli/src/command/cos/objectives.ts`, with its `DomainRun`s in `cli/src/command/store.ts` | Switchboard, team picture, Jobs pane, CoS and Teams tabs, chat reports | canonical; a check-in, follow-up or check on existing work is its own `Objective` whose first context ref is `objective:<that work's id>` |
+| Live task-plan lifecycle | Execution Runtime | `AgentTask` in `cli/src/runtime/task-store.ts` | Present, UI, intelligence outcomes | canonical for live `task_plan` intake only; not the owner of delegated work |
 | Project/manual todo | Work projection | `ProjectTodo` in `cli/src/work/task-store.ts` | hypothesis, CLI planning surfaces | planning-only; never execution authority |
 | Assignment lifecycle | Execution Runtime | `TaskAssignment` | supervisor, verifier, Present | canonical |
 | Authority / capability grant | Execution Runtime | `TaskGrant` | workers, verifier, supervisor | canonical |
@@ -68,7 +69,11 @@ Examples now enforced:
 - `DelegationEnvelope` remains a deprecated type alias only; product routing cannot launch it.
 - `PROJECT.md` may be explicitly imported as planning todos, but it is not automatically rewritten and is not runtime truth.
 
-### 4. Meaningful operational outcomes may cross into intelligence
+### 4. Work and the checks on it are one piece of work
+
+A check-in on standing work (`cli/src/command/entourage/checkpoints.ts`), a follow-up a team started on its own surface (`adoptFollowupRun` in `cli/src/command/cos/objectives.ts`) and a check George writes on a work item (`hand_off` with that item as its target) each open a new `Objective`. Its first context ref is `objective:<parent id>`; that ref, never a title pattern, is what ties it to the work. The Switchboard (`cli/src/conversation-view/switchboard.ts`) folds such children into the parent's row: a child waiting on George raises the row to waiting on him, and a child still with a team raises a finished row to with the team. A child whose parent is not shown keeps its own row. Erased children are filtered out before the fold, so they leave no trace on the parent's row.
+
+### 5. Meaningful operational outcomes may cross into intelligence
 
 Good bridge events:
 
@@ -80,13 +85,13 @@ Good bridge events:
 
 Operational-only details such as PID, heartbeat, worktree path, retry cursor, or grant lease stay out of personal intelligence.
 
-### 5. Repository Intelligence is the general Git observation path
+### 6. Repository Intelligence is the general Git observation path
 
 High-level subsystems must not independently reconstruct basic Git state such as branch, HEAD, dirty state, or uncommitted-file count.
 
 Deep Git operations inside verifier/integrator remain legitimate execution mechanics because they establish independent evidence rather than competing Present state.
 
-### 6. Intent requests do not carry execution authority
+### 7. Intent requests do not carry execution authority
 
 ```text
 RuntimeTaskRequest
@@ -103,11 +108,11 @@ Authority comes from `TaskGrant`, never from an intent/delegation request.
 
 Runtime integration additionally requires the task's delivery contract, recorded at creation as `context_snapshot.delivery` (`mode` + `mergeAuthority`), to authorize it; a missing or ambiguous contract fails closed and is never guessed.
 
-### 7. Restart is reconciliation
+### 8. Restart is reconciliation
 
 Continuous supervision compares durable worker/task state with process/worktree reality. Surviving workers are preserved when identity is proven. Detached successful work can be re-verified and, when its delivery contract authorizes runtime integration, integrated after restart; otherwise recovery records the integration as blocked. Multi-repository recovery is allowed only when every source repository remains clean on `main` at its recorded assignment base HEAD.
 
-### 8. Project knowledge promotion is bounded
+### 9. Project knowledge promotion is bounded
 
 Flyd may promote high-confidence durable project-native knowledge to the generated section of `AGENTS.md`.
 
@@ -143,7 +148,7 @@ Storage may be consolidated later if it simplifies operations, but there is no r
 The consolidation goals from the Operational Architecture PRD are implemented:
 
 1. Repository observations have explicit fingerprint/cache semantics and high-level consumers use Repository Intelligence.
-2. `AgentTask` runtime is the sole executable task model; legacy delegation routing is inert.
+2. Delegated work is owned by Chief of Staff `Objective`s and their domain runs; `AgentTask` remains the live task-plan model; legacy delegation routing is inert.
 3. Operational decisions are first-class and cannot be buried by worker chatter.
 4. Restart recovery is reattach/reconcile-first.
 5. Continuous deterministic supervision runs without model polling.
