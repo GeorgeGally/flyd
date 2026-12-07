@@ -1734,7 +1734,7 @@ describe("conversation action tools", () => {
       { route: "answer", source: "llm", cover: [] },
     ]);
     expect(offered).toContain("recall");
-    expect(offered).not.toContain("remember");
+    expect(offered).not.toContain("edit_file");
     expect(offered).not.toContain("start_coding_task");
   });
 

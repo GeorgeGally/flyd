@@ -43,7 +43,7 @@ describe("turn plan", () => {
 
   it("answers change nothing: change-only tools are out of sight and writes are gated", () => {
     const plan = planTurn(jev("answer"), ["tomorrow's calendar"]);
-    expect(names(plan)).toEqual(["read_file", "bash", "web_search", "todos"]);
+    expect(names(plan)).toEqual(["read_file", "bash", "web_search", "remember", "todos"]);
     expect(offRoute(plan, "bash", { command: "git log -3" })).toBeNull();
     expect(offRoute(plan, "todos", { action: "list" })).toBeNull();
     expect(offRoute(plan, "bash", { command: "touch x" })).toMatch(/^Skipped \(not this turn\): this turn is for answering/);
@@ -262,7 +262,23 @@ describe("held-memory checks", () => {
       const plan = planTurn(jev(route));
       expect(offRoute(plan, "remember", { action: "confirm", match: "a".repeat(32), text: "x" })).toBeNull();
       expect(offRoute(plan, "remember", { action: "dismiss", match: "a".repeat(32) })).toBeNull();
-      expect(offRoute(plan, "remember", { action: "save", text: "x" })).not.toBeNull();
     }
+  });
+});
+
+// "nope. Singaporean" and "Erica" read as answer turns, and remember was hidden there.
+describe("facts he states", () => {
+  it("can be saved on routes that answer him or ask him back, but a hand-off turn stays a hand-off", () => {
+    for (const route of ["answer", "clarify"] as const) {
+      const plan = planTurn(jev(route));
+      expect(names(plan)).toContain("remember");
+      expect(offRoute(plan, "remember", { action: "save", text: "George's wife is named Erica." })).toBeNull();
+      expect(offRoute(plan, "remember", { action: "correct", match: "George has a wife.", text: "George's wife Erica is Singaporean." })).toBeNull();
+      expect(planBrief(plan!)).toMatch(/fact about himself, his life or his people, save it with remember/);
+      expect(names(plan)).not.toContain("edit_file");
+    }
+    const delegate = planTurn(jev("delegate"));
+    expect(names(delegate)).not.toContain("remember");
+    expect(offRoute(delegate, "remember", { action: "save", text: "x" })).not.toBeNull();
   });
 });

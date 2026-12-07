@@ -98,7 +98,7 @@ describe("work_model in chat", () => {
     const answer = planTurn({ route: "answer", source: "jev" });
     expect(offRoute(answer, "work_model", { statement: "I'm not working on Bridgestone anymore" })).toBeNull();
     expect(offRoute(answer, "work_model", { action: "show" })).toBeNull();
-    expect(offRoute(answer, "remember", { text: "x" })).toMatch(/^Skipped/);
+    expect(offRoute(answer, "edit_file", { path: "x", old_string: "a", new_string: "b" })).toMatch(/^Skipped/);
   });
 
   describe("returns structured ranked output", () => {
