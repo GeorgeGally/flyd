@@ -87,7 +87,7 @@ describe("a piece of work and its checks on the Switchboard", () => {
       runId: "domain-second", words: "Make the icons bigger", brief: BRIEF,
     });
     mutateObjective(check.id, (current) => current && ({ ...current, status: "needs_george",
-      waitingOn: { reportId: "report-7", kind: "decision", question: "Bigger by how much?", options: ["Twice", "Half again"] } } as Objective));
+      waitingOn: { reportId: "report-7", kind: "question", question: "Bigger by how much?", options: ["Twice", "Half again"], at: new Date().toISOString() } }));
     const [row, ...rest] = board();
     expect(rest).toHaveLength(0);
     expect(row).toMatchObject({ objectiveId: parent.id, end: "you", node: { state: "blocked", objectiveId: check.id,
