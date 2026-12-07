@@ -186,6 +186,8 @@ describe("chat is the delivery surface for chat-origin work", () => {
       { reply: `${long}\nChange the storefront.`, shown: `${long}\nChange the storefront.` },
       { reply: JSON.stringify({ status: "completed", brief: "Not eligible yet.", evidence: ["domain-run:abc"] }), shown: "Not eligible yet." },
       { reply: "status: completed\nbrief: Not eligible yet.", shown: "Not eligible yet." },
+      { reply: "status: completed\nbrief: Not eligible yet.\nevidence:\n- domain-run:abc\n\n1. Enrol.\n2. Resubmit.", shown: "Not eligible yet.\n\n1. Enrol.\n2. Resubmit." },
+      { reply: `Enrol first.\n\n${JSON.stringify({ brief: "Not eligible yet.", evidence: ["domain-run:abc"] })}`, shown: "Not eligible yet.\n\nEnrol first." },
       { reply: JSON.stringify({ status: "completed", brief: "Not eligible yet.", detailed_report: "Not eligible yet. Enrol first." }), shown: "Not eligible yet. Enrol first." },
     ];
     for (const [index, { reply, shown }] of replies.entries()) {

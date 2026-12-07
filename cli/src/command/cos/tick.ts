@@ -18,6 +18,7 @@ import { recordDslRollout } from "./decision-workflows/rollout-audit.js";
 import { resolveStrategicQuestion, type StrategicDecision } from "./strategic-judgment.js";
 import { cameBack, isAtWork } from "../run-state.js";
 import { shownLine } from "../report.js";
+import { beyondEnvelope } from "../result.js";
 import type { DomainRun } from "../types.js";
 import { dispatchBrief, type Dispatch, type Dispatched, type SentBrief } from "./dispatch.js";
 import { avoidDigest, avoidLines, originalBriefSourcesAuthorized, sealedBriefStillAuthorized, selectAvoid } from "./project-attempts.js";
@@ -544,8 +545,8 @@ function resultText(ref: string, jobs?: Array<{ id: string; result?: string }>, 
   if (!result) return "";
   if (forChat) {
     const brief = result.brief.trim();
-    const report = result.detailedReport.trim();
-    if (report && report === result.raw?.at(-1)) return result.format === "raw" ? report : brief;
+    let report = result.detailedReport.trim();
+    if (result.format === "structured" && report === result.raw?.at(-1)) report = beyondEnvelope(report);
     return report.startsWith(brief) ? report : [brief, report].filter(Boolean).join("\n\n");
   }
   // Keep source references visible to CoS review and downstream briefs;
