@@ -14,8 +14,17 @@ function ownsSession(objective: Objective, sessionId: string, activeProject?: st
   // An unrelated project thread cannot receive another project's work.
   // General-chat work may still surface in the original session after the
   // user switches projects; it does not become project-private.
-  if (activeProject && objective.project?.name && !objective.general &&
-      objective.project.name.toLowerCase() !== activeProject.toLowerCase()) return false;
+  // A name-less project rooted in a private checkout is still a project.
+  // General chat and unrelated projects must not receive its derived cards.
+  if (!objective.general && (objective.project?.name || objective.project?.root)) {
+    if (!activeProject) return false;
+    const normalized = activeProject.trim().toLowerCase();
+    const root = objective.project?.root?.replace(/[\\/]+$/, "");
+    const allowed = [objective.project?.name, root, root?.split(/[\\/]/).at(-1)]
+      .filter((part): part is string => Boolean(part))
+      .some(part => part.trim().toLowerCase() === normalized);
+    if (!allowed) return false;
+  }
   return true;
 }
 
