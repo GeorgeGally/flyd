@@ -34,7 +34,7 @@ if printf '%s' "$serving" | tr -d '[:space:]' | grep -q '"AllowFunnel":{[^}]*tru
 fi
 
 if [ ! -x /usr/bin/node ] || [ ! -x /usr/bin/npm ]; then
-  apt-get update && apt-get install -y nodejs npm build-essential python3
+  { apt-get update && apt-get install -y nodejs npm build-essential python3; } </dev/null
 fi
 [ "$(/usr/bin/node -p 'process.versions.node.split(".")[0]')" -ge 22 ] || { echo "Flyd needs Node 22 or newer at /usr/bin/node." >&2; exit 1; }
 id flyd >/dev/null 2>&1 || useradd --system --user-group --home-dir /var/lib/flyd --shell /usr/sbin/nologin flyd
@@ -47,7 +47,9 @@ build="$(mktemp -d)"; trap 'rm -rf "$build"' EXIT
 cp -R "$repo/cli" "$build/cli"
 rm -rf "$build/cli/node_modules" "$build/cli/dist" "$build/cli/vendor/rounds-ui/node_modules"
 chown -R flyd:flyd "$build"
-runuser -u flyd -- env HOME="$build" PATH=/usr/bin:/bin bash -c 'cd "$HOME/cli" && npm ci --no-audit --no-fund && npm run build'
+# Ubuntu's npm 9 rejects the file: override in package.json, so build with a pinned npm 10.
+# `hash -r` makes bash pick it up. No standard input: it may carry the model key.
+runuser -u flyd -- env HOME="$build" PATH="$build/npm/node_modules/.bin:/usr/bin:/bin" bash -c 'cd "$HOME" && npm install --prefix "$HOME/npm" --no-audit --no-fund npm@10.9.9 && hash -r && cd cli && npm ci --no-audit --no-fund && npm run build' </dev/null
 release="/opt/flyd/releases/$(date -u +%Y%m%d%H%M%S)"
 install -d -m 0755 "$release"
 mv "$build/cli" "$release/cli"
