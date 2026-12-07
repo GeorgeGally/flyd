@@ -91,7 +91,7 @@ The corrective patch checks the initiating source before `recordCosReport()` and
 
 - **Repository implementation merged:** yes, PR #433 → `08a61fb`.
 - **Post-merge CI:** yes, run `47719694642` passed all eight jobs.
-- **Corrective review PR:** #434, check exact head CI before merge; rerun merged-main CI after merge.
+- **Corrective review PR:** [#434](https://github.com/GeorgeGally/flyd/pull/434) squash-merged into main as `232051c0fce71f2cfb51adff2ac78668947a3a34`; exact PR head `88ba0c503c45dc052cdf612ac0a4b239006efb68` passed all eight CI jobs in run `47725623352`. Post-merge main CI: run `47726180483` (check final conclusion separately).
 - **Source fault/chaos proof:** not complete.
 - **Installed Mac:** unverified.
 - **Mobile canonical owner:** unverified.
@@ -102,4 +102,4 @@ The corrective patch checks the initiating source before `recordCosReport()` and
 
 ## Next action
 
-Close #434 under exact-head CI, then run the plan's strongest end-to-end kill-point test on the actual installed canonical Mac: delegate → persist a human wait → kill/restart Core → render one current card → submit exact decision once → resume same Objective → finish with one truthful result and a client render ACK. This test distinguishes an agent that manages work from one that merely writes plausible status.
+PR #434 is merged and exact-head CI is green. Run the plan's strongest end-to-end kill-point test on the actual installed canonical Mac: delegate → persist a human wait → kill/restart Core → render one current card → submit exact decision once → resume same Objective → finish with one truthful result and a client render ACK. This test distinguishes an agent that manages work from one that merely writes plausible status.
