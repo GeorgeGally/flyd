@@ -104,29 +104,57 @@ export const githubReaders: FinishedReaders = {
   },
 };
 
+export interface PullProof {
+  /** Flyd's own reading: which pull requests merged and how their checks ended. */
+  facts: string;
+  /** Titles, file names and check names as written on GitHub: data, never Flyd's words. */
+  quoted: string;
+}
+
+interface PullRead { merged?: boolean; merged_at?: string; title?: string; changed_files?: number; head?: { sha?: string } }
+interface CheckList { total_count?: number; check_runs?: Array<{ name?: string; conclusion?: string | null }> }
+interface StatusList { total_count?: number; statuses?: Array<{ context?: string; state?: string }> }
+
 /**
- * What Flyd itself reads about the pull requests a result names (at most three): merged or not, how their checks ended,
- * and the files they change. Evidence for the acceptance check, which cannot open a link. Empty when none could be read.
+ * What Flyd itself reads about the pull requests a result names, counting only those in the work's own repositories and
+ * merged since it was sent (at most three). Evidence for the acceptance check, which cannot open a link.
  */
-export async function pullProof(text: string, read: (path: string) => Promise<unknown> = ghJson): Promise<string> {
-  const found = new Map([...text.matchAll(PULL_URL)].map((match) => [match[0], match] as const));
-  const lines = await Promise.all([...found.values()].slice(0, 3).map(async ([url, repo, number]) => {
-    const pull = await read(`repos/${repo}/pulls/${number}`) as { merged?: boolean; state?: string; title?: string; head?: { sha?: string } } | null;
-    if (!pull) return "";
-    const sha = pull.head?.sha;
-    const [checks, files] = await Promise.all([
-      sha ? read(`repos/${repo}/commits/${sha}/check-runs?per_page=100`) as Promise<{ check_runs?: Array<{ name?: string; conclusion?: string | null }> } | null> : null,
-      read(`repos/${repo}/pulls/${number}/files?per_page=60`) as Promise<Array<{ filename?: string }> | null>,
+export async function pullProof(text: string, work: { repos: string[]; since: string }, read: (path: string) => Promise<unknown> = ghJson): Promise<PullProof> {
+  const own = new Set(work.repos.map((repo) => repo.toLowerCase()));
+  const found = new Map([...text.matchAll(PULL_URL)].filter((match) => own.has(match[1].toLowerCase())).map((match) => [match[0], match] as const));
+  const pulls = await Promise.all([...found.values()].map(async ([url, repo, number]) =>
+    ({ url, repo, number, pull: await read(`repos/${repo}/pulls/${number}`) as PullRead | null })));
+  const landed = pulls.filter(({ pull }) => pull?.merged && Date.parse(pull.merged_at ?? "") >= Date.parse(work.since));
+  const lines = await Promise.all(landed.slice(0, 3).map(async ({ url, repo, number, pull }) => {
+    const sha = pull!.head?.sha;
+    const [checks, statuses, files] = await Promise.all([
+      sha ? read(`repos/${repo}/commits/${sha}/check-runs?per_page=100`) as Promise<CheckList | null> : null,
+      sha ? read(`repos/${repo}/commits/${sha}/status?per_page=100`) as Promise<StatusList | null> : null,
+      read(`repos/${repo}/pulls/${number}/files?per_page=100`) as Promise<Array<{ filename?: string }> | null>,
     ]);
-    const runs = checks?.check_runs ?? [];
-    const notPassed = runs.filter((run) => !["success", "neutral", "skipped"].includes(run.conclusion ?? ""));
-    const checked = !checks ? "checks could not be read" : !runs.length ? "no checks ran"
-      : notPassed.length ? `${notPassed.length} of ${runs.length} checks not passed: ${notPassed.map((run) => `${run.name} (${run.conclusion ?? "running"})`).join(", ")}`
-        : `all ${runs.length} checks passed`;
-    const changed = Array.isArray(files) ? files.map((file) => file.filename).filter(Boolean).join(", ") : "";
-    return `${url}: ${pull.merged ? "merged" : `not merged (${pull.state ?? "state unknown"})`}; ${checked}; title: ${pull.title ?? ""}${changed ? `; files changed: ${changed.slice(0, 1_500)}` : ""}`;
+    const runs = [
+      ...(checks?.check_runs ?? []).map((run) => ({ name: run.name, result: run.conclusion ?? "running" })),
+      ...(statuses?.statuses ?? []).map((status) => ({ name: status.context, result: status.state ?? "unknown" })),
+    ];
+    const complete = Boolean(checks && statuses)
+      && (checks?.total_count ?? 0) <= (checks?.check_runs?.length ?? 0) && (statuses?.total_count ?? 0) <= (statuses?.statuses?.length ?? 0);
+    const notPassed = runs.filter((run) => !["success", "neutral", "skipped"].includes(run.result));
+    const checked = notPassed.length ? `${notPassed.length} of ${runs.length} checks read not passed`
+      : !complete ? "checks could not all be read"
+        : runs.length ? `all ${runs.length} checks passed` : "no checks ran";
+    const names = (files ?? []).flatMap((file) => file.filename ?? []);
+    let shown = names.length;
+    while (names.slice(0, shown).join(", ").length > 1_500) shown -= 1;
+    const total = Math.max(pull!.changed_files ?? 0, names.length);
+    const changed = !files ? "files changed could not be read"
+      : `files changed${shown < total ? ` (incomplete: ${shown} of ${total})` : ""}: ${names.slice(0, shown).join(", ")}`;
+    return {
+      facts: `${url}: merged; ${checked}`,
+      quoted: `${url}: title: ${pull!.title ?? ""}; ${changed}${notPassed.length ? `; not passed: ${notPassed.map((run) => `${run.name} (${run.result})`).join(", ")}` : ""}`,
+    };
   }));
-  return lines.filter(Boolean).join("\n");
+  if (landed.length > 3) lines.push({ facts: `${landed.length - 3} more merged pull requests were not read`, quoted: "" });
+  return { facts: lines.map((line) => line.facts).join("\n"), quoted: lines.map((line) => line.quoted).filter(Boolean).join("\n") };
 }
 
 /** Readers that read nothing: tests and evals never reach GitHub unless they pass their own. */

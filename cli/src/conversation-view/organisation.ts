@@ -70,22 +70,21 @@ const STATE_PRIORITY: OrgState[] = ["blocked", "failed", "unknown", "stale", "re
 
 function stateOf(run: PlannedRun, objective: Objective, domain: DomainRun | undefined, now: number): OrgState {
   if (objective.status === "cancelled" || run.state === "dropped" || run.state === "cancelled" || domain?.status === "cancelled") return "cancelled";
-  // A closed goal has nothing waiting: what did not hold up is "not confirmed", never stuck.
-  if (run.state === "failed" || domain?.status === "failed") return objective.status === "done" ? "closed" : "failed";
-  if (run.state === "unknown") return objective.status === "done" ? "closed" : "unknown";
+  // A closed goal has nothing waiting and no check coming: it is verified, or closed and not confirmed.
+  if (objective.status === "done") {
+    return run.state === "completed" && run.validFor === (objective.briefRevision ?? 0) && outcomeOf(objective) === "verified" ? "done" : "closed";
+  }
+  if (run.state === "failed" || domain?.status === "failed") return "failed";
+  if (run.state === "unknown") return "unknown";
   if (domain?.status === "needs_decision") return "blocked";
   if (run.state === "queued") return "queued";
   if (domain?.status === "queued") return "delegated";
-  if (objective.status !== "done" && domain?.status === "completed" && repliedStillWorking(domain.result)) {
+  if (domain?.status === "completed" && repliedStillWorking(domain.result)) {
     const updatedAt = Date.parse(domain.updatedAt);
     if (!Number.isFinite(updatedAt)) return "unknown";
     return now - updatedAt > STALE_AFTER_MS ? "stale" : "working";
   }
-  if (run.state === "completed") {
-    if (objective.status !== "done" || run.validFor !== (objective.briefRevision ?? 0)) return "review";
-    const outcome = outcomeOf(objective);
-    return outcome === "verified" ? "done" : outcome === "accepted_as_is" ? "review" : "closed";
-  }
+  if (run.state === "completed") return "review";
   if (domain?.status === "completed" || domain?.status === "incomplete") return "review";
   if (run.state !== "dispatched" || !domain) return "unknown";
   if (domain.status === "accepted" || domain.status === "working") {
@@ -259,7 +258,7 @@ function detailFor(state: OrgState, delivered = false): string | undefined {
   if (state === "stale") return "There has been no recent update.";
   if (state === "unknown") return "The current state is unconfirmed.";
   if (state === "review") return "The result has not been verified yet.";
-  if (state === "closed") return "Closed. The check could not confirm the result.";
+  if (state === "closed") return "Closed. The result is not confirmed.";
   if (state === "failed") return "This run did not finish.";
   if (state === "cancelled") return "This run was cancelled.";
   return undefined;
@@ -308,7 +307,7 @@ export function organisationGraph(
       const rawState = stateOf(run, objective, domain, now);
       const updatedAt = domain?.updatedAt ?? objective.progressAt ?? objective.updatedAt;
       // A result already delivered is finished work, not a live job and not a failure: it only awaits its final check.
-      const shortWithResult = (rawState === "failed" || rawState === "closed") && job?.status === "short" && Boolean(file);
+      const shortWithResult = rawState === "failed" && job?.status === "short" && Boolean(file);
       const state: OrgState = shortWithResult ? "review" : rawState;
       const quiet = now - Date.parse(updatedAt ?? "") > 10 * 60_000;
       const delivered = state === "review" && (shortWithResult || run.state === "completed" || Boolean(file)) && (Boolean(objective.parked) || quiet || shortWithResult);
@@ -332,7 +331,6 @@ export function organisationGraph(
         ...(delivered ? { delivered: true } : {}),
         // The team's own check of its result is a stage of this run, said on its row.
         ...(state === "working" && domain?.phase === "checking" ? { word: "checking" } : {}),
-        ...(state === "closed" && (run.state === "failed" || domain?.status === "failed") ? { word: "closed, not finished" } : {}),
         ...(detailFor(state, delivered) ? { blocker: detailFor(state, delivered) } : {}),
       };
       teams.set(run.team, [...(teams.get(run.team) ?? []), item]);
@@ -364,7 +362,6 @@ export function organisationGraph(
         ? aggregate([...teams.values()].flat().map((run) => run.state))
         : objective.status === "cancelled" ? "cancelled"
           : outcomeOf(objective) === "verified" ? "done"
-          : outcomeOf(objective) === "accepted_as_is" ? "review"
           : objective.status === "done" ? "closed" : "unknown";
     }
     if (!hasWork) continue;

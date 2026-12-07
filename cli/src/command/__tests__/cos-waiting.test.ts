@@ -527,7 +527,7 @@ describe("accepting merged FirstMate work", () => {
     const prompts: string[] = [];
     const deps = {
       ...h.deps,
-      proof: async () => "https://github.com/a/b/pull/1: merged; all 8 checks passed",
+      proof: async () => ({ facts: "https://github.com/a/b/pull/1: merged; all 8 checks passed", quoted: "" }),
       check: async (prompt: string) => { prompts.push(prompt); return JSON.stringify({ met: prompt.includes("all 8 checks passed") }); },
     };
     await cosTick(deps);

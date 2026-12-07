@@ -671,7 +671,7 @@ var __name = function (f) { return f; };
   // ---- The organisation: who is doing what for George, in plain words. Flyd at the top, anything waiting
   // for an answer as an ordinary line right under it, then each team with its job hanging off one trunk. The picture is the list:
   // no second list repeats it. A node opens on tap; nothing needs it.
-  var STATE_WORDS = { queued: "waiting", delegated: "waiting to start", accepted: "starting", working: "working", review: "checking the result", blocked: "waiting for an answer", stale: "gone quiet", done: "done", failed: "stuck", closed: "finished, not confirmed", unknown: "no word yet", cancelled: "dropped", idle: "free" };
+  var STATE_WORDS = { queued: "waiting", delegated: "waiting to start", accepted: "starting", working: "working", review: "checking the result", blocked: "waiting for an answer", stale: "gone quiet", done: "done", failed: "stuck", closed: "closed, not confirmed", unknown: "no word yet", cancelled: "dropped", idle: "free" };
   var orgDiagram = document.getElementById("org-diagram");
   var orgList = document.getElementById("org-list");
   var orgDetail = document.getElementById("org-detail");
@@ -1078,7 +1078,7 @@ var __name = function (f) { return f; };
           spoken.push(team.name + ": " + only.doing + ", " + orgStatus(only));
         } else {
           var live = runs.filter(function (r) { return ORG_LIVE.indexOf(r.state) !== -1 && !r.delivered; }).length;
-          var line = live ? live + (live === 1 ? " thing on the go" : " things on the go") : orgSummary(0, runs);
+          var line = live ? live + (live === 1 ? " thing on the go" : " things on the go") : orgSummary(runs.filter(function (r) { return r.state === "blocked"; }).length, runs);
           last = orgLines(head, [line], nameX, ty + 24, 17, "t-sub", anchor);
           spoken.push(team.name + ": " + line);
         }
