@@ -81,17 +81,22 @@ describe("CosTalkReader", () => {
     expect(entries).toHaveLength(2);
     // The conversation with the latest word comes first.
     expect(entries[0]!.project).toBe("flyd");
+    // No objective: Flyd gave this to FirstMate itself.
+    expect(entries[0]!.direct).toBe(true);
     expect(entries[0]!.turns.map((turn) => turn.who)).toEqual(["flyd"]);
     expect(entries[0]!.turns[0]!.words.text).toBe("Tidy the settings page");
     expect(entries[0]!.outcome).toEqual({ state: "waiting", label: "Not picked up yet" });
 
     const second = entries[1]!;
     expect(second.project).toBe("CapFive client site");
+    expect(second.direct).toBeUndefined();
+    // Flyd's hand-off opens it, in George's words; the Chief of Staff's brief and its chase of FirstMate are its talk with
+    // that team, and FirstMate's reply is named as FirstMate's (FLYD-37).
     expect(second.turns.map((turn) => [turn.who, turn.words.text])).toEqual([
-      ["flyd", "Complete a read-only security assessment of the CapFive project and give a verdict."],
-      ["cos", "Not secure yet: the deal list leaks contact emails; fix is a one-line change."],
-      ["flyd", "Flyd asked where this stands."],
+      ["flyd", "do a security sweep of cap5"],
+      ["firstmate", "Not secure yet: the deal list leaks contact emails; fix is a one-line change."],
     ]);
+    expect(second.topic).toBe("Complete a read-only security assessment of the CapFive project and give a verdict.");
     expect(second.outcome.state).toBe("done");
     expect(second.outcome.label).toBe("Done");
     expect(second.outcome.words?.text).toBe("Not secure yet; one fix closes the leak.");
@@ -99,7 +104,7 @@ describe("CosTalkReader", () => {
     expect(JSON.stringify(entries)).not.toMatch(/obj-mx|domain-1111|1796337013|status=/);
   });
 
-  it("shows Flyd's own notes about a worker task or a decision, and the Chief of Staff's answer to each", () => {
+  it("shows Flyd's own notes about a worker task or a decision, and FirstMate's answer to each", () => {
     note("handled", "1796350000-tttttt", "2026-12-04T03:00:00Z", "flyd-task-imogen-run-b0c04f81c0f005aa",
       "FLYD NOTE (request flyd-task-imogen-run-b0c04f81c0f005aa; Flyd's own note, not George's wording)\nTask imogen-run stopped. Find out where it stands.\n\nDONE WHEN:\n1. acted on\n\nRETURN CONTRACT: reply to this note");
     reply("1796350000-tttttt", "2026-12-04T03:01:00Z", "Verified: imogen-run is fine and still running.");
@@ -112,9 +117,10 @@ describe("CosTalkReader", () => {
     const decision = entries[0]!;
     expect(decision.turns.map((turn) => [turn.who, turn.words.text])).toEqual([["flyd", "George's answer to the recorded decision."]]);
     const task = entries[1]!;
+    expect(task.direct).toBe(true);
     expect(task.turns.map((turn) => [turn.who, turn.words.text])).toEqual([
       ["flyd", "Task imogen-run stopped. Find out where it stands."],
-      ["cos", "Verified: imogen-run is fine and still running."],
+      ["firstmate", "Verified: imogen-run is fine and still running."],
     ]);
     expect(JSON.stringify(entries)).not.toMatch(/RETURN CONTRACT|flyd-task-|OWN WORDS/);
   });
@@ -129,7 +135,7 @@ describe("CosTalkReader", () => {
 describe("what the Chief of Staff tells Flyd on its own", () => {
   const told = (id: string, at: string, kind: ToldKind, line: string) => ({ id, at, kind, line });
 
-  it("shows milestones and Firstmate's own status in the thread, in time order, as turns it started itself", () => {
+  it("shows its milestones and FirstMate's own status in the thread, in time order, each under its own name", () => {
     const objective = openObjective({ words: "do a security sweep of cap5", flydNotes: "", origin: { surface: "chat" } });
     const id = objective.id;
     mkdirSync(join(home, "state"), { recursive: true });
@@ -147,13 +153,13 @@ describe("what the Chief of Staff tells Flyd on its own", () => {
     reply("1796337013-1baW5z", "2026-12-03T22:36:29Z", "status=working. On it; first pass tomorrow.");
     run(`${id}-r1`, "working", { request: { id: `${id}-r1`, domain: "coding", originalMessage: "x", intendedOutcome: "x", doneWhen: [], createdAt: "2026-12-04T09:00:00Z", project: { name: "CapFive client site", root: "/p/cap5" }, contextRefs: ["task:cap5-sweep"] } });
 
-    const entry = new CosTalkReader({ home, commandDir: commands, now: () => NOW }).entries().find((found) => found.turns[0]?.words.text.startsWith("Complete a read-only"))!;
+    const entry = new CosTalkReader({ home, commandDir: commands, now: () => NOW }).entries().find((found) => found.turns[0]?.words.text === "do a security sweep of cap5")!;
     const said = entry.turns.map((turn) => [turn.who, turn.initiated === true, turn.words.text]);
     expect(said).toEqual([
-      ["flyd", false, "Complete a read-only security assessment of the CapFive project and give a verdict."],
+      ["flyd", false, "do a security sweep of cap5"],
       ["cos", true, "Started: security sweep of CapFive"],
-      ["cos", false, "On it; first pass tomorrow."],
-      ["cos", true, "Stuck: waiting on a login nobody has"],
+      ["firstmate", false, "On it; first pass tomorrow."],
+      ["firstmate", true, "Stuck: waiting on a login nobody has"],
       // Firstmate's pull request line is the same pull request the Chief of Staff already told, so it is said once.
       ["cos", true, "Ready: security sweep of CapFive, https://github.com/o/r/pull/7"],
     ]);
@@ -197,13 +203,13 @@ describe("what the Chief of Staff tells Flyd on its own", () => {
     expect(entries).toHaveLength(1);
     const said = entries[0]!.turns.map((turn) => [turn.who, turn.words.text.slice(0, 40)]);
     expect(said).toEqual([
-      ["flyd", brief.slice(0, 40)],
-      ["cos", first.slice(0, 40)],
+      ["flyd", "fix the graph layout"],
+      ["firstmate", first.slice(0, 40)],
       ["cos", "Ready: In the Flyd project, fix the layo"],
       ["cos", "Trying again: In the Flyd project, fix t"],
-      ["cos", second.slice(0, 40)],
+      ["firstmate", second.slice(0, 40)],
       ["cos", "Trying again: In the Flyd project, fix t"],
-      ["cos", third.slice(0, 40)],
+      ["firstmate", third.slice(0, 40)],
     ]);
     // The last reply is shown once, and keeps the fuller words the report carried.
     expect(entries[0]!.turns.filter((turn) => turn.words.text.startsWith("Re-verified"))).toHaveLength(1);
@@ -222,7 +228,7 @@ describe("what the Chief of Staff tells Flyd on its own", () => {
     note("handled", "1796391943-bbbbbb", "2026-12-04T09:20:00Z", `${id}-r1-2`, REQUEST);
     reply("1796391943-bbbbbb", "2026-12-04T09:30:00Z", JSON.stringify({ status: "completed", brief: second }));
     const turns = new CosTalkReader({ home, commandDir: commands, now: () => NOW }).entries()[0]!.turns;
-    const said = turns.filter((turn) => turn.who === "cos").map((turn) => turn.words.more ?? turn.words.text);
+    const said = turns.filter((turn) => turn.who === "firstmate").map((turn) => turn.words.more ?? turn.words.text);
     expect(said.some((text) => text.includes("Cause: the SVG"))).toBe(true);
     expect(said.some((text) => text.includes("Regression: the key"))).toBe(true);
   });
@@ -236,7 +242,7 @@ describe("what the Chief of Staff tells Flyd on its own", () => {
     note("handled", "1796391943-bbbbbb", "2026-12-04T09:20:00Z", `${id}-r1-2`, REQUEST);
     reply("1796391943-bbbbbb", "2026-12-04T09:30:00Z", JSON.stringify({ status: "completed", brief: `${lead}\n\nRegression: the key now clips at 1280x720.` }));
     const turns = new CosTalkReader({ home, commandDir: commands, now: () => NOW }).entries()[0]!.turns;
-    const said = turns.filter((turn) => turn.who === "cos").map((turn) => turn.words.more ?? turn.words.text);
+    const said = turns.filter((turn) => turn.who === "firstmate").map((turn) => turn.words.more ?? turn.words.text);
     expect(said.some((text) => text.includes("Cause: the SVG"))).toBe(true);
     expect(said.some((text) => text.includes("Regression: the key"))).toBe(true);
   });
@@ -249,7 +255,7 @@ describe("what the Chief of Staff tells Flyd on its own", () => {
     note("handled", "1796391943-bbbbbb", "2026-12-04T09:20:00Z", `${id}-r1-2`, REQUEST);
     reply("1796391943-bbbbbb", "2026-12-04T09:30:00Z", JSON.stringify({ status: "working", brief: "Working on it\n\nPR #5 merged" }));
     const turns = new CosTalkReader({ home, commandDir: commands, now: () => NOW }).entries()[0]!.turns;
-    const said = turns.filter((turn) => turn.who === "cos").map((turn) => [turn.at, turn.words.more ?? turn.words.text]);
+    const said = turns.filter((turn) => turn.who === "firstmate").map((turn) => [turn.at, turn.words.more ?? turn.words.text]);
     expect(said).toEqual([["2026-12-04T09:10:00Z", "Working on it"], ["2026-12-04T09:30:00Z", "Working on it\n\nPR #5 merged"]]);
   });
 
@@ -264,7 +270,7 @@ describe("what the Chief of Staff tells Flyd on its own", () => {
 
     const entries = new CosTalkReader({ home, commandDir: commands, now: () => NOW }).entries();
 
-    const replies = entries.flatMap((entry) => entry.turns.filter((turn) => turn.who === "cos").map((turn) => [entry.turns[0]!.words.text, turn.words.text]));
+    const replies = entries.flatMap((entry) => entry.turns.filter((turn) => turn.who === "firstmate").map((turn) => [entry.turns[0]!.words.text, turn.words.text]));
     expect(replies).toEqual([["but why u say don't know", answer.replace("status=completed. ", "")]]);
   });
 
@@ -274,7 +280,7 @@ describe("what the Chief of Staff tells Flyd on its own", () => {
     mutateObjective(objective.id, (current) => current && ({ ...current, told: [1, 2, 3].map((n) => told(`started:r1:${n}`, `2026-12-04T09:0${n}:00Z`, "again", "Trying again: security sweep")) }));
     const turns = new CosTalkReader({ home, commandDir: commands, now: () => NOW }).entries()[0]!.turns;
     expect(turns.map((turn) => [turn.words.text, turn.count])).toEqual([
-      ["Complete a read-only security assessment of the CapFive project and give a verdict.", undefined],
+      ["tidy", undefined],
       ["Trying again: security sweep", 3],
     ]);
   });
@@ -298,6 +304,44 @@ describe("what the Chief of Staff tells Flyd on its own", () => {
     ].join("\n")).map((turn) => turn.line)).toEqual([
       "A pull request was merged: https://github.com/o/r/pull/7", "Needs a decision: which host?", "Done: all tidy",
     ]);
+  });
+});
+
+describe("Flyd's hand-off to the Chief of Staff (FLYD-37)", () => {
+  it("reads every run on one hand-off as one thread opened by George's words, with his corrections and Flyd's note", () => {
+    const objective = openObjective({ words: "yes - flyd app", flydNotes: "He means the mobile app in the Flyd project.", origin: { surface: "chat" } });
+    const id = objective.id;
+    mutateObjective(id, (current) => current && ({
+      ...current, createdAt: "2026-12-04T08:00:00Z",
+      brief: { team: "coding", outcome: "Review the Flyd mobile app and deliver a usability report.", doneWhen: [], decisions: { comesBack: [], settledByPolicy: [] } },
+      corrections: [{ revision: 1, run: `${id}-r2`, text: "only the People view", at: "2026-12-04T09:30:00Z" }],
+      told: [{ id: "started:r1:1", at: "2026-12-04T08:01:00Z", kind: "started", line: "Started on it" }],
+    }));
+    const brief = (outcome: string) => `FLYD DOMAIN REQUEST\nORIGINAL REQUEST — preserve this wording as authority:\nyes - flyd app\nCHIEF OF STAFF BRIEF:\n${outcome}\nDONE WHEN:\n1. Done.`;
+    note("handled", "1796391942-aaaaaa", "2026-12-04T08:02:00Z", `${id}-r1`, brief("Review the mobile app's screens."));
+    note("handled", "1796391943-bbbbbb", "2026-12-04T09:31:00Z", `${id}-r2`, brief("Review only the People view."));
+    reply("1796391943-bbbbbb", "2026-12-04T10:00:00Z", "status=completed. People view reviewed: three problems.");
+
+    const entries = new CosTalkReader({ home, commandDir: commands, now: () => NOW }).entries();
+
+    expect(entries).toHaveLength(1);
+    const [entry] = entries;
+    expect(entry!.topic).toBe("Review the Flyd mobile app and deliver a usability report.");
+    expect(entry!.turns.map((turn) => [turn.who, turn.words.text])).toEqual([
+      ["flyd", "yes - flyd app"],
+      ["cos", "Started on it"],
+      ["flyd", "only the People view"],
+      ["firstmate", "People view reviewed: three problems."],
+    ]);
+    expect(entry!.turns[0]!.words.more).toBe("yes - flyd app\n\nFlyd's note: He means the mobile app in the Flyd project.");
+    expect(JSON.stringify(entry)).not.toMatch(/Review the mobile app's screens|Review only the People view/);
+  });
+
+  it("shows a hand-off the Chief of Staff has not answered yet, so its silence shows", () => {
+    const objective = openObjective({ words: "review the mobile app", flydNotes: "", origin: { surface: "chat" } });
+    mutateObjective(objective.id, (current) => current && ({ ...current, createdAt: "2026-12-04T11:00:00Z" }));
+    const entries = new CosTalkReader({ home, commandDir: commands, now: () => NOW }).entries();
+    expect(entries.map((entry) => entry.turns.map((turn) => [turn.who, turn.words.text]))).toEqual([[["flyd", "review the mobile app"]]]);
   });
 });
 

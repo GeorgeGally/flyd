@@ -219,6 +219,8 @@ describe("the Chief of Staff tab", () => {
     // Flyd's words are the main chat's grey bubble, the Chief of Staff's its plain right-hand text.
     expect(texts(".talk-group.user .msg.user .talk-text")).toEqual(["Check the site is safe.", "Fix the footer."]);
     expect(texts(".talk-group.assistant .msg.assistant .talk-text")).toEqual(["The deal list leaks…", "Footer fixed."]);
+    // Every message is headed with who said it to whom (FLYD-37: a side alone did not say who was talking).
+    expect(texts("#talk .msg .talk-name")).toEqual(["Flyd → Chief of Staff", "Chief of Staff → Flyd", "Flyd → Chief of Staff", "Chief of Staff → Flyd"]);
     // One small time under each group, and none of the old cards, states or badges.
     expect(document.querySelectorAll(".talk-group").length).toBe(4);
     expect(document.querySelectorAll(".talk-group > .talk-when").length).toBe(4);
@@ -249,6 +251,34 @@ describe("the Chief of Staff tab", () => {
     expect(texts(".talk-group.assistant .talk-text")).toEqual(["It was the image build."]);
     talkEntries = [];
   });
+
+  it("names FirstMate apart from the Chief of Staff, heads a hand-off with its brief, and names Flyd's direct talk with FirstMate", async () => {
+    talkEntries = [{
+      at: stamp(40), lastAt: stamp(30), project: "flyd", direct: true,
+      turns: [{ who: "flyd", at: stamp(40), words: { text: "Tidy the settings page." } },
+        { who: "firstmate", at: stamp(30), words: { text: "Tidied." } }],
+      outcome: { state: "done", label: "Done" },
+    }, {
+      at: stamp(20), lastAt: stamp(5), project: "flyd", topic: "Review the Flyd mobile app and report on usability.",
+      turns: [{ who: "flyd", at: stamp(20), words: { text: "yes - flyd app" } },
+        { who: "cos", at: stamp(18), words: { text: "Started on it" }, initiated: true },
+        { who: "firstmate", at: stamp(10), words: { text: "Stuck: waiting on a login" }, initiated: true },
+        { who: "firstmate", at: stamp(9), words: { text: "A pull request is ready" }, initiated: true },
+        { who: "cos", at: stamp(5), words: { text: "Done: the review is in." }, initiated: true }],
+      outcome: { state: "done", label: "Done" },
+    }];
+    load();
+    await settle();
+    (mounted("tab-talk") as HTMLElement).click();
+    await settle();
+    // George's short words are not a topic; the brief's outcome is.
+    expect(texts(".talk-topic")).toEqual(["flyd — Tidy the settings page", "flyd — Review the Flyd mobile app and report on usability"]);
+    expect(texts("#talk .msg .talk-name")).toEqual([
+      "Flyd → FirstMate", "FirstMate → Flyd",
+      "Flyd → Chief of Staff", "Chief of Staff → Flyd", "FirstMate → Chief of Staff", "FirstMate → Chief of Staff", "Chief of Staff → Flyd",
+    ]);
+    talkEntries = [];
+  });
 });
 
 describe("the Teams tab", () => {
@@ -273,7 +303,7 @@ describe("the Teams tab", () => {
     expect(texts("#teams .talk-team")).toEqual(["FirstMate", "Life"]);
     expect(texts("#teams .talk-project")).toEqual(["Logan"]);
     expect(texts("#teams .talk-topic")).toEqual([]);
-    expect(texts("#teams .talk-route")).toEqual(["Chief of Staff → FirstMate", "FirstMate → Chief of Staff", "Chief of Staff → Life"]);
+    expect(texts("#teams .msg .talk-name")).toEqual(["Chief of Staff → FirstMate", "FirstMate → Chief of Staff", "Chief of Staff → Life"]);
     // The team is the grey bubble, the Chief of Staff the plain text, as in the Chief of Staff tab.
     expect(texts("#teams .msg.user .talk-text")).toEqual(["Footer fixed."]);
     expect(texts("#teams .msg.assistant .talk-text")).toEqual(["Fix the footer.", "Look into the slow deploy. Report back."]);
@@ -294,17 +324,19 @@ describe("the Teams tab", () => {
     (mounted("tab-teams") as HTMLElement).click();
     await settle();
 
-    expect(texts("#teams .talk-route")).toEqual(["Flyd → Design Mate", "Design Mate → Flyd"]);
+    expect(texts("#teams .msg .talk-name")).toEqual(["Flyd → Design Mate", "Design Mate → Flyd"]);
     teamTalk = [];
   });
 
-  it("shows each speaker and destination once per message group, with the work status but no duplicate brief title", async () => {
+  it("names the speaker and destination on every message, even two in a row from one side, with the work status but no duplicate brief title", async () => {
     teamTalk = [{
       team: "coding", name: "FirstMate",
       turns: [
         { who: "flyd", at: stamp(30), work: "a", words: { text: "Check why the build is slow." } },
         { who: "cos", at: stamp(25), work: "a", words: { text: "Inspect the repository and report back." } },
+        // Flyd and the team share the left side: only the names tell them apart.
         { who: "team", at: stamp(20), work: "a", status: "working", words: { text: "The worker has started and is still investigating." } },
+        { who: "team", at: stamp(15), work: "a", status: "working", words: { text: "Found it: the cache is cold." } },
       ],
     }];
     load();
@@ -312,10 +344,10 @@ describe("the Teams tab", () => {
     (mounted("tab-teams") as HTMLElement).click();
     await settle();
 
-    expect(texts("#teams .talk-route")).toEqual(["Flyd → Chief of Staff", "Chief of Staff → FirstMate", "FirstMate → Chief of Staff"]);
+    expect(texts("#teams .msg .talk-name")).toEqual(["Flyd → Chief of Staff", "Chief of Staff → FirstMate", "FirstMate → Chief of Staff", "FirstMate → Chief of Staff"]);
     expect(texts("#teams .talk-status")).toEqual(["Working"]);
     expect(texts("#teams .talk-topic")).toEqual([]);
-    expect(texts("#teams .talk-text")).toEqual(["Check why the build is slow.", "Inspect the repository and report back.", "The worker has started and is still investigating."]);
+    expect(texts("#teams .talk-text")).toEqual(["Check why the build is slow.", "Inspect the repository and report back.", "The worker has started and is still investigating.", "Found it: the cache is cold."]);
     teamTalk = [];
   });
 });

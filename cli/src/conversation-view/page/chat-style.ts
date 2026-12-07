@@ -183,9 +183,7 @@ textarea::placeholder { color: var(--muted); }
 .talk-group { display: flex; flex-direction: column; gap: 6px; margin: 28px 0 0; }
 .talk-topic + .talk-group, .talk-team + .talk-group { margin-top: 12px; }
 .talk-status-row + .talk-group { margin-top: 14px; }
-.talk-route { color: var(--muted); font-size: 13px; font-weight: 500; line-height: 1.35; }
-.talk-group.user .talk-route { align-self: flex-start; padding-inline-start: 16px; }
-.talk-group.assistant .talk-route { align-self: flex-end; padding-inline-end: 16px; text-align: right; }
+.talk-name { display: block; margin: 0 0 3px; color: var(--strong); font-size: 13px; font-weight: 600; line-height: 1.35; }
 .talk > :first-child { margin-top: 0; }
 .talk-group.user { align-items: flex-start; }
 .talk-group.assistant { align-items: flex-end; }

@@ -1,7 +1,8 @@
 /**
  * The tab beside the team picture: what Flyd and the Chief of Staff have said to each other (and what the Chief of Staff told Flyd unprompted),
- * as one plain two-sided thread, oldest first with the newest at the bottom (read from /api/cos-talk), and beside it the teams' own threads with the Chief of Staff (/api/cos-teams), grouped by team. Flyd's words are the main chat's grey
- * bubbles, the Chief of Staff's its plain right-hand text. It runs inside the chat script's closure and uses its
+ * as one plain two-sided thread, oldest first with the newest at the bottom (read from /api/cos-talk), and beside it the teams' own threads with the Chief of Staff (/api/cos-teams), grouped by team. The one who asks is the main chat's grey
+ * bubble on the left, the one answering its plain right-hand text, and every message is headed with who said it to whom, since a side alone
+ * cannot tell Flyd, the Chief of Staff and FirstMate apart. It runs inside the chat script's closure and uses its
  * el(), orgAgo(), orgDraw(), withToken(), orgEl and orgTree. Read-only: nothing here sends anything.
  */
 export const COS_TALK_SCRIPT = `
@@ -73,10 +74,10 @@ export const COS_TALK_SCRIPT = `
       if (changed || !group || group.side !== message.side) {
         var item = el("li", "talk-group " + message.side);
         group = { side: message.side, item: item, time: null };
-        if (teamMode && message.route) item.appendChild(el("span", "talk-route", message.route));
         items.push(item);
       }
       var bubble = el("div", "msg " + message.side);
+      if (message.route) bubble.appendChild(el("span", "talk-name", message.route));
       bubble.appendChild(talkWords(message.words));
       if (message.count > 1) {
         var count = el("span", "talk-count", "\u00d7" + message.count);
@@ -97,14 +98,20 @@ export const COS_TALK_SCRIPT = `
       return (Date.parse(a.at) - Date.parse(b.at)) || (a.order - b.order);
     });
   }
-  // Flyd and the Chief of Staff: every entry's turns (and the closing words, said by the Chief of Staff).
+  // Who said it to whom. Work Flyd gave FirstMate itself (direct) never went through the Chief of Staff.
+  function talkRoute(who, direct) {
+    if (who === "flyd") return direct ? "Flyd → FirstMate" : "Flyd → Chief of Staff";
+    if (who === "firstmate") return direct ? "FirstMate → Flyd" : "FirstMate → Chief of Staff";
+    return "Chief of Staff → Flyd";
+  }
+  // Flyd and the Chief of Staff: every entry's turns (and the closing words, FirstMate's own result).
   function talkMessages(entries) {
     var all = [];
     var n = 0;
     entries.forEach(function (entry, e) {
-      var topic = talkTopic(entry.project, entry.turns[0] && entry.turns[0].words.text);
-      entry.turns.forEach(function (turn) { all.push({ side: turn.who === "flyd" ? "user" : "assistant", at: turn.at, words: turn.words, count: turn.count || 1, topic: topic, key: e, order: n++ }); });
-      if (entry.outcome && entry.outcome.words) all.push({ side: "assistant", at: entry.lastAt, words: entry.outcome.words, topic: topic, key: e, order: n++ });
+      var topic = talkTopic(entry.project, entry.topic || (entry.turns[0] && entry.turns[0].words.text));
+      entry.turns.forEach(function (turn) { all.push({ side: turn.who === "flyd" ? "user" : "assistant", route: talkRoute(turn.who, entry.direct), at: turn.at, words: turn.words, count: turn.count || 1, topic: topic, key: e, order: n++ }); });
+      if (entry.outcome && entry.outcome.words) all.push({ side: "assistant", route: talkRoute("firstmate", entry.direct), at: entry.lastAt, words: entry.outcome.words, topic: topic, key: e, order: n++ });
     });
     return talkByTime(all);
   }
