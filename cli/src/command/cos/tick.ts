@@ -542,12 +542,18 @@ function resultText(ref: string, jobs?: Array<{ id: string; result?: string }>, 
   if (ref.startsWith("crew:")) { const task = crew?.find((found) => found.id === ref.slice(5)); return [task?.summary, task?.diffStat].filter(Boolean).join("\n\n"); }
   const result = readDomainRun(ref)?.result;
   if (!result) return "";
+  if (forChat) {
+    const brief = result.brief.trim();
+    const report = result.detailedReport.trim();
+    if (report && report === result.raw?.at(-1)) return result.format === "raw" ? report : brief;
+    return report.startsWith(brief) ? report : [brief, report].filter(Boolean).join("\n\n");
+  }
   // Keep source references visible to CoS review and downstream briefs;
   // they are claims to inspect, not automatic proof of a successful effect.
   return [
     result.brief,
-    ...(!forChat && (result.evidence ?? []).length ? [`Evidence references:\n${(result.evidence ?? []).slice(0, 24).join("\n")}`] : []),
-    ...(!forChat && (result.artifacts ?? []).length ? [`Artifact references:\n${(result.artifacts ?? []).slice(0, 24).join("\n")}`] : []),
+    ...((result.evidence ?? []).length ? [`Evidence references:\n${(result.evidence ?? []).slice(0, 24).join("\n")}`] : []),
+    ...((result.artifacts ?? []).length ? [`Artifact references:\n${(result.artifacts ?? []).slice(0, 24).join("\n")}`] : []),
     result.detailedReport,
   ].filter((part) => part.trim()).join("\n\n");
 }

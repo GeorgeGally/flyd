@@ -12,6 +12,7 @@ import { planOf } from "../cos/plan.js";
 import { cosTick, sweepOrphanedRuns, type CosTickDeps } from "../cos/tick.js";
 import type { Objective } from "../cos/types.js";
 import type { sendRunMessage } from "../messages.js";
+import { parseDomainResult } from "../result.js";
 import { createDomainRun, readDomainRun, updateDomainRun } from "../store.js";
 import type { DomainResult, DomainRun } from "../types.js";
 
@@ -177,6 +178,26 @@ describe("chat is the delivery surface for chat-origin work", () => {
     await cosTick(h.deps);
     expect(h.answers()[0]?.text).toBe("Team-page redesign came back short of what you asked for: no source.\n\nTeam-wide pricing is $12 a seat. See https://example.com/pricing.");
     h.store.close();
+  });
+
+  it("shows each parsed team reply once, never its envelope", async () => {
+    const long = `The listing is region-locked ${"because of the storefront ".repeat(15)}setting.`;
+    const replies = [
+      { reply: `${long}\nChange the storefront.`, shown: `${long}\nChange the storefront.` },
+      { reply: JSON.stringify({ status: "completed", brief: "Not eligible yet.", evidence: ["domain-run:abc"] }), shown: "Not eligible yet." },
+      { reply: "status: completed\nbrief: Not eligible yet.", shown: "Not eligible yet." },
+      { reply: JSON.stringify({ status: "completed", brief: "Not eligible yet.", detailed_report: "Not eligible yet. Enrol first." }), shown: "Not eligible yet. Enrol first." },
+    ];
+    for (const [index, { reply, shown }] of replies.entries()) {
+      const h = harness(ONE_RUN);
+      const { id } = chatObjective(`am I eligible ${index}?`);
+      await cosTick(h.deps);
+      h.finishRun(`${id}-r1`);
+      updateDomainRun(`${id}-r1`, (run) => ({ ...run, result: parseDomainResult(reply).result }));
+      await cosTick(h.deps);
+      expect(h.answers().find((item) => item.turnId === `ask:am I eligible ${index}?`)?.text).toBe(shown);
+      h.store.close();
+    }
   });
 
   it("T0: a delegate-route turn that hands off waits for its answer under his message instead of a promise", async () => {
