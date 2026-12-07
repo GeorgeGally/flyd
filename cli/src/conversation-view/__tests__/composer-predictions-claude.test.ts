@@ -16,6 +16,7 @@ vi.mock("@anthropic-ai/sdk", () => ({
 }));
 
 import { ComposerPredictions, completePrediction, predictionModel, predictionPrompt, type PredictionInput } from "../composer-predictions.js";
+import { IntelligenceEventStore } from "../../intelligence/event-store.js";
 import { setModelRouting } from "../../runtime/model-routing.js";
 import type { ConversationMessage } from "../types.js";
 
@@ -27,6 +28,7 @@ let dir: string;
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "flyd-predict-claude-"));
+  vi.stubEnv("FLYD_DIR", dir);
   vi.stubEnv("FLYD_CLAUDE_SPEND_FILE", join(dir, "spend.json"));
   vi.stubEnv("FLYD_CLAUDE", "1");
   vi.stubEnv("CLAUDE_API_KEY", "claude-key");
@@ -46,6 +48,16 @@ describe("typing prediction routing", () => {
     expect(predictionModel()).toBe("opencode-go:gpt-6-luna");
     vi.stubEnv("FLYD_CLAUDE", "0");
     expect(predictionModel()).toBe("opencode-go:gpt-6-luna");
+  });
+
+  it("sends nothing once the composer source is revoked", async () => {
+    const store = new IntelligenceEventStore();
+    store.eraseSource("composer");
+    store.close();
+    const input: PredictionInput = { session: "s", draft: "yes, fix", messages: conversation };
+    await expect(completePrediction(predictionPrompt(input), "anthropic:claude-haiku-5-5", new AbortController().signal, input))
+      .rejects.toThrow("Prediction context denied");
+    expect(sent).toHaveLength(0);
   });
 
   it("sends the conversation as a cached block and only the draft as new text", async () => {

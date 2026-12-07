@@ -53,7 +53,7 @@ function harness() {
   return { store, said, deps };
 }
 
-describe("a question about Flyd is never work", () => {
+describe("a question about Flyd itself", () => {
   it("knows his questions and complaints about Flyd itself from every other ask", () => {
     expect(askedAboutFlyd("why am i still getting nosense cards?")).toBe(true);
     expect(askedAboutFlyd("why are u sending old messages to firstmate?")).toBe(true);
