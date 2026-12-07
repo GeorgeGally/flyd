@@ -1426,7 +1426,7 @@ export async function respondToConversation(
     domainDeliveryNote,
     preparationNote,
     selfSetup ? `He's asking about you, Flyd. This is your setup, looked up from this process now. Answer the question from the relevant facts below, and distinguish the intended chain from the enabled state. For anything it doesn't cover, read your own code at the path it gives, pass the question on, or say what you cannot verify.\n\n${selfSetup}` : "",
-    liveWork ? `He's asking how work stands. These records were read just now; answer from them, not from earlier messages or screenshots. Call work_status with an objective id for detail. Never say nothing is being worked on while one is under way. Say the outcome, where it stands and what happens next in one to three short sentences, with no ids.\n\n${liveWork}` : "",
+    liveWork ? `He may be asking how handed-off work stands. These records were read just now. If he is asking about this work, answer from them, not from earlier messages or screenshots; otherwise ignore them and answer what he asked. Call work_status with an objective id for detail. Never say nothing is being worked on while one is under way. For such a question, say the outcome, where it stands and what happens next in one to three short sentences, with no ids.\n\n${liveWork}` : "",
   ].filter(Boolean).join("\n\n");
   const request = buildConversationPrompt(input, compiledContext, {
     projectTurn,

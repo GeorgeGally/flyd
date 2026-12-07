@@ -725,7 +725,7 @@ const TEAM_NAMES: Partial<Record<PlannedRun["team"], string>> = { knowledge: "li
 const GENERIC_STEMS = new Set(["workin", "anythi", "someth", "update", "progre", "status", "please", "really", "should", "before", "alread", "finish"]);
 
 function stems(text: string): string[] {
-  return (text.toLowerCase().match(/[a-z0-9]{6,}/g) ?? []).map((word) => word.slice(0, 6)).filter((stem) => !GENERIC_STEMS.has(stem));
+  return (text.replace(/(?:~|\.{1,2})?\/[^\s,;)]+/g, " ").toLowerCase().match(/[a-z0-9]{6,}/g) ?? []).map((word) => word.slice(0, 6)).filter((stem) => !GENERIC_STEMS.has(stem));
 }
 
 /** A question naming open handed-off work or its team: it is answered from the records read now, never from the chat. */

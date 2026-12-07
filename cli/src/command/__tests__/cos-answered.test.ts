@@ -144,6 +144,29 @@ describe("chat is the delivery surface for chat-origin work", () => {
     }
   });
 
+  it("leaves commands in fenced and inline code exactly as returned", async () => {
+    const code = "Run `rm -rf /tmp/build` first.\n\n```sh\nstatus: keep\nrm -rf /tmp/build\n```";
+    const h = harness(ONE_RUN);
+    const { id } = chatObjective("how do I clear the build?");
+    await cosTick(h.deps);
+    h.finishRun(`${id}-r1`, "completed", `${code}\nStatus: complete\nLogs are in /tmp/logs/build.log.`);
+    await cosTick(h.deps);
+    expect(h.answers()[0]?.text).toBe(`${code}\nLogs are in build.log.`);
+    h.store.close();
+  });
+
+  it("names the work by his own words in a warning when the brief shows a path", async () => {
+    const plan = JSON.stringify({ team: "knowledge", outcome: "In /Users/george/Documents/flyd, update the chat", done_when: ["updated"] });
+    const h = harness(plan, { acceptance: [JSON.stringify({ met: false, missing: "no change in /Users/george/Documents/flyd/chat.ts" })] });
+    const { id } = chatObjective("update the chat");
+    await cosTick(h.deps);
+    h.finishRun(`${id}-r1`, "completed", "Looked at the chat.");
+    await cosTick(h.deps);
+    expect(h.answers()[0]?.text).toMatch(/^update the chat came back short/);
+    expect(h.answers()[0]?.text).not.toContain("/Users/");
+    h.store.close();
+  });
+
   it("T0: a delegate-route turn that hands off waits for its answer under his message instead of a promise", async () => {
     vi.stubEnv("FLYD_COS", "1");
     vi.stubEnv("FLYD_ROOM", "0");
