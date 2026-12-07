@@ -489,4 +489,35 @@ describe("Flyd with the Chief of Staff on", () => {
     const [objective] = listObjectives();
     expect([objective?.words, objective?.origin, objective?.project, response.mode, response.delegatedTask]).toEqual(["fix the flaky checkout test", { surface: "live", turnId: "inv-1" }, { root: "/tmp/market" }, "requires_augment", null]);
   });
+  it("rejects a previously displayed exact approval after the initiating chat source was erased", async () => {
+    const priorDir = process.env.FLYD_DIR;
+    process.env.FLYD_DIR = join(home, "erased-source");
+    try {
+      const obj = openObjective({ words: "Private source request", flydNotes: "",
+        origin: { surface: "chat", sessionId: "conversation" },
+      });
+      const reportId = obj.id + ":crew:approval:ready";
+      mutateObjective(obj.id, current => current && ({
+        ...current, status: "needs_george", runs: ["crew:approval"],
+        plan: [{ key: "r1", team: "coding", outcome: "Private source request",
+          doneWhen: ["done"], state: "dispatched", attempt: 1, validFor: 0, ref: "crew:approval" }],
+        waitingOn: { reportId, kind: "run", question: "Approve landing?",
+          at: new Date().toISOString() },
+      }));
+      const store = new IntelligenceEventStore();
+      try { store.eraseSource("chat.cognition"); }
+      finally { store.close(); }
+      const { send, sent } = recorder();
+      expect(await tellWork({ objectiveId: obj.id, expectedReportId: reportId,
+        kind: "decision", message: "Yes, land it", submissionId: "obsolete-button" }, send))
+        .toMatchObject({ delivered: false, reason: "stale_decision" });
+      expect(sent).toEqual([]);
+      expect(readObjective(obj.id)?.decisionReceipts).toBeUndefined();
+      expect(readObjective(obj.id)?.flydNotes).not.toContain("land it");
+    } finally {
+      if (priorDir === undefined) delete process.env.FLYD_DIR;
+      else process.env.FLYD_DIR = priorDir;
+    }
+  });
+
 });
