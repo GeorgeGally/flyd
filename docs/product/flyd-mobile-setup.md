@@ -57,10 +57,12 @@ No Hetzner deployment, real account transfer, live provider test or iPhone hardw
 
 ### Phone interface
 
-The home screen puts the newest results first. Older answers can be expanded,
-copied, or used to start a follow-up. The composer grows with your text and
-adjusts when the phone keyboard opens. Voice has a separate Cancel control;
-transcription stays editable before sending.
+The home screen reads like the desktop chat: the newest message sits at the
+bottom, just above a framed message box that stays in place while the thread
+scrolls. Older answers can be expanded, copied, or used to start a follow-up.
+Mail, People, Drive and News stay in the header; today's news sits above the
+oldest message. The box grows with your text and stays above the phone keyboard.
+Voice has a separate Cancel control; transcription stays editable before sending.
 
 Mail opens a dedicated account inbox, search and plain-text reader. New drafts
 and replies have an explicit review step showing the account, recipient, subject
