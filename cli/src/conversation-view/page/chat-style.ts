@@ -121,7 +121,7 @@ textarea::placeholder { color: var(--muted); }
 .diagram svg { display: block; width: 100%; height: auto; overflow: visible; }
 /* On a wide window the Team panel is exactly one screen tall (36px padding + 72px tabs above, 36px padding below): the picture's box takes what the key and any opened detail leave, and the script draws the picture to fill that box, centred, with the key centred under it. */
 @media (min-width: 761px) {
-  .graph-panel:not([hidden]) { display: flex; flex-direction: column; height: calc(100vh - 144px); height: calc(100dvh - 144px); }
+  .graph-panel:not([hidden]) { display: flex; flex-direction: column; height: calc(100vh - 117px); height: calc(100dvh - 117px); }
   .graph-panel .diagram { flex: 1 1 0; min-height: 0; display: flex; align-items: center; justify-content: center; overflow: auto; scrollbar-width: thin; }
   .graph-panel .diagram svg { flex: none; width: auto; height: auto; margin: auto; }
   .graph-panel .key { flex: none; justify-content: center; font-size: calc(12px * var(--org-scale, 1)); }
@@ -214,7 +214,7 @@ textarea::placeholder { color: var(--muted); }
 .board-panel .end-unsent { --sb-end: var(--sb-unsent); }
 .board-panel .end-dropped { --sb-end: var(--sb-dropped); }
 /* 36px padding + 72px tabs above, 36px padding below. */
-@media (min-width: 761px) { .board-panel:not([hidden]) { display: flex; flex-direction: column; height: calc(100vh - 144px); height: calc(100dvh - 144px); } .board-panel .board-foot:empty { display: block; } }
+@media (min-width: 761px) { .board-panel:not([hidden]) { display: flex; flex-direction: column; height: calc(100vh - 117px); height: calc(100dvh - 117px); } .board-panel .board-foot:empty { display: block; } }
 .board-panel:not([hidden]) { animation: sb-fade 420ms linear; }
 @keyframes sb-fade { from { opacity: 0; } to { opacity: 1; } }
 .board-head { flex: none; }

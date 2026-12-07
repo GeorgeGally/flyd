@@ -283,6 +283,21 @@ describe("the Teams tab", () => {
     teamTalk = [];
   });
 
+  it("names Flyd, not the Chief of Staff, on work Flyd gave a team itself", async () => {
+    teamTalk = [{
+      team: "creative", name: "Design Mate",
+      turns: [{ who: "cos", at: stamp(30), work: "a", direct: true, words: { text: "Redesign the landing page." } },
+        { who: "team", at: stamp(20), work: "a", direct: true, words: { text: "Three directions are ready." } }],
+    }];
+    load();
+    await settle();
+    (mounted("tab-teams") as HTMLElement).click();
+    await settle();
+
+    expect(texts("#teams .talk-route")).toEqual(["Flyd → Design Mate", "Design Mate → Flyd"]);
+    teamTalk = [];
+  });
+
   it("shows each speaker and destination once per message group, with the work status but no duplicate brief title", async () => {
     teamTalk = [{
       team: "coding", name: "FirstMate",

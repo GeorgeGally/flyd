@@ -113,7 +113,8 @@ export const COS_TALK_SCRIPT = `
     var statusByWork = {};
     team.turns.forEach(function (turn) { if (turn.status) statusByWork[turn.work] = turn.status; });
     return talkByTime(team.turns.map(function (turn, n) {
-      var route = turn.who === "flyd" ? "Flyd → Chief of Staff" : turn.who === "team" ? team.name + " → Chief of Staff" : "Chief of Staff → " + team.name;
+      var lead = turn.direct ? "Flyd" : "Chief of Staff";
+      var route = turn.who === "flyd" ? "Flyd → Chief of Staff" : turn.who === "team" ? team.name + " → " + lead : lead + " → " + team.name;
       var state = statusByWork[turn.work];
       var status = state ? { waiting: "Waiting", working: "Working", review: "Checking", blocked: "Needs a decision", done: "Done", unchecked: "Finished, not checked", failed: "Didn't work out", stopped: "Stopped", unknown: "Status unclear" }[state] : "";
       return {

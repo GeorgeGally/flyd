@@ -22,6 +22,8 @@ export interface TeamTurn {
   /** The piece of work it belongs to (its run or job), so the thread knows when the topic changes. */
   work: string;
   project?: string;
+  /** Flyd gave the team this work itself: the Chief of Staff was never part of it. */
+  direct?: boolean;
   status?: "waiting" | "working" | "review" | "blocked" | "done" | "unchecked" | "failed" | "stopped" | "unknown";
 }
 export interface TeamTalk {
@@ -108,20 +110,22 @@ export class CosTeamsReader {
         who: turn.who, at: turn.at, words, work: key,
         ...(turn.project ? { project: turn.project } : {}),
         ...(turn.status ? { status: turn.status } : {}),
+        ...(turn.direct ? { direct: true } : {}),
       }]);
       work.set(team, byWork);
     };
     const fromRun = (team: DomainId, run: DomainRun, project: string | undefined, brief: string | undefined, objective?: Objective, planned?: PlannedRun): void => {
       const status = statusOf(run.status, objective, planned, repliedStillWorking(run.result));
       if (objective) asks.set(run.id, objective);
-      add(team, run.id, { who: "cos", at: run.request.createdAt || objective?.createdAt || run.createdAt, text: brief || run.request.intendedOutcome, status, ...(project ? { project } : {}) });
+      const direct = !objective;
+      add(team, run.id, { who: "cos", at: run.request.createdAt || objective?.createdAt || run.createdAt, text: brief || run.request.intendedOutcome, status, direct, ...(project ? { project } : {}) });
       for (const message of run.messages ?? []) {
         // Status chases and cancel notes are bookkeeping; a correction, decision or comment is what was said.
         const text = message.kind === "question" || message.kind === "cancel" ? "" : sayable(message.body);
-        if (text) add(team, run.id, { who: "cos", at: message.at, text, status, ...(project ? { project } : {}) });
+        if (text) add(team, run.id, { who: "cos", at: message.at, text, status, direct, ...(project ? { project } : {}) });
       }
       const said = teamWords(run);
-      if (said) add(team, run.id, { who: "team", at: run.updatedAt, text: said, status, ...(project ? { project } : {}) });
+      if (said) add(team, run.id, { who: "team", at: run.updatedAt, text: said, status, direct, ...(project ? { project } : {}) });
     };
 
     const covered = new Set<string>();

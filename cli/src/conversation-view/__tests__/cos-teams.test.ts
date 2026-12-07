@@ -66,6 +66,8 @@ describe("CosTeamsReader", () => {
       ["team", "Footer fixed and merged.", "Logan"],
     ]);
     expect(teams[1]!.turns.map((turn) => [turn.who, turn.words.text])).toEqual([["cos", "Redesign the landing page"], ["team", "Three directions are ready."]]);
+    expect(teams[1]!.turns.map((turn) => turn.direct)).toEqual([true, true]);
+    expect([...coding.turns, ...teams[2]!.turns].some((turn) => turn.direct)).toBe(false);
     expect(teams[2]!.turns.map((turn) => [turn.who, turn.words.text])).toEqual([["flyd", "do the thing"], ["cos", "Look into the slow deploy"], ["team", "It was the image build."]]);
     expect(JSON.stringify(teams)).not.toMatch(/bookkeeping|obj-aaaaaa/);
   });
