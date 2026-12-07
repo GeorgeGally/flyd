@@ -126,6 +126,24 @@ describe("tell_work", () => {
     expect(readObjective(objective)!.flydNotes).not.toContain("go with the serif");
   });
 
+  it("rejects the same report and words after a corrected Objective has invalidated the approval", async () => {
+    const objective = underWay("Design the banner", "creative");
+    const runId = objective + "-r1";
+    mutateDomainRun(runId, current => current && ({ ...current, status: "needs_decision" }));
+    const id = objective + ":approve-blue";
+    mutateObjective(objective, current => current && ({
+      ...current, status: "needs_george", briefRevision: 2,
+      waitingOn: { reportId: id, briefRevision: 1, runId,
+        kind: "run", question: "May I use blue?", at: new Date().toISOString() },
+    }));
+    const { send, sent } = recorder();
+    expect(await tellWork({ objectiveId: objective, expectedReportId: id,
+      message: "Yes", kind: "decision", submissionId: "stale-reply" }, send))
+      .toMatchObject({ delivered: false, reason: "stale_decision" });
+    expect(sent).toEqual([]);
+    expect(readObjective(objective)?.decisionReceipts).toBeUndefined();
+  });
+
   it("does not apply an answer to a different, newer objective question", async () => {
     const objective = underWay("Fix the footer", "coding");
     mutateObjective(objective, (current) => current && { ...current, status: "needs_george", waitingOn: { reportId: "new-question", kind: "run", question: "Which colour?", at: new Date().toISOString() } });
