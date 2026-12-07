@@ -1348,12 +1348,33 @@ export async function recoverPendingCosReport(objective: Objective, deps: CosTic
   }
   const archived = cosReports(objective.id, store).find(item => item.id === pending.id);
   if (!archived) {
-    // Crash after reserving intent but BEFORE the durable report append.
-    // No delivery could have happened in that ordering. Release only the
-    // exact expired claim so the normal CoS pass can safely re-evaluate.
-    mutateObjective(objective.id, current =>
-      current?.pendingReport?.token === pending.token
-        ? { ...current, pendingReport: undefined } : null);
+    // The ordinary crash-before-append case is safe to re-evaluate: no
+    // human ask was committed and no outward delivery could have happened.
+    // But if a wait WAS committed, its formerly archived report has been
+    // lost/erased. It cannot remain an invisible, actionable ghost forever.
+    const orphaned = objective.waitingOn?.reportId === pending.id;
+    const failure = "The evidence for a pending decision is missing. I did not treat it as approved or repeat the action.";
+    let closed = false;
+    mutateObjective(objective.id, current => {
+      if (current?.pendingReport?.token !== pending.token) return null;
+      if (!orphaned || current.waitingOn?.reportId !== pending.id)
+        return { ...current, pendingReport: undefined };
+      const { waitingOn: _wait, snooze: _snooze, ...rest } = current;
+      closed = true;
+      return {
+        ...rest, pendingReport: undefined, status: "cancelled",
+        intakeFailed: { at: now.toISOString(), reason: failure, attempts: 1 },
+      };
+    });
+    if (closed && objective.answerTurn && objective.origin.sessionId && objective.origin.turnId) {
+      // #431 still owns the one original-turn closure, rather than a
+      // second unsolicited notification or a replacement live approval.
+      const { deliverDeferredAnswer } = await import("../../conversation-view/deferred-answer.js");
+      deliverDeferredAnswer({
+        runId: objective.id, sessionId: objective.origin.sessionId.replace(/^view:/, ""),
+        turnId: objective.origin.turnId, text: failure, at: now.toISOString(),
+      }, deps.answerDir);
+    }
     return;
   }
   const waiting = objective.waitingOn?.reportId === pending.id ? objective.waitingOn : pending.wait;
