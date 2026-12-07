@@ -48,7 +48,12 @@ export function readEntourageChat(sessionId: string, dir = commandDir(), activeP
   const folder = chatFolder(dir);
   const messages: ConversationMessage[] = [];
   const alreadyShown = new Set<string>();
-  const store = existsSync(defaultIntelligenceDbPath()) ? new IntelligenceEventStore() : null;
+  // No canonical source store means authorization is unknown, not granted.
+  // Never reproject old Objective/entourage content from JSON alone.
+  if (!existsSync(defaultIntelligenceDbPath())) return [];
+  let store: IntelligenceEventStore;
+  try { store = new IntelligenceEventStore(); }
+  catch { return []; }
   try {
   for (const name of (existsSync(folder) ? readdirSync(folder) : []).filter((name) => /^[a-f0-9]{40}\.json$/.test(name))) {
     try {

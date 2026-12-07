@@ -14,8 +14,19 @@ function ownsSession(objective: Objective, sessionId: string, activeProject?: st
   // An unrelated project thread cannot receive another project's work.
   // General-chat work may still surface in the original session after the
   // user switches projects; it does not become project-private.
-  if (activeProject && objective.project?.name && !objective.general &&
-      objective.project.name.toLowerCase() !== activeProject.toLowerCase()) return false;
+  // A name-less project rooted in a private checkout is still a project.
+  // General chat and unrelated projects must not receive its derived cards.
+  if (!objective.general && (objective.project?.name || objective.project?.root)) {
+    if (!activeProject) return false;
+    const normalized = activeProject.trim().toLowerCase();
+    const root = objective.project?.root?.replace(/[\\/]+$/, "");
+    // A checkout basename is not globally unique: two clients can both
+    // have a repo named "web". Require the exact configured project scope.
+    const allowed = [objective.project?.name, root]
+      .filter((part): part is string => Boolean(part))
+      .some(part => part.trim().toLowerCase() === normalized);
+    if (!allowed) return false;
+  }
   return true;
 }
 
@@ -30,7 +41,12 @@ function ownsSession(objective: Objective, sessionId: string, activeProject?: st
 export function readCosObjectiveChat(sessionId: string, dir = commandDir(),
   activeProject?: string): ConversationMessage[] {
   if (process.env.FLYD_COS_BRIDGE !== "1" || !SAFE_SESSION.test(sessionId)) return [];
-  const store = existsSync(defaultIntelligenceDbPath()) ? new IntelligenceEventStore() : null;
+  // No canonical source store means authorization is unknown, not granted.
+  // Never reproject old Objective/entourage content from JSON alone.
+  if (!existsSync(defaultIntelligenceDbPath())) return [];
+  let store: IntelligenceEventStore;
+  try { store = new IntelligenceEventStore(); }
+  catch { return []; }
   try {
     const messages: ConversationMessage[] = [];
     const chatErasedAt = store?.latestTombstone("chat.cognition")?.erasedAt;
@@ -44,7 +60,8 @@ export function readCosObjectiveChat(sessionId: string, dir = commandDir(),
           objective.responsibilityId || !ownsSession(objective, sessionId, activeProject) ||
           (store && !originalBriefSourcesAuthorized(objective, store))) continue;
       const waiting = objective.waitingOn;
-      if (objective.status === "needs_george" && waiting && !objective.snooze) {
+      if (objective.status === "needs_george" && waiting && !objective.snooze &&
+          (waiting.briefRevision === undefined || waiting.briefRevision === (objective.briefRevision ?? 0))) {
         const offerIsRecorded = objective.reportIds.includes(waiting.reportId) ||
           objective.pendingReport?.id === waiting.reportId;
         if (!offerIsRecorded) continue;

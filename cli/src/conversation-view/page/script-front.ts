@@ -183,7 +183,7 @@ export const FRONT_SCRIPT = `
     var buttons = choicesInOrder(job.choices, job.recommended).map(function (choice) {
       var on = picked && picked.choice === choice;
       return '<button type="button" class="jpick' + (choice === job.recommended ? " primary" : "") + '" data-pick-job="' + frontEsc(job.id) + '" data-pick="' + frontEsc(choice) + '"'
-        + ' data-report-id="' + frontEsc(job.expectedReportId) + '" aria-pressed="' + (on ? "true" : "false") + '"' + (picked || staleOffer ? " disabled" : "") + '>' + frontEsc(choiceLabel(job.labels, choice)) + '</button>';
+        + ' data-report-id="' + frontEsc(job.expectedReportId) + '" data-brief-revision="' + frontEsc(job.expectedBriefRevision === undefined ? "" : String(job.expectedBriefRevision)) + '" aria-pressed="' + (on ? "true" : "false") + '"' + (picked || staleOffer ? " disabled" : "") + '>' + frontEsc(choiceLabel(job.labels, choice)) + '</button>';
     }).join("");
     return '<div class="jpicks" role="group" aria-label="Answers">' + buttons + '</div>'
       + (picked ? '<p class="jsent" role="status">' + frontEsc(picked.line) + '</p>' : stale ? '<p class="jsent" role="status">' + frontEsc(stale.staleDecision) + '</p>' : "");
@@ -651,14 +651,19 @@ export const FRONT_SCRIPT = `
     if (!objectiveId) return null;
     try {
       var entries = JSON.parse(store(frontDecisionThread(objectiveId)) || "[]");
-      return entries.slice().reverse().find(function (entry) { return entry.staleDecision; }) || null;
+      return entries.slice().reverse().find(function (entry) {
+        return entry.staleDecision && entry.reportId === job.expectedReportId &&
+          (entry.briefRevision ?? null) === (job.expectedBriefRevision ?? null);
+      }) || null;
     } catch (_) { return null; }
   }
   function frontAnswerTarget(job) {
     if (job.handled) return { key: "flyd-handled:" + job.handled.decisionId, target: { decisionFollowUp: job.handled.decisionId, decisionTask: job.handled.task, jobTitle: job.title }, label: "Your own answer takes this back…" };
     if (isObjectiveAnswer(job)) {
       var threadKey = frontDecisionThread(job.domainRun);
-      return { key: threadKey + ":" + (job.expectedReportId || "unversioned"), threadKey: threadKey, target: { domainRun: job.domainRun, expectedReportId: job.expectedReportId || undefined, jobTitle: job.title, questionText: job.questionIdentity }, label: "Your answer…" };
+      return { key: threadKey + ":" + (job.expectedReportId || "unversioned") + ":" + (job.expectedBriefRevision ?? "legacy"), threadKey: threadKey, target: { domainRun: job.domainRun, expectedReportId: job.expectedReportId || undefined,
+        ...(job.expectedBriefRevision !== undefined ? { expectedBriefRevision: job.expectedBriefRevision } : {}),
+        jobTitle: job.title, questionText: job.questionIdentity }, label: "Your answer…" };
     }
     if (job.domainRun && !job.handled) return { key: "flyd-domain:" + job.domainRun, target: { domainRun: job.domainRun, jobTitle: job.title, questionText: job.questionIdentity }, label: "Your answer…" };
     if (job.decision) {
@@ -695,7 +700,8 @@ export const FRONT_SCRIPT = `
         };
         chat.canReviewDecision = function () {
           var currentJob = frontJobs.get(job.id);
-          return currentJob && currentJob.expectedReportId && currentJob.expectedReportId !== job.expectedReportId;
+          return currentJob && currentJob.expectedReportId && (currentJob.expectedReportId !== job.expectedReportId ||
+          currentJob.expectedBriefRevision !== job.expectedBriefRevision);
         };
         chat.reviewDecision = function () {
           if (!chat.canReviewDecision()) return;
@@ -758,7 +764,7 @@ export const FRONT_SCRIPT = `
     frontHead(job, VIEW_TOKEN && Array.isArray(frontUpdate.jobs));
     // The job opens in place, under its own message in the timeline.
     if (typeof workHold === "function") workHold(job.id);
-    var drawn = JSON.stringify([job.id, job.state, job.title, job.detail, job.shots, job.previews, job.links, job.decision, job.domainRun, job.questionIdentity, job.expectedReportId, job.next, job.ask, job.digest, job.threads, job.files, job.choices, job.recommended, job.decisions]);
+    var drawn = JSON.stringify([job.id, job.state, job.title, job.detail, job.shots, job.previews, job.links, job.decision, job.domainRun, job.questionIdentity, job.expectedReportId, job.expectedBriefRevision, job.next, job.ask, job.digest, job.threads, job.files, job.choices, job.recommended, job.decisions]);
     // A job already open stays as he left it while he is typing in it.
     if (drawn === frontDrawn.view || (frontDrawn.viewId === job.id && jobView.contains(document.activeElement))) return;
     frontDrawn.view = drawn;
@@ -802,6 +808,7 @@ export const FRONT_SCRIPT = `
       at: job.at || "", toldAt: job.toldAt || "", next: job.next || "", owner: job.owner || "", ask: job.ask || "", questionIdentity: job.questionIdentity || "", because: job.because || "",
       digest: job.digest || null, shots: frontShots(job.shots), links: job.links || [], files: job.files || [],
       threads: job.threads || [], detail: job.detail || "", started: job.started || "", decision: job.decision || null, task: job.task || "", domainRun: job.domainRun || "", expectedReportId: job.expectedReportId || "",
+      ...(job.expectedBriefRevision !== undefined ? { expectedBriefRevision: job.expectedBriefRevision } : {}),
       choices: Array.isArray(job.choices) ? job.choices : [], recommended: job.recommended || "", labels: job.labels && typeof job.labels === "object" ? job.labels : {},
       decisions: Array.isArray(job.decisions) ? job.decisions : [],
       handled: job.handled && job.handled.decisionId ? { decisionId: job.handled.decisionId, task: job.handled.task || "" } : null,

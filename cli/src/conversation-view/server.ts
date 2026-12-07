@@ -56,7 +56,7 @@ import { condense, fitsAtAGlance, georgeMarkdown, staffLine, type GeorgeLine } f
 import { cardIntentOf } from "./card-intent.js";
 import { showOf, situationOf, titleOf, type ShowProject, type ShowScreen } from "./show.js";
 import { editJob, jobRunFromDomain, jobsFrom, type Job, type JobReport } from "./jobs.js";
-import { cosDecisionRun, cosJobRuns, readCosOwners, readCosReports } from "./cos-jobs.js";
+import { authorizedCosJobRuns, cosDecisionRun, readCosOwners, readCosReports } from "./cos-jobs.js";
 import { readDigests, scheduleDigest } from "./job-digest.js";
 import { exhaustedCardWords, readCardWords, scheduleCardWords } from "./card-words.js";
 import { ArtefactFeed, composeArtefact, type ArtefactInputs, type ArtefactRow } from "./artefact.js";
@@ -677,14 +677,23 @@ export class SnapshotDiffer {
       const offer = /^cos:offer:(obj-[a-zA-Z0-9-]{1,80}):(.+)$/.exec(message.id);
       const origin = offer ? readObjective(offer[1]!) : null;
       const exact = origin?.status === "needs_george" && !origin.snooze &&
-        origin.waitingOn?.reportId === offer?.[2];
+        origin.waitingOn?.reportId === offer?.[2] &&
+        (origin.waitingOn?.briefRevision === undefined ||
+          origin.waitingOn.briefRevision === (origin.briefRevision ?? 0));
       const canonicalChoice = exact && origin?.waitingOn ? {
         question: origin.waitingOn.question, options: origin.waitingOn.options ?? [],
         replyTo: message.id, objectiveId: origin.id,
         expectedReportId: origin.waitingOn.reportId,
+        ...(origin.waitingOn.briefRevision !== undefined ? {
+          expectedBriefRevision: origin.waitingOn.briefRevision,
+        } : {}),
       } : undefined;
-      const choice = canonicalChoice ?? (open?.message === message ? { ...open.choice, replyTo: choiceTarget(message) }
-        : relay?.kind === "decision" && !open && index > lastSaid ? { question: inFlydsVoice(relay.line), options: relay.options, replyTo: choiceTarget(message) } : undefined);
+      // An Objective offer is either authorized by its exact report + brief
+      // revision or it has NO action. Never fall back to heuristic old
+      // conversation choices for a stale, erased, or replaced canonical offer.
+      const choice = offer ? canonicalChoice
+        : canonicalChoice ?? (open?.message === message ? { ...open.choice, replyTo: choiceTarget(message) }
+          : relay?.kind === "decision" && !open && index > lastSaid ? { question: inFlydsVoice(relay.line), options: relay.options, replyTo: choiceTarget(message) } : undefined);
       // The card under the reply asks its question; Flyd's briefing does not say it again.
       if (choice && parts.summary?.source === "brief") parts.summary = briefOf(stripCommitIds(withoutClosingAsk(message.text)), false);
       if (parts.summary?.source === "brief" && parts.summary.html === renderMarkdown(parts.body)) delete parts.summary;
@@ -892,7 +901,7 @@ function cardOf(payload: SendPayload): string {
 }
 
 /** What a message to Flyd may carry, from the composer, a card's chat box or a reply. */
-type SendPayload = { session?: unknown; text?: unknown; images?: unknown; files?: unknown; decision?: unknown; decisionFollowUp?: unknown; decisionTask?: unknown; domainRun?: unknown; expectedReportId?: unknown; clientId?: unknown; jobTitle?: unknown; replyTo?: unknown; questionText?: unknown; comment?: unknown; about?: unknown; passage?: unknown; scope?: unknown };
+type SendPayload = { session?: unknown; text?: unknown; images?: unknown; files?: unknown; decision?: unknown; decisionFollowUp?: unknown; decisionTask?: unknown; domainRun?: unknown; expectedReportId?: unknown; expectedBriefRevision?: unknown; clientId?: unknown; jobTitle?: unknown; replyTo?: unknown; questionText?: unknown; comment?: unknown; about?: unknown; passage?: unknown; scope?: unknown };
 
 function sendJson(res: ServerResponse, status: number, body: unknown): void {
   res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
@@ -2333,7 +2342,9 @@ export class ConversationViewServer {
         if (typeof reportId !== "string" || !reportId) { stale(); return; }
         const saved = objective.decisionReceipts?.find((item) => item.reportId === reportId &&
           (payload.clientId ? item.submissionId === payload.clientId : item.state !== "refused"));
-        if (!saved && (waiting?.reportId !== reportId || !sameQuestion(payload.questionText, waiting.question))) { stale(); return; }
+        if (!saved && (waiting?.reportId !== reportId ||
+            (waiting.briefRevision !== undefined && payload.expectedBriefRevision !== waiting.briefRevision) ||
+            !sameQuestion(payload.questionText, waiting.question))) { stale(); return; }
         try {
           const paths = new FirstmateInbox({ home: commandDir() }).saveImages(images as ImageUpload[], reportId);
           const { tellWork, decisionDeliveryStatus } = await import("../command/cos/steer.js");
@@ -3027,8 +3038,19 @@ export class ConversationViewServer {
   private boardRuns(): ReturnType<typeof jobRunFromDomain>[] {
     const runs = listDomainRuns();
     const objectives = listObjectives();
-    if (!objectives.length) return runs.map(jobRunFromDomain);
-    return cosJobRuns(runs, objectives, this.cosReports(), Date.now(), cosEnabled());
+    // A revoked original Objective may still have a JSON file and child run.
+    // Treat the Jobs card as a derived Flyd view, never a bypass for erasure.
+    let source: IntelligenceEventStore | undefined;
+    try {
+      source = new IntelligenceEventStore();
+      return authorizedCosJobRuns(runs, objectives, this.cosReports(), source, Date.now(), cosEnabled());
+    } catch {
+      // If the canonical source cannot be checked, do not reveal any
+      // Objective-owned work through the legacy orphan-domain fallback.
+      return runs.filter(run => !run.request.objectiveId).map(jobRunFromDomain);
+    } finally {
+      source?.close();
+    }
   }
 
   private cosReports(): CosReport[] {

@@ -3,16 +3,20 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, afterEach, describe, expect, it } from "vitest";
 import { openObjective, mutateObjective } from "../../command/cos/objectives.js";
+import { IntelligenceEventStore } from "../../intelligence/event-store.js";
 import { readCosObjectiveChat } from "../cos-objective-chat.js";
 
 let dir: string;
 const previous = {
   command: process.env.FLYD_COMMAND_DIR,
   bridge: process.env.FLYD_COS_BRIDGE,
+  home: process.env.FLYD_DIR,
 };
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "flyd-obj-chat-"));
   process.env.FLYD_COMMAND_DIR = join(dir, "command");
+  process.env.FLYD_DIR = dir;
+  new IntelligenceEventStore().close();
   process.env.FLYD_COS_BRIDGE = "1";
 });
 afterEach(() => {
@@ -20,6 +24,8 @@ afterEach(() => {
   else process.env.FLYD_COMMAND_DIR = previous.command;
   if (previous.bridge === undefined) delete process.env.FLYD_COS_BRIDGE;
   else process.env.FLYD_COS_BRIDGE = previous.bridge;
+  if (previous.home === undefined) delete process.env.FLYD_DIR;
+  else process.env.FLYD_DIR = previous.home;
   rmSync(dir, { recursive: true, force: true });
 });
 
@@ -69,11 +75,41 @@ describe("canonical CoS Objective chat projection", () => {
     expect(revised[0]?.text).toContain("DIFFERENT");
   });
 
+  it("withdraws an unchanged-text decision immediately when a correction changes brief revision", () => {
+    const obj = ask();
+    mutateObjective(obj.id, current => current && ({
+      ...current, briefRevision: 0,
+      waitingOn: { ...current.waitingOn!, briefRevision: 0 },
+    }));
+    expect(readCosObjectiveChat("window:12345678")).toHaveLength(1);
+    mutateObjective(obj.id, current => current && ({
+      ...current, briefRevision: 1,
+      // Simulate the crash seam: old approval has not yet been cleaned up.
+    }));
+    expect(readCosObjectiveChat("window:12345678")).toEqual([]);
+    mutateObjective(obj.id, current => current && ({
+      ...current, waitingOn: { ...current.waitingOn!, briefRevision: 1, reportId: obj.id + ":new-revision" },
+      pendingReport: { ...current.pendingReport!, id: obj.id + ":new-revision" },
+    }));
+    expect(readCosObjectiveChat("window:12345678")).toHaveLength(1);
+  });
+
   it("does not leak project A work into project B or a different conversation", () => {
     ask("window:12345678", "Project A");
     expect(readCosObjectiveChat("window:12345678", undefined, "Project B")).toEqual([]);
     expect(readCosObjectiveChat("window:12345678", undefined, "Project A")).toHaveLength(1);
     expect(readCosObjectiveChat("window:87654321", undefined, "Project A")).toEqual([]);
+  });
+
+  it("fails closed when project-private work has a checkout root but no display name", () => {
+    const objective = ask();
+    mutateObjective(objective.id, current => current && ({
+      ...current, project: { root: "/private/client-a" }, general: undefined,
+    }));
+    expect(readCosObjectiveChat("window:12345678")).toEqual([]);
+    expect(readCosObjectiveChat("window:12345678", undefined, "Project B")).toEqual([]);
+    expect(readCosObjectiveChat("window:12345678", undefined, "client-a")).toEqual([]);
+    expect(readCosObjectiveChat("window:12345678", undefined, "/private/client-a")).toHaveLength(1);
   });
 
   it("shows a final truthful outcome only when it is source-committed, and never duplicates #431 answer turns", () => {
@@ -91,6 +127,13 @@ describe("canonical CoS Objective chat projection", () => {
       id: "cos:outcome:" + objective.id, text: "Found a partial result.",
     }]);
     mutateObjective(objective.id, current => current && ({ ...current, answerTurn: true }));
+    expect(readCosObjectiveChat("window:12345678")).toEqual([]);
+  });
+
+  it("does not show a durable Objective approval when its canonical source database is unavailable", () => {
+    ask();
+    expect(readCosObjectiveChat("window:12345678")).toHaveLength(1);
+    rmSync(join(dir, "intelligence.sqlite"), { force: true });
     expect(readCosObjectiveChat("window:12345678")).toEqual([]);
   });
 

@@ -43,7 +43,9 @@ export const ARTEFACT_CHAT_SCRIPT = `
     if (!Array.isArray(state.thread)) state.thread = [];
     function waitingForDecision() {
       return sharedThreadKey && (state.thread || []).some(function (entry) {
-        return entry.reportId === target.expectedReportId && entry.decisionStatus === "pending" && !entry.done;
+        return entry.reportId === target.expectedReportId &&
+          (entry.briefRevision ?? null) === (target.expectedBriefRevision ?? null) &&
+          entry.decisionStatus === "pending" && !entry.done;
       });
     }
     var form = el("form", "art-chat");
@@ -422,7 +424,8 @@ export const ARTEFACT_CHAT_SCRIPT = `
     }
     function staleDecision(entry, message) {
       var error = message || "This decision changed. Review the current offer before answering.";
-      if (entry.reportId === target.expectedReportId) {
+      if (entry.reportId === target.expectedReportId &&
+          (entry.briefRevision ?? null) === (target.expectedBriefRevision ?? null)) {
         state.staleDecision = error;
         unsent().forEach(function (queued) {
           if (queued !== inFlight) markStale(queued, error);
@@ -476,6 +479,7 @@ export const ARTEFACT_CHAT_SCRIPT = `
       var entry = { text: text, key: "note-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10), body: bodyFor(text, []), images: sending };
       if (sharedThreadKey) {
         entry.reportId = target.expectedReportId;
+        if (target.expectedBriefRevision !== undefined) entry.briefRevision = target.expectedBriefRevision;
         entry.decisionNote = "decision-note:" + target.domainRun + ":" + encodeURIComponent(entry.key);
       }
       typedHere[entry.key] = true;
@@ -618,7 +622,8 @@ export const ARTEFACT_CHAT_SCRIPT = `
       }
       input.value = entry.text;
       state.text = entry.text;
-      if (entry.reportId === target.expectedReportId) state.staleDecision = entry.staleDecision;
+      if (entry.reportId === target.expectedReportId &&
+          (entry.briefRevision ?? null) === (target.expectedBriefRevision ?? null)) state.staleDecision = entry.staleDecision;
       images = images.concat(recovered);
       state.error = entry.staleImageCount && !kept ? "Paste the original pictures again to include them." : "";
       paintImages();

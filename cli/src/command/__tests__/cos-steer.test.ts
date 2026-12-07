@@ -8,7 +8,7 @@ import { planTurn } from "../../runtime/turn-plan.js";
 import { runAssistantTool } from "../../runtime/assistant-tools.js";
 import { listObjectives, mutateObjective, openObjective, readObjective } from "../cos/objectives.js";
 import type { Dispatch } from "../cos/dispatch.js";
-import { decisionSourceVersion, flushPendingCorrections, tellWork, workStatus } from "../cos/steer.js";
+import { commentOnWork, decisionSourceVersion, flushPendingCorrections, tellWork, workStatus } from "../cos/steer.js";
 import { cosTick } from "../cos/tick.js";
 import { IntelligenceEventStore } from "../../intelligence/event-store.js";
 import { sendRunMessage } from "../messages.js";
@@ -124,6 +124,24 @@ describe("tell_work", () => {
     expect(outcome.note).toBeUndefined();
     expect(sent).toEqual([{ run: design, kind: "decision", body: "go with the serif" }]);
     expect(readObjective(objective)!.flydNotes).not.toContain("go with the serif");
+  });
+
+  it("rejects the same report and words after a corrected Objective has invalidated the approval", async () => {
+    const objective = underWay("Design the banner", "creative");
+    const runId = objective + "-r1";
+    mutateDomainRun(runId, current => current && ({ ...current, status: "needs_decision" }));
+    const id = objective + ":approve-blue";
+    mutateObjective(objective, current => current && ({
+      ...current, status: "needs_george", briefRevision: 2,
+      waitingOn: { reportId: id, briefRevision: 1, runId,
+        kind: "run", question: "May I use blue?", at: new Date().toISOString() },
+    }));
+    const { send, sent } = recorder();
+    expect(await tellWork({ objectiveId: objective, expectedReportId: id,
+      message: "Yes", kind: "decision", submissionId: "stale-reply" }, send))
+      .toMatchObject({ delivered: false, reason: "stale_decision" });
+    expect(sent).toEqual([]);
+    expect(readObjective(objective)?.decisionReceipts).toBeUndefined();
   });
 
   it("does not apply an answer to a different, newer objective question", async () => {
@@ -489,4 +507,58 @@ describe("Flyd with the Chief of Staff on", () => {
     const [objective] = listObjectives();
     expect([objective?.words, objective?.origin, objective?.project, response.mode, response.delegatedTask]).toEqual(["fix the flaky checkout test", { surface: "live", turnId: "inv-1" }, { root: "/tmp/market" }, "requires_augment", null]);
   });
+  it("rejects a previously displayed exact approval after the initiating chat source was erased", async () => {
+    const priorDir = process.env.FLYD_DIR;
+    process.env.FLYD_DIR = join(home, "erased-source");
+    try {
+      const obj = openObjective({ words: "Private source request", flydNotes: "",
+        origin: { surface: "chat", sessionId: "conversation" },
+      });
+      const reportId = obj.id + ":crew:approval:ready";
+      mutateObjective(obj.id, current => current && ({
+        ...current, status: "needs_george", runs: ["crew:approval"],
+        plan: [{ key: "r1", team: "coding", outcome: "Private source request",
+          doneWhen: ["done"], state: "dispatched", attempt: 1, validFor: 0, ref: "crew:approval" }],
+        waitingOn: { reportId, kind: "run", question: "Approve landing?",
+          at: new Date().toISOString() },
+      }));
+      const store = new IntelligenceEventStore();
+      try { store.eraseSource("chat.cognition"); }
+      finally { store.close(); }
+      const { send, sent } = recorder();
+      expect(await tellWork({ objectiveId: obj.id, expectedReportId: reportId,
+        kind: "decision", message: "Yes, land it", submissionId: "obsolete-button" }, send))
+        .toMatchObject({ delivered: false, reason: "stale_decision" });
+      expect(sent).toEqual([]);
+      expect(readObjective(obj.id)?.decisionReceipts).toBeUndefined();
+      expect(readObjective(obj.id)?.flydNotes).not.toContain("land it");
+    } finally {
+      if (priorDir === undefined) delete process.env.FLYD_DIR;
+      else process.env.FLYD_DIR = priorDir;
+    }
+  });
+  it("does not expose erased Objective words or steer work by stale status and comments", async () => {
+    const priorDir = process.env.FLYD_DIR;
+    process.env.FLYD_DIR = join(home, "erased-work");
+    try {
+      const objectiveId = underWay("A PRIVATE SUPPLIER NAME", "knowledge");
+      const source = new IntelligenceEventStore();
+      try { source.eraseSource("chat.cognition"); }
+      finally { source.close(); }
+      const { send, sent } = recorder();
+      expect(workStatus(objectiveId)).not.toContain("A PRIVATE SUPPLIER NAME");
+      expect(workStatus()).not.toContain("A PRIVATE SUPPLIER NAME");
+      expect(await tellWork({ objectiveId, message: "Use private updated data",
+        kind: "correction" }, send)).toMatchObject({ delivered: false, reason: "no_active_work" });
+      expect(await commentOnWork({ objectiveId, message: "Send the original private data" }, send))
+        .toMatchObject({ delivered: false, reason: "no_active_work" });
+      expect(sent).toEqual([]);
+      expect(readObjective(objectiveId)?.flydNotes).not.toContain("private updated data");
+    } finally {
+      if (priorDir === undefined) delete process.env.FLYD_DIR;
+      else process.env.FLYD_DIR = priorDir;
+    }
+  });
+
+
 });

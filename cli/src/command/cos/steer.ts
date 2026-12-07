@@ -10,6 +10,8 @@ import { outcomeOf, outcomeWords } from "./outcome.js";
 import { decisionHandoverKey, pendingDecisionHandovers, settleHandover, waitingPeers } from "../entourage/decisions.js";
 import { LEADS } from "../entourage/leads.js";
 import { standingAcceptanceCurrent } from "../entourage/responsibilities.js";
+import { IntelligenceEventStore } from "../../intelligence/event-store.js";
+import { originalBriefSourcesAuthorized } from "./project-attempts.js";
 
 // Steering and status (split plan Phase 4; on unless FLYD_COS=0). `tell_work` replaces the in-turn fast path: the Chief
 // of Staff resolves which objective and run George's message is for and delivers it through `sendRunMessage`; when
@@ -38,6 +40,28 @@ export interface SteerOutcome {
 }
 
 const OPEN = new Set<Objective["status"]>(["intake", "working", "needs_george"]);
+
+/** A displayed approval is invalid after the originating chat/event erasure.
+ * Remit validity alone cannot authorize a non-standing Objective's sources.
+ * Read the canonical tombstone on every critical decision boundary.
+ */
+function sourceCurrent(objective: Objective | null | undefined): objective is Objective {
+  if (!objective) return false;
+  try {
+    const db = new IntelligenceEventStore();
+    try { return originalBriefSourcesAuthorized(objective, db); }
+    finally { db.close(); }
+  } catch { return false; } // Missing/unreadable source authority fails closed.
+}
+
+/** One event-store snapshot for a cohort; avoid an SQLite open per Objective. */
+function authorizedObjectives(candidates: Objective[]): Objective[] {
+  try {
+    const db = new IntelligenceEventStore();
+    try { return candidates.filter(obj => originalBriefSourcesAuthorized(obj, db)); }
+    finally { db.close(); }
+  } catch { return []; }
+}
 
 function short(words: string, max = 60): string {
   const line = words.replace(/\s+/g, " ").trim();
@@ -371,6 +395,8 @@ export function decisionSourceVersion(run: DomainRun): string {
 function decisionIsCurrent(objective: Objective, receipt: PendingDecision, run: DomainRun | null | undefined): run is DomainRun {
   return !!run && !isSettled(run.status) && isDispatchedRun(objective, run.id) &&
     objective.status === "needs_george" && objective.waitingOn?.reportId === receipt.reportId &&
+    (objective.waitingOn.briefRevision === undefined ||
+      objective.waitingOn.briefRevision === (objective.briefRevision ?? 0)) &&
     decisionSourceVersion(run) === receipt.sourceVersion;
 }
 
@@ -394,7 +420,10 @@ async function deliverClaimedDecision(objectiveId: string, reportId: string, sen
   let target: DomainRun | undefined;
   let recorded = decisionPending(objectiveId);
   mutateObjective(objectiveId, (current) => {
-    if (!current) return null;
+    if (!sourceCurrent(current)) {
+      recorded = staleDecision(objectiveId);
+      return null;
+    }
     const receipt = current.decisionReceipts?.find((item) => item.reportId === reportId && item.state !== "refused");
     if (!receipt || receipt.state === "refused") return null;
     if (receipt.state === "delivered") {
@@ -417,6 +446,10 @@ async function deliverClaimedDecision(objectiveId: string, reportId: string, sen
     return saveDecision(current, claim);
   });
   if (!claim || !target) return recorded;
+  // Source may have been erased between the Objective CAS and the awaited
+  // worker delivery. Do not send an expired approval merely because a
+  // decision receipt was durable.
+  if (!sourceCurrent(readObjective(objectiveId))) return staleDecision(objectiveId);
   const { message, token: activeToken, submissionId } = claim;
   // Retries address the same durable inbox message. This does not retry an owner action.
   const outcome = await send({ run: target, kind: "decision", body: message, idempotencyKey: reportId }).catch(() => null);
@@ -460,12 +493,12 @@ async function answerDecision(input: {
   const submissionId = input.submissionId ?? `${reportId}:${digest}`;
   const stale = staleDecision(objectiveId);
   const initial = readObjective(objectiveId);
-  if (!initial || !standingAcceptanceCurrent(initial)) return stale;
+  if (!initial || !standingAcceptanceCurrent(initial) || !sourceCurrent(initial)) return stale;
   let result = stale;
   let local: { objective: Objective; waiting: Waiting } | undefined;
   let delivery: { token?: string } | undefined;
   mutateObjective(objectiveId, (current) => {
-    if (!current || !standingAcceptanceCurrent(current)) return null;
+    if (!current || !standingAcceptanceCurrent(current) || !sourceCurrent(current)) return null;
     const receipt = current.decisionReceipts?.find((item) => item.submissionId === submissionId);
     if (receipt) {
       if (receipt.reportId !== reportId || receipt.digest !== digest) return null;
@@ -476,7 +509,8 @@ async function answerDecision(input: {
     }
     if (current.decisionReceipts?.some((item) => item.reportId === reportId && item.state !== "refused")) return null;
     const waiting = waitOf(current);
-    if (!waiting || waiting.reportId !== reportId) return null;
+    if (!waiting || waiting.reportId !== reportId ||
+        (waiting.briefRevision !== undefined && waiting.briefRevision !== (current.briefRevision ?? 0))) return null;
     const identity = { reportId, submissionId, digest, submittedRunId: input.runId };
     if (waiting.kind === "run" && planOf(current).some((entry) => entry.ref?.startsWith("crew:") && !isGone(entry) && reportId === crewReadyReportId(current.id, entry.ref))) {
       const note = "Landing still happens through /land; nothing was merged.";
@@ -514,7 +548,10 @@ async function answerDecision(input: {
   let applied = false;
   const commit: typeof mutateObjective = (id, change) => {
     const saved = mutateObjective(id, (current) => {
-      if (!current || waitOf(current)?.reportId !== reportId || current.decisionReceipts?.some((item) =>
+      if (!sourceCurrent(current) || waitOf(current)?.reportId !== reportId ||
+          (current.waitingOn?.briefRevision !== undefined &&
+            current.waitingOn.briefRevision !== (current.briefRevision ?? 0)) ||
+          current.decisionReceipts?.some((item) =>
         (item.reportId === reportId && item.state !== "refused") || item.submissionId === submissionId)) return null;
       const next = change(current);
       if (!next) return null;
@@ -536,7 +573,7 @@ export async function commentOnWork(input: { objectiveId: string; runId?: string
   const { objectiveId } = input;
   const objective = readObjective(objectiveId);
   const body = withEvidence(input.message, input.contextRefs);
-  if (!objective || !body) return { delivered: false, objectiveId, reason: "no_active_work" };
+  if (!body || !sourceCurrent(objective)) return { delivered: false, objectiveId, reason: "no_active_work" };
   const runs = steerableRuns(objective).filter((run) => isDispatchedRun(objective, run.id));
   const run = input.runId ? runs.find((item) => item.id === input.runId) : runs.length === 1 ? runs[0] : undefined;
   if (run) {
@@ -613,6 +650,9 @@ export async function tellWork(
     const byTeam = candidates.filter((objective) => objective.brief?.team === input.team || planOf(objective).some((run) => run.team === input.team));
     if (byTeam.length) candidates = byTeam;
   }
+  // An erased Objective can still have an old "working" JSON file. Do not
+  // ask about or act on it in an ambiguous batch of user corrections.
+  candidates = authorizedObjectives(candidates);
   if (!words || candidates.length === 0) return { delivered: false, reason: "no_active_work" };
   if (candidates.length > 1) {
     return { delivered: false, reason: "ambiguous", ask: `Which is this for: ${candidates.map((objective) => `“${short(objective.words)}”`).join(" or ")}?` };
@@ -685,7 +725,7 @@ const RECENT_MS = 48 * 60 * 60_000;
 export function workStatus(objectiveId?: string, now = new Date()): string {
   if (objectiveId) {
     const objective = readObjective(objectiveId);
-    if (!objective) return `Error: no objective ${objectiveId}`;
+    if (!sourceCurrent(objective)) return `Error: no accessible objective ${objectiveId}`;
     const lines = [`He asked: ${objective.words}`, `Stage: ${objective.status === "done" ? outcomeWords(outcomeOf(objective)) : STAGE[objective.status]}`];
     // FirstMate's distinction: a stored event is not a live status check.
     if (objective.status === "working" || objective.status === "needs_george") {
@@ -726,11 +766,12 @@ export function workStatus(objectiveId?: string, now = new Date()): string {
     }
     return lines.join("\n");
   }
-  const shown = listObjectives().filter((objective) => OPEN.has(objective.status) || now.getTime() - Date.parse(objective.updatedAt) < RECENT_MS);
+  const shown = authorizedObjectives(listObjectives().filter((objective) =>
+    OPEN.has(objective.status) || now.getTime() - Date.parse(objective.updatedAt) < RECENT_MS));
   if (!shown.length) return "No work handed off lately.";
   return ["Last-known CoS snapshot (not a live domain-boss check).", ...shown.map((objective) => {
     const stage = objective.snooze ? `snoozed until ${objective.snooze.until}` : objective.parked ? "parked"
       : objective.status === "done" ? outcomeWords(outcomeOf(objective)) : STAGE[objective.status];
     return `- ${objective.id}: “${short(objective.words)}” — ${stage}`;
-  }), ...(pendingDecisionHandovers().length ? ["Waiting on your judgment:", ...pendingDecisionHandovers().map((group) => "- " + group.question + " (" + group.objectiveIds.length + " related objectives)") ] : [])].join("\n");
+  }), ...(pendingDecisionHandovers(shown).length ? ["Waiting on your judgment:", ...pendingDecisionHandovers(shown).map((group) => "- " + group.question + " (" + group.objectiveIds.length + " related objectives)") ] : [])].join("\n");
 }

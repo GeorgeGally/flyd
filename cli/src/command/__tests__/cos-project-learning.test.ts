@@ -144,7 +144,7 @@ describe("COS project correction learning", () => {
     } finally { store.close(); }
   });
 
-  it("parks an erased original request instead of cycling it through repeated first dispatches", async () => {
+  it("cancels an erased original request before any model or dispatch instead of repeating work", async () => {
     const { codeRoot, store } = fixture();
     try {
       const objective = openObjective({ words: "Build a new screen", flydNotes: "",
@@ -159,8 +159,11 @@ describe("COS project correction learning", () => {
       await cosTick({ store, dispatch: async () => { invoked++; return { ref: "bad" }; }, now: () => new Date() });
       expect(invoked).toBe(0);
       const saved = readObjective(objective.id)!;
-      expect(saved.plan?.[0]?.state).toBe("failed");
-      expect(saved.parked?.reason).toContain("require fresh user authority");
+      // Source erasure outranks even the old per-run failure/park contract:
+      // no Objective can remain active with its old source-derived words.
+      expect(saved.status).toBe("cancelled");
+      expect(saved.waitingOn).toBeUndefined();
+      expect(saved.parked?.reason).toContain("Original work source revoked");
     } finally { store.close(); }
   });
 

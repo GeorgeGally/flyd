@@ -34,6 +34,7 @@ beforeEach(() => {
   process.env.FLYD_DIR = join(home, "flyd");
   process.env.FLYD_COMMAND_DIR = join(home, "command");
   process.env.FLYD_COS = "1";
+  new IntelligenceEventStore().close(); // Source-backed chat must have an authority to validate.
 });
 afterEach(() => {
   delete process.env.FLYD_COMMAND_DIR;

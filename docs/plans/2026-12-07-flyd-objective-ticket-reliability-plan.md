@@ -1,7 +1,7 @@
 # Flyd Objective reliability v2 — durable asks, event continuation and provable chat delivery
 
 **Date:** 7 December 2026  
-**Status:** Implementation-ready design and test contract; **not implemented or installed by this documentation commit**.  
+**Status:** Source implementation merged as PR #433 (`08a61fb`; full post-merge CI passed). **Not fully accepted or installed:** see [post-merge implementation audit](../audits/2026-12-07-objective-reliability-implementation-review.md) and corrective PR #434. Real Mac/iPhone delivery, Google consented live proof, 8×8 fault campaign, and rollback evidence remain unverified.  
 **Reviewed source:** `main` at `5205cf653e16a5e6c5231bd62aac89745a8a4c25` (6 December 2026). Refresh main and open PR heads when implementation begins.  
 **Supersedes:** the uncommitted 7 Dec draft, with an adversarial source-level review and concrete recovery protocol.  
 **Extends, never replaces:** [durable completion and visible delivery](2026-12-06-flyd-durable-completion-visible-delivery.md) and [Flyd–CoS shared inbox/attention/continuation](2026-12-06-flyd-cos-shared-inbox-attention-continuation.md). Both plans' erasure, Google source, provider-spend, mobile, and installed-acceptance requirements remain in force.  

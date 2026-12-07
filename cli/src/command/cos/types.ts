@@ -222,6 +222,8 @@ export const WAIT_ANSWERS: Record<WaitKind, readonly string[]> = {
 
 export interface Waiting {
   reportId: string;
+  /** Version of the accepted Objective brief that authorized this exact ask. */
+  briefRevision?: number;
   runId?: string;
   sourceVersion?: string;
   kind: WaitKind;
