@@ -296,7 +296,7 @@ textarea::placeholder { color: var(--muted); }
   .org-bar { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 44px; padding: 0 var(--pad); border: 0; background: var(--bg); cursor: pointer; color: var(--strong); font-size: 14px; font-weight: 500; text-align: left; }
   .org-bar-dots { display: flex; align-items: center; gap: 8px; min-width: 0; overflow: hidden; }
   .org-bar-dots .dot { width: 10px; height: 10px; animation: none; }
-  .org-tree { display: none; position: absolute; top: 100%; left: 0; right: 0; max-height: 60vh; max-height: 60dvh; overflow-y: auto; padding: 8px var(--pad) 16px; background: var(--bg); border-bottom: 1px solid var(--faint); }
+  .org-tree { display: none; position: absolute; top: 100%; left: 0; right: 0; max-height: 60vh; max-height: 60dvh; overflow-y: auto; padding: 0 var(--pad) 16px; background: var(--bg); border-bottom: 1px solid var(--faint); }
   .org.open .org-tree { display: block; }
   .stream { padding-top: 20px; }
 }
