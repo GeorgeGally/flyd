@@ -109,6 +109,8 @@ describe("Design Mate", () => {
     for (const path of artifacts.slice(1)) expect(existsSync(path)).toBe(true);
     expect(readFileSync(join(labDir(done.id, labs), "v1.html"), "utf8")).toBe(PAGE);
     expect(done.result!.brief).toContain("Creative Director's pick: V2 · Wall label at 10/10");
+    expect(done.result!.chat!.split("\n")[0]).toBe("I'd take V2 · Wall label forward.");
+    expect(done.result!.chat).not.toMatch(/Creative Director|Round \d/);
     expect(readFileSync(artifacts[1]!, "utf8")).toContain("Wall label is the one");
     expect(labAwaitingReview(done, [done])).toBe(true);
   });

@@ -1119,6 +1119,7 @@ async function advanceBuild(run: DomainRun, deps: DesignMateDeps, root: string, 
   const result: DomainResult = {
     format: "structured",
     brief: build.presentation || `Built in ${build.root}: ${files.join(", ")}.`,
+    chat: `Built and committed: ${files.join(", ")}.`,
     recommendation: { action: "Look at it in the project.", reasoning: build.report ?? "", confidence: (build.score ?? 0) / 10 },
     detailedReport: [build.report ?? "", "", build.critique ?? "", "", ...build.log].join("\n"),
     decisionsMade: [`Committed ${head} in ${build.root}.`],
@@ -1184,6 +1185,7 @@ async function handOver(run: DomainRun, lab: Lab, root: string, deps: DesignMate
   const lines = ranked.map((version) => `V${version.n} · ${version.name}: ${version.score}/10. ${version.idea}`);
   const result: DomainResult = {
     format: "structured",
+    chat: [`I'd take V${best.n} · ${best.name} forward.`, ...(board ? [`On the board: ${board.url}`] : []), ...lines].join("\n"),
     brief: [
       lab.presentation || `${ranked.length} versions after ${lab.round} round${lab.round === 1 ? "" : "s"}.`,
       `${CREATIVE_DIRECTOR}'s pick: V${best.n} · ${best.name} at ${best.score}/10.`,

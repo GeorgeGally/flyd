@@ -246,7 +246,7 @@ async function report(objective: Objective, made: CosReport, deps: CosTickDeps, 
           (latest.briefRevision ?? 0) !== (objective.briefRevision ?? 0)) return;
       const refs = planOf(objective).filter((run) => run.ref).map((run) => run.ref!);
       const caveat = answer?.caveat ?? (made.kind === "blocked" ? made.outcome : "");
-      const result = answer?.result ?? (caveat ? "" : refs.map((ref) => resultText(ref, undefined, undefined, true)).filter(Boolean).join("\n\n") || made.detail || made.outcome);
+      const result = answer?.result ?? (caveat ? "" : sinks(objective).flatMap((run) => run.ref ? [resultText(run.ref, undefined, undefined, true)] : []).filter(Boolean).join("\n\n") || made.detail || made.outcome);
       const said = [bareNames(caveat), await answerFrom(objective, result, deps)].filter(Boolean).join("\n\n");
       if (!stillCurrent()) return; // Source changed while the wording model ran.
       const { deliverDeferredAnswer } = await import("../../conversation-view/deferred-answer.js");
@@ -544,6 +544,7 @@ function resultText(ref: string, jobs?: Array<{ id: string; result?: string }>, 
   const result = readDomainRun(ref)?.result;
   if (!result) return "";
   if (forChat) {
+    if (result.chat) return result.chat;
     const brief = result.brief.trim();
     let report = result.detailedReport.trim();
     if (result.format === "structured" && report === result.raw?.[0]?.trim()) report = beyondEnvelope(report);

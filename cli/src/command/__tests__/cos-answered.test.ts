@@ -204,6 +204,20 @@ describe("chat is the delivery surface for chat-origin work", () => {
     }
   });
 
+  it("answers with the final run's chat copy only, not earlier steps or the team's working", async () => {
+    const h = harness(CHAIN());
+    const { id } = chatObjective("get it downloading");
+    await cosTick(h.deps);
+    h.finishRun(`${id}-r1`, "completed", "Trace timeline.");
+    h.finishRun(`${id}-r2`, "completed", "Eligibility findings.");
+    await cosTick(h.deps);
+    h.finishRun(`${id}-r3`, "completed", "Round 1: scored 7/10");
+    updateDomainRun(`${id}-r3`, (run) => ({ ...run, result: { ...run.result!, chat: "It installs now." } }));
+    await cosTick(h.deps);
+    expect(h.answers()[0]?.text).toBe("It installs now.");
+    h.store.close();
+  });
+
   it("T0: a delegate-route turn that hands off waits for its answer under his message instead of a promise", async () => {
     vi.stubEnv("FLYD_COS", "1");
     vi.stubEnv("FLYD_ROOM", "0");
