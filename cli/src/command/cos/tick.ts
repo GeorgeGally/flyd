@@ -9,7 +9,7 @@ import { TEAMS } from "../../runtime/turn-plan.js";
 import { sendRunMessage } from "../messages.js";
 import { listDomainRuns, mutateDomainRun, readDomainRun } from "../store.js";
 import { judgeOperationalQuestion, operationalQuestionKey, type OperationalQuestion, type OperationalDisposition } from "./operational-judgment.js";
-import { judgeRecovery, type RecoveryInput, type RecoveryDisposition } from "./recovery.js";
+import { judgeRecovery, maxAutonomousAttempts, type RecoveryInput, type RecoveryDisposition } from "./recovery.js";
 import { recordDslRollout } from "./decision-workflows/rollout-audit.js";
 import { resolveStrategicQuestion, type StrategicDecision } from "./strategic-judgment.js";
 import { cameBack, isAtWork } from "../run-state.js";
@@ -1042,6 +1042,17 @@ async function finish(id: string, deps: CosTickDeps, store: IntelligenceEventSto
           : null,
         (current) => ({
           adaptations: [...(current.adaptations ?? []), adaptation(retry.key, "rebrief", resolution.reason)],
+        }));
+        return;
+      }
+      const codingAlreadyTried = planOf(objective).some((run) => run.key !== retry.key && run.team === "coding" && isValid(run, objective));
+      if (retry.team === "knowledge" && retry.attempt >= maxAutonomousAttempts() && codingAlreadyTried) {
+        const reason = `The knowledge report still fell short after ${retry.attempt} attempts; reroute it once to coding, which already examined this project. Shortfall: ${missing}`;
+        changeRun(id, retry.key, (current) => current.state === "completed" && current.team === "knowledge"
+          ? requeue(current, { team: "coding", outcome: `Have coding re-check the short report: ${current.outcome}`, adapted: true, failure: reason })
+          : null,
+        (current) => ({
+          adaptations: [...(current.adaptations ?? []), adaptation(retry.key, "rebrief", reason)],
         }));
         return;
       }

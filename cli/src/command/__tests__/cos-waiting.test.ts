@@ -258,6 +258,55 @@ describe("a result that fell short", () => {
     h.store.close();
   });
 
+  it("reroutes a short knowledge result once to coding when coding already owns part of the same objective", async () => {
+    const h = harness("{}");
+    const deps = { ...h.deps, complete: async () => JSON.stringify({ met: false, missing: "the original routing evidence" }) };
+    const id = openObjective({ words: "investigate Flyd's routing", flydNotes: "", origin: { surface: "chat" } }).id;
+    const projectRoot = join(home, "flyd");
+    mkdirSync(join(projectRoot, ".git"), { recursive: true });
+    const objective = readObjective(id)!;
+    const coding = await h.deps.dispatch(objective, {
+      team: "coding", outcome: "Inspect Flyd's routing", doneWhen: ["routing evidence found"],
+      project: { name: "flyd", root: projectRoot }, decisions: { comesBack: [], settledByPolicy: [] },
+    }, `${id}-r1`);
+    const knowledge = await h.deps.dispatch(objective, {
+      team: "knowledge", outcome: "Report the routing findings", doneWhen: ["original evidence cited"],
+      project: { name: "flyd", root: projectRoot }, decisions: { comesBack: [], settledByPolicy: [] },
+    }, `${id}-r2-3`);
+    if (!("ref" in coding) || !("ref" in knowledge)) throw new Error("test dispatch failed");
+    h.finishRun(coding.ref);
+    h.finishRun(knowledge.ref);
+    mutateObjective(id, (current) => current && ({
+      ...current,
+      status: "working",
+      project: { name: "flyd", root: projectRoot },
+      brief: {
+        team: "knowledge", outcome: "Investigate Flyd's routing", doneWhen: ["cause found"],
+        project: { name: "flyd", root: projectRoot },
+        decisions: { comesBack: [], settledByPolicy: [] },
+        runs: [
+          { key: "r1", team: "coding", outcome: "Inspect Flyd's routing", doneWhen: ["routing evidence found"], project: { name: "flyd", root: projectRoot }, after: [] },
+          { key: "r2", team: "knowledge", outcome: "Report the routing findings", doneWhen: ["original evidence cited"], project: { name: "flyd", root: projectRoot }, after: ["r1"] },
+        ],
+      },
+      runs: [coding.ref, knowledge.ref],
+      plan: [
+        { key: "r1", team: "coding", outcome: "Inspect Flyd's routing", doneWhen: ["routing evidence found"], project: { name: "flyd", root: projectRoot }, state: "completed", attempt: 1, validFor: 0, ref: coding.ref },
+        { key: "r2", team: "knowledge", outcome: "Report the routing findings", doneWhen: ["original evidence cited"], project: { name: "flyd", root: projectRoot }, state: "completed", attempt: 3, validFor: 0, ref: knowledge.ref },
+      ],
+      after: { r2: ["r1"] },
+    }));
+    await cosTick(deps);
+    const rerouted = planOf(readObjective(id)!)[1]!;
+    expect([rerouted.team, rerouted.state, rerouted.attempt, readObjective(id)?.told?.at(-1)?.line, h.said])
+      .toEqual(["coding", "dispatched", 4, expect.stringContaining("coding"), []]);
+    h.finishRun(`${id}-r2-4`);
+    await cosTick(deps);
+    expect([readObjective(id)?.status, readObjective(id)?.parked?.failure, planOf(readObjective(id)!)[1]?.team, h.said.length])
+      .toEqual(["done", true, "coding", 1]);
+    h.store.close();
+  });
+
 });
 
 describe("a hand-over that was never confirmed", () => {

@@ -106,6 +106,13 @@ describe("standing entourage", () => {
     expect(leadForWork("Build our business positioning and a website", { team: "coding" })).toBe("mentor");
     expect(leadForWork("Design the visual identity", { team: "creative" })).toBe("creative-director");
     expect(leadForWork("Fix the node renderer", { team: "coding" })).toBe("firstmate");
+    expect(leadForWork("Explain why Flyd routed this to research and fix the routing", {
+      team: "knowledge",
+      runs: [
+        { key: "r1", team: "coding", outcome: "Inspect Flyd routing", doneWhen: ["cause found"], after: [] },
+        { key: "r2", team: "knowledge", outcome: "Report the findings", doneWhen: ["evidence cited"], after: ["r1"] },
+      ],
+    })).toBe("firstmate");
   });
 
   it("treats polite explicit delegation as an assignment, but not a hypothetical", () => {
