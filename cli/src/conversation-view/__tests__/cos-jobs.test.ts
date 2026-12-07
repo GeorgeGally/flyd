@@ -2,10 +2,11 @@ import { describe, expect, it } from "vitest";
 import type { Objective, CosReport } from "../../command/cos/types.js";
 import type { DomainRun } from "../../command/types.js";
 import { jobsFrom } from "../jobs.js";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { cosDecisionRun, cosJobRuns, cosRequestIds, readCosOwners } from "../cos-jobs.js";
+import { authorizedCosJobRuns, cosDecisionRun, cosJobRuns, cosRequestIds, readCosOwners } from "../cos-jobs.js";
+import { IntelligenceEventStore } from "../../intelligence/event-store.js";
 
 const at = "2026-11-01T00:00:00Z";
 const now = Date.parse("2026-11-27T00:00:00Z");
@@ -47,6 +48,29 @@ describe("chief-of-staff jobs", () => {
     expect(after[0]?.status).not.toBe("needs_decision");
     expect(after[0]?.expectedReportId).toBeUndefined();
     expect(after[0]?.expectedBriefRevision).toBeUndefined();
+  });
+
+  it("never reprojects an erased Objective or its old domain messages on the legacy Jobs board", () => {
+    const dir = mkdtempSync(join(tmpdir(), "flyd-erased-job-board-"));
+    const store = new IntelligenceEventStore({ path: join(dir, "intelligence.sqlite") });
+    try {
+      const unrelated: DomainRun = { ...run, id: "legacy-standalone",
+        request: { ...run.request, id: "legacy-standalone", objectiveId: undefined,
+          originalMessage: "Independent public run", intendedOutcome: "Independent public run" } };
+      const before = authorizedCosJobRuns([run, unrelated], [objective], [report], store, now);
+      expect(before.map(item => item.id).sort()).toEqual(["legacy-standalone", "obj-one"]);
+      store.eraseSource("chat.cognition");
+      const erased = authorizedCosJobRuns([run, unrelated], [objective], [report], store, now);
+      expect(erased.map(item => item.id)).toEqual(["legacy-standalone"]);
+      expect(JSON.stringify(erased)).not.toContain("Build the page");
+      expect(JSON.stringify(erased)).not.toContain("Which colour?");
+      // Even if source cleanup already removed the Objective JSON, an
+      // orphaned child run cannot resurrect its original sensitive message.
+      expect(authorizedCosJobRuns([run], [], [], store, now)).toEqual([]);
+    } finally {
+      store.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("keeps legacy records and withholds unreviewed team reports", () => {
