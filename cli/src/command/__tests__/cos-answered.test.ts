@@ -109,29 +109,39 @@ function chatObjective(words: string, urgency?: Objective["urgency"]) {
 }
 
 describe("chat is the delivery surface for chat-origin work", () => {
-  it("composes a short answer without internal wording, paths, or stale figures posed as current", async () => {
+  it("leads with at most three sentences and keeps the dated result below, without status lines or local paths", async () => {
     const prompts: string[] = [];
     const h = harness(ONE_RUN, {
       prompts,
-      answer: "I reviewed the screenshot.\nThe current result is +$40.88 from Oct 29-Nov 4 UTC at /Users/george/project/run.json.\nStarted: Inspect the live CoS task.",
+      answer: "Paper trading was +$40.88 for Oct 29-Nov 4 UTC. Hourly updates are not currently active. Next is a delivery path. A fourth sentence.\nStarted: Inspect the live task.",
     });
     const { id } = chatObjective("How is Polybot trading?");
     await cosTick(h.deps);
-    h.finishRun(`${id}-r1`, "completed", "Verified paper baseline: +$40.88 simulated net across 5,226 settled fills, Oct 29-Nov 4 UTC. No hourly updates or test delivery are active. Next: verify a delivery path before promising scheduled updates.");
+    h.finishRun(`${id}-r1`, "completed", "Verified paper baseline: +$40.88 simulated net, Oct 29-Nov 4 UTC.\nStatus: complete\nThe ledger is at /Users/george/project/run.json.");
     await cosTick(h.deps);
-    const answer = h.answers()[0]?.text ?? "";
-    const prompt = prompts.find((item) => item.startsWith("Answer George's question")) ?? "";
-    expect(answer).not.toMatch(/screenshot|\/Users\/|Started:|live CoS task/i);
-    expect(answer).toContain("Oct 29-Nov 4 UTC");
-    expect(answer).toMatch(/historical|not current/i);
-    expect(answer).not.toMatch(/current result|current figures|current trading|currently/i);
-    expect(answer.match(/[.!?](?:\s|$)/g)?.length ?? 0).toBeLessThanOrEqual(3);
-    expect(prompt).toMatch(/current date|as of/i);
-    expect(prompt).toMatch(/next step|what happens next/i);
-    expect(prompt).not.toContain("/Users/");
-    expect(prompt).toMatch(/no hourly updates or test delivery are active/i);
-    expect(prompt).toMatch(/verify a delivery path/i);
+    expect(h.answers()[0]?.text).toBe("Paper trading was +$40.88 for Oct 29-Nov 4 UTC. Hourly updates are not currently active. Next is a delivery path.\n\nVerified paper baseline: +$40.88 simulated net, Oct 29-Nov 4 UTC.\nThe ledger is at run.json.");
+    expect(prompts.find((item) => item.startsWith("Answer George's question"))).not.toContain("/Users/");
     h.store.close();
+  });
+
+  it("keeps a long result with links and lists whole, after the warning, when the check fails or the rewrite does", async () => {
+    const long = [
+      "The Cloudflare Worker serves the screenshot feature. See [the docs](https://example.com/home/docs).",
+      ...Array.from({ length: 200 }, (_, index) => `- option ${index}: https://github.com/o/r/pull/${index}`),
+    ].join("\n");
+    for (const acceptance of [["not json", "not json"], [JSON.stringify({ met: false, missing: "no source" })]]) {
+      for (const answer of ["", "It is ready."]) {
+        const h = harness(ONE_RUN, { acceptance: [...acceptance], answer });
+        const { id } = chatObjective(`list the options ${acceptance.length} ${answer}`);
+        await cosTick(h.deps);
+        h.finishRun(`${id}-r1`, "completed", long);
+        await cosTick(h.deps);
+        const text = h.answers().find((item) => item.turnId === `ask:list the options ${acceptance.length} ${answer}`)?.text ?? "";
+        expect(text.split("\n")[0]).toMatch(/couldn't verify|came back short/);
+        expect(text).toContain(long);
+        h.store.close();
+      }
+    }
   });
 
   it("T0: a delegate-route turn that hands off waits for its answer under his message instead of a promise", async () => {

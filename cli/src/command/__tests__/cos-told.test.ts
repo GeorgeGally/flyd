@@ -58,10 +58,15 @@ describe("what the Chief of Staff tells Flyd is kept once", () => {
     }
   });
 
-  it("reads a question about work under way as one for the records", () => {
+  it("reads only a question that names open work or its team as one for the records", async () => {
+    const run = harness(async (_objective, _brief, requestId) => ({ ref: requestId }));
+    openObjective({ words: "check App Store eligibility", flydNotes: "", origin: { surface: "chat" } });
+    await cosTick({ ...run.deps, complete: async () => JSON.stringify({ team: "knowledge", outcome: "Check App Store eligibility", done_when: ["sourced"] }) });
     expect(asksAboutWork("When's the librarian working on App Store eligibility?")).toBe(true);
     expect(asksAboutWork("I mean, why is the library working on it? And why is it stuck?")).toBe(true);
-    expect(asksAboutWork("What's the weather tomorrow?")).toBe(false);
+    for (const chat of ["How's it going?", "How's your day going?", "I'm stuck on this CSS, any ideas?", "What's the weather tomorrow?"]) {
+      expect(asksAboutWork(chat)).toBe(false);
+    }
   });
 
   it("keeps a report it sends as one line, even when the tick comes round again", async () => {

@@ -136,7 +136,7 @@ function workOf(objective: Objective): string {
  * One report, recorded on the objective and told; nothing when it was told already. A report that leaves the objective
  * waiting on George records what it waits on (`wait`), so his reply resumes it; any other ends the wait.
  */
-async function report(objective: Objective, made: CosReport, deps: CosTickDeps, store: IntelligenceEventStore, tell: () => Promise<unknown>, status: Objective["status"], wait?: { kind: WaitKind; question?: string; runId?: string; sourceVersion?: string }, answerNote?: string, finalOutcome?: VerifiedOutcome): Promise<void> {
+async function report(objective: Objective, made: CosReport, deps: CosTickDeps, store: IntelligenceEventStore, tell: () => Promise<unknown>, status: Objective["status"], wait?: { kind: WaitKind; question?: string; runId?: string; sourceVersion?: string }, answer?: { caveat: string; result: string }, finalOutcome?: VerifiedOutcome): Promise<void> {
   if (objective.reportIds.includes(made.id)) return;
   // A derived report is itself a copy of user-authored intent. Do not append
   // it to the separate event spine after the original chat was erased.
@@ -234,11 +234,12 @@ async function report(objective: Objective, made: CosReport, deps: CosTickDeps, 
       if (!latest || latest.status === "cancelled" ||
           (latest.briefRevision ?? 0) !== (objective.briefRevision ?? 0)) return;
       const refs = planOf(objective).filter((run) => run.ref).map((run) => run.ref!);
-      const source = made.kind === "blocked" ? made.outcome : refs.map((ref) => resultText(ref)).filter(Boolean).join("\n\n") || made.detail || made.outcome;
-      const said = await answerFrom(objective, source, deps);
+      const caveat = answer?.caveat ?? (made.kind === "blocked" ? made.outcome : "");
+      const result = answer?.result ?? (refs.map((ref) => resultText(ref)).filter(Boolean).join("\n\n") || made.detail || (caveat ? "" : made.outcome));
+      const said = [caveat, await answerFrom(objective, result, deps)].filter(Boolean).join("\n\n");
       if (!stillCurrent()) return; // Source changed while the wording model ran.
       const { deliverDeferredAnswer } = await import("../../conversation-view/deferred-answer.js");
-      deliverDeferredAnswer({ runId: refs.at(-1) ?? objective.id, sessionId: objective.origin.sessionId!.replace(/^view:/, ""), turnId: objective.origin.turnId!, text: answerNote ? `${said}\n\n${answerNote}` : said, at: now.toISOString() }, deps.answerDir);
+      deliverDeferredAnswer({ runId: refs.at(-1) ?? objective.id, sessionId: objective.origin.sessionId!.replace(/^view:/, ""), turnId: objective.origin.turnId!, text: said, at: now.toISOString() }, deps.answerDir);
     }
     const chatOnly = Boolean(objective.responsibilityId && !objective.answerTurn);
     if (chatOnly) {
@@ -296,57 +297,33 @@ async function report(objective: Objective, made: CosReport, deps: CosTickDeps, 
   });
 }
 
-const ANSWER_PATH = /(?:~\/|\/(?:Users|home|private|tmp|var|opt|Volumes)\/)[^\s,;)\]}]*/gi;
+const ANSWER_PATH = /(?<![\w.:/-])(?:~\/|\/(?:Users|home|private|tmp|var|opt|Volumes)\/)[^\s,;)\]}`'"]*/g;
 const ANSWER_STATUS = /^\s*(?:status|run(?: id)?|team|owner|started|trying again|checking on it|start time recorded)\s*[:\-]/i;
-const ANSWER_PROCESS = /\b(?:screenshots?|start time recorded|latest status I can see|eligibility check was still marked|here'?s what I found|nothing came back that I can show you)\b/i;
-const MONTHS = new Map(["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"].map((month, index) => [month, index]));
 
-function oldDatedRange(raw: string, now: Date): string | undefined {
-  const range = /\b(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\s+(\d{1,2})\s*[-–—]\s*(?:(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\s+)?(\d{1,2})(?:,?\s*(\d{4}))?\b/i.exec(raw);
-  if (!range) return undefined;
-  const startMonth = MONTHS.get(range[1]!.slice(0, 3).toLowerCase())!;
-  const endMonth = range[3] ? MONTHS.get(range[3].slice(0, 3).toLowerCase())! : startMonth;
-  const explicitYear = range[5] !== undefined;
-  let startYear = Number(range[5] ?? now.getFullYear());
-  if (explicitYear && endMonth < startMonth) startYear -= 1;
-  if (!explicitYear && new Date(startYear, startMonth, Number(range[2])).getTime() - now.getTime() > 180 * 24 * 60 * 60_000) startYear -= 1;
-  const endYear = explicitYear ? Number(range[5]) : endMonth < startMonth ? startYear + 1 : startYear;
-  const end = new Date(endYear, endMonth, Number(range[4]), 23, 59, 59, 999);
-  return now.getTime() - end.getTime() > 7 * 24 * 60 * 60_000 ? range[0] : undefined;
-}
-
-function answerText(text: string, maxSentences = 2): string {
-  const prose = text.split(/\n+/)
-    .filter((line) => !ANSWER_STATUS.test(line) && !/^\s*(?:evidence|artifact) references?\s*:/i.test(line))
-    .map((line) => line.replace(ANSWER_PATH, "").replace(/https?:\/\/\S+/gi, "").replace(/\b(?:in|at|from|under)\s*$/i, "").trim())
-    .filter(Boolean);
-  return sentencesOf(prose.join("\n"))
-    .map((sentence) => sentence
-      .replace(/\b(?:the )?crew work and (?:the )?background job\b/i, "the work")
-      .replace(/\b(?:the )?(?:crew|team|background)\s+(?:work|job)\b/gi, "the work"))
-    .filter((sentence) => !ANSWER_PROCESS.test(sentence) && !unfitForHim(sentence).length)
-    .slice(0, maxSentences)
-    .join(" ")
+/** The text as he reads it: status label lines dropped and a local path said by its file name; everything else stays. Pure. */
+function answerText(text: string): string {
+  return text.split("\n")
+    .filter((line) => !ANSWER_STATUS.test(line))
+    .join("\n")
+    .replace(ANSWER_PATH, (path) => {
+      const trail = /[.:!?]*$/.exec(path)![0];
+      return `${path.slice(0, path.length - trail.length).split("/").filter(Boolean).at(-1)}${trail}`;
+    })
     .trim();
 }
 
-/** The result as George's answer: status and process details dropped, then said briefly in Flyd's voice. */
+/** The result as George's answer: a short lead in Flyd's voice, then the whole result below it. */
 async function answerFrom(objective: Objective, raw: string, deps: CosTickDeps): Promise<string> {
-  const trimmed = answerText(raw, 40).slice(0, 6000);
+  const whole = answerText(raw) || raw.trim();
+  if (!whole) return "";
   const date = deps.now?.() ?? new Date();
-  const staleRange = oldDatedRange(trimmed, date);
-  const prompt = `Answer George's question in one to three short sentences. Lead with the outcome, then say what is true now and what happens next when known. Use only facts supported by the result. Never mention screenshots, paths, internal briefs, start times, retries, status labels, or team process. Do not present dated figures as current: keep their dates and call figures older than a week historical, not current. Current date: ${date.toISOString().slice(0, 10)}. Reply as JSON: {"answer": "..."}.\n\nHis question: ${objective.words}\n\nResult:\n${trimmed}`;
-  let answer = "";
+  const prompt = `Answer George's question in one to three short sentences. Lead with the outcome, then say what is true now and what happens next when known. Use only facts supported by the result. Never mention screenshots, paths, internal briefs, start times, retries, status labels, or team process. Do not present dated figures as current: keep their dates and call figures older than a week historical, not current. The full result is shown to him below your answer. Current date: ${date.toISOString().slice(0, 10)}. Reply as JSON: {"answer": "..."}.\n\nHis question: ${objective.words}\n\nResult:\n${whole}`;
+  let lead = "";
   try {
     const said = JSON.parse((await (deps.complete ?? defaultComplete)(prompt)).replace(/^```(?:json)?\s*|\s*```$/g, "")) as Record<string, unknown>;
-    answer = typeof said.answer === "string" ? answerText(said.answer) : "";
+    lead = typeof said.answer === "string" ? sentencesOf(answerText(said.answer)).slice(0, 3).join(" ") : "";
   } catch {}
-  answer ||= trimmed;
-  if (staleRange) {
-    answer = answer.replace(/\b(?:is|are)\s+not\s+current(?:ly)?\b/gi, "").replace(/\bcurrent(?:ly)?\b/gi, "");
-    answer = `${answer.replace(/[.!?]+$/, "")}. The figures are from ${staleRange} and are historical, not a current update.`;
-  }
-  return sentencesOf(answer).slice(0, 3).join(" ");
+  return whole.includes(lead) ? whole : `${lead}\n\n${whole}`;
 }
 
 /** The result as it came back, whole and plain: the latest leads, earlier results of the same request follow in the one message. */
@@ -358,7 +335,7 @@ async function heldResult(finals: PlannedRun[]): Promise<string> {
   const texts = thread.map((ref) => resultText(ref, jobs, crew)).filter(Boolean);
   if (!texts.length) return "";
   const [latest, ...earlier] = texts;
-  return [latest, ...(earlier.length ? [`Earlier results of the same request:\n${earlier.join("\n\n---\n\n")}`] : [])].join("\n\n").slice(0, 6000);
+  return [latest, ...(earlier.length ? [`Earlier results of the same request:\n${earlier.join("\n\n---\n\n")}`] : [])].join("\n\n");
 }
 
 /** The wait for work that couldn't start: his words brief it again — unless he asked about Flyd, where a failed start never asks him for more. */
@@ -1163,7 +1140,7 @@ async function finish(id: string, deps: CosTickDeps, store: IntelligenceEventSto
       ...plainReport(objective, "blocked", said ? `${said}\n\n${note}` : note, "unchecked:" + reportId), id: reportId,
       detail: finals.map((run) => resultText(run.ref!, jobs, crew)).filter(Boolean).join("\n\n"), evidenceRefs: finals.map((run) => linkOf(run.ref!)),
     };
-    await report(objective, made, deps, store, async () => told ? undefined : (deps.say ?? defaultSay)(made), "done", undefined, undefined, "unverified");
+    await report(objective, made, deps, store, async () => told ? undefined : (deps.say ?? defaultSay)(made), "done", undefined, { caveat: note, result: said }, "unverified");
     return;
   }
   if (!verdict.met) {
@@ -1195,7 +1172,7 @@ async function finish(id: string, deps: CosTickDeps, store: IntelligenceEventSto
     };
     // He is told, not asked: the result is his, the shortfall is stated in it, and the objective is closed with the
     // shortfall kept (`parked`) rather than left `working` for ever.
-    await report(objective, made, deps, store, async () => (deps.say ?? defaultSay)(made), "done", undefined, undefined, "short");
+    await report(objective, made, deps, store, async () => (deps.say ?? defaultSay)(made), "done", undefined, { caveat: note, result: said }, "short");
     mutateObjective(id, (current) => current && ({
       ...current, parked: { at: new Date().toISOString(), reason: SHORTFALL + missing, failure: true },
     }));
@@ -1377,9 +1354,9 @@ async function watch(id: string, deps: CosTickDeps, store: IntelligenceEventStor
       if (domain && isAtWork(domain.status)) await (deps.send ?? sendRunMessage)({ run: domain, kind: "cancel", body: `No update for ${spoken(quiet)}; Flyd closed this with what was found so far.` }).catch(() => undefined);
       changeRun(id, run.key, (current) => OUT.has(current.state) ? { state: "cancelled" } : null);
     }
-    const running = [out.some((run) => run.ref?.startsWith("crew:")) && "the crew work", out.some((run) => run.ref?.startsWith("job:")) && "the background job"].filter(Boolean).join(" and ");
+    const running = out.some((run) => run.ref?.startsWith("crew:") || run.ref?.startsWith("job:"));
     const owner = stalled.ref && !stalled.ref.includes(":") ? readDomainRun(stalled.ref)?.owner : undefined;
-    return close(readObjective(id) ?? objective, plan, `it stalled at “${plainWork(stalled.outcome, objective.words)}”, with no update${owner ? ` from ${owner}` : ""} for ${spoken(quiet)}, so I stopped waiting on it${running ? `; I did not stop ${running}, which may still be running` : ""}`, deps, store);
+    return close(readObjective(id) ?? objective, plan, `it stalled at “${plainWork(stalled.outcome, objective.words)}”, with no update${owner ? ` from ${owner}` : ""} for ${spoken(quiet)}, so I stopped waiting on it${running ? "; I did not stop the work already under way, which may still be running" : ""}`, deps, store);
   }
   if (quiet < window || (Number.isFinite(nudged) && nudged >= quietSince)) return;
   for (const run of out) {
@@ -1405,12 +1382,13 @@ async function close(objective: Objective, plan: PlannedRun[], stalled: string, 
   const why = stalled || failures.find((line) => line !== "it stopped without a result") || (failures.length || objective.parked ? plainWhy(objective.parked?.reason ?? "") : "");
   // A failed one-off job or crew task leaves only its error behind; a team's failed run leaves what it found.
   const found = await heldResult([...plan].reverse().filter((run) => run.ref && !(run.state === "failed" && run.ref.includes(":") && run.reviewed?.endsWith(":failed"))));
-  const outcome = why
-    ? `I couldn't finish “${work}”: ${why}.\n\n${found ? `Here's what I found:\n\n${found}` : "Nothing came back that I can show you."}`
-    : `Here's what came back for “${work}”:\n\n${found || "nothing I can show you."}`;
+  const caveat = why
+    ? `I couldn't finish “${work}”: ${why}.${found ? "" : "\n\nNothing came back that I can show you."}`
+    : `Here's what came back for “${work}”:${found ? "" : " nothing I can show you."}`;
+  const outcome = found ? `${caveat}\n\n${why ? "Here's what I found:\n\n" : ""}${found}` : caveat;
   const key = `closed:${plan.map((run) => `${run.key}.${run.state}.${run.attempt}`).join("+")}`;
   const made: CosReport = { ...plainReport(objective, "blocked", outcome, key), detail: found, evidenceRefs: plan.filter((run) => run.ref).map((run) => linkOf(run.ref!)) };
-  await report(objective, made, deps, store, async () => (deps.say ?? defaultSay)(made), "done", undefined, undefined, "short");
+  await report(objective, made, deps, store, async () => (deps.say ?? defaultSay)(made), "done", undefined, { caveat, result: found }, "short");
 }
 
 const defaultComplete: Complete = async (prompt) => (await import("../../lib/llm.js")).quickQuery(prompt, { json: true, source: "command/cos/tick" });
