@@ -558,7 +558,7 @@ export async function commentOnWork(input: { objectiveId: string; runId?: string
   const { objectiveId } = input;
   const objective = readObjective(objectiveId);
   const body = withEvidence(input.message, input.contextRefs);
-  if (!objective || !body) return { delivered: false, objectiveId, reason: "no_active_work" };
+  if (!body || !sourceCurrent(objective)) return { delivered: false, objectiveId, reason: "no_active_work" };
   const runs = steerableRuns(objective).filter((run) => isDispatchedRun(objective, run.id));
   const run = input.runId ? runs.find((item) => item.id === input.runId) : runs.length === 1 ? runs[0] : undefined;
   if (run) {
@@ -635,6 +635,9 @@ export async function tellWork(
     const byTeam = candidates.filter((objective) => objective.brief?.team === input.team || planOf(objective).some((run) => run.team === input.team));
     if (byTeam.length) candidates = byTeam;
   }
+  // An erased Objective can still have an old "working" JSON file. Do not
+  // ask about or act on it in an ambiguous batch of user corrections.
+  candidates = candidates.filter(sourceCurrent);
   if (!words || candidates.length === 0) return { delivered: false, reason: "no_active_work" };
   if (candidates.length > 1) {
     return { delivered: false, reason: "ambiguous", ask: `Which is this for: ${candidates.map((objective) => `“${short(objective.words)}”`).join(" or ")}?` };
@@ -707,7 +710,7 @@ const RECENT_MS = 48 * 60 * 60_000;
 export function workStatus(objectiveId?: string, now = new Date()): string {
   if (objectiveId) {
     const objective = readObjective(objectiveId);
-    if (!objective) return `Error: no objective ${objectiveId}`;
+    if (!sourceCurrent(objective)) return `Error: no accessible objective ${objectiveId}`;
     const lines = [`He asked: ${objective.words}`, `Stage: ${objective.status === "done" ? outcomeWords(outcomeOf(objective)) : STAGE[objective.status]}`];
     // FirstMate's distinction: a stored event is not a live status check.
     if (objective.status === "working" || objective.status === "needs_george") {
@@ -748,11 +751,13 @@ export function workStatus(objectiveId?: string, now = new Date()): string {
     }
     return lines.join("\n");
   }
-  const shown = listObjectives().filter((objective) => OPEN.has(objective.status) || now.getTime() - Date.parse(objective.updatedAt) < RECENT_MS);
+  const shown = listObjectives().filter((objective) =>
+    (OPEN.has(objective.status) || now.getTime() - Date.parse(objective.updatedAt) < RECENT_MS) &&
+    sourceCurrent(objective));
   if (!shown.length) return "No work handed off lately.";
   return ["Last-known CoS snapshot (not a live domain-boss check).", ...shown.map((objective) => {
     const stage = objective.snooze ? `snoozed until ${objective.snooze.until}` : objective.parked ? "parked"
       : objective.status === "done" ? outcomeWords(outcomeOf(objective)) : STAGE[objective.status];
     return `- ${objective.id}: “${short(objective.words)}” — ${stage}`;
-  }), ...(pendingDecisionHandovers().length ? ["Waiting on your judgment:", ...pendingDecisionHandovers().map((group) => "- " + group.question + " (" + group.objectiveIds.length + " related objectives)") ] : [])].join("\n");
+  }), ...(pendingDecisionHandovers(shown).length ? ["Waiting on your judgment:", ...pendingDecisionHandovers(shown).map((group) => "- " + group.question + " (" + group.objectiveIds.length + " related objectives)") ] : [])].join("\n");
 }
