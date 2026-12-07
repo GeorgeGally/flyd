@@ -253,6 +253,28 @@ function writeState(state: ReviewState, dir: string): void {
   renameSync(temporary, path);
 }
 
+/**
+ * Deletes every self-review row (verdicts, said and kept lines) the predicate matches: chat erasure drops the rows
+ * that carry erased chat words (intelligence/erasure-sweep.ts). Returns how many went.
+ */
+export function purgeSelfReviewRows(drop: (row: { at?: string; source?: string; asked?: string }) => boolean, dir = selfReviewDir()): number {
+  let dropped = 0;
+  for (const name of ["verdicts.jsonl", "said.jsonl", "kept.jsonl"]) {
+    const path = join(dir, name);
+    if (!existsSync(path)) continue;
+    const lines = readFileSync(path, "utf8").split("\n").filter((line) => line.trim());
+    const kept = lines.filter((line) => {
+      try { return !drop(JSON.parse(line) as { at?: string; source?: string; asked?: string }); } catch { return true; }
+    });
+    if (kept.length === lines.length) continue;
+    const temporary = `${path}.${process.pid}.tmp`;
+    writeFileSync(temporary, kept.length ? `${kept.join("\n")}\n` : "", { encoding: "utf8", mode: 0o600 });
+    renameSync(temporary, path);
+    dropped += lines.length - kept.length;
+  }
+  return dropped;
+}
+
 function trimVerdicts(dir: string): void {
   const path = join(dir, "verdicts.jsonl");
   try {

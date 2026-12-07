@@ -1,6 +1,6 @@
 import { execFile, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { promisify } from "node:util";
@@ -132,21 +132,33 @@ const ERASED_OUTCOME = "(source erased)";
 
 /**
  * Scrubs the words of every matching task: its outcome, done points, summary, review, failure, trace and check
- * output. Its ids, branch, worktree and status stay, so it can still be landed or discarded. A task still running
- * in another process may save its words again; the erasure sweep runs on every pass and scrubs it again.
+ * output, and empties its log (the brief and the crewmate's transcript). A running crewmate is stopped and its task
+ * marked failed, as a stalled one is. Its ids, branch, worktree and status otherwise stay, so it can still be landed
+ * or discarded; its id and branch keep a slug of the outcome, as git history does.
  */
 export function scrubErasedTasks(matches: (task: CrewTask) => boolean, dir = crewDir()): number {
   let scrubbed = 0;
-  for (const task of listTasks(dir)) {
-    if (!matches(task)) continue;
+  for (const listed of listTasks(dir)) {
+    if (!matches(listed)) continue;
+    let task = listed;
+    let changed = false;
+    if (task.status === "running") {
+      // Claimed by compare-and-set first, so the supervisor's own running-state saves no longer apply.
+      const stopped = transitionTask(task.id, ["running"], (current) => ({ ...current, status: "failed", failure: "Source erased", finishedAt: new Date().toISOString() }), dir);
+      if (stopped) {
+        if (processAlive(task.pid)) { try { process.kill(-task.pid!, "SIGTERM"); } catch { /* gone */ } }
+        task = stopped;
+        changed = true;
+      }
+    }
+    try { if (task.log && existsSync(task.log) && statSync(task.log).size) { writeFileSync(task.log, "", { mode: 0o600 }); changed = true; } } catch { /* unreadable: left for the next pass */ }
     const shell: CrewTask = {
       ...task, outcome: ERASED_OUTCOME, doneWhen: [], summary: undefined, review: undefined, failure: undefined,
-      trace: undefined, progressSignature: undefined,
+      trace: undefined, progressSignature: undefined, ...(task.failure === "Source erased" ? { failure: task.failure } : {}),
       verification: task.verification?.map(({ command, ok, preExisting }) => ({ command, ok, tail: "", ...(preExisting ? { preExisting } : {}) })),
     };
-    if (JSON.stringify(shell) === JSON.stringify(task)) continue;
-    saveTask(shell, dir);
-    scrubbed++;
+    if (JSON.stringify(shell) !== JSON.stringify(task)) { saveTask(shell, dir); changed = true; }
+    if (changed) scrubbed++;
   }
   return scrubbed;
 }

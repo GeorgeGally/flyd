@@ -170,7 +170,7 @@ describe("sweepErasures", () => {
   const STEPS = [
     "find erased work", "conversation window asks", "deferred answers", "objective reports", "journal",
     "terminal conversation copies", "memory index", "standing work", "domain runs", "stop running work",
-    "background jobs", "agenda inbox", "crew tasks", "objectives",
+    "background jobs", "agenda inbox", "crew tasks", "self-review", "objectives",
   ];
   for (const step of STEPS) {
     it(`shows no erased words in any reader when a pass ends after "${step}", and the next pass removes the rest`, async () => {

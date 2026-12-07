@@ -263,6 +263,17 @@ const CHAT_STEPS: Step[] = [
     run: async (sweep) => (await import("../crew/crew.js")).scrubErasedTasks((task) => Boolean(task.objectiveId && sweep.objectives.has(task.objectiveId))),
   },
   {
+    // Self-review keeps what George was shown and what he asked: chat replies and his words (journal turns, window
+    // asks), job results (agenda entries, notifications) and run notices (domain:<run>). Self-improvement reads them.
+    name: "self-review",
+    run: async (sweep) => (await import("../council/reply-review.js")).purgeSelfReviewRows((row) => {
+      if (!row.at || row.at > sweep.erasedAt) return false;
+      const source = row.source ?? "";
+      if (source.startsWith("domain:")) return sweep.runs.has(source.slice("domain:".length));
+      return Boolean(row.asked) || /^(journal:|ask:|agenda:|notification|notify)/.test(source);
+    }),
+  },
+  {
     // Also retracts each Objective's cos.report and work-learning events from the event store.
     name: "objectives",
     run: async (sweep) => (await import("../command/entourage/responsibilities.js")).purgeChatErasedObjectives(sweep.erasedAt),

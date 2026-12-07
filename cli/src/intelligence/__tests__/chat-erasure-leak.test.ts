@@ -128,9 +128,13 @@ function seed(): Record<string, string[]> {
   const inbox = write(join(flyd, "agenda", "inbox.jsonl"), `${JSON.stringify({ id: "in-1", itemId: `job-${jobId}`, task: `task ${PHRASE}`, at, status: "ok", result: `job result ${PHRASE}`, read: false })}\n`);
   const crewTask = write(join(flyd, "crew", "tasks", "crew-1.json"), {
     id: "crew-1", repo: root, outcome: `build ${PHRASE}`, branch: "crew/one", baseBranch: "main", baseCommit: "0", worktree: join(root, "worktrees", "crew-1"),
-    status: "landed", log: join(flyd, "crew", "crew-1.log"), createdAt: at, finishedAt: at, summary: `built ${PHRASE}`, doneWhen: [`${PHRASE} done`],
+    status: "landed", log: write(join(flyd, "crew", "logs", "crew-1.jsonl"), `${JSON.stringify({ type: "brief", text: `build ${PHRASE}` })}\n`), createdAt: at, finishedAt: at, summary: `built ${PHRASE}`, doneWhen: [`${PHRASE} done`],
     source: "chat", objectiveId: objective.id,
   });
+  // Self-review's copies (council/reply-review.ts): a reviewed chat reply with his words, and a notification line.
+  const review = join(flyd, "self-review");
+  const verdicts = write(join(review, "verdicts.jsonl"), `${JSON.stringify({ id: "v1", at, reviewedAt: at, surface: "chat", source: "journal:1", text: `doing ${PHRASE}`, asked: `please do ${PHRASE}`, shortfalls: [] })}\n`);
+  const said = write(join(review, "said.jsonl"), `${JSON.stringify({ at, surface: "notification", source: "notification", text: `research ${PHRASE}: found it` })}\n`);
   const reportId = `report:${objective.id}`;
   recordCosReport({
     id: reportId, objectiveId: objective.id, kind: "done", outcome: `outcome ${PHRASE}`, detail: `detail ${PHRASE}`,
@@ -197,7 +201,8 @@ function seed(): Record<string, string[]> {
     "file: domain run": filesIn(join(command, "runs")),
     "file: background job": [join(flyd, "jobs", `${jobId}.json`)],
     "file: agenda inbox entry": [inbox],
-    "file: crew task": [crewTask],
+    "file: crew task": [crewTask, join(flyd, "crew", "logs", "crew-1.jsonl")],
+    "file: self-review": [verdicts, said],
     "file: conversation window ask": [ask],
     "file: deferred answer": filesIn(join(view, "deferred-answers")),
     "file: journal": filesIn(join(flyd, "journal")),
@@ -296,7 +301,7 @@ afterAll(async () => {
 
 const NAMES = [
   "file: ordinary objective", "file: standing responsibility", "file: standing objective", "file: standing chat card",
-  "file: domain run", "file: background job", "file: agenda inbox entry", "file: crew task", "file: conversation window ask",
+  "file: domain run", "file: background job", "file: agenda inbox entry", "file: crew task", "file: self-review", "file: conversation window ask",
   "file: deferred answer", "file: journal", "file: terminal conversation copies", "file: curated memory",
   "file: archived memory", "file: skill lesson proposal", "file: installed skill lesson", "file: event store bytes",
   ...Object.keys(ROUTES),
