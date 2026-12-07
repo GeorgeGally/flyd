@@ -677,11 +677,16 @@ export class SnapshotDiffer {
       const offer = /^cos:offer:(obj-[a-zA-Z0-9-]{1,80}):(.+)$/.exec(message.id);
       const origin = offer ? readObjective(offer[1]!) : null;
       const exact = origin?.status === "needs_george" && !origin.snooze &&
-        origin.waitingOn?.reportId === offer?.[2];
+        origin.waitingOn?.reportId === offer?.[2] &&
+        (origin.waitingOn?.briefRevision === undefined ||
+          origin.waitingOn.briefRevision === (origin.briefRevision ?? 0));
       const canonicalChoice = exact && origin?.waitingOn ? {
         question: origin.waitingOn.question, options: origin.waitingOn.options ?? [],
         replyTo: message.id, objectiveId: origin.id,
         expectedReportId: origin.waitingOn.reportId,
+        ...(origin.waitingOn.briefRevision !== undefined ? {
+          expectedBriefRevision: origin.waitingOn.briefRevision,
+        } : {}),
       } : undefined;
       const choice = canonicalChoice ?? (open?.message === message ? { ...open.choice, replyTo: choiceTarget(message) }
         : relay?.kind === "decision" && !open && index > lastSaid ? { question: inFlydsVoice(relay.line), options: relay.options, replyTo: choiceTarget(message) } : undefined);
@@ -892,7 +897,7 @@ function cardOf(payload: SendPayload): string {
 }
 
 /** What a message to Flyd may carry, from the composer, a card's chat box or a reply. */
-type SendPayload = { session?: unknown; text?: unknown; images?: unknown; files?: unknown; decision?: unknown; decisionFollowUp?: unknown; decisionTask?: unknown; domainRun?: unknown; expectedReportId?: unknown; clientId?: unknown; jobTitle?: unknown; replyTo?: unknown; questionText?: unknown; comment?: unknown; about?: unknown; passage?: unknown; scope?: unknown };
+type SendPayload = { session?: unknown; text?: unknown; images?: unknown; files?: unknown; decision?: unknown; decisionFollowUp?: unknown; decisionTask?: unknown; domainRun?: unknown; expectedReportId?: unknown; expectedBriefRevision?: unknown; clientId?: unknown; jobTitle?: unknown; replyTo?: unknown; questionText?: unknown; comment?: unknown; about?: unknown; passage?: unknown; scope?: unknown };
 
 function sendJson(res: ServerResponse, status: number, body: unknown): void {
   res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
@@ -2333,7 +2338,9 @@ export class ConversationViewServer {
         if (typeof reportId !== "string" || !reportId) { stale(); return; }
         const saved = objective.decisionReceipts?.find((item) => item.reportId === reportId &&
           (payload.clientId ? item.submissionId === payload.clientId : item.state !== "refused"));
-        if (!saved && (waiting?.reportId !== reportId || !sameQuestion(payload.questionText, waiting.question))) { stale(); return; }
+        if (!saved && (waiting?.reportId !== reportId ||
+            (waiting.briefRevision !== undefined && payload.expectedBriefRevision !== waiting.briefRevision) ||
+            !sameQuestion(payload.questionText, waiting.question))) { stale(); return; }
         try {
           const paths = new FirstmateInbox({ home: commandDir() }).saveImages(images as ImageUpload[], reportId);
           const { tellWork, decisionDeliveryStatus } = await import("../command/cos/steer.js");
