@@ -183,7 +183,7 @@ export const FRONT_SCRIPT = `
     var buttons = choicesInOrder(job.choices, job.recommended).map(function (choice) {
       var on = picked && picked.choice === choice;
       return '<button type="button" class="jpick' + (choice === job.recommended ? " primary" : "") + '" data-pick-job="' + frontEsc(job.id) + '" data-pick="' + frontEsc(choice) + '"'
-        + ' data-report-id="' + frontEsc(job.expectedReportId) + '" aria-pressed="' + (on ? "true" : "false") + '"' + (picked || staleOffer ? " disabled" : "") + '>' + frontEsc(choiceLabel(job.labels, choice)) + '</button>';
+        + ' data-report-id="' + frontEsc(job.expectedReportId) + '" data-brief-revision="' + frontEsc(job.expectedBriefRevision === undefined ? "" : String(job.expectedBriefRevision)) + '" aria-pressed="' + (on ? "true" : "false") + '"' + (picked || staleOffer ? " disabled" : "") + '>' + frontEsc(choiceLabel(job.labels, choice)) + '</button>';
     }).join("");
     return '<div class="jpicks" role="group" aria-label="Answers">' + buttons + '</div>'
       + (picked ? '<p class="jsent" role="status">' + frontEsc(picked.line) + '</p>' : stale ? '<p class="jsent" role="status">' + frontEsc(stale.staleDecision) + '</p>' : "");
