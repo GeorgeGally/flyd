@@ -56,7 +56,7 @@ import { condense, fitsAtAGlance, georgeMarkdown, staffLine, type GeorgeLine } f
 import { cardIntentOf } from "./card-intent.js";
 import { showOf, situationOf, titleOf, type ShowProject, type ShowScreen } from "./show.js";
 import { editJob, jobRunFromDomain, jobsFrom, type Job, type JobReport } from "./jobs.js";
-import { authorizedCosJobRuns, cosDecisionRun, readCosOwners, readCosReports } from "./cos-jobs.js";
+import { authorizedCosJobRuns, authorizedWork, cosDecisionRun, readCosOwners, readCosReports } from "./cos-jobs.js";
 import { readDigests, scheduleDigest } from "./job-digest.js";
 import { exhaustedCardWords, readCardWords, scheduleCardWords } from "./card-words.js";
 import { ArtefactFeed, composeArtefact, type ArtefactInputs, type ArtefactRow } from "./artefact.js";
@@ -1174,7 +1174,8 @@ export class ConversationViewServer {
       if (!sameToken(url.searchParams.get("token") ?? undefined, this.token)) {
         sendJson(res, 403, { error: "missing or wrong token" }); return;
       }
-      const board = switchboard(listObjectives(), listDomainRuns(), Date.now(), listJobs());
+      const work = this.shownWork();
+      const board = switchboard(work.objectives, work.runs, Date.now(), listJobs());
       this.boardFiles = new Set(board.requests.flatMap((request) => request.node.resultPath ? [request.node.resultPath] : []));
       sendJson(res, 200, board);
       return;
@@ -3034,6 +3035,21 @@ export class ConversationViewServer {
     }
   }
 
+  /** The Objectives and runs the Switchboard and team picture may name: none whose words were erased. */
+  private shownWork(): ReturnType<typeof authorizedWork> {
+    const runs = listDomainRuns();
+    const objectives = listObjectives();
+    let source: IntelligenceEventStore | undefined;
+    try {
+      source = new IntelligenceEventStore();
+      return authorizedWork(runs, objectives, source);
+    } catch {
+      return authorizedWork(runs, objectives);
+    } finally {
+      source?.close();
+    }
+  }
+
   /** Use only reports recorded for an objective; retain raw legacy work when a report cannot be read. */
   private boardRuns(): ReturnType<typeof jobRunFromDomain>[] {
     const runs = listDomainRuns();
@@ -3209,7 +3225,8 @@ export class ConversationViewServer {
         return;
       }
       organisationAt = now;
-      const organisation = organisationGraph(listObjectives(), listDomainRuns(), Date.now(), listJobs());
+      const work = this.shownWork();
+      const organisation = organisationGraph(work.objectives, work.runs, Date.now(), listJobs());
       this.resultFiles = new Set(organisation.nodes.flatMap((node) => node.resultPath ? [node.resultPath] : []));
       const signature = JSON.stringify(organisation);
       if (signature === organisationSignature) return;

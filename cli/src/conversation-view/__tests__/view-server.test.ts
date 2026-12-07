@@ -798,6 +798,57 @@ describe("ConversationViewServer", () => {
     }
   });
 
+  it("keeps erased chat words off the Switchboard and team picture, orphan runs included", async () => {
+    dir = mkdtempSync(join(tmpdir(), "flyd-erased-board-"));
+    vi.stubEnv("FLYD_COMMAND_DIR", join(dir, "command"));
+    vi.stubEnv("FLYD_DIR", dir);
+    const at = new Date().toISOString();
+    const save = (id: string, outcome: string, objectiveId?: string) => saveDomainRun({
+      id,
+      request: { id, domain: "coding", originalMessage: outcome, intendedOutcome: outcome, doneWhen: [], createdAt: at, source: "chat", ...(objectiveId ? { objectiveId } : {}) },
+      owner: "FirstMate",
+      status: "working",
+      createdAt: at,
+      updatedAt: at,
+      transport: { kind: "firstmate", requestId: id },
+    });
+    const erased = openObjective({ words: "Repaint the zebra shed", flydNotes: "", origin: { surface: "chat" } });
+    mutateObjective(erased.id, (current) => current && ({
+      ...current,
+      status: "working",
+      briefRevision: 1,
+      runs: ["planned", "unbound"],
+      plan: [{ key: "r1", team: "coding", outcome: "Repaint the zebra planned", doneWhen: [], state: "dispatched", attempt: 1, ref: "planned", validFor: 1 }],
+    }));
+    save("planned", "Repaint the zebra planned", erased.id);
+    save("extra", "Repaint the zebra extra", erased.id);
+    save("unbound", "Repaint the zebra unbound");
+    save("lost", "Repaint the zebra lost", "obj-gone");
+    save("standalone", "Water the ferns");
+    const store = new IntelligenceEventStore();
+    store.eraseSource("chat.cognition");
+    store.close();
+
+    const port = await start();
+    const read = async () => {
+      const board = await get(port, `/api/switchboard?token=${viewToken}`);
+      const stream = await get(port, "/api/stream", `127.0.0.1:${port}`, true, "event: organisation");
+      return { board: board.body, graph: stream.body.split("event: organisation\ndata: ")[1]?.split("\n")[0] ?? "" };
+    };
+    const after = await read();
+    expect(after.board).not.toMatch(/zebra/i);
+    expect(after.graph).not.toMatch(/zebra/i);
+    expect(after.graph).toContain("Water the ferns");
+
+    // No event store to check against: no Objective's work is shown at all.
+    rmSync(join(dir, "intelligence.sqlite"), { force: true });
+    mkdirSync(join(dir, "intelligence.sqlite"));
+    const blind = await read();
+    expect(blind.board).not.toMatch(/zebra/i);
+    expect(blind.graph).not.toMatch(/zebra/i);
+    expect(blind.graph).toContain("Water the ferns");
+  });
+
   it("delivers an organisation change that lands inside the throttle window without waiting for the heartbeat", async () => {
     dir = mkdtempSync(join(tmpdir(), "flyd-organisation-trailing-"));
     vi.stubEnv("FLYD_COMMAND_DIR", join(dir, "command"));
