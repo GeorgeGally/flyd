@@ -180,7 +180,7 @@ async function report(objective: Objective, made: CosReport, deps: CosTickDeps, 
         ...current, status: "needs_george",
         pendingReport: { ...current.pendingReport!, committedWait: true },
         waitingOn: {
-          reportId: made.id, kind: wait.kind,
+          reportId: made.id, briefRevision: current.briefRevision ?? 0, kind: wait.kind,
           ...(wait.runId ? { runId: wait.runId } : {}),
           ...(wait.sourceVersion ? { sourceVersion: wait.sourceVersion } : {}),
           question: wait.question ?? made.outcome,
@@ -270,7 +270,7 @@ async function report(objective: Objective, made: CosReport, deps: CosTickDeps, 
     }
     const { waitingOn: _waiting, snooze: _snooze, ...rest } = current;
     const waiting = status === "needs_george" && wait
-      ? { waitingOn: { reportId: made.id, kind: wait.kind, ...(wait.runId ? { runId: wait.runId } : {}), ...(wait.sourceVersion ? { sourceVersion: wait.sourceVersion } : {}), question: wait.question ?? made.outcome, ...(options.length ? { options } : {}), at: new Date().toISOString() } }
+      ? { waitingOn: { reportId: made.id, briefRevision: current.briefRevision ?? 0, kind: wait.kind, ...(wait.runId ? { runId: wait.runId } : {}), ...(wait.sourceVersion ? { sourceVersion: wait.sourceVersion } : {}), question: wait.question ?? made.outcome, ...(options.length ? { options } : {}), at: new Date().toISOString() } }
       : status === "needs_george" ? { ...(current.waitingOn ? { waitingOn: current.waitingOn } : {}), ...(current.snooze ? { snooze: current.snooze } : {}) } : {};
     return {
       ...rest, ...waiting, pendingReport: undefined, status,
