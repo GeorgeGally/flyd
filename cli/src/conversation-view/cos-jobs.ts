@@ -55,7 +55,9 @@ export function cosJobRuns(runs: DomainRun[], objectives: Objective[], reports: 
     const unverified = Boolean(((waiting || objective.status === "done") && (!report || report.objectiveId !== objective.id))
       || (objective.status === "needs_george" && !waiting));
     const snoozed = Boolean(waiting && objective.snooze && Date.parse(objective.snooze.until) > now);
-    const shownWait = snoozed || unverified ? undefined : waiting;
+    const shownWait = snoozed || unverified ||
+      (waiting?.briefRevision !== undefined &&
+       waiting.briefRevision !== (objective.briefRevision ?? 0)) ? undefined : waiting;
     const verifiedResult = outcomeOf(objective) === "verified";
     const status = unverified ? "incomplete" : shownWait ? "needs_decision" : objective.status === "done"
       ? verifiedResult ? "completed" : "incomplete" : enabled ? "working" : "incomplete";
@@ -68,7 +70,9 @@ export function cosJobRuns(runs: DomainRun[], objectives: Objective[], reports: 
       owner: "Flyd",
       updatedAt: waiting?.at ?? objective.updatedAt,
       started: objective.createdAt,
-      ...(shownWait ? { question: shownWait.question, questionIdentity: shownWait.question, expectedReportId: shownWait.reportId, persistentDecision: true } : {}),
+      ...(shownWait ? { question: shownWait.question, questionIdentity: shownWait.question, expectedReportId: shownWait.reportId,
+        ...(shownWait.briefRevision !== undefined ? { expectedBriefRevision: shownWait.briefRevision } : {}),
+        persistentDecision: true } : {}),
       ...(shownWait?.options?.length ? { options: shownWait.options } : {}),
       ...(!unverified && report?.recommendation ? { recommended: report.recommendation } : {}),
       ...(!unverified && !snoozed && report?.detail ? { report: report.detail } : {}),
