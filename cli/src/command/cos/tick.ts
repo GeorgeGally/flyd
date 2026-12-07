@@ -387,7 +387,7 @@ async function intake(objective: Objective, deps: CosTickDeps, store: Intelligen
     return { ...current, claim: { pid: process.pid, at: now.toISOString() } };
   });
   if (!claimed || claimed.claim?.pid !== process.pid || claimed.status !== "intake") return;
-  if (!standingAuthorized(claimed)) return;
+  if (!standingAuthorized(claimed) || !originalBriefSourcesAuthorized(claimed, store)) return;
   let brief = claimed.brief;
   if (!brief) {
     const read = await intakeObjective(claimed, deps.complete ?? defaultComplete).catch((_error: unknown) => ({ refused: "Flyd could not complete intake because its model request failed. No work was dispatched." }));
@@ -445,10 +445,14 @@ async function intake(objective: Objective, deps: CosTickDeps, store: Intelligen
     return;
   }
   const made = reviewed?.brief ?? brief;
+  // A source may be erased during the awaited intake/preflight model call.
+  // Discard that derived brief rather than persisting or dispatching it.
+  if (!originalBriefSourcesAuthorized(claimed, store)) return;
   const owner = claimed.responsibilityId ? activeResponsibility(claimed.responsibilityId)?.leadId : undefined;
   const lead = owner ?? claimed.lead ?? (entourageEnabled() ? leadForWork(claimed.words, made) : undefined);
   mutateObjective(claimed.id, (current) => {
-    if (!current || current.status !== "intake") return null;
+    if (!current || current.status !== "intake" ||
+        !originalBriefSourcesAuthorized(current, store)) return null;
     const { claim: _claim, ...rest } = current;
     return { ...rest, lead, brief: made,
       ...(reviewed ? { preflight: reviewed.receipt } : {}),
@@ -1404,6 +1408,19 @@ export async function cosTick(deps: CosTickDeps = {}): Promise<void> {
     for (const objective of listObjectives()) {
       let stage = "intake";
       try {
+        // The original chat/event source outranks any retained Objective or
+        // claim. Never even run intake/model prompts on erased source words.
+        // Event erasure alone may leave old Objective JSON: cancel its active
+        // work before the next model call, watcher or recovery.
+        if (!originalBriefSourcesAuthorized(objective, store)) {
+          mutateObjective(objective.id, current => {
+            if (!current || current.status === "done" || current.status === "cancelled") return null;
+            const { waitingOn: _wait, snooze: _snooze, pendingReport: _pending, ...rest } = current;
+            return { ...rest, status: "cancelled",
+              parked: { at: now.toISOString(), reason: "Original work source revoked or erased" } };
+          });
+          continue;
+        }
         if (objective.contextRefs.some(ref => ref.startsWith("meeting-prep:"))) {
           const { GOOGLE_MEETING_PREP_CONTRACT, GOOGLE_MEETING_RESEARCH_CONTRACT, SourceContractRegistry } =
             await import("../../intelligence/sensors/source-contracts.js");
