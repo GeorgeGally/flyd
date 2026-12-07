@@ -20,7 +20,9 @@ function ownsSession(objective: Objective, sessionId: string, activeProject?: st
     if (!activeProject) return false;
     const normalized = activeProject.trim().toLowerCase();
     const root = objective.project?.root?.replace(/[\\/]+$/, "");
-    const allowed = [objective.project?.name, root, root?.split(/[\\/]/).at(-1)]
+    // A checkout basename is not globally unique: two clients can both
+    // have a repo named "web". Require the exact configured project scope.
+    const allowed = [objective.project?.name, root]
       .filter((part): part is string => Boolean(part))
       .some(part => part.trim().toLowerCase() === normalized);
     if (!allowed) return false;
