@@ -126,7 +126,9 @@ async function report(objective: Objective, made: CosReport, deps: CosTickDeps, 
   if (objective.reportIds.includes(made.id)) return;
   // A derived report is itself a copy of user-authored intent. Do not append
   // it to the separate event spine after the original chat was erased.
-  if (objective.responsibilityId && !originalBriefSourcesAuthorized(objective, store)) return;
+  // Chat erasure applies to every Objective origin, not just standing remits.
+  // Never archive or deliver a report whose initiating source was erased.
+  if (!originalBriefSourcesAuthorized(objective, store)) return;
   const options = made.options?.length ? made.options : wait ? [...WAIT_ANSWERS[wait.kind]] : [];
   // A durable claim prevents concurrent schedulers from sending the same report.
   // The claim expires after process loss; retrying uses the same delivery key,
@@ -137,7 +139,10 @@ async function report(objective: Objective, made: CosReport, deps: CosTickDeps, 
   mutateObjective(objective.id, (current) => {
     if (!current || current.reportIds.includes(made.id)) return null;
     const pending = current.pendingReport;
-    if (pending && pending.id === made.id && now.getTime() - Date.parse(pending.at) < CLAIM_LEASE_MS) return null;
+    // Two concurrently selected *different* reports cannot both own an
+    // unexpired Objective intent. Otherwise the later report overwrites a
+    // live question while its first delivery is still in flight.
+    if (pending && now.getTime() - Date.parse(pending.at) < CLAIM_LEASE_MS) return null;
     acquired = true;
     return {
       ...current,
@@ -204,7 +209,7 @@ async function report(objective: Objective, made: CosReport, deps: CosTickDeps, 
       latest.status !== "cancelled" &&
       (latest.briefRevision ?? 0) === (objective.briefRevision ?? 0) &&
       (!wait || latest.waitingOn?.reportId === made.id) &&
-      (!objective.responsibilityId || originalBriefSourcesAuthorized(latest, store));
+      originalBriefSourcesAuthorized(latest, store);
   };
   try {
     // Work asked for in his window is answered once, under the message that asked for it, when it ends: the result, or
@@ -259,6 +264,7 @@ async function report(objective: Objective, made: CosReport, deps: CosTickDeps, 
     // the earlier ask or turn an obsolete result into verified completion.
     if ((current.briefRevision ?? 0) !== (objective.briefRevision ?? 0) ||
         current.status === "cancelled" ||
+        !originalBriefSourcesAuthorized(current, store) ||
         (wait && current.waitingOn?.reportId !== made.id)) {
       return { ...current, pendingReport: undefined };
     }
@@ -1319,10 +1325,17 @@ let ticking = false;
 export async function recoverPendingCosReport(objective: Objective, deps: CosTickDeps,
   store: IntelligenceEventStore, now: Date): Promise<void> {
   const pending = objective.pendingReport;
-  if (!pending || now.getTime() - Date.parse(pending.at) < CLAIM_LEASE_MS ||
-      (pending.briefRevision !== undefined &&
-       (objective.briefRevision ?? 0) !== pending.briefRevision) ||
-      objective.status === "cancelled") return;
+  if (!pending || now.getTime() - Date.parse(pending.at) < CLAIM_LEASE_MS) return;
+  const staleIntent = (pending.briefRevision !== undefined &&
+    (objective.briefRevision ?? 0) !== pending.briefRevision) ||
+    objective.status === "cancelled" ||
+    !originalBriefSourcesAuthorized(objective, store);
+  if (staleIntent) {
+    mutateObjective(objective.id, current =>
+      current?.pendingReport?.token === pending.token
+        ? { ...current, pendingReport: undefined } : null);
+    return;
+  }
   if (pending.committedWait && objective.waitingOn?.reportId !== pending.id) {
     // The exact offer was already accepted or superseded while its optional
     // delivery was in flight. Never resurrect a answered/cancelled decision.
@@ -1334,7 +1347,15 @@ export async function recoverPendingCosReport(objective: Objective, deps: CosTic
     return;
   }
   const archived = cosReports(objective.id, store).find(item => item.id === pending.id);
-  if (!archived) return; // Aborted before report append: original path can retry.
+  if (!archived) {
+    // Crash after reserving intent but BEFORE the durable report append.
+    // No delivery could have happened in that ordering. Release only the
+    // exact expired claim so the normal CoS pass can safely re-evaluate.
+    mutateObjective(objective.id, current =>
+      current?.pendingReport?.token === pending.token
+        ? { ...current, pendingReport: undefined } : null);
+    return;
+  }
   const waiting = objective.waitingOn?.reportId === pending.id ? objective.waitingOn : pending.wait;
   const targetStatus = pending.targetStatus ?? (waiting ? "needs_george" : undefined);
   if (!targetStatus) return; // Legacy claim: do not guess a terminal transition.
