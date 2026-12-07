@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   rangRecently,
   addAgendaItem, agendaPaths, cancelAgendaItem, deliverNotification, markInboxRead, nextOccurrence, parseLocalDateTime,
-  readAgenda, runDueAgenda, unreadInbox, upcomingAgenda, type AgendaPaths,
+  readAgenda, renewAgendaItem, runDueAgenda, unreadInbox, upcomingAgenda, type AgendaPaths,
 } from "../agenda.js";
 
 describe("agenda", () => {
@@ -248,5 +248,105 @@ describe("agenda", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  // George: "flyd just sent me a random DIR notification - the same one its sent numerous times -
+  // when i haven't worked on DIR for a long time". Two weekly DIR jobs set up on 27 Sep ran 21 times.
+  describe("repeating reminders about a project", () => {
+    const dirNudge = "DIR nudge for George — one line, warm and specific, not a nag. Open with one real detail from the DIR repo (name an actual mix or station ID from mixes/ or output/), then ask one question: what's the one thing that ships this week?";
+    const morningBrief = "Morning brief: today's calendar and reminders (flag anything overdue), what changed in my active repos since yesterday, any Flyd agenda results I haven't seen, and the one thing most worth doing first today.";
+    let previousProjects: string | undefined;
+    const writeProjects = (dirStatus: string) => writeFileSync(join(dir, "projects.json"), JSON.stringify({ projects: [
+      { id: "flyd", name: "Flyd", what: "Personal intelligence.", kind: "product", status: "active", now: "", people: ["George"], repos: [], updated: "2026-12-07" },
+      { id: "dir-dead-internet-radio", name: "DIR (Dead Internet Radio)", what: "AI radio station.", kind: "creative", status: dirStatus, now: "", people: ["George"], repos: ["/Users/george/Documents/dead-internet-radio"], updated: "2026-11-24" },
+      // A stray second record under the same name, as George's projects.json holds.
+      { id: "dir", name: "DIR", what: "Radio card in Flyd.", kind: "creative", status: "active", now: "", people: ["George"], repos: [], updated: "2026-11-18" },
+    ] }));
+    beforeEach(() => {
+      previousProjects = process.env.FLYD_PROJECTS_PATH;
+      process.env.FLYD_PROJECTS_PATH = join(dir, "projects.json");
+    });
+    afterEach(() => {
+      if (previousProjects === undefined) delete process.env.FLYD_PROJECTS_PATH;
+      else process.env.FLYD_PROJECTS_PATH = previousProjects;
+    });
+
+    it("stops a weekly project reminder after four weeks and tells George once instead of running it", async () => {
+      writeProjects("active");
+      const item = addAgendaItem({ task: dirNudge, when: "2026-09-28 09:15", repeat: "weekly" }, paths, at("2026-09-27 16:21"));
+      const notify = vi.fn(async () => {});
+      const runTask = vi.fn(async () => "The ACE-Step timeout fixes landed on Dec 3.");
+      for (const day of ["2026-09-28", "2026-10-05", "2026-10-12", "2026-10-19"]) {
+        await runDueAgenda({ paths, now: () => at(`${day} 09:16`), runTask, notify });
+      }
+      expect(runTask).toHaveBeenCalledTimes(4);
+
+      // 26 Oct is four weeks and a day after it was set up: no fifth run.
+      const result = await runDueAgenda({ paths, now: () => at("2026-10-26 09:16"), runTask, notify });
+      expect(result.ran).toEqual([]);
+      expect(result.ended).toEqual([{ id: item.id, task: dirNudge, reason: "four weeks since set up" }]);
+      expect(runTask).toHaveBeenCalledTimes(4);
+      expect(notify).toHaveBeenLastCalledWith("Flyd", "I've stopped the weekly reminder about DIR (Dead Internet Radio). It ran 4 times since 27 Sep. Tell me if you want it back.", "deliverable");
+      expect(upcomingAgenda(paths)).toEqual([]);
+      expect(unreadInbox(paths).at(-1)?.result).toBe("I've stopped the weekly reminder about DIR (Dead Internet Radio). It ran 4 times since 27 Sep. Tell me if you want it back.");
+
+      // A week later nothing runs and nothing is said again.
+      const later = await runDueAgenda({ paths, now: () => at("2026-11-02 09:16"), runTask, notify });
+      expect(later).toEqual({ ran: [] });
+      expect(notify).toHaveBeenCalledTimes(5);
+    });
+
+    it("stops a project reminder at once when the project is paused", async () => {
+      writeProjects("paused");
+      addAgendaItem({ task: dirNudge, when: "2026-09-28 09:15", repeat: "weekly" }, paths, at("2026-09-27 16:21"));
+      const notify = vi.fn(async () => {});
+      const runTask = vi.fn(async () => "unused");
+      const result = await runDueAgenda({ paths, now: () => at("2026-09-28 09:16"), runTask, notify });
+      expect(runTask).not.toHaveBeenCalled();
+      expect(result.ended?.[0]?.reason).toBe("DIR (Dead Internet Radio) is paused");
+      expect(notify).toHaveBeenCalledWith("Flyd", "I've stopped the weekly reminder about DIR (Dead Internet Radio), since it's paused. Tell me if you want it back.", "deliverable");
+    });
+
+    it("keeps a briefing that names no single project running past four weeks", async () => {
+      writeProjects("active");
+      addAgendaItem({ task: morningBrief, when: "2026-09-28 08:00", repeat: "weekdays" }, paths, at("2026-09-26 19:02"));
+      const runTask = vi.fn(async () => "Three meetings today.");
+      const result = await runDueAgenda({ paths, now: () => at("2026-12-08 08:01"), runTask, notify: async () => {} });
+      expect(result.ran).toHaveLength(1);
+      expect(new Date(readAgenda(paths)[0]!.nextRunAt)).toEqual(at("2026-12-09 08:00"));
+    });
+
+    it("starts a stopped reminder again when George renews it, with four more weeks from then", async () => {
+      writeProjects("active");
+      const item = addAgendaItem({ task: dirNudge, when: "2026-09-28 09:15", repeat: "weekly" }, paths, at("2026-09-27 16:21"));
+      const notify = vi.fn(async () => {});
+      const runTask = vi.fn(async () => "DIR moved this week.");
+      await runDueAgenda({ paths, now: () => at("2026-10-26 09:16"), runTask, notify });
+      expect(readAgenda(paths)[0]!.enabled).toBe(false);
+
+      const renewed = renewAgendaItem(item.id, paths, at("2026-10-27 10:00"))!;
+      expect(renewed.enabled).toBe(true);
+      expect(new Date(renewed.nextRunAt)).toEqual(at("2026-11-02 09:15"));
+      await runDueAgenda({ paths, now: () => at("2026-11-02 09:16"), runTask, notify });
+      expect(runTask).toHaveBeenCalledTimes(1);
+      // 23 Nov is four weeks less a day after the renewal; 30 Nov is past it.
+      await runDueAgenda({ paths, now: () => at("2026-11-23 09:16"), runTask, notify });
+      expect(runTask).toHaveBeenCalledTimes(2);
+      const stopped = await runDueAgenda({ paths, now: () => at("2026-11-30 09:16"), runTask, notify });
+      expect(stopped.ended?.[0]?.reason).toBe("four weeks since renewed");
+    });
+  });
+
+  it("ends a repeating item after its last run before its end date", async () => {
+    const item = addAgendaItem({ task: "Check the launch numbers", when: "2026-09-28 09:00", repeat: "weekly", until: "2026-10-05" }, paths, at("2026-09-27 12:00"));
+    expect(() => addAgendaItem({ task: "x", when: "2026-09-28 09:00", repeat: "weekly", until: "2026-09-27" }, paths, at("2026-09-27 12:00"))).toThrow("before the first run");
+    const runTask = vi.fn(async () => "Up 4%.");
+    await runDueAgenda({ paths, now: () => at("2026-09-28 09:01"), runTask, notify: async () => {} });
+    expect(readAgenda(paths).find((i) => i.id === item.id)?.enabled).toBe(true);
+    await runDueAgenda({ paths, now: () => at("2026-10-05 09:01"), runTask, notify: async () => {} });
+    const ended = readAgenda(paths).find((i) => i.id === item.id)!;
+    expect(runTask).toHaveBeenCalledTimes(2);
+    expect(ended.enabled).toBe(false);
+    expect(ended.endedReason).toBe("its end date passed");
   });
 });

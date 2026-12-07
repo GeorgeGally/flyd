@@ -85,15 +85,16 @@ export const personalTools: AgentTool[] = [
   },
   {
     name: "schedule",
-    description: "Flyd's own agenda — make Flyd do something later, on its own, and notify George with the result. Use it proactively for follow-ups (\"check tomorrow 9am whether the PR merged\"), recurring briefings (\"every weekday 08:00 brief me\"), and anything George says he wants to know later. action=create needs task + when; list shows the agenda; cancel needs id.",
+    description: "Flyd's own agenda — make Flyd do something later, on its own, and notify George with the result. Use it proactively for follow-ups (\"check tomorrow 9am whether the PR merged\"), recurring briefings (\"every weekday 08:00 brief me\"), and anything George says he wants to know later. action=create needs task + when; list shows the agenda, stopped repeating items included; cancel needs id; renew needs id and starts a stopped repeating item again. A repeating reminder about one project stops by itself after four weeks, or once the project is paused or done, and tells George once; renew it only when he says he wants it back.",
     input_schema: {
       type: "object",
       properties: {
-        action: { type: "string", enum: ["create", "list", "cancel"], description: "create, list, or cancel" },
+        action: { type: "string", enum: ["create", "list", "cancel", "renew"], description: "create, list, cancel, or renew" },
         task: { type: "string", description: "What Flyd should do then, written as an instruction to itself (create)" },
         when: { type: "string", description: "Local time YYYY-MM-DD HH:MM for the first run (create)" },
         repeat: { type: "string", enum: ["none", "hourly", "daily", "weekdays", "weekly"], description: "Recurrence (default none)" },
-        id: { type: "string", description: "Agenda item id (cancel)" },
+        until: { type: "string", description: "Local YYYY-MM-DD: last day a repeating item runs (create, optional)" },
+        id: { type: "string", description: "Agenda item id (cancel, renew)" },
       },
       required: ["action"],
     },
@@ -812,16 +813,21 @@ export async function runPersonalTool(
       const agenda = await import("./agenda.js");
       try {
         if (input.action === "list") {
-          const items = agenda.upcomingAgenda();
+          const items = [...agenda.upcomingAgenda(), ...agenda.endedAgenda()];
           return items.length ? items.map(agenda.describeAgendaItem).join("\n") : "Flyd's agenda is empty.";
         }
         if (input.action === "cancel") {
           const removed = agenda.cancelAgendaItem(String(input.id ?? ""));
           return removed ? `Cancelled: ${removed.task}` : `Error: no agenda item ${String(input.id ?? "")}`;
         }
-        if (input.action !== "create") return "Error: schedule action must be create, list, or cancel";
+        if (input.action === "renew") {
+          const renewed = agenda.renewAgendaItem(String(input.id ?? ""));
+          return renewed ? `Renewed ${agenda.describeAgendaItem(renewed)}` : `Error: no repeating agenda item ${String(input.id ?? "")}`;
+        }
+        if (input.action !== "create") return "Error: schedule action must be create, list, cancel, or renew";
         const repeat = String(input.repeat ?? "none") as import("./agenda.js").AgendaRepeat;
-        const item = agenda.addAgendaItem({ task: String(input.task ?? ""), when: String(input.when ?? ""), repeat });
+        const until = input.until === undefined ? undefined : String(input.until);
+        const item = agenda.addAgendaItem({ task: String(input.task ?? ""), when: String(input.when ?? ""), repeat, until });
         return `Scheduled ${agenda.describeAgendaItem(item)}. Flyd will run it then and notify George.`;
       } catch (error) {
         return `Error: ${error instanceof Error ? error.message : String(error)}`;

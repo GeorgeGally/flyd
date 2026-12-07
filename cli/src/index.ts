@@ -211,12 +211,13 @@ program
 
 program
   .command("agenda")
-  .description("Flyd's proactive agenda: list | add | cancel <id> | inbox | run-due | install | uninstall")
-  .argument("[action]", "list, add, cancel, inbox, run-due, install, uninstall")
-  .argument("[args...]", "task text (add) or id (cancel)")
+  .description("Flyd's proactive agenda: list | add | cancel <id> | renew <id> | inbox | run-due | install | uninstall")
+  .argument("[action]", "list, add, cancel, renew, inbox, run-due, install, uninstall")
+  .argument("[args...]", "task text (add) or id (cancel, renew)")
   .option("--at <when>", "local YYYY-MM-DD HH:MM (add)")
   .option("--repeat <repeat>", "none, hourly, daily, weekdays, weekly (add)")
-  .action(async (action: string | undefined, args: string[] = [], opts: { at?: string; repeat?: string }) => {
+  .option("--until <date>", "local YYYY-MM-DD [HH:MM]: last day a repeating item runs (add)")
+  .action(async (action: string | undefined, args: string[] = [], opts: { at?: string; repeat?: string; until?: string }) => {
     const { runAgendaCommand } = await import("./commands/agenda.js");
     await runAgendaCommand(action, args, opts);
   });

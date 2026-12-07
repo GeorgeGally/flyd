@@ -4,8 +4,8 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { FLYD_APPLICATION_ROOT, FLYD_DIR } from "../lib/config.js";
 import {
-  addAgendaItem, cancelAgendaItem, describeAgendaItem, formatLocalDateTime, georgeInbox, markInboxRead,
-  upcomingAgenda, type AgendaRepeat,
+  addAgendaItem, cancelAgendaItem, describeAgendaItem, endedAgenda, formatLocalDateTime, georgeInbox, markInboxRead,
+  renewAgendaItem, upcomingAgenda, type AgendaRepeat,
 } from "../runtime/agenda.js";
 
 const LABEL = "com.flyd.agenda";
@@ -94,11 +94,11 @@ function uninstall(): void {
 export async function runAgendaCommand(
   action = "list",
   args: string[] = [],
-  options: { at?: string; repeat?: string } = {},
+  options: { at?: string; repeat?: string; until?: string } = {},
 ): Promise<void> {
   switch (action) {
     case "list": {
-      const items = upcomingAgenda();
+      const items = [...upcomingAgenda(), ...endedAgenda()];
       process.stdout.write(items.length
         ? `${items.map(describeAgendaItem).join("\n")}\n`
         : "Flyd's agenda is empty. Ask Flyd to follow up on something, or: flyd agenda add \"task\" --at \"YYYY-MM-DD HH:MM\"\n");
@@ -106,8 +106,8 @@ export async function runAgendaCommand(
     }
     case "add": {
       const task = args.join(" ").trim();
-      if (!task || !options.at) throw new Error('Usage: flyd agenda add "task" --at "YYYY-MM-DD HH:MM" [--repeat daily|weekdays|weekly|hourly]');
-      const item = addAgendaItem({ task, when: options.at, repeat: (options.repeat ?? "none") as AgendaRepeat });
+      if (!task || !options.at) throw new Error('Usage: flyd agenda add "task" --at "YYYY-MM-DD HH:MM" [--repeat daily|weekdays|weekly|hourly] [--until YYYY-MM-DD]');
+      const item = addAgendaItem({ task, when: options.at, repeat: (options.repeat ?? "none") as AgendaRepeat, until: options.until });
       process.stdout.write(`Scheduled ${describeAgendaItem(item)}\n`);
       return;
     }
@@ -115,6 +115,12 @@ export async function runAgendaCommand(
       const removed = cancelAgendaItem(args[0] ?? "");
       if (!removed) throw new Error(`No agenda item ${args[0] ?? ""}`);
       process.stdout.write(`Cancelled: ${removed.task}\n`);
+      return;
+    }
+    case "renew": {
+      const renewed = renewAgendaItem(args[0] ?? "");
+      if (!renewed) throw new Error(`No repeating agenda item ${args[0] ?? ""}`);
+      process.stdout.write(`Renewed ${describeAgendaItem(renewed)}\n`);
       return;
     }
     case "run-due": {
@@ -138,6 +144,6 @@ export async function runAgendaCommand(
       uninstall();
       return;
     default:
-      throw new Error(`Unknown agenda action: ${action} (list|add|cancel|run-due|inbox|install|uninstall)`);
+      throw new Error(`Unknown agenda action: ${action} (list|add|cancel|renew|run-due|inbox|install|uninstall)`);
   }
 }
