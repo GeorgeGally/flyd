@@ -94,4 +94,13 @@ describe("People artefact", () => {
     expect(actions.at(-1)).toBe("start");
     expect(document.querySelector(".qr")).not.toBe(null);
   });
+  it("says in the conversation list why it is empty, since a phone shows only the list", async () => {
+    vi.stubGlobal("setInterval", vi.fn());
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ error: "Accounts are not enabled on this Flyd host yet" }), { status: 503 })));
+    const html = renderWhatsAppPage("test-token");
+    document.body.innerHTML = /<body[^>]*>([\s\S]*)<\/body>/.exec(html)![1].replace(/<script>[\s\S]*<\/script>/, "");
+    new Function(/<script>([\s\S]*)<\/script>/.exec(html)![1])();
+    await settle();
+    expect(document.getElementById("chats")!.textContent).toBe("Accounts are not enabled on this Flyd host yet");
+  });
 });
