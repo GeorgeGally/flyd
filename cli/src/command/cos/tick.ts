@@ -306,7 +306,7 @@ async function heldResult(finals: PlannedRun[]): Promise<string> {
   return [latest, ...(earlier.length ? [`Earlier results of the same request:\n${earlier.join("\n\n---\n\n")}`] : [])].join("\n\n").slice(0, 6000);
 }
 
-/** The wait for work that couldn't start: his words brief it again — unless he asked about Flyd, which is never work and never asks him for more. */
+/** The wait for work that couldn't start: his words brief it again — unless he asked about Flyd, where a failed start never asks him for more. */
 function couldntStart(objective: Objective): string {
   if (askedAboutFlyd(objective.words)) return `I couldn't answer “${shortWords(objective.words)}”; no work was started for it.`;
   return `I couldn't get “${shortWords(objective.words)}” started; tell me a bit more and I'll set it going.`;

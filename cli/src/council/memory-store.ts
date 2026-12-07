@@ -3,6 +3,7 @@ import { assessCurationWrite, splitSentences } from "./memory-write-gate.js";
 import { effectiveLegacyClaim, effectiveLegacyText, isGovernedLegacyFact, readEffectiveKnowledge } from "../cognition/effective-knowledge.js";
 import { IntelligenceEventStore, defaultIntelligenceDbPath } from "../intelligence/event-store.js";
 import type { EffectiveKnowledge } from "../cognition/effective-knowledge.js";
+import { groundedProperty } from "../cognition/knowledge-facts.js";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { FLYD_DIR, RAW_DIR } from "../lib/config.js";
@@ -168,11 +169,12 @@ export function readMemoryEntries(paths = memoryPaths(), effective = true, snaps
   try {
     // Reuse the one canonical snapshot connection for both claims and source
     // validity when possible, instead of opening SQLite twice per turn.
-    // Without the store there are no repairs to apply; reading is all this does,
-    // so hidden lines stay in the file.
-    const view = snapshot ?? (unreadable ? { state: { current: [], governedScopeHashes: [] } } as unknown as EffectiveKnowledge
-      : readEffectiveKnowledge(store ?? undefined));
-    return survivingSourcedEntries(entries, sources, store, unreadable)
+    const view = snapshot ?? (unreadable ? undefined : readEffectiveKnowledge(store ?? undefined));
+    const surviving = survivingSourcedEntries(entries, sources, store, unreadable);
+    // Without a view no correction or retraction can be checked. Reading is all
+    // this does, so hidden lines stay in the file.
+    if (!view) return surviving.filter(entry => !groundedProperty(entry.text));
+    return surviving
       .filter(entry => !isGovernedLegacyFact(entry.text, view) || effectiveLegacyClaim(entry.text, view))
       .map(entry => {
         const claim = effectiveLegacyClaim(entry.text, view);
