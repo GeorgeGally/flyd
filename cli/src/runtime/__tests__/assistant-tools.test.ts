@@ -154,4 +154,19 @@ describe("assistant tools", () => {
     expect(await runAssistantTool("consult_specialist", { name: "astrologer", question: "?" })).toMatch(/^Error: no specialist "astrologer". Available: .*coach/);
     expect(await runAssistantTool("work_model", { statement: "the weather is nice" })).toMatch(/^Error: could not read that as a work correction/);
   });
+
+  it("promises a reply here only for work asked for in his window, else a notification", async () => {
+    vi.stubEnv("FLYD_COS", "1");
+    vi.stubEnv("FLYD_COMMAND_DIR", join(dir, "command"));
+    try {
+      const turn = { sessionId: "window:abcdefgh", turnId: "ask:1" };
+      expect(await runAssistantTool("hand_off", {}, { userMessage: "Swap the hero image", ...turn, answerTurn: true }))
+        .toContain("will report back here");
+      const elsewhere = await runAssistantTool("hand_off", {}, { userMessage: "Make the box bigger", ...turn, turnId: "ask:2" });
+      expect(elsewhere).toContain("will send him a notification");
+      expect(elsewhere).not.toContain("report back here");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
 });

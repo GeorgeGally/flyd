@@ -555,7 +555,9 @@ export async function runAssistantTool(
         if (owned) linkResponsibilityObjective(owned.id, objective.id);
         // Intake starts now rather than on the next command tick (never from a test: intake asks a model).
         if (!process.env.VITEST) void import("../command/cos/tick.js").then(({ cosTick }) => cosTick()).catch(() => undefined);
-        return `Work recorded (${objective.id}). Say in one plain sentence that you have asked for this and will report back here. Do not narrate delegation; do not claim it is finished or fixed.`;
+        // Only window work and a standing leader's work come back into chat; the rest reaches him as a notification.
+        const comesBack = objective.answerTurn || objective.responsibilityId ? "will report back here" : "will send him a notification";
+        return `Work recorded (${objective.id}). Say in one plain sentence that you have asked for this and ${comesBack}. Do not narrate delegation; do not claim it is finished or fixed.`;
       }
       case "tell_work": {
         const { cosEnabled } = await import("../command/cos/objectives.js");
