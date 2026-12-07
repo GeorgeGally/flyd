@@ -16,6 +16,7 @@ import { outcomeOf } from "./outcome.js";
 import { canRecoverInternally, judgeRecovery, maxAutonomousAttempts, type RecoveryInput, type RecoveryDisposition } from "./recovery.js";
 import { recordDslRollout } from "./decision-workflows/rollout-audit.js";
 import { resolveStrategicQuestion, type StrategicDecision } from "./strategic-judgment.js";
+import type { consultFlydUserContext } from "./context-question.js";
 import { cameBack, isAtWork } from "../run-state.js";
 import { shownLine } from "../report.js";
 import { beyondEnvelope } from "../result.js";
@@ -68,6 +69,8 @@ export interface CosTickDeps {
   operationalJudge?: (question: OperationalQuestion) => Promise<OperationalDisposition>;
   /** Flyd's private higher-reasoning review for exceptional internal ambiguity. */
   strategicJudge?: (question: OperationalQuestion, reason: string) => Promise<StrategicDecision>;
+  /** Flyd's answer to a question about George's context (context-question.ts), injectable for offline tests. */
+  consultContext?: typeof consultFlydUserContext;
   /** Bounded recovery judgment, injectable for offline tests. */
   recoveryJudge?: (input: RecoveryInput) => Promise<RecoveryDisposition>;
   /** The executive review of a settled run (scheduler.ts `decideRun`). */
@@ -703,10 +706,30 @@ async function settle(objective: Objective, run: PlannedRun, deps: CosTickDeps, 
       ...question,
       previousResolution: run.operationalQuestionId === currentQuestionKey,
     });
+    const contextual = resolution.kind === "escalate" &&
+      run.operationalQuestionId !== currentQuestionKey &&
+      process.env.FLYD_COS_CONTEXT_QUESTIONS === "1"
+      ? await (async () => {
+        const consult = deps.consultContext ?? (await import("./context-question.js")).consultFlydUserContext;
+        const originalRevision = objective.briefRevision ?? 0;
+        return consult({
+          objective, question,
+          current: () => {
+            const latest = readObjective(objective.id);
+            const latestDomain = readDomainRun(domain.id);
+            return !!latest && ["working", "needs_george"].includes(latest.status) &&
+              (latest.briefRevision ?? 0) === originalRevision &&
+              latestDomain?.status === domain.status &&
+              latestDomain?.updatedAt === domain.updatedAt;
+          },
+        });
+      })() : undefined;
     const strategic = resolution.kind === "reason"
       ? await (deps.strategicJudge ?? resolveStrategicQuestion)(question, resolution.reason)
       : undefined;
-    const internal = resolution.kind === "internal" ? resolution : strategic?.kind === "internal" ? strategic : null;
+    const internal = resolution.kind === "internal" ? resolution
+      : contextual?.kind === "internal" ? contextual
+      : strategic?.kind === "internal" ? strategic : null;
     if (internal) {
       const sent = await (deps.send ?? sendRunMessage)({ run: domain, kind: "decision", from: "flyd", body: internal.message })
         .catch(() => ({ delivered: false, run: undefined }));
