@@ -300,4 +300,41 @@ describe("recover the report commit protocol", () => {
   });
 
 
+  it("retracts a committed but superseded decision after a correction, without removing a newer offer", async () => {
+    const obj = openObjective({ words: "Review recipient", flydNotes: "", origin: { surface: "chat" } });
+    const now = new Date();
+    const oldId = obj.id + ":old-recipient";
+    const expired = new Date(now.getTime() - 3 * 60_000).toISOString();
+    mutateObjective(obj.id, current => current && ({
+      ...current, status: "needs_george", briefRevision: 2,
+      waitingOn: { reportId: oldId, kind: "question", question: "Approve the old recipient?", at: expired },
+      pendingReport: {
+        id: oldId, token: "old-brief", at: expired, briefRevision: 1,
+        targetStatus: "needs_george", committedWait: true,
+        wait: { kind: "question", question: "Approve the old recipient?" },
+      },
+    }));
+    const say = vi.fn(async () => undefined);
+    await recoverPendingCosReport(readObjective(obj.id)!, { store, say }, store, now);
+    expect(readObjective(obj.id)?.pendingReport).toBeUndefined();
+    expect(readObjective(obj.id)?.waitingOn).toBeUndefined();
+    expect(readObjective(obj.id)?.status).toBe("working");
+    expect(say).not.toHaveBeenCalled();
+    // If another reporter already presented a newer approval, recovery of
+    // the stale claim must not delete that newer question or its state.
+    mutateObjective(obj.id, current => current && ({
+      ...current, status: "needs_george",
+      waitingOn: { reportId: obj.id + ":new-recipient", kind: "question", question: "Approve the new recipient?", at: now.toISOString() },
+      pendingReport: {
+        id: oldId, token: "stale-reporter", at: expired, briefRevision: 1,
+        targetStatus: "needs_george", committedWait: true,
+        wait: { kind: "question", question: "Approve the old recipient?" },
+      },
+    }));
+    await recoverPendingCosReport(readObjective(obj.id)!, { store, say }, store, now);
+    expect(readObjective(obj.id)?.waitingOn?.reportId).toBe(obj.id + ":new-recipient");
+    expect(readObjective(obj.id)?.status).toBe("needs_george");
+    expect(readObjective(obj.id)?.pendingReport).toBeUndefined();
+  });
+
 });
