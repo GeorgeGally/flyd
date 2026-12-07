@@ -249,6 +249,7 @@ const ROUTES: Record<string, () => unknown> = {
 const before: Record<string, boolean> = {};
 const after: Record<string, boolean> = {};
 let unlisted: string[] = [];
+const survivors: Record<string, string[]> = {};
 let stores: Record<string, string[]>;
 
 async function searchRoutes(into: Record<string, boolean>): Promise<void> {
@@ -270,10 +271,18 @@ beforeAll(async () => {
   await sweep.run();
 
   // Files first: some readers delete what they refuse to show, which would flatter the sweeps.
-  for (const [name, paths] of Object.entries(stores)) after[name] = paths.some(holds);
+  for (const [name, paths] of Object.entries(stores)) {
+    survivors[name] = paths.filter(holds).map((path) => relative(root, path));
+    after[name] = survivors[name].length > 0;
+  }
   const listed = new Set(Object.values(stores).flat());
   unlisted = filesUnder(root).filter((path) => !listed.has(path) && holds(path)).map((path) => relative(root, path));
   await searchRoutes(after);
+
+  const leaks = Object.keys(after).filter((name) => after[name])
+    .map((name) => survivors[name] ? `${name} -> ${survivors[name].join(", ")}` : name);
+  leaks.push(...unlisted.map((path) => `file: unlisted -> ${path}`));
+  console.log(`Still holding the erased phrase (${leaks.length}):\n${leaks.map((leak) => `  ${leak}`).join("\n")}`);
 }, 60_000);
 
 afterAll(async () => {
@@ -301,8 +310,9 @@ describe("chat erasure leaves no copy of the erased words", () => {
   });
 
   for (const name of NAMES) {
-    const check = KNOWN_LEAKS.has(name) ? it.fails : it;
-    check(`${name} no longer holds the phrase`, () => {
+    const known = KNOWN_LEAKS.has(name);
+    const check = known ? it.fails : it;
+    check(`${name} ${known ? "still holds the phrase (known leak)" : "no longer holds the phrase"}`, () => {
       expect(after[name]).toBe(false);
     });
   }
