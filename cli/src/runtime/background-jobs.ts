@@ -87,10 +87,12 @@ export function jobsDir(): string {
 }
 
 function saveJob(job: JobRecord, dir = jobsDir()): void {
+  const path = join(dir, `${job.id}.json`);
   // A job still running here after its words were erased keeps them in memory; every later save scrubs them first.
+  // The sweep may run in another process (Core, the window, a terminal): its shell on disk stops this job too.
+  if (!erasedJobs.has(job.id) && erasedOnDisk(path)) stopErasedJob(job.id);
   if (erasedJobs.has(job.id)) Object.assign(job, erasedJob(job));
   mkdirSync(dir, { recursive: true, mode: 0o700 });
-  const path = join(dir, `${job.id}.json`);
   const temporary = `${path}.${process.pid}.tmp`;
   writeFileSync(temporary, `${JSON.stringify(job, null, 2)}\n`, { encoding: "utf8", mode: 0o600 });
   renameSync(temporary, path);
@@ -143,12 +145,25 @@ function erasedJob(job: JobRecord): JobRecord {
   };
 }
 
+function erasedOnDisk(path: string): boolean {
+  try { return (JSON.parse(readFileSync(path, "utf8")) as JobRecord).contract?.task === ERASED_JOB; } catch { return false; }
+}
+
+/** Marks a job erased: its later saves and its result carry no words, and the processes its commands started end. */
+function stopErasedJob(id: string): void {
+  erasedJobs.add(id);
+  for (const group of jobGroups.get(id) ?? []) {
+    try { process.kill(-group, "SIGTERM"); } catch { /* Already ended. */ }
+  }
+}
+
 const sameJob = (left: JobRecord, right: JobRecord): boolean => JSON.stringify({ ...left, updatedAt: "" }) === JSON.stringify({ ...right, updatedAt: "" });
 
 /**
  * Replaces every matching job with a shell holding none of its words. A job running in this process is stopped: the
- * processes its shell commands started are ended, and its own later saves and its result carry no words. A model
- * turn already in flight still finishes, but what it returns is dropped. Meeting research is never matched here; it
+ * processes its shell commands started are ended, and its own later saves and its result carry no words. A job
+ * running in another process stops when it next reads or saves its record. A model turn already in flight still
+ * finishes, but what it returns is dropped before it is checked or delivered. Meeting research is never matched here; it
  * has its own source erasure (retractPublicMeetingJobs).
  */
 export function scrubErasedJobs(matches: (job: JobRecord) => boolean, dir = jobsDir()): { scrubbed: number; stopped: number } {
@@ -158,10 +173,7 @@ export function scrubErasedJobs(matches: (job: JobRecord) => boolean, dir = jobs
     if (job.contract.publicMeeting || !matches(job)) continue;
     const active = activeJobs.get(job.id);
     if (active && !erasedJobs.has(job.id)) {
-      erasedJobs.add(job.id);
-      for (const group of jobGroups.get(job.id) ?? []) {
-        try { process.kill(-group, "SIGTERM"); } catch { /* Already ended. */ }
-      }
+      stopErasedJob(job.id);
       Object.assign(active.job, erasedJob(active.job));
       stopped++;
     }
@@ -429,8 +441,14 @@ async function runJob(job: JobRecord, deps: JobDependencies): Promise<JobOutcome
   };
   if (job.contract.publicMeeting) await guardPublic();
   save({ status: "running", pid: process.pid, progress: job.progress || "Building deliverable" });
+  // Checked after every model turn and check: an erased job's report must not reach the checker or a repair turn.
+  const halt = () => {
+    if (!erasedJobs.has(job.id) && erasedOnDisk(join(deps.dir ?? jobsDir(), `${job.id}.json`))) stopErasedJob(job.id);
+    if (erasedJobs.has(job.id)) throw new Error("source erased");
+  };
   let report = await deps.run(job.prompt || jobMessage(job.contract), job.id, job.contract.background);
   for (;;) {
+    halt();
     // Nothing came back: that is a failed job, not a finished one to check.
     if (!report.trim()) throw new Error("the work came back empty");
     if (job.contract.publicMeeting) await guardPublic();
@@ -438,6 +456,7 @@ async function runJob(job: JobRecord, deps: JobDependencies): Promise<JobOutcome
     const { checks, repairable } = await checkJob(job.contract, report, job.id, deps);
     if (job.contract.publicMeeting) await guardPublic();
     save({ checks, progress: "Result checked" });
+    halt();
     const unmet = unmetChecks(checks);
     if (!unmet.length || !repairable || job.contract.publicMeeting || job.attempts >= MAX_JOB_ATTEMPTS) return jobOutcome(report, checks);
     const prompt = repairMessage(job.contract, report, unmet);

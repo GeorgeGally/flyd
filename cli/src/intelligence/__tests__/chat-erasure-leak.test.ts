@@ -124,6 +124,13 @@ function seed(): Record<string, string[]> {
     id: jobId, contract: { task: `task ${PHRASE}`, doneWhen: [], objectiveId: objective.id }, prompt: `prompt ${PHRASE}`,
     status: "done", pid: 1, startedAt: at, updatedAt: at, progress: "done", attempts: 1, checks: [], result: `job result ${PHRASE}`,
   });
+  // A finished chat job's inbox entry (deliverJob), and the crew's own record of the Objective's build.
+  const inbox = write(join(flyd, "agenda", "inbox.jsonl"), `${JSON.stringify({ id: "in-1", itemId: `job-${jobId}`, task: `task ${PHRASE}`, at, status: "ok", result: `job result ${PHRASE}`, read: false })}\n`);
+  const crewTask = write(join(flyd, "crew", "tasks", "crew-1.json"), {
+    id: "crew-1", repo: root, outcome: `build ${PHRASE}`, branch: "crew/one", baseBranch: "main", baseCommit: "0", worktree: join(root, "worktrees", "crew-1"),
+    status: "landed", log: join(flyd, "crew", "crew-1.log"), createdAt: at, finishedAt: at, summary: `built ${PHRASE}`, doneWhen: [`${PHRASE} done`],
+    source: "chat", objectiveId: objective.id,
+  });
   const reportId = `report:${objective.id}`;
   recordCosReport({
     id: reportId, objectiveId: objective.id, kind: "done", outcome: `outcome ${PHRASE}`, detail: `detail ${PHRASE}`,
@@ -189,6 +196,8 @@ function seed(): Record<string, string[]> {
     "file: standing chat card": filesIn(join(command, "entourage", "chat")),
     "file: domain run": filesIn(join(command, "runs")),
     "file: background job": [join(flyd, "jobs", `${jobId}.json`)],
+    "file: agenda inbox entry": [inbox],
+    "file: crew task": [crewTask],
     "file: conversation window ask": [ask],
     "file: deferred answer": filesIn(join(view, "deferred-answers")),
     "file: journal": filesIn(join(flyd, "journal")),
@@ -287,7 +296,7 @@ afterAll(async () => {
 
 const NAMES = [
   "file: ordinary objective", "file: standing responsibility", "file: standing objective", "file: standing chat card",
-  "file: domain run", "file: background job", "file: conversation window ask",
+  "file: domain run", "file: background job", "file: agenda inbox entry", "file: crew task", "file: conversation window ask",
   "file: deferred answer", "file: journal", "file: terminal conversation copies", "file: curated memory",
   "file: archived memory", "file: skill lesson proposal", "file: installed skill lesson", "file: event store bytes",
   ...Object.keys(ROUTES),
@@ -309,7 +318,8 @@ describe("chat erasure leaves no copy of the erased words", () => {
       expect(outside[name as keyof typeof OUTSIDE].some(holds)).toBe(true);
       expect(again.outsideCopies.map((copy) => copy.place)).toContain(place);
     }
-    expect(again).toMatchObject({ removed: {}, failed: [], completed: 0 });
+    expect(again.removed).toEqual({});
+    expect(again).toMatchObject({ failed: [], completed: 0 });
     expect(withStore((store) => store.pendingSweeps("chat.cognition"))).toEqual([]);
   });
 

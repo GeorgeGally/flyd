@@ -33,7 +33,7 @@ import { readCosObjectiveChat } from "../../conversation-view/cos-objective-chat
 import { deliverDeferredAnswer } from "../../conversation-view/deferred-answer.js";
 import { FlydDesk } from "../../conversation-view/flyd-desk.js";
 import { FlydConversationSource } from "../../conversation-view/flyd-source.js";
-import { jobEvents, startBackgroundJob, type JobResult } from "../../runtime/background-jobs.js";
+import { ERASED_JOB, jobEvents, startBackgroundJob, type JobResult } from "../../runtime/background-jobs.js";
 import { IntelligenceEventStore, defaultIntelligenceDbPath } from "../event-store.js";
 import { STOP_NOTE, sweepErasures } from "../erasure-sweep.js";
 
@@ -145,7 +145,8 @@ describe("sweepErasures", () => {
 
     const bytes = snapshot();
     const second = await sweepErasures({ send });
-    expect(second).toMatchObject({ removed: {}, failed: [], completed: 0, stopped: { runs: 0, jobs: 0 }, stopPending: 0 });
+    expect(second.removed).toEqual({});
+    expect(second).toMatchObject({ failed: [], completed: 0, stopped: { runs: 0, jobs: 0 }, stopPending: 0 });
     expect(snapshot()).toEqual(bytes);
   });
 
@@ -169,7 +170,7 @@ describe("sweepErasures", () => {
   const STEPS = [
     "find erased work", "conversation window asks", "deferred answers", "objective reports", "journal",
     "terminal conversation copies", "memory index", "standing work", "domain runs", "stop running work",
-    "background jobs", "objectives",
+    "background jobs", "agenda inbox", "crew tasks", "objectives",
   ];
   for (const step of STEPS) {
     it(`shows no erased words in any reader when a pass ends after "${step}", and the next pass removes the rest`, async () => {
@@ -213,11 +214,12 @@ describe("sweepErasures", () => {
     expect(unreachable).toHaveBeenCalledTimes(2);
   });
 
-  it("stops a background job running for an erased Objective, and its finish keeps and delivers no words", async () => {
-    const { objectiveId } = seedChatWork();
+  // Jobs started from chat with no Objective: the only kind whose result executeJob delivers to the inbox.
+  it("stops a background job started in chat, and its finish keeps and delivers no words", async () => {
+    seedChatWork();
     let finish!: (report: string) => void;
     const deliver = vi.fn(async (_result: JobResult) => undefined);
-    const id = startBackgroundJob({ task: `research ${PHRASE}`, doneWhen: [], objectiveId }, {
+    const id = startBackgroundJob({ task: `research ${PHRASE}`, doneWhen: [] }, {
       run: () => new Promise<string>((resolve) => { finish = resolve; }), deliver,
     });
     const done = new Promise<JobResult>((resolve) => jobEvents.once("done", resolve));
@@ -234,9 +236,71 @@ describe("sweepErasures", () => {
     expect(holding()).toEqual([]);
   });
 
-  it("leaves agenda work, work asked for after the erasure, USER.md and TASTE.md as they were", async () => {
+  it("also scrubs his words in Flyd notes, follow-ups of erased runs and the specialist jobs of an erased run", async () => {
+    const { runId } = seedChatWork();
+    const at = new Date().toISOString();
+    // command/inbox.ts sendOwn: a decision answer given in the window, passed on as Flyd's own note.
+    createDomainRun({
+      id: "note-1", owner: "FirstMate", status: "completed", createdAt: at, updatedAt: at,
+      request: { id: "note-1", domain: "coding", originalMessage: `George says: ${PHRASE}`, intendedOutcome: "", doneWhen: [], createdAt: at, source: "flyd", carriesGeorgesWords: true },
+      transport: { kind: "firstmate", requestId: "note-1" },
+    });
+    // command/followup.ts: a coding follow-up is dispatched as "system" work under its parent run.
+    createDomainRun({
+      id: "follow-1", owner: "FirstMate", status: "completed", createdAt: at, updatedAt: at,
+      request: { id: "follow-1", domain: "coding", originalMessage: `and ${PHRASE}?`, intendedOutcome: "", doneWhen: [], createdAt: at, source: "system", parentRequestId: runId },
+      transport: { kind: "firstmate", requestId: "follow-1" },
+    });
+    // command/librarian.ts: a background knowledge run's specialists carry the request with no Objective.
+    write(join(flyd, "jobs", "spec0001.json"), {
+      id: "spec0001", contract: { task: `Original request: ${PHRASE}`, doneWhen: [], background: true }, prompt: `Original request: ${PHRASE}`,
+      status: "ok", pid: 1, startedAt: at, updatedAt: at, progress: "Completed", attempts: 1, checks: [], result: `found ${PHRASE}`,
+    });
+    createDomainRun({
+      id: "know-1", owner: "Librarian", status: "completed", createdAt: at, updatedAt: at, specialists: [{ role: "Researcher", jobId: "spec0001" }],
+      request: { id: "know-1", domain: "knowledge", originalMessage: `check ${PHRASE}`, intendedOutcome: "", doneWhen: [], createdAt: at, source: "chat", background: true, parentRequestId: runId },
+      transport: { kind: "native", requestId: "know-1" },
+    });
+    erase();
+
+    await sweepErasures({ send });
+    expect(holding()).toEqual([]);
+  });
+
+  it("stops a job running in another process once that process sees its erased record", async () => {
+    seedChatWork();
+    let finish!: (report: string) => void;
+    const deliver = vi.fn(async (_result: JobResult) => undefined);
+    const verify = vi.fn(async () => "{}");
+    const id = startBackgroundJob({ task: `research ${PHRASE}`, doneWhen: [`${PHRASE} answered`] }, {
+      run: () => new Promise<string>((resolve) => { finish = resolve; }), verify, deliver,
+    });
+    const done = new Promise<JobResult>((resolve) => jobEvents.once("done", resolve));
+    // The sweep in another process writes the shell; this process's own memory still holds the words.
+    write(join(flyd, "jobs", `${id}.json`), {
+      id, contract: { task: ERASED_JOB, doneWhen: [] }, prompt: ERASED_JOB,
+      status: "failed", pid: 1, startedAt: new Date().toISOString(), updatedAt: new Date().toISOString(), progress: "Source erased", attempts: 0, checks: [],
+    });
+
+    finish(`found ${PHRASE}`);
+    const finished = await done;
+    expect(JSON.stringify(finished)).not.toContain(PHRASE);
+    expect(verify).not.toHaveBeenCalled();
+    expect(deliver).not.toHaveBeenCalled();
+    expect(readFileSync(join(flyd, "jobs", `${id}.json`), "utf8")).not.toContain(PHRASE);
+  });
+
+  it("leaves agenda and initiative work, unattended knowledge runs, work asked for after the erasure, USER.md and TASTE.md as they were", async () => {
     seedChatWork();
     const agenda = openObjective({ words: `agenda ${PHRASE}`, flydNotes: "", origin: { surface: "agenda" } });
+    const initiative = openObjective({ words: `initiative ${PHRASE}`, flydNotes: "", origin: { surface: "initiative" } });
+    // cognition/curator/knowledge-maintenance.ts: a repair run, stamped "chat" like every knowledge run, but unattended.
+    const repairAt = new Date().toISOString();
+    createDomainRun({
+      id: "repair-1", owner: "Librarian", status: "completed", createdAt: repairAt, updatedAt: repairAt,
+      request: { id: "repair-1", domain: "knowledge", originalMessage: `verify ${PHRASE}`, intendedOutcome: `verified ${PHRASE}`, doneWhen: [], createdAt: repairAt, source: "chat", background: true },
+      transport: { kind: "native", requestId: "repair-1" },
+    });
     const profile = write(join(flyd, "USER.md"), `# George\nLikes ${PHRASE}\n`);
     const taste = write(join(flyd, "TASTE.md"), `# Taste\n${PHRASE}\n`);
     erase();
@@ -244,7 +308,7 @@ describe("sweepErasures", () => {
     await new Promise((resolve) => setTimeout(resolve, 5));
     const later = openObjective({ words: `later ${PHRASE}`, flydNotes: "", origin: { surface: "view", sessionId: `view:${SESSION}` } });
     const objectives = join(flyd, "command", "objectives");
-    const kept = [join(objectives, `${agenda.id}.json`), join(objectives, `${later.id}.json`), profile, taste];
+    const kept = [join(objectives, `${agenda.id}.json`), join(objectives, `${initiative.id}.json`), join(objectives, `${later.id}.json`), join(flyd, "command", "runs", "repair-1.json"), profile, taste];
     const before = kept.map((path) => readFileSync(path, "utf8"));
 
     await sweepErasures({ send });

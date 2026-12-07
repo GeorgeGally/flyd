@@ -127,6 +127,30 @@ export function saveTask(task: CrewTask, dir = crewDir()): void {
   renameSync(temporary, path);
 }
 
+/** What an erased task's outcome reads as (command/entourage/responsibilities.ts ERASED_WORDS). */
+const ERASED_OUTCOME = "(source erased)";
+
+/**
+ * Scrubs the words of every matching task: its outcome, done points, summary, review, failure, trace and check
+ * output. Its ids, branch, worktree and status stay, so it can still be landed or discarded. A task still running
+ * in another process may save its words again; the erasure sweep runs on every pass and scrubs it again.
+ */
+export function scrubErasedTasks(matches: (task: CrewTask) => boolean, dir = crewDir()): number {
+  let scrubbed = 0;
+  for (const task of listTasks(dir)) {
+    if (!matches(task)) continue;
+    const shell: CrewTask = {
+      ...task, outcome: ERASED_OUTCOME, doneWhen: [], summary: undefined, review: undefined, failure: undefined,
+      trace: undefined, progressSignature: undefined,
+      verification: task.verification?.map(({ command, ok, preExisting }) => ({ command, ok, tail: "", ...(preExisting ? { preExisting } : {}) })),
+    };
+    if (JSON.stringify(shell) === JSON.stringify(task)) continue;
+    saveTask(shell, dir);
+    scrubbed++;
+  }
+  return scrubbed;
+}
+
 export function readTask(id: string, dir = crewDir()): CrewTask | null {
   try { return JSON.parse(readFileSync(taskPath(id, dir), "utf8")) as CrewTask; } catch { return null; }
 }

@@ -3,9 +3,10 @@ import { dirname, join } from "node:path";
 import { FLYD_DIR } from "../lib/config.js";
 import { IntelligenceEventStore, defaultIntelligenceDbPath } from "./event-store.js";
 import type { DomainMessage, DomainRun } from "../command/types.js";
+import { ERASED_WORDS } from "../command/entourage/responsibilities.js";
 
-// Source erasure, after the event store has nulled the source's own payloads: the one list of places outside the
-// spine that keep copies of a source's words, and the sweep that scrubs them. The Librarian runs it before it reads
+// Chat erasure, after the event store has nulled the chat source's own payloads: the one list of places outside the
+// spine that keep copies of chat words, and the sweep that scrubs them. The Librarian runs it before it reads
 // anything to curate; the agenda tick runs it on every pass. A source's pending erasure_sweeps rows are completed
 // only once every step for it succeeded, so a failed step is tried again on the next pass. Every step is safe to
 // repeat and runs again on every pass while a tombstone stands, which also catches a copy written back late.
@@ -51,24 +52,34 @@ interface ChatSweep {
   options: ErasureSweepOptions;
   /** Objective ids scrubbed or due to be, filled by the first step. */
   objectives: Set<string>;
-  /** Run ids scrubbed, filled by the runs step. */
+  /** Run ids scrubbed or due to be, filled by the first step. */
   runs: Set<string>;
+  /** Background job ids working for those runs (a run's specialists), filled by the first step. */
+  jobs: Set<string>;
   stopped: { runs: number; jobs: number };
   stopPending: number;
   firstmateRuns: number;
 }
 
-/** What a scrubbed run's request reads as, and the note asking its staff to stop. */
-export const ERASED_REQUEST = "(source erased)";
+/** The note asking a scrubbed run's staff to stop. */
 export const STOP_NOTE = "Stop this work. George erased the conversation it came from, so its request is withdrawn and nothing more should be done or sent back for it.";
 const STOP_KEY = "source-erased";
 
 const CHAT_SURFACES = ["chat", "view"];
 
-/** Runs carrying words from chat: those of a chat Objective, and direct chat or window runs with no Objective. */
+/**
+ * Runs carrying words from chat: those of a chat Objective; follow-ups of such a run; and, with no Objective, runs
+ * from before the erasure that George asked for in chat or the window, or Flyd notes carrying his words. Unattended
+ * work also says source "chat" (every knowledge run does), so a background run is chat only through its Objective
+ * or its parent.
+ */
 function chatRun(run: DomainRun, sweep: ChatSweep): boolean {
-  if (run.request?.objectiveId) return sweep.objectives.has(run.request.objectiveId);
-  return CHAT_SURFACES.includes(run.request?.source ?? "") && run.createdAt <= sweep.erasedAt;
+  const request = run.request;
+  if (request.objectiveId) return sweep.objectives.has(request.objectiveId);
+  if (request.parentRequestId && sweep.runs.has(request.parentRequestId)) return true;
+  if (run.createdAt > sweep.erasedAt) return false;
+  if (request.carriesGeorgesWords) return true;
+  return CHAT_SURFACES.includes(request.source ?? "") && !request.background;
 }
 
 function erasedRun(run: DomainRun, at: string): DomainRun {
@@ -78,9 +89,13 @@ function erasedRun(run: DomainRun, at: string): DomainRun {
   return {
     id: run.id, owner: run.owner, status, createdAt: run.createdAt, updatedAt: at,
     request: {
-      id: run.request.id, domain: run.request.domain, originalMessage: ERASED_REQUEST, intendedOutcome: "", doneWhen: [],
+      id: run.request.id, domain: run.request.domain, originalMessage: ERASED_WORDS, intendedOutcome: "", doneWhen: [],
       createdAt: run.request.createdAt, ...(objectiveId ? { objectiveId } : {}), ...(source ? { source } : {}),
+      ...(run.request.parentRequestId ? { parentRequestId: run.request.parentRequestId } : {}),
+      ...(run.request.carriesGeorgesWords ? { carriesGeorgesWords: true } : {}),
+      ...(run.request.background ? { background: true } : {}),
     },
+    ...(run.specialists?.length ? { specialists: run.specialists.map(({ role, jobId }) => ({ role, jobId })) } : {}),
     transport: { kind: run.transport.kind, requestId: run.transport.requestId, ...(run.transport.externalId ? { externalId: run.transport.externalId } : {}), ...(run.transport.replyCursor ? { replyCursor: run.transport.replyCursor } : {}) },
     ...(stops.length ? { messages: stops } : {}),
     report: { state: "quiet", status, since: run.report?.state === "quiet" && run.report.status === status ? run.report.since : at, at: run.report?.state === "quiet" && run.report.status === status ? run.report.at : at },
@@ -102,9 +117,8 @@ type Step = { name: string; run: (sweep: ChatSweep) => Promise<number> | number 
 
 /**
  * The chat steps, in order. The first only finds what is to be swept. The window's copies go next, then the event
- * store's derived reports: those are the readers that show a record as it is kept, while every other reader already
- * hides work from before the erasure. A scrubbed Objective keeps its id, origin and time, and a scrubbed run its
- * Objective id, so a pass cut short anywhere finds every descendant again on the next one.
+ * store's derived reports, because the window and the report readers show those records as they are kept. A scrubbed
+ * Objective keeps its id, origin and time, and a scrubbed run the ids and flags that select it, so a pass cut short anywhere finds every descendant again on the next one.
  */
 const CHAT_STEPS: Step[] = [
   {
@@ -114,7 +128,19 @@ const CHAT_STEPS: Step[] = [
         import("../command/entourage/responsibilities.js"), import("../command/store.js"),
       ]);
       for (const objective of chatObjectivesErasedBy(sweep.erasedAt)) sweep.objectives.add(objective.id);
-      for (const run of listDomainRuns()) if (run?.id && run.request && run.transport && chatRun(run, sweep)) sweep.runs.add(run.id);
+      const runs = listDomainRuns().filter((run) => run?.id && run.request && run.transport);
+      // A follow-up is chat through its parent, which may be listed after it: repeat until nothing more is found.
+      for (let found = true; found;) {
+        found = false;
+        for (const run of runs) {
+          if (sweep.runs.has(run.id) || !chatRun(run, sweep)) continue;
+          sweep.runs.add(run.id);
+          found = true;
+        }
+      }
+      for (const run of runs) {
+        if (sweep.runs.has(run.id)) for (const specialist of run.specialists ?? []) sweep.jobs.add(specialist.jobId);
+      }
       return 0;
     },
   },
@@ -217,12 +243,24 @@ const CHAT_STEPS: Step[] = [
     name: "background jobs",
     run: async (sweep) => {
       const { scrubErasedJobs } = await import("../runtime/background-jobs.js");
-      const { scrubbed, stopped } = scrubErasedJobs((job) => job.contract.objectiveId
+      const { scrubbed, stopped } = scrubErasedJobs((job) => sweep.jobs.has(job.id) || (job.contract.objectiveId
         ? sweep.objectives.has(job.contract.objectiveId)
-        : !job.contract.background && job.startedAt <= sweep.erasedAt);
+        : !job.contract.background && job.startedAt <= sweep.erasedAt));
       sweep.stopped.jobs += stopped;
       return scrubbed;
     },
+  },
+  {
+    // deliverJob filed each finished job's task and result in the agenda inbox; the jobs step left their shells.
+    name: "agenda inbox",
+    run: async () => {
+      const [{ listJobs, ERASED_JOB }, { dropInboxItems }] = await Promise.all([import("../runtime/background-jobs.js"), import("../runtime/agenda.js")]);
+      return dropInboxItems(new Set(listJobs().filter((job) => job.contract.task === ERASED_JOB).map((job) => `job-${job.id}`)));
+    },
+  },
+  {
+    name: "crew tasks",
+    run: async (sweep) => (await import("../crew/crew.js")).scrubErasedTasks((task) => Boolean(task.objectiveId && sweep.objectives.has(task.objectiveId))),
   },
   {
     // Also retracts each Objective's cos.report and work-learning events from the event store.
@@ -232,7 +270,7 @@ const CHAT_STEPS: Step[] = [
 ];
 
 /**
- * Sweeps every erased source's copies. Returns what it removed, what it asked to stop, and the copies only another
+ * Sweeps the copies of erased chat words. Returns what it removed, what it asked to stop, and the copies only another
  * program can remove. Never throws for a failed step: the step is named in `failed` and tried again next pass.
  */
 export async function sweepErasures(options: ErasureSweepOptions = {}): Promise<ErasureSweepResult> {
@@ -243,7 +281,7 @@ export async function sweepErasures(options: ErasureSweepOptions = {}): Promise<
     const erasedAt = store.latestTombstone("chat.cognition")?.erasedAt;
     if (!erasedAt) return result;
     result.erasedAt = erasedAt;
-    const sweep: ChatSweep = { erasedAt, store, options, objectives: new Set(), runs: new Set(), stopped: result.stopped, stopPending: 0, firstmateRuns: 0 };
+    const sweep: ChatSweep = { erasedAt, store, options, objectives: new Set(), runs: new Set(), jobs: new Set(), stopped: result.stopped, stopPending: 0, firstmateRuns: 0 };
     for (const step of CHAT_STEPS) {
       try {
         if (options.failStep === step.name) throw new Error(`${step.name} failed`);
