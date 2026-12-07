@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { IntelligenceEventStore } from "../../intelligence/event-store.js";
 import type { ExecutiveDecisionRecord } from "../../intelligence/executive/decision-step.js";
 import type { Dispatch } from "../cos/dispatch.js";
-import { askedAboutFlyd } from "../cos/intake.js";
+import { askedAboutFlyd } from "../cos/routing.js";
 import { listObjectives, openObjective, readObjective } from "../cos/objectives.js";
 import { cosTick } from "../cos/tick.js";
 import type { CosReport } from "../cos/types.js";

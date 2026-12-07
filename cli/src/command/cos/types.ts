@@ -42,6 +42,8 @@ export interface CosBrief {
   decisions: BriefDecisions;
   /** Work that needs more than one team: the runs known now, in plan order. Absent for one-team work (one run). */
   runs?: RunBrief[];
+  /** A routing rule that settled the team after intake's model read it (cos/routing.ts); absent when the model's choice stands. */
+  teamRule?: import("./routing.js").TeamRule;
 }
 
 /**
@@ -128,6 +130,8 @@ export interface Objective {
   closedNote?: string;
   /** One accountable leader; not a new dispatch team or capability grant. */
   lead?: LeadId;
+  /** How the team and lead were chosen, with the rule and its reason (cos/routing.ts `routeWork`). */
+  routing?: import("./routing.js").Routing;
   /** Accepted standing remit that outlives this one objective. */
   responsibilityId?: string;
   /** A one-shot, explicitly scheduled user checkpoint. Not an autonomous authority. */

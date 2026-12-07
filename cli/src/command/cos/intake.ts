@@ -1,18 +1,18 @@
 import { existsSync, statSync } from "node:fs";
-import { homedir } from "node:os";
-import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
-import { reportsProblem, TEAMS } from "../../runtime/turn-plan.js";
-import type { DomainId } from "../types.js";
+import { isAbsolute, join, relative, resolve } from "node:path";
 import { planProblem } from "./plan.js";
 import { listObjectives } from "./objectives.js";
+import {
+  asksWhichProject, DOMAIN_IDS, flydRepository, isTeam, projectFromNotes, projectFromRecentWork, RECENT_MS,
+  reportsProblem, sortProblem, TEAMS, type TeamId,
+} from "./routing.js";
 import type { CosBrief, Objective, RunBrief } from "./types.js";
 import { LEADS } from "../entourage/leads.js";
 import { activeResponsibility, responsibilityStatus } from "../entourage/responsibilities.js";
 
 // Intake: one JSON query turns George's words and what Flyd knew into the team, a brief, done-when, the project
-// and the decisions field. The routing is the delegate route's own (`TEAMS` in runtime/turn-plan.ts); there is no
-// second router. A reading that cannot be used is refused, and the tick reports it as blocked.
+// and the decisions field. The team guide and every rule that settles the team or lead are cos/routing.ts's; there
+// is no second router. A reading that cannot be used is refused, and the tick reports it as blocked.
 
 export type Complete = (prompt: string) => Promise<string>;
 
@@ -25,50 +25,6 @@ export interface IntakeContext {
   recent?: string[];
   /** Original-source-backed, project-scoped negative attempts. No generic log noise. */
   attempts?: string[];
-}
-
-/** A folder named in Flyd's notes ("code at /Users/x/Documents/cap5"), when it exists: Flyd already resolved the project. */
-export function projectFromNotes(notes: string, isDir: (path: string) => boolean = (path) => { try { return statSync(path).isDirectory(); } catch { return false; } }): { name: string; root: string } | undefined {
-  for (const match of notes.matchAll(/(?:~|\/Users\/[\w.-]+)(?:\/[\w .@+-]+)+/g)) {
-    const raw = match[0].replace(/^~/, homedir());
-    // The path may run into the next words ("…/cap5 (WordPress theme"): try it whole, then a segment shorter.
-    for (let path = raw.trim(); path.length > 1; path = path.replace(/[ /][^ /]*$/, "")) {
-      const root = resolve(path.replace(/[.,;:)\s]+$/, ""));
-      if (isDir(root) && root.split("/").length > 3 && isDir(`${root}/.git`)) return { name: basename(root), root };
-    }
-  }
-  return undefined;
-}
-
-/** His words refer back to earlier work: "the security fixes", "that", "it", "those findings". */
-const REFERS_BACK = /\b(?:it|that|this|those|these|them|the (?:\w+ ){0,2}(?:fix(?:es)?|findings?|issues?|changes?|results?|report|review|sweep|audit|work|thing))\b/i;
-
-/** His words name some other project, site or repo themselves: "do that for the cap5 site". */
-const NAMES_ANOTHER = /\b(?:for|in|on|to|of)\s+(?:the\s+|my\s+)?[\w.-]+\s+(?:site|project|repo(?:sitory)?|app|website|codebase|page|theme)\b|\b(?:site|project|repo(?:sitory)?|app|website|codebase)\s+(?:called|named)\b/i;
-
-/** The project of his latest work in this chat (or just before, anywhere) when his words only point back at it. Pure given the objectives. */
-export function projectFromRecentWork(words: string, origin: Objective["origin"], objectives: Objective[], now = Date.now()): { name?: string; root?: string } | undefined {
-  if (!origin.sessionId || !REFERS_BACK.test(words) || NAMES_ANOTHER.test(words)) return undefined;
-  const recent = objectives
-    .filter((other) => other.status !== "cancelled" && (other.brief?.project?.root || other.project?.root) && now - Date.parse(other.createdAt) < RECENT_MS)
-    .sort((a, b) => Number(b.origin.sessionId === origin.sessionId) - Number(a.origin.sessionId === origin.sessionId) || Date.parse(b.createdAt) - Date.parse(a.createdAt));
-  const latest = recent[0];
-  if (!latest || latest.origin.sessionId !== origin.sessionId) return undefined;
-  return latest.brief?.project?.root ? latest.brief.project : latest.project;
-}
-
-const RECENT_MS = 24 * 60 * 60_000;
-
-/** Flyd's own checkout, where work on Flyd itself is done; undefined when this install has no checkout. */
-export function flydRepository(): { name: string; root: string } | undefined {
-  const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
-  return existsSync(join(root, "AGENTS.md")) && existsSync(join(root, "cli")) ? { name: "flyd", root } : undefined;
-}
-
-/** A brief that only asks George which project or thing he means: never what he asked for. */
-export function asksWhichProject(brief: { outcome: string; decisions: { comesBack: string[] } }): boolean {
-  const ASKS = /\bask(?:s|ing)? (?:george|him)\b[^.]{0,60}\b(?:which|what)\b|\b(?:which|what) (?:project|repo(?:sitory)?|site|codebase)\b[^.]{0,40}\b(?:he|george)\b[^.]{0,20}\b(?:mean|means|meant|want|wants)\b/i;
-  return ASKS.test(brief.outcome) || brief.decisions.comesBack.some((call) => ASKS.test(call));
 }
 
 const DIDNT_RESOLVE = "intake asked George which project he meant instead of resolving it from Flyd's notes and his recent work";
@@ -131,7 +87,7 @@ export function intakePrompt(objective: Objective, context: IntakeContext = {}):
     "He hates being asked. Resolve a follow-up (\"complete the fixes\", \"do that\", \"it\") from Flyd's notes and his recent work and brief it; never make the outcome or a decision a question to him about which project, repository or thing he means. Pick the likeliest from that evidence and say in the outcome what you took it to be. Fixing or building in a project is the coding team's work, never life's.",
     ...(georgesWords(objective) && reportsProblem(objective.words) ? ["He reported a problem and wants it sorted, not researched: brief the team that can investigate and fix it (coding in his repos, else life), with the outcome the problem fixed, or the verified cause and the exact fix he can apply. Never brief it as checking or verifying facts about it, and never as asking him for details a tool could find."] : []),
     "Work that needs more than one team (say research and a design, then a build from both) also gets \"runs\": each run's id, team, outcome, done_when and after (the ids it waits on). Runs that wait on nothing start at once; a run that waits on several gets its brief written from their results when they are in. Plan only what you can brief now. One team: leave runs out.",
-    'Return JSON only: {"team":"coding|knowledge|creative|life","outcome":"...","done_when":["..."],"project":{"name":"...","root":"..."},"decisions":{"comes_back":["..."],"settled_by_policy":["..."]},"runs":[{"id":"...","team":"...","outcome":"...","done_when":["..."],"after":["..."]}]}',
+    `Return JSON only: {"team":"${DOMAIN_IDS.join("|")}","outcome":"...","done_when":["..."],"project":{"name":"...","root":"..."},"decisions":{"comes_back":["..."],"settled_by_policy":["..."]},"runs":[{"id":"...","team":"...","outcome":"...","done_when":["..."],"after":["..."]}]}`,
   ].join("\n");
 }
 
@@ -142,9 +98,9 @@ function strings(value: unknown): string[] {
 type Project = { name?: string; root?: string };
 
 /** A team, or why it isn't one; code work also needs a project folder that exists. */
-function teamOf(value: unknown, project: Project, exists: (path: string) => boolean): DomainId | { refused: string } {
-  const team = String(value ?? "") as DomainId;
-  if (!Object.hasOwn(TEAMS, team)) return { refused: `intake named no team it can hand this to (${String(value ?? "none")})` };
+function teamOf(value: unknown, project: Project, exists: (path: string) => boolean): TeamId | { refused: string } {
+  const team = String(value ?? "");
+  if (!isTeam(team)) return { refused: `intake named no team it can hand this to (${String(value ?? "none")})` };
   if (team === "coding" && (!project.root || !exists(project.root))) return { refused: "code work needs a project folder that exists" };
   return team;
 }
@@ -175,20 +131,6 @@ function parseRuns(value: unknown, project: Project, exists: (path: string) => b
   return problem ? { refused: `intake's plan can't be run: ${problem}` } : runs;
 }
 
-/**
- * A problem he reported, briefed to research only, goes to the team that can investigate and fix it: the coding team
- * in his project's folder, else life. The research question stays as where the work starts. Pure.
- */
-export function sortProblem(brief: CosBrief, words: string, exists: (path: string) => boolean = existsSync): CosBrief {
-  if (brief.team !== "knowledge" || brief.runs?.length || !reportsProblem(words)) return brief;
-  const team: DomainId = brief.project?.root && exists(brief.project.root) ? "coding" : "life";
-  return {
-    ...brief, team,
-    outcome: `Sort out the problem he reported (“${words.replace(/\s+/g, " ").trim().slice(0, 200)}”): find the actual cause and fix it, or bring back the verified cause and the exact fix he can apply. Start from: ${brief.outcome}`,
-    doneWhen: [...brief.doneWhen, "the problem is fixed, or the verified cause and the exact fix are stated, with what was checked"],
-  };
-}
-
 /** The brief in a model's reply, or why it cannot be used. Pure. */
 export function parseIntake(raw: string, objective: Pick<Objective, "project">, exists: (path: string) => boolean = existsSync): CosBrief | { refused: string } {
   let parsed: Record<string, unknown>;
@@ -217,27 +159,6 @@ export function parseIntake(raw: string, objective: Pick<Objective, "project">, 
     ...(runs ? { runs } : {}),
   };
   return asksWhichProject(brief) ? { refused: DIDNT_RESOLVE } : brief;
-}
-
-/** Flyd's own doing, or the cards, messages and answers it puts on his screen: what a question about Flyd is about. */
-const FLYDS_DOING = /\b(?:you|u|your|ur|flyd)\b|\b(?:cards?|messages?|notifications?|alerts?|pings?|replies|answers?|pop-?ups?|greetings?)\b/i;
-/** Asked why it happened ("why are u sending old messages to firstmate?"). */
-const ASKS_WHY = /\b(?:why|how come)\b/i;
-/** Complaining about it ("why am i still getting nosense cards?"). */
-const COMPLAINS = /\b(?:nonsense|nosense|rubbish|garbage|junk|crap|broken|useless|wrong|spam|annoying|stupid|daft|pointless)\b/i;
-const ITS_OUTPUT = /\b(?:cards?|messages?|notifications?|alerts?|pings?|replies|answers?|pop-?ups?|greetings?)\b/i;
-
-/**
- * Whether his words are a question or complaint about Flyd itself, which
- * nothing outside Flyd can answer: it is looked into in Flyd's own
- * repository, and a failed start never asks him to say more. A question
- * about the world ("why is the sky blue?") or about a project ("why is the
- * page blank?") is not one. Pure.
- */
-export function askedAboutFlyd(words: string): boolean {
-  const said = words.replace(/\s+/g, " ").trim();
-  if (!said || !FLYDS_DOING.test(said)) return false;
-  return ASKS_WHY.test(said) || (COMPLAINS.test(said) && ITS_OUTPUT.test(said));
 }
 
 /** Runs intake for an objective: the brief, or why it was refused. A brief that only asks which project he means is sent back once, told to resolve it. */
