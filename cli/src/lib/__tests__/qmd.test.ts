@@ -1,4 +1,4 @@
-import { mkdtempSync, existsSync, rmSync } from "node:fs";
+import { mkdtempSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -81,4 +81,23 @@ describe("QMD Flyd collections", () => {
     } finally { rmSync(root, { recursive: true, force: true }); }
   });
 
+  // Source-erasure plan: the chat erasure sweep reconciles the memory index; a Mac that never built one has nothing to remove.
+  it("reconciles nothing, without opening an index, where none was ever built", async () => {
+    vi.stubEnv("XDG_CACHE_HOME", mkdtempSync(join(tmpdir(), "qmd-none-")));
+    const { reconcileErasedMemoryIndexes } = await import("../qmd.js");
+    expect(await reconcileErasedMemoryIndexes()).toEqual({ removed: 0 });
+    expect(mocks.createStore).not.toHaveBeenCalled();
+  });
+
+  it("removes erased files from both collections of a built index", async () => {
+    const cache = mkdtempSync(join(tmpdir(), "qmd-built-"));
+    vi.stubEnv("XDG_CACHE_HOME", cache);
+    vi.stubEnv("FLYD_DIR", mkdtempSync(join(tmpdir(), "qmd-flyd-")));
+    mkdirSync(join(cache, "qmd"), { recursive: true });
+    writeFileSync(join(cache, "qmd", "index.sqlite"), "");
+    mocks.update.mockResolvedValueOnce({ collections: 2, indexed: 0, updated: 0, unchanged: 0, removed: 3, needsEmbedding: 0 });
+    const { reconcileErasedMemoryIndexes } = await import("../qmd.js");
+    expect(await reconcileErasedMemoryIndexes()).toEqual({ removed: 3 });
+    expect(mocks.update).toHaveBeenCalledWith({ collections: ["flyd-raw", "flyd-wiki"] });
+  });
 });
