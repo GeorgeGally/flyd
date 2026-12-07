@@ -79,7 +79,6 @@ const KNOWN_LEAKS = new Set<string>([
   "file: event store bytes",
   "route: GET /api/cos-talk",
   "route: GET /api/cos-teams",
-  "route: GET /api/switchboard",
   "route: conversation window",
   "route: other event store rows",
 ]);
