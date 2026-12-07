@@ -7,6 +7,7 @@ import type { ExecutiveDecisionRecord } from "../../intelligence/executive/decis
 import { dispatchBrief, type Dispatch } from "../cos/dispatch.js";
 import { mutateObjective, openObjective, readObjective } from "../cos/objectives.js";
 import { planOf } from "../cos/plan.js";
+import { canRecoverInternally, type RecoveryInput } from "../cos/recovery.js";
 import { plainStatus, tellWork, workStatus } from "../cos/steer.js";
 import { cosTick, UNCONFIRMED_MS } from "../cos/tick.js";
 import type { CosReport, Objective, PlannedRun } from "../cos/types.js";
@@ -519,34 +520,49 @@ describe("a run handed to the crew", () => {
 });
 
 describe("a FirstMate step that did not succeed", () => {
-  const CODE = () => JSON.stringify({ team: "coding", outcome: "Fix the gallery header", done_when: ["no overlap"], project: { name: "shop", root: home } });
+  const CODE = (outcome: string) => JSON.stringify({ team: "coding", outcome, done_when: ["no overlap"], project: { name: "shop", root: home } });
 
-  for (const { name, status, reply, sends } of [
-    { name: "is sent again once after a failure", status: "failed" as const, reply: "", sends: 2 },
-    { name: "is sent again once when the result is short", status: "completed" as const, reply: "", sends: 2 },
-    { name: "is not sent again when the failed reply says do not retry", status: "failed" as const, reply: "The repository is gone. Do not retry.", sends: 1 },
-  ]) {
-    it(name, async () => {
-      const h = harness(CODE());
-      const { id } = openObjective({ words: "fix the gallery header", flydNotes: "", origin: { surface: "chat" } });
-      const deps = {
-        ...h.deps,
-        check: async () => JSON.stringify({ met: false, missing: "no proof" }),
-        recoveryJudge: async (input: { retryable: boolean }) => (input.retryable ? { action: "rebrief" as const, reason: "again" } : { action: "hold" as const, reason: "answered" }),
-      };
-      await cosTick(deps);
-      for (let pass = 0; pass < 4; pass += 1) {
-        const ref = readObjective(id)!.runs.at(-1)!;
-        if (readDomainRun(ref)?.status === "working") {
-          h.finishRun(ref, status);
-          if (reply) updateDomainRun(ref, (run) => ({ ...run, failure: reply }));
-        }
-        await cosTick(deps);
+  async function run(options: { status: "failed" | "completed"; reply?: (attempt: number) => string; outcome?: string }) {
+    const h = harness(CODE(options.outcome ?? "Fix the gallery header"));
+    const { id } = openObjective({ words: "fix the gallery header", flydNotes: "", origin: { surface: "chat" } });
+    const reviewed: string[] = [];
+    const deps = {
+      ...h.deps,
+      decide: async (domain: DomainRun) => { reviewed.push(domain.id); return decision(); },
+      check: async () => JSON.stringify({ met: false, missing: "no proof" }),
+      recoveryJudge: async (input: RecoveryInput) => (canRecoverInternally(input) ? { action: "rebrief" as const, reason: "again" } : { action: "hold" as const, reason: "answered" }),
+    };
+    await cosTick(deps);
+    for (let pass = 0; pass < 10; pass += 1) {
+      const ref = readObjective(id)!.runs.at(-1)!;
+      if (readDomainRun(ref)?.status === "working") {
+        h.finishRun(ref, options.status);
+        const reply = options.reply?.(readObjective(id)!.runs.length);
+        if (reply) updateDomainRun(ref, (domain) => ({ ...domain, failure: reply, result: { ...domain.result!, brief: reply, detailedReport: reply } }));
       }
-      expect(readObjective(id)?.runs).toHaveLength(sends);
-      expect(h.asked).toEqual([]);
-      expect(h.said).toHaveLength(1);
-      h.store.close();
+      await cosTick(deps);
+    }
+    expect(h.said).toHaveLength(1);
+    h.store.close();
+    return { sends: readObjective(id)!.runs.length, reviewed: reviewed.length };
+  }
+
+  for (const status of ["failed", "completed"] as const) {
+    it(`is sent again, but not after the same ${status} reply twice`, async () => {
+      expect((await run({ status, reply: () => "No proof the header is fixed." })).sends).toBe(2);
+    });
+
+    it(`keeps its normal attempts while each ${status} reply differs`, async () => {
+      expect((await run({ status, reply: (attempt) => `Attempt ${attempt} fell over.` })).sends).toBe(3);
     });
   }
+
+  it("is neither reviewed for a send-back nor sent again when the failed reply says do not retry", async () => {
+    expect(await run({ status: "failed", reply: () => "The repository is gone. Do not retry." })).toEqual({ sends: 1, reviewed: 0 });
+  });
+
+  it("is still sent again when the failed reply only describes something not retrying", async () => {
+    const result = await run({ status: "failed", reply: (attempt) => `Attempt ${attempt} timed out; the uploads still don't retry on 500.` });
+    expect(result).toEqual({ sends: 3, reviewed: 3 });
+  });
 });
