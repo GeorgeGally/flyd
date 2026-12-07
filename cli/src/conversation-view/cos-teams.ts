@@ -25,7 +25,7 @@ export interface TeamTurn {
   project?: string;
   /** Flyd gave the team this work itself: the Chief of Staff was never part of it. */
   direct?: boolean;
-  status?: "waiting" | "working" | "review" | "blocked" | "done" | "unchecked" | "failed" | "stopped" | "unknown";
+  status?: "waiting" | "working" | "review" | "blocked" | "done" | "closed" | "unchecked" | "failed" | "stopped" | "unknown";
 }
 export interface TeamTalk {
   team: DomainId;
@@ -81,9 +81,7 @@ function statusOf(status: string | undefined, objective?: Objective, planned?: P
   if (objective?.status === "cancelled" || planned?.state === "dropped" || planned?.state === "cancelled" || status === "cancelled" || status === "interrupted") return "stopped";
   if (status === "failed" || planned?.state === "failed") return "failed";
   if (objective?.status === "done") {
-    if (planned?.validFor !== (objective.briefRevision ?? 0)) return "unchecked";
-    const outcome = outcomeOf(objective);
-    return outcome === "verified" ? "done" : "unchecked";
+    return planned?.validFor === (objective.briefRevision ?? 0) && outcomeOf(objective) === "verified" ? "done" : "closed";
   }
   if (status === "needs_decision" || status === "blocked" || (objective && planned && waitsOnHim(objective, planned))) return "blocked";
   if (stillWorking) return "working";
