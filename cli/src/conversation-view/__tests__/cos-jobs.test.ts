@@ -31,6 +31,24 @@ describe("chief-of-staff jobs", () => {
     expect(board.jobs[0]).toMatchObject({ group: "needs", domainRun: "obj-one", ask: "Which colour?", choices: ["Blue", "Green"], expectedReportId: "report-one" });
   });
 
+  it("carries versioned approval identity to the legacy job card and hides stale revisions", () => {
+    const current: Objective = { ...objective, briefRevision: 2,
+      waitingOn: { ...objective.waitingOn!, briefRevision: 2 } };
+    const source = cosJobRuns([run], [current], [report], now);
+    expect(source[0]).toMatchObject({
+      id: "obj-one", expectedReportId: "report-one", expectedBriefRevision: 2,
+    });
+    const board = jobsFrom({ runs: source, now });
+    expect(board.jobs[0]).toMatchObject({
+      group: "needs", expectedReportId: "report-one", expectedBriefRevision: 2,
+    });
+    const revised: Objective = { ...current, briefRevision: 3 };
+    const after = cosJobRuns([run], [revised], [report], now);
+    expect(after[0]?.status).not.toBe("needs_decision");
+    expect(after[0]?.expectedReportId).toBeUndefined();
+    expect(after[0]?.expectedBriefRevision).toBeUndefined();
+  });
+
   it("keeps legacy records and withholds unreviewed team reports", () => {
     const other = { ...run, id: "legacy", request: { ...run.request, id: "legacy", objectiveId: undefined } };
     expect(cosJobRuns([run, other], [objective], [], now).map((item) => item.id)).toEqual(["legacy", "obj-one"]);
