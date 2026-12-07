@@ -245,8 +245,8 @@ async function report(objective: Objective, made: CosReport, deps: CosTickDeps, 
           (latest.briefRevision ?? 0) !== (objective.briefRevision ?? 0)) return;
       const refs = planOf(objective).filter((run) => run.ref).map((run) => run.ref!);
       const caveat = answer?.caveat ?? (made.kind === "blocked" ? made.outcome : "");
-      const result = answer?.result ?? (caveat ? "" : refs.map((ref) => resultText(ref)).filter(Boolean).join("\n\n") || made.detail || made.outcome);
-      const said = [answerText(caveat), await answerFrom(objective, result, deps)].filter(Boolean).join("\n\n");
+      const result = answer?.result ?? (caveat ? "" : refs.map((ref) => resultText(ref, undefined, undefined, true)).filter(Boolean).join("\n\n") || made.detail || made.outcome);
+      const said = [bareNames(caveat), await answerFrom(objective, result, deps)].filter(Boolean).join("\n\n");
       if (!stillCurrent()) return; // Source changed while the wording model ran.
       const { deliverDeferredAnswer } = await import("../../conversation-view/deferred-answer.js");
       deliverDeferredAnswer({ runId: refs.at(-1) ?? objective.id, sessionId: objective.origin.sessionId!.replace(/^view:/, ""), turnId: objective.origin.turnId!, text: said, at: now.toISOString() }, deps.answerDir);
@@ -308,19 +308,24 @@ async function report(objective: Objective, made: CosReport, deps: CosTickDeps, 
 }
 
 const ANSWER_PATH = /(?<![\w.:/-])(?:~\/|\/(?:Users|home|private|tmp|var|opt|Volumes)\/)[^\s,;)\]}`'"]*/g;
-const ANSWER_STATUS = /^\s*(?:status|run(?: id)?|team|owner|started|trying again|checking on it|start time recorded)\s*[:\-]/i;
+const ANSWER_STATUS = /^\s*(?:status|run(?: id)?|team|owner|started|trying again|checking on it|start time recorded)(?:\s*:|[ \t]+-[ \t])/i;
 
 const ANSWER_CODE = /^[ \t]*(?<fence>```|~~~)[\s\S]*?(?:^[ \t]*\k<fence>[^\n]*$|(?![\s\S]))|(?<tick>`+)[^\n]*?\k<tick>/;
-const ANSWER_EDITS = new RegExp(`(${ANSWER_CODE.source})|(${ANSWER_STATUS.source}.*\\n?)|${ANSWER_PATH.source}`, "gim");
+const ANSWER_STATUS_LINES = new RegExp(`(${ANSWER_CODE.source})|${ANSWER_STATUS.source}.*\\n?`, "gim");
+const ANSWER_PATHS = new RegExp(`(${ANSWER_CODE.source})|${ANSWER_PATH.source}`, "gim");
 
-/** The text as he reads it: outside code, status label lines are dropped and a local path is said by its file name. Pure. */
-function answerText(text: string): string {
-  return text.replace(ANSWER_EDITS, (found: string, code: string | undefined, _fence: string, _tick: string, status: string | undefined) => {
+/** Outside code, a local path is said by its file name. Pure. */
+function bareNames(text: string): string {
+  return text.replace(ANSWER_PATHS, (found: string, code: string | undefined) => {
     if (code) return found;
-    if (status) return "";
     const trail = /[.:!?]*$/.exec(found)![0];
     return `${found.slice(0, found.length - trail.length).split("/").filter(Boolean).at(-1)}${trail}`;
   }).trim();
+}
+
+/** The text as he reads it: outside code, status label lines are dropped too. Pure. */
+function answerText(text: string): string {
+  return bareNames(text.replace(ANSWER_STATUS_LINES, (found: string, code: string | undefined) => code ? found : ""));
 }
 
 /** The result as George's answer: a short lead in Flyd's voice, then the whole result below it. */
@@ -343,7 +348,7 @@ async function heldResult(finals: PlannedRun[]): Promise<string> {
   const jobs = finals.some((run) => run.ref?.startsWith("job:")) ? listJobs() : [];
   const crew = await crewTasks(finals);
   const thread = finals.flatMap((run) => [run.ref, ...[...(run.prior ?? [])].reverse()]).filter((ref): ref is string => Boolean(ref));
-  const texts = thread.map((ref) => resultText(ref, jobs, crew)).filter(Boolean);
+  const texts = thread.map((ref) => resultText(ref, jobs, crew, true)).filter(Boolean);
   if (!texts.length) return "";
   const [latest, ...earlier] = texts;
   return [latest, ...(earlier.length ? [`Earlier results of the same request:\n${earlier.join("\n\n---\n\n")}`] : [])].join("\n\n");
@@ -532,7 +537,7 @@ function linkOf(ref: string): string {
 }
 
 /** A run's retained result as text: a domain run's layered result, a job's, or a crew task's summary. */
-function resultText(ref: string, jobs?: Array<{ id: string; result?: string }>, crew?: Array<{ id: string; summary?: string; diffStat?: string }>): string {
+function resultText(ref: string, jobs?: Array<{ id: string; result?: string }>, crew?: Array<{ id: string; summary?: string; diffStat?: string }>, forChat = false): string {
   if (ref.startsWith("job:")) return jobs?.find((job) => job.id === ref.slice(4))?.result ?? "";
   if (ref.startsWith("crew:")) { const task = crew?.find((found) => found.id === ref.slice(5)); return [task?.summary, task?.diffStat].filter(Boolean).join("\n\n"); }
   const result = readDomainRun(ref)?.result;
@@ -541,8 +546,8 @@ function resultText(ref: string, jobs?: Array<{ id: string; result?: string }>, 
   // they are claims to inspect, not automatic proof of a successful effect.
   return [
     result.brief,
-    ...((result.evidence ?? []).length ? [`Evidence references:\n${(result.evidence ?? []).slice(0, 24).join("\n")}`] : []),
-    ...((result.artifacts ?? []).length ? [`Artifact references:\n${(result.artifacts ?? []).slice(0, 24).join("\n")}`] : []),
+    ...(!forChat && (result.evidence ?? []).length ? [`Evidence references:\n${(result.evidence ?? []).slice(0, 24).join("\n")}`] : []),
+    ...(!forChat && (result.artifacts ?? []).length ? [`Artifact references:\n${(result.artifacts ?? []).slice(0, 24).join("\n")}`] : []),
     result.detailedReport,
   ].filter((part) => part.trim()).join("\n\n");
 }
@@ -756,7 +761,7 @@ function completed(objective: Objective, run: PlannedRun, key: string): void {
  * never ask George to pick a debugging tactic.
  */
 async function failed(objective: Objective, run: PlannedRun, key: string, why: string, detail: string, deps: CosTickDeps, store: IntelligenceEventStore, retryable: boolean): Promise<void> {
-  const reason = why && !unfitForHim(why).length ? why : "";
+  const reason = why && fitToShow(why) ? why : "";
   const recoveryInput: RecoveryInput = {
     objective, run,
     failure: reason || "A team could not finish the work.",
@@ -1176,7 +1181,7 @@ async function finish(id: string, deps: CosTickDeps, store: IntelligenceEventSto
     // What came back is his to read, whole, even though it fell short: never only a short "still incomplete" while the
     // objective sits `working`.
     const said = await heldResult(finals);
-    const note = `${workOf(objective)} came back short of what you asked for: ${missing}.`;
+    const note = `${workOf(objective)} came back short of what you asked for: ${fitToShow(missing) ? missing : "it does not yet meet what done means"}.`;
     const made: CosReport = {
       ...plainReport(objective, "blocked", said ? `${said}\n\n${note}` : `${note}`, shortKey),
       detail: said, evidenceRefs: finals.map((run) => linkOf(run.ref!)),
@@ -1256,7 +1261,7 @@ async function advance(id: string, deps: CosTickDeps, store: IntelligenceEventSt
 function plainWhy(reason: string): string {
   if (/recoveries exhausted|cannot be safely repeated/i.test(reason)) return "it hit a problem the team could not get past";
   const said = plainLine(reason.replace(/^acceptance shortfall:\s*/i, "")).replace(/\s+/g, " ").trim();
-  return said && !unfitForHim(said).length ? clipAtThought(said, 200).replace(/[.!?]+$/, "") : "it stopped without a result";
+  return said && fitToShow(said) ? clipAtThought(said, 200).replace(/[.!?]+$/, "") : "it stopped without a result";
 }
 
 /** What the work was, whole enough to recognise: the brief when it is fit to show him, else his own words. */
@@ -1311,7 +1316,7 @@ async function attend(id: string, deps: CosTickDeps, store: IntelligenceEventSto
     }
     const asked = planOf(objective).map((run) => (run.ref && !run.ref.includes(":") ? readDomainRun(run.ref) : null)).find((run) => run?.status === "needs_decision");
     const question = plainLine(asked?.result?.unresolvedQuestions[0] ?? "");
-    const made = plainReport(objective, "decision", `“${work}” is waiting on you for ${question && !unfitForHim(question).length ? question.replace(/[.?!]+$/, "") : "a decision"}.`, `waiting:${objective.progressAt ?? objective.updatedAt}`);
+    const made = plainReport(objective, "decision", `“${work}” is waiting on you for ${question && fitToShow(question) ? question.replace(/[.?!]+$/, "") : "a decision"}.`, `waiting:${objective.progressAt ?? objective.updatedAt}`);
     return report(objective, made, deps, store, async () => (deps.say ?? defaultSay)(made), "needs_george", { kind: asked ? "run" : "question", runId: asked?.id, sourceVersion: asked ? decisionSourceVersion(asked) : undefined });
   }
 }

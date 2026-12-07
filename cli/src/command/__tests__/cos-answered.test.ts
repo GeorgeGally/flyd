@@ -167,6 +167,18 @@ describe("chat is the delivery surface for chat-origin work", () => {
     h.store.close();
   });
 
+  it("keeps hyphenated lines and the warning, and leaves reference lists out of the chat answer", async () => {
+    const plan = JSON.stringify({ team: "knowledge", outcome: "Team-page redesign", done_when: ["redesigned"] });
+    const h = harness(plan, { acceptance: [JSON.stringify({ met: false, missing: "no source" })] });
+    const { id } = chatObjective("redo the team page");
+    await cosTick(h.deps);
+    h.finishRun(`${id}-r1`, "completed", "Team-wide pricing is $12 a seat. See https://example.com/pricing.");
+    updateDomainRun(`${id}-r1`, (run) => ({ ...run, result: { ...run.result!, evidence: ["domain-run:abc"], artifacts: ["/Users/george/lab/index.html"] } }));
+    await cosTick(h.deps);
+    expect(h.answers()[0]?.text).toBe("Team-page redesign came back short of what you asked for: no source.\n\nTeam-wide pricing is $12 a seat. See https://example.com/pricing.");
+    h.store.close();
+  });
+
   it("T0: a delegate-route turn that hands off waits for its answer under his message instead of a promise", async () => {
     vi.stubEnv("FLYD_COS", "1");
     vi.stubEnv("FLYD_ROOM", "0");
