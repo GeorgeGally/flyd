@@ -544,6 +544,7 @@ export async function runAssistantTool(
           origin: { surface: "chat", ...(context.sessionId ? { sessionId: context.sessionId } : {}), ...(context.turnId ? { turnId: context.turnId } : {}) },
           ...(context.answerTurn && context.turnId && context.sessionId ? { answerTurn: true } : {}),
           ...(urgency ? { urgency } : {}), ...(project ? { project } : {}),
+          ...(project && !flyd && !context.chatScope ? { inheritedProject: true } : {}),
           ...(owned ? { lead: owned.leadId, responsibilityId: owned.id,
             ...(owned.acceptanceId ? { standingAcceptanceId: owned.acceptanceId } : {}) } : {}),
           ...(context.chatScope && !context.chatScope.project ? { general: true } : {}),
