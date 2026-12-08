@@ -1,6 +1,6 @@
 # Technical specification O7 — Roles as cards, teams by need
 
-**Status:** Plan only. **Reviewed against:** `main` at `6dd14e0`. **PRD:** [07-fluid-organisation-prd.md](07-fluid-organisation-prd.md). **System map:** [00-system.md](00-system.md).
+**Status:** Plan only. **Code references read at:** `main` at `6dd14e0`. **PRD:** [07-fluid-organisation-prd.md](07-fluid-organisation-prd.md). **System map:** [00-system.md](00-system.md).
 
 ## Shape
 
@@ -85,7 +85,7 @@ Plus the four CoS suites per `AGENTS.md`.
 
 ## Rollout
 
-Starter cards and loader behind the flag; `serves` and the preflight rule ship unflagged in `shadow` first (recorded, not enforced) for two weeks to see how often plans would shrink. Rollback: flag off; `role` and `serves` are optional fields.
+Starter cards and loader behind the flag; `serves` and the preflight rule ship unflagged in `shadow` first (recorded, not enforced) until enough real plans have been recorded to see how often they would shrink. Rollback: flag off; `role` and `serves` are optional fields.
 
 ## Mac acceptance
 
