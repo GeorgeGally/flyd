@@ -1,55 +1,86 @@
-# Technical specification 9: Adaptive portal and composable workspace
+# Technical specification O9 — Live widgets Flyd makes for George
 
-**Status:** Proposal — documentation only, not implemented or tested
-**Date:** 2026-12-08
-**Reviewed baseline:** `4baa0cd29bc067a6f1b5d39a4dea8601ed2bd7c2`
-**Authority:** `docs/product/flyd-personal-intelligence-prd.md` and `AGENTS.md`
-**Reference:** https://github.com/miuuyy/Octopus-SI-OS (experimental research preview; no production claims)
+**Status:** Plan only. **Reviewed against:** `main` at `6dd14e0`. **PRD:** [09-adaptive-portal-prd.md](09-adaptive-portal-prd.md). **System map:** [00-system.md](00-system.md).
 
-## Architecture decision
-Extend the existing TypeScript Core and source-scoped canonical events. CoS Objectives remain the **only** durable work authority; Librarian governs memory; FirstMate governs tools; Flyd talks only through chat. Reuse the existing tick, queues, receipts and visual projections rather than introducing new authority. Work in a gated feature slice, not a rewrite.
+## Shape
 
-## Relevant modules (reconfirm current main and overlapping PRs)
-- `cli/src/conversation-view/flyd-desk.ts`
-- `cli/src/conversation-view/page/script-composer.ts`
-- `cli/src/command/design-mate.ts`
-- `cli/src/conversation-view/firstmate-inbox.ts`
-- `docs/plans/2026-12-08-flyd-user-invoked-creative-workspace.md`
+A widget is a small JSON spec stored with the workspace board, bound to an O2 signal id, drawn by a fixed renderer in the conversation view. It is one more typed component in Workspace R6's widget set, not a new surface. Flag: `FLYD_WIDGETS=off|on` (ships `off`). **Do not start until Workspace R6's Mac definition of done is met.**
 
-## Proposed contract (logical sketch, not permission to persist second source of truth)
-```text
-PortalIntent {conversationId, objectiveId?, surface:'chat'|'graph'|'workspace'|'widget', userInvoked, artifactRefs, selectionIds, version, consentEpoch}; source is existing chat/artifact stores; portal is a nonauthoritative view.
+## Code touched
+
+Paths under the workspace are those Workspace R6 creates; reconfirm them when that plan lands.
+
+| File | Change |
+|---|---|
+| new `cli/src/conversation-view/widgets/spec.ts` | Types, validation, signal binding |
+| new `cli/src/conversation-view/widgets/render.ts` | Five fixed renderers producing escaped DOM (no `innerHTML` from data) |
+| workspace board store (Workspace R6) | Persist `LiveWidget` items like other board items |
+| `cli/src/conversation-view/server.ts` | `GET /workspace/widgets/:id/value` (loopback, authenticated like the rest of the view): returns the signal's last `Reading` and its time |
+| `cli/src/command/entourage/signals/descriptors.ts` (O2) | `lastReading(signalId)`; reference count so retiring a widget can retire its watch |
+| `cli/src/runtime/assistant-tools.ts` | `widget add|remove|list`; add requires a George-origin turn |
+| `cli/src/conversation-view/routines.ts` | Offer rule: three same-figure asks → one suggestion via the existing routine-artefact path |
+
+## Data
+
+```ts
+interface LiveWidget {
+  id: string;
+  type: "stat" | "list" | "status" | "sparkline" | "checklist";
+  title: string;                         // ≤ 40 chars, George's words where possible
+  signalId: string;                      // O2 descriptor; must exist and be active
+  bind: { value?: string; items?: string; ok?: string };   // names of fact keys in Reading.facts — keys only, no expressions
+  format?: { unit?: string; decimals?: 0 | 1 | 2 };
+  createdFrom: { sessionId?: string; turnId?: string };    // the turn where George asked or said yes
+}
 ```
-Keep stable deterministic IDs, revision and source consent epoch; store evidence references, fingerprints and compact receipts rather than private raw payloads. Every external effect independently requires current scope-bound permission and latest-target check. Derived state must be reconstructable from its authorized source.
 
-## Execution flow
-User requests visual task → match safe built-in surface → resolve actual attachment bytes and selected objects → authorize render/hand-off → display without focus theft → preserve draft state → return results to Flyd chat.
+`bind` values must be keys the signal's reader kind declares. There is no expression language, no template string and no URL in a widget. `sparkline` reads the signal's last 30 revisions from the event store (facts only).
 
-## Failure handling and trust boundaries
-- Authenticate and classify input before event admission; model/provider output is untrusted data and cannot create authority or execute client code.
-- Recheck source epoch and effective grant before any asynchronous write, invocation, publication or effect. A revoked-and-regranted epoch invalidates old attempts.
-- Use existing Objective idempotency, reconciliation and verifiers; recover crash windows around reservation, dispatch, report and chat projection.
-- Separate attempted, blocked, partial, verified, client-rendered and read states; no invented delivery acknowledgments.
-- Honor cost ceilings, unknown-price fail-closed, purpose-specific network egress, and human approval for send/spend/publish/delete/sensitive changes.
+## Flow
 
-## Adversarial test plan
-1. Real Desk image saves and reaches Design Mate as bytes across first and follow-up dispatch.
-2. Selected board items are not silently replaced by other images; 4-image sending limit is honestly handled.
-3. Untrusted artifact cannot execute arbitrary client code or exfiltrate data.
-4. Closing/restarting view retains state without spawning a second canonical owner.
+```text
+George asks ("keep X where I can see it")
+  → is there a signal with that fact? no → O2 watch add (within authority) or O4 gap; yes → continue
+  → build spec in code from (signal kind, fact key); model supplies only the title
+  → validate → store on the board → quiet arrival indicator (Workspace R6); no focus change
+view open → renderer polls /value every 30 s while visible (no polling when the workspace is closed)
+signal changes → next poll shows it; "unknown" → tile shows "can't read this right now · last good 09:10"
+George deletes tile → spec removed → signal ref count 0 and authoredBy flyd → retire via undoSelfChange (O1)
+```
 
-## Implementation stages
-1. Read latest main / open PRs, map existing authority and exact current behaviour; remove duplicate design proposals.
-2. Write tests for the user story and negative/erasure/replay paths before adding state; keep feature off by default.
-3. Introduce the smallest typed contract in existing modules; wire CoS Objective transitions and proof receipts.
-4. Run `cd cli && npm run lint && npm run build`, relevant Vitest and CoS integration tests, and all broader affected suites after integration.
-5. Demonstrate real source/permission behaviour, a true positive, a failure, and a rollback on installed Mac and relevant mobile host where available; record exact SHA, spend and evidence.
+Offer path: `routines.ts` already notices repeated conversation-view requests. Add one detector: the same fact key answered three times in 14 days → one line, once, "Want that on your board?". "No" is remembered for that fact for 90 days (same store as O3's declined list).
 
-## Dependencies
-Dec 8 creative Workspace R6 and bare chat-first plan; address reference transport bugs first.
+## Security
 
-## Rejection criteria
-Source context loss, malicious widgets, unbounded UI scope. If existing modules can deliver the same result with a narrower change, do that instead. Do not introduce a second runtime, agent organization, schedule, owner, memory model or user-facing dashboard.
+- Renderers build DOM nodes and set `textContent`; facts are numbers, booleans and short strings (O2 caps them at 200 chars). No markup from facts or titles is interpreted.
+- The value route returns facts for one widget id; it cannot be used to read arbitrary signals or the event store.
+- Existing root CSP stays; widgets need no `frame-src` or remote origins.
+- A widget cannot be created from a turn marked untrusted or from a background agent.
 
-## Non-goals
-No general plugin marketplace, arbitrary untrusted runtime JS, forced 'everything is canvas' UI, or animated dashboard.
+## Failure handling
+
+- Signal retired or remit revoked: tile shows "no longer watching this" and offers remove; it does not disappear silently.
+- Board store unavailable: `widget add` fails with a plain line; nothing half-created.
+- Reader `unknown` for 24 hours: tile dims; the self-remit gets one `flyd.health` fact.
+
+## Tests (write before enabling)
+
+1. Fact string `<img onerror=…>` renders as text.
+2. Spec with an unknown `bind` key, a URL in `title`, or a ninth widget → rejected.
+3. Adding or updating a widget while George types in chat → focus, selection and scroll unchanged (view test).
+4. Workspace closed → zero `/value` requests.
+5. `unknown` reading → never shows the old value as current.
+6. Delete tile → watch retired only if Flyd authored it and nothing else uses it.
+7. Background agent or untrusted turn calling `widget add` → refused.
+8. Three same-figure asks → one offer; "no" → none for 90 days.
+9. Restart → widgets restored from the board store; no second owner of state.
+
+Plus Workspace R6's own suites and WKWebView probes.
+
+## Rollout
+
+Flag on only on the Mac after Workspace R6 acceptance. Rollback: flag off hides tiles and keeps specs.
+
+## Mac acceptance
+
+One widget George asked for, updating from a real signal for a week inside the Flyd window (WKWebView, not a browser). One `unknown` period shown truthfully. Zero focus changes observed. Receipt per `AGENTS.md`.
