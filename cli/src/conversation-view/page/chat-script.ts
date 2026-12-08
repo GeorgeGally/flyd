@@ -8,6 +8,9 @@ import { THEME_SAVE_SNIPPET } from "../view-theme.js";
  * or spoken from Flyd.app) and the organisation. Everything reaches the page through this server's
  * own endpoints; the Mac app drives it through window.flydVoice, flydScrawl and flydOpen.
  */
+/** Where the Workspace's script goes when it is turned on (page.ts); otherwise this stays an empty comment. */
+export const WORKSPACE_SLOT = "/*workspace*/";
+
 export const CHAT_SCRIPT = `
 var __name = function (f) { return f; };
 (function () {
@@ -1171,6 +1174,8 @@ var __name = function (f) { return f; };
   // A deep link from Flyd.app: open the goal or run it names.
   window.flydOpen = function (id) {
     var wanted = String(id || "");
+    // While he has the Workspace showing, nothing takes it away: the link waits behind "Show in Team".
+    if (window.flydWorkspaceHolds && window.flydWorkspaceHolds(function () { window.flydOpen(wanted); })) return true;
     var node = orgNodes().filter(function (n) { return n.id === wanted || n.objectiveId === wanted; })[0];
     talkGraphFirst();
     orgEl.classList.add("open");
@@ -1183,6 +1188,7 @@ var __name = function (f) { return f; };
   ${SWITCHBOARD_SCRIPT}
   ${COS_TALK_SCRIPT}
   orgRender({ nodes: [] });
+  ${WORKSPACE_SLOT}
 
   // ---- Start: the view's token, then the stream.
   (VIEW_TOKEN ? Promise.resolve({ token: VIEW_TOKEN }) : fetch("/api/token").then(function (r) { return r.json(); }))

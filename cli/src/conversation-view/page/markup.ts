@@ -2,7 +2,8 @@ import { escapeHtml } from "../markdown.js";
 import { dockMarkup } from "./dock.js";
 import { themeBootScript, type ViewTheme } from "../view-theme.js";
 
-export interface PageOptions { assistantLabel: string; sendToken?: string; newSession?: string; theme?: ViewTheme }
+/** `workspace`: offer the Workspace beside Team (FLYD_WORKSPACE_ENABLED); without it nothing of the Workspace is drawn. */
+export interface PageOptions { assistantLabel: string; sendToken?: string; newSession?: string; theme?: ViewTheme; workspace?: boolean }
 
 /**
  * The whole screen: the conversation with its message box, and the live organisation beside it.
@@ -46,6 +47,7 @@ ${themeBootScript(options.theme)}
   </section>
   <aside class="org" id="org" aria-label="Organisation">
     <button class="org-bar" id="org-bar" type="button" aria-expanded="false" aria-controls="org-tree"><span class="org-bar-name">${label}</span><span class="org-bar-dots" id="org-dots"></span></button>
+    ${options.workspace ? `<div class="side-switch" id="side-switch" role="group" aria-label="Beside the chat"><button type="button" id="side-team" aria-pressed="true">Team</button><button type="button" id="side-work" aria-pressed="false">Workspace</button></div>` : ""}
     <div class="org-tree" id="org-tree">
       <div class="tabs" role="tablist" aria-label="Beside the chat">
         <button class="tab" id="tab-graph" type="button" role="tab" aria-selected="true" aria-controls="panel-graph">Team</button>
@@ -75,6 +77,11 @@ ${themeBootScript(options.theme)}
         <ol class="talk" id="teams"></ol>
       </div>
     </div>
+    ${options.workspace ? `<section class="workspace" id="workspace" hidden aria-label="Workspace">
+      <div class="ws-bar"><span id="ws-state" role="status"></span><button type="button" id="ws-team-hint" hidden>Show in Team</button><button type="button" id="ws-take" hidden>Edit here</button><button type="button" id="ws-reload" hidden>Reload</button><button type="button" id="ws-export">Export</button><button type="button" id="ws-import">Import</button><input type="file" id="ws-import-file" accept=".zip,application/zip" hidden tabindex="-1"></div>
+      <div class="ws-stage" id="ws-stage"></div>
+      <div class="ws-focus" id="ws-focus" hidden></div>
+    </section>` : ""}
   </aside>
 </div>
 <div class="lightbox" id="lightbox" hidden role="dialog" aria-label="Image"><img id="lightbox-img" alt=""></div>

@@ -1,0 +1,19 @@
+{
+  "name": "flyd-workspace-ui",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The Flyd Workspace board: Excalidraw in a sandboxed frame, built into Flyd's dist. Its own lockfile keeps this dependency graph out of Flyd Core.",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "dependencies": {
+    "@excalidraw/excalidraw": "0.18.1",
+    "react": "18.3.1",
+    "react-dom": "18.3.1"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.1"
+  }
+}

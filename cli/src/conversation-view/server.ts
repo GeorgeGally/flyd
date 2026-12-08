@@ -89,6 +89,8 @@ import { ComposerDrafts, draftKey } from "./drafts.js";
 import { ClearedChats, clearableSession } from "./cleared.js";
 import { concernKind, readStaffView, type StaffView } from "../command/fleet-monitor.js";
 import { labsDir } from "../command/design-mate.js";
+import { WorkspaceRoutes } from "../workspace/routes.js";
+import { WorkspaceStore, workspaceEnabled } from "../workspace/store.js";
 import { reachesGeorge } from "../lib/reaches-george.js";
 import { noteSaid, screenOutgoing } from "../council/reply-review.js";
 import { stripCommitIds } from "../runtime/honesty-check.js";
@@ -954,6 +956,7 @@ export class ConversationViewServer {
   private readonly cardNotes = new CardNotes();
   /** Opens a card's Liesel board, starting Liesel first when it is down. Tests replace it. */
   lieselBoards = new LieselLauncher();
+  private workspace?: WorkspaceRoutes;
   /** "For this chat": one Evidence Engine lookup for the chat's terms; nothing under tests unless one sets it. */
   inspirations: (terms: string[]) => Promise<Inspiration[]> = process.env.VITEST ? async () => [] : (terms) => findInspirations(terms);
   /** His light or dark choice, kept beside the view's other records so a port change never drops it; none under tests unless one sets it. */
@@ -1109,6 +1112,13 @@ export class ConversationViewServer {
       return;
     }
     const url = new URL(req.url ?? "/", `http://${VIEW_HOST}:${this.port}`);
+    if (WorkspaceRoutes.owns(url.pathname)) {
+      // George's own board: only where he can also send, and only when the Workspace is turned on.
+      if (!workspaceEnabled() || !this.source.canSend) { sendJson(res, 404, { error: "not found" }); return; }
+      this.workspace ??= new WorkspaceRoutes(new WorkspaceStore(), (request) => this.viewPost(request));
+      await this.workspace.handle(req, res, url);
+      return;
+    }
     if (url.pathname.startsWith("/vendor/pele/")) {
       if (req.method !== "GET") { sendJson(res, 405, { error: "method not allowed" }); return; }
       const asset = url.pathname.slice("/vendor/pele/".length);
@@ -1358,17 +1368,20 @@ export class ConversationViewServer {
       res.end(renderWhatsAppPage(this.token)); return;
     }
     if (url.pathname === "/") {
+      const workspace = workspaceEnabled() && this.source.canSend;
       res.writeHead(200, {
         "content-type": "text/html; charset=utf-8",
         "cache-control": "no-store",
-        // Inline page only; the right column may frame a loopback site it previews.
-        "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; media-src 'self'; object-src 'none'; base-uri 'none'",
+        // Inline page only. With the Workspace on, the page may also frame this server's own board frame and
+        // nothing else; that frame is sandboxed by its own policy (workspace/routes.ts).
+        "content-security-policy": `default-src 'none'; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; media-src 'self'; object-src 'none'; base-uri 'none'${workspace ? "; frame-src 'self'" : ""}`,
         "referrer-policy": "no-referrer",
       });
       // One lasting conversation: every window opens the one he last talked in, never a fresh one of its own.
       const lasting = this.source.newSession ? await this.lastingSession() : undefined;
       res.end(renderPage({
         assistantLabel: this.source.assistantLabel,
+        ...(workspace ? { workspace: true } : {}),
         theme: readViewTheme(this.themeFile),
         ...(this.source.canSend ? { sendToken: this.token } : {}),
         ...(this.source.newSession ? { newSession: lasting ?? `window:${randomBytes(16).toString("hex")}` } : {}),

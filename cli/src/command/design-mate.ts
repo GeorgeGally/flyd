@@ -588,9 +588,13 @@ export function dispatchDesignMate(input: DesignMateDispatchInput, root = labsDi
   const created = createDomainRun(run).run;
   try {
     mkdirSync(join(labDir(request.id, root), "review"), { recursive: true, mode: 0o700 });
-    // Images he attached in chat arrive as paths in the desk's image folder. Nothing in the request says what
-    // each is for, so they are kept as references of unspecified role, never assumed to be the current screen.
-    const attached = (input.contextRefs ?? []).filter((ref) => isAbsolute(ref) && IMAGE_NAME.test(ref)).map((path): LabReference => ({ path, role: "unspecified" }));
+    // Images he attached in chat arrive as paths in the desk's image folder. Unless he sent them from his
+    // Workspace, nothing says what each is for, so they are kept as references of unspecified role, never
+    // assumed to be the current screen.
+    // Sent from his Workspace, the message itself says which (conversation-view/page/script-workspace.ts writes the note).
+    const said = /\[From my board: [^\]]{0,80}, as (inspiration|the current design)\]/.exec(input.originalMessage)?.[1];
+    const role: ReferenceRole = said === "inspiration" ? "inspiration" : said ? "current" : "unspecified";
+    const attached = (input.contextRefs ?? []).filter((ref) => isAbsolute(ref) && IMAGE_NAME.test(ref)).map((path): LabReference => ({ path, role }));
     const { references, unreadable } = admitReferences([...(input.context?.references ?? []), ...attached]);
     const stillUnreadable = [...new Set([...(input.context?.unreadable ?? []), ...unreadable])];
     const context: LabContext = {
