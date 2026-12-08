@@ -123,9 +123,20 @@ const SIGNER = /^[*_\s]*[—–-]\s*\p{Lu}/u;
 const unopened = (value: string): boolean =>
   (value.match(/”/g)?.length ?? 0) > (value.match(/“/g)?.length ?? 0) || (value.match(/"/g)?.length ?? 0) % 2 === 1;
 
+const SIGNOFF = /^(?:yours(?: (?:sincerely|faithfully|truly))?|(?:sincerely|faithfully)(?: yours)?|(?:(?:kind|kindest|best|warm|warmest) )?regards|(?:all (?:the )?)?best(?: wishes)?|(?:many )?thanks(?: again)?|thank you|cheers|warmly)[ ,.!]*$/gim;
+const SALUTATION = /^(?:dear\b|to whom it may concern|(?:hi|hello)\b.{0,40}$)/gim;
+/** A line that is their name as a signature: with an honorific, letters after it or a title. */
+const signatureLine = (pattern: RegExp): RegExp =>
+  new RegExp(`^[*_ ]*(?:(?:dr|mr|mrs|ms|mx|prof|professor|sir|dame)\\.? )?(?:${pattern.source})[*_ ]*(?:\\.?$|[,|(—–-]|(?:phd|mba|msc|ma|bsc|md|obe|mbe|cbe|jr|sr)\\b)`, "iu");
+
 /** The whole passage that names them: its paragraph, or the quote they are signed under. */
-function passage(paragraphs: string[], index: number, match: RegExpExecArray): { text: string; quoted: boolean } {
+function passage(paragraphs: string[], index: number, match: RegExpExecArray, pattern: RegExp): { text: string; quoted: boolean } {
   const rows = paragraphs[index]!.split("\n");
+  if (signatureLine(pattern).test(rows[0]!) && rows.every((row) => row.length < 80 && !/[!?:"”]$/.test(row))) {
+    const greeting = paragraphs.slice(0, index).map((paragraph) => paragraph.search(SALUTATION) === 0).lastIndexOf(true);
+    const text = paragraphs.slice(greeting < 0 ? Math.max(0, index - 3) : greeting, index + 1).join("\n\n");
+    return { text, quoted: /[“"]/.test(text) };
+  }
   const at = paragraphs[index]!.slice(0, match.index).split("\n").length - 1;
   const attribution = signs(rows[at]!, rows[at - 1] ?? paragraphs[index - 1]);
   let part = paragraphs[index]!;
@@ -143,12 +154,9 @@ function passage(paragraphs: string[], index: number, match: RegExpExecArray): {
   return { text: part, quoted: attribution || /[“"]/.test(part) };
 }
 
-const SIGNOFF = /^(?:yours )?(?:sincerely|faithfully|regards|kind regards|best regards)(?: yours)?[ ,.!]*$/gim;
-const SALUTATION = /^(?:dear\b|to whom it may concern)/gim;
-
 /** The letter they signed, from its greeting to their signature, and where their name ends in it. */
 function signedLetter(whole: string, pattern: RegExp): { text: string; named: number } | null {
-  const signature = new RegExp(`^[*_ ]*(?:${pattern.source})[*_ ]*(?:$|[,|(—–-])`, "iu");
+  const signature = signatureLine(pattern);
   let previous = 0;
   for (const signoff of whole.matchAll(SIGNOFF)) {
     const from = signoff.index + signoff[0].length;
@@ -158,7 +166,7 @@ function signedLetter(whole: string, pattern: RegExp): { text: string; named: nu
       const blank = whole.indexOf("\n\n", from + gap!.length);
       return { text: whole.slice(start, blank < 0 ? whole.length : blank).trim(), named: from + below.length - start };
     }
-    previous = from;
+    previous = from + below.length;
   }
   return null;
 }
@@ -174,7 +182,7 @@ function read(path: string, text: string, pattern: RegExp): Pick<PersonDocument,
   const paragraphs = whole.split("\n\n");
   const passages = paragraphs.flatMap((paragraph, index) => {
     const match = pattern.exec(paragraph);
-    return match ? [passage(paragraphs, index, match)] : [];
+    return match ? [passage(paragraphs, index, match, pattern)] : [];
   });
   const best = passages.sort((a, b) => Number(b.quoted) - Number(a.quoted))[0];
   return best ? { kind, excerpt: clip(best.text, nameEnd(best.text, pattern), 1200) } : null;

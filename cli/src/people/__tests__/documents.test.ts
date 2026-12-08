@@ -59,6 +59,18 @@ describe("what George's documents say about a person", () => {
     expect(found[0]!.excerpt).toBe("Dear team,\n\nSecond letter.\n\nSincerely,\n\nTaylor Fixture, Director");
   });
 
+  it("shows the words of a letter however it is closed and signed, and nobody else's", async () => {
+    writeFileSync(join(root, "warm.txt"), "Dear George,\n\nSuperb work.\n\nWarm regards,\n\nDr Riley Mock PhD\n");
+    writeFileSync(join(root, "mail.txt"), "Hi Riley,\n\nMy own words.\n\nCheers,\nGeorge\n\nHi George,\n\nLoved it.\n\nBest,\nRiley Mock.\n");
+    writeFileSync(join(root, "odd.txt"), "Dear George,\n\nA joy to work with.\n\nRespectfully,\n\nRiley Mock\nDirector\n");
+    const found = (await searchPersonDocuments({ name: "Riley Mock", aliases: [] })).documents;
+    expect(Object.fromEntries(found.map((document) => [document.source, [document.kind, document.excerpt]]))).toEqual({
+      "warm.txt": ["signed", "Dear George,\n\nSuperb work.\n\nWarm regards,\n\nDr Riley Mock PhD"],
+      "mail.txt": ["signed", "Hi George,\n\nLoved it.\n\nBest,\nRiley Mock."],
+      "odd.txt": ["mention", "Dear George,\n\nA joy to work with.\n\nRespectfully,\n\nRiley Mock\nDirector"],
+    });
+  });
+
   it("does not mistake a list bullet for a signed quote", async () => {
     writeFileSync(join(root, "bullets.md"), `Skills\n\n- Worked with Morgan Placeholder on the\n  launch.\n\n"Never missed a date."\n- Morgan Placeholder\n`);
     const [found] = (await searchPersonDocuments({ name: "Morgan Placeholder", aliases: [] })).documents;
