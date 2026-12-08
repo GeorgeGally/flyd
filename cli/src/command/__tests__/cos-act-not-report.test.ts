@@ -45,6 +45,13 @@ describe("what counts as looking only, and what stays his call", () => {
       "Review the app without making changes.",
     ]) expect(changesNothing(asked(outcome))).toBe(true);
     expect(changesNothing(asked("Audit onboarding. Change no files.", "audit it", ["please change nothing"]))).toBe(true);
+    for (const outcome of ["Do not change code in this task.", "Do not change any code in the repository.", "No code changes to be made."]) {
+      expect(changesNothing(asked(outcome))).toBe(true);
+    }
+    for (const words of ["review the mobile app, change nothing", "review it, nothing to be changed"]) {
+      expect(changesNothing(asked("Ranked usability problems in the mobile app", words))).toBe(true);
+    }
+    expect(changesNothing(asked("Login works", "fix the login bug without changing files in vendor"))).toBe(false);
   });
 
   it("starts nothing when he said to leave it", () => {
@@ -57,13 +64,17 @@ describe("what counts as looking only, and what stays his call", () => {
   });
 
   it("holds back only a risky action, never an ordinary bug fix that mentions one", () => {
-    const risky = ["deploy the new build", "send the summary to clients", "delete old drafts", "merge the two accounts", "buy a larger plan", "link WhatsApp from the phone"];
-    const ordinary = ["make Check / retry send the corrected text", "show People status and buttons on a phone", "remove the duplicate header", "keep typed drafts", "unblock a stuck turn"];
+    const risky = ["deploy the new build", "send the summary to clients", "delete old drafts", "merge the two accounts", "buy a larger plan", "link WhatsApp from the phone", "store passwords in the browser"];
+    const ordinary = ["make Check / retry send the corrected text", "show People status and buttons on a phone", "remove the duplicate header", "keep typed drafts", "unblock a stuck turn", "show a clear error when pairing fails", "fix the microphone permissions message layout", "remove duplicate messages from the thread view"];
     expect(splitFixes([...risky, ...ordinary], [])).toEqual({ fix: ordinary, ask: risky });
   });
 
   it("digests a review's findings, not something he asked to read", () => {
     expect(findingsReport(asked("Review the app; do not change code.", "review the app"))).toBe(true);
+    for (const words of ["Review the mobile app and write up the problems", "Audit onboarding and propose fixes", "Review the settings options screen"]) {
+      expect(findingsReport(asked("Ranked problems", words))).toBe(true);
+    }
+    expect(findingsReport(asked("A plan", "review the app and write me a plan"))).toBe(false);
     expect(findingsReport(asked("Draft three launch options; change no files.", "draft me some options"))).toBe(false);
   });
 });
