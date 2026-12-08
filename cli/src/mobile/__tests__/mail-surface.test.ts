@@ -89,6 +89,10 @@ it('keeps an unconfirmed save across a reload as a read-only draft',async()=>{
   expect(document.getElementById('new-draft')!.hidden).toBe(false);
   expect(document.getElementById('notice')!.textContent).toContain('could not be confirmed');
   expect(document.getElementById('review-panel')!.textContent).not.toContain('Ready to save');
+  vi.stubGlobal('confirm',()=>false);
+  document.getElementById('new-draft')!.click();
+  expect(document.getElementById('review-panel')!.hidden).toBe(false);
+  expect((document.getElementById('body') as HTMLTextAreaElement).value).toBe('A long letter');
   vi.stubGlobal('confirm',()=>true);
   const close=[...document.querySelectorAll<HTMLButtonElement>('#review-panel button')].find(button=>!button.hidden&&button.textContent==='Close')!;
   close.click();
