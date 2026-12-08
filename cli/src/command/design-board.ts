@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
-import { appendFileSync, copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { closeSync, copyFileSync, cpSync, existsSync, fstatSync, fsyncSync, mkdirSync, openSync, readFileSync, readSync, realpathSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import { LIESEL_LOCAL_ORIGIN, lieselCommand, startLiesel } from "../conversation-view/liesel.js";
 
@@ -167,14 +168,95 @@ export async function pollBoard(dir: string, signal: AbortSignal): Promise<PollA
 }
 
 /**
- * Keeps one poll open per board Flyd is listening to. What arrives is written to the lab's
+ * What a board handed over, kept until it has been acted on and answered.
+ *
+ * Liesel's poll is destructive: once its response is written the notes are gone from Liesel's queue, and it
+ * has no acknowledgement to wait for (liesel `src/server.js`: `takeFeedback`, restored only when the response
+ * could not be written). So from the moment a poll answers, the lab's folder is the only place the notes
+ * exist. Each delivery is written and flushed to `board-feedback.jsonl` before anything acts on it, and what
+ * became of it goes to `board-feedback-settled.jsonl`. A delivery with no "replied" line is unfinished, and
+ * is taken up again whenever the board is listened to, including after Core restarts.
+ *
+ * What this cannot recover: a Core that dies after Liesel answered but before the delivery was flushed to
+ * disk. On the board those notes show as seen and never answered.
+ */
+export interface FeedbackReceipt {
+  /** The same for the same notes, so a delivery that arrives twice is one piece of work. */
+  id: string;
+  at: string;
+  prompts: BoardPrompt[];
+}
+
+interface SettledLine { id: string; at: string; state: "handled" | "replied" | "failed" | "abandoned"; line?: string; error?: string }
+
+/** How a delivery stands: what to post back once it was handled, how often handling or posting failed. */
+interface ReceiptState { receipt: FeedbackReceipt; line?: string; replied: boolean; abandoned: boolean; failures: number; replyFailures: number }
+
+/** Writes one line and flushes it to disk; throws when it could not. */
+export type JournalAppend = (file: string, line: string) => void;
+
+export const durableAppend: JournalAppend = (file, line) => {
+  const fd = openSync(file, "a+", 0o600);
+  try {
+    // A line a crash cut short has no newline: start on a fresh one, or this record is glued to it and lost.
+    const { size } = fstatSync(fd);
+    const last = Buffer.alloc(1);
+    const torn = size > 0 && readSync(fd, last, 0, 1, size - 1) === 1 && last[0] !== 0x0a;
+    writeSync(fd, torn ? `\n${line}` : line);
+    fsyncSync(fd);
+  } finally { closeSync(fd); }
+};
+
+/** Tries at handling a delivery, and at posting its answer, before Flyd says plainly that it could not. */
+export const FEEDBACK_ATTEMPTS = 3;
+
+const RECEIVED = "board-feedback.jsonl";
+const SETTLED = "board-feedback-settled.jsonl";
+
+function jsonLines<T>(file: string): T[] {
+  let text: string;
+  try { text = readFileSync(file, "utf8"); } catch { return []; }
+  // A line cut short by a crash is not a record.
+  return text.split("\n").flatMap((line) => { try { return line.trim() ? [JSON.parse(line) as T] : []; } catch { return []; } });
+}
+
+/** The id of a delivery: from its notes' own ids when every note has one, else from its words and the moment it came. */
+export function receiptId(runId: string, prompts: BoardPrompt[], at: string): string {
+  const ids = prompts.map((prompt) => prompt.prompt_id || prompt.uid || "");
+  const key = ids.every(Boolean) ? [...ids].sort().join(",") : `${at}\0${JSON.stringify(prompts)}`;
+  return createHash("sha256").update(`${runId}\0${key}`).digest("hex").slice(0, 32);
+}
+
+/** Every delivery on record for a lab and how each stands, oldest first. Lines from before deliveries had ids are history only. */
+export function feedbackStates(labDir: string): ReceiptState[] {
+  const states = new Map<string, ReceiptState>();
+  for (const receipt of jsonLines<Partial<FeedbackReceipt>>(join(labDir, RECEIVED))) {
+    if (typeof receipt.id !== "string" || !Array.isArray(receipt.prompts) || states.has(receipt.id)) continue;
+    states.set(receipt.id, { receipt: receipt as FeedbackReceipt, replied: false, abandoned: false, failures: 0, replyFailures: 0 });
+  }
+  for (const settled of jsonLines<SettledLine>(join(labDir, SETTLED))) {
+    const state = states.get(settled.id);
+    if (!state) continue;
+    if (settled.state === "handled") state.line = settled.line ?? "";
+    else if (settled.state === "replied") state.replied = true;
+    else if (settled.state === "abandoned") state.abandoned = true;
+    else if (state.line === undefined) state.failures += 1;
+    else state.replyFailures += 1;
+  }
+  return [...states.values()];
+}
+
+/**
+ * Keeps one poll open per board Flyd is listening to. What arrives is flushed to the lab's
  * board-feedback.jsonl before anything acts on it, then handed to the lab's handler, and the
- * handler's line is posted back on the board.
+ * handler's line is posted back on the board. Anything left unfinished is taken up again first.
  */
 export class BoardWatcher {
   private readonly open = new Map<string, AbortController>();
+  /** The last listening loop per lab. A new one waits for it to end, so two never act on the same notes at once. */
+  private readonly loops = new Map<string, Promise<void>>();
 
-  constructor(private readonly options: { poll?: typeof pollBoard; cli?: LieselCli; retryMs?: number } = {}) {}
+  constructor(private readonly options: { poll?: typeof pollBoard; cli?: LieselCli; retryMs?: number; append?: JournalAppend } = {}) {}
 
   watching(): string[] {
     return [...this.open.keys()];
@@ -192,29 +274,114 @@ export class BoardWatcher {
     this.open.clear();
   }
 
+  private write(watch: BoardWatch, file: string, record: unknown): boolean {
+    try {
+      (this.options.append ?? durableAppend)(join(watch.labDir, file), `${JSON.stringify(record)}\n`);
+      return true;
+    } catch (error) {
+      console.warn(`[design-board] could not write ${file} for ${watch.runId}: ${error instanceof Error ? error.message : String(error)}`);
+      return false;
+    }
+  }
+
+  /**
+   * Acts on one delivery and posts the answer, each step recorded once it is done. Stops at the first step
+   * that fails and leaves the rest for the next pass; returns whether the delivery is finished.
+   */
+  private async settle(watch: BoardWatch, state: ReceiptState, signal: AbortSignal): Promise<boolean> {
+    const { receipt } = state;
+    const cli = this.options.cli ?? runLieselCli;
+    const stamp = (line: Omit<SettledLine, "id" | "at">) => this.write(watch, SETTLED, { id: receipt.id, at: new Date().toISOString(), ...line });
+    if (state.line === undefined) {
+      const feedback = readBoardFeedback(receipt.prompts);
+      // Notes with no id of their own are still one piece of work: the delivery's id stands in.
+      if (!feedback.ids.length) feedback.ids = [receipt.id];
+      try {
+        state.line = await watch.onFeedback(feedback);
+      } catch (error) {
+        if (signal.aborted) return false;
+        const why = error instanceof Error ? error.message : String(error);
+        state.failures += 1;
+        stamp({ state: "failed", error: why.slice(0, 300) });
+        if (state.failures < FEEDBACK_ATTEMPTS) return false;
+        // Out of tries: he is told plainly, and the notes stay on record in the lab's folder.
+        state.line = `I couldn't act on that: ${why}`;
+      }
+      // Recorded even if listening was stopped meanwhile: the work was done, and whoever listens next must not do it again.
+      stamp({ state: "handled", line: state.line });
+      if (signal.aborted) return false;
+    }
+    try {
+      await cli(["reply", watch.board.dir, "--agent-reply", state.line]);
+    } catch (error) {
+      if (signal.aborted) return false;
+      state.replyFailures += 1;
+      stamp({ state: "failed", error: `reply: ${(error instanceof Error ? error.message : String(error)).slice(0, 280)}` });
+      // The work itself was done; only the line on the board is missing. Stop trying after a few goes.
+      if (state.replyFailures >= FEEDBACK_ATTEMPTS) { state.abandoned = true; stamp({ state: "abandoned" }); return true; }
+      return false;
+    }
+    if (signal.aborted) return false;
+    state.replied = true;
+    stamp({ state: "replied" });
+    return true;
+  }
+
   private listen(watch: BoardWatch): void {
     const controller = new AbortController();
+    const { signal } = controller;
     this.open.set(watch.runId, controller);
     const poll = this.options.poll ?? pollBoard;
-    const cli = this.options.cli ?? runLieselCli;
     const retryMs = this.options.retryMs ?? 60_000;
     const pause = (ms: number) => new Promise<void>((resolve) => { const timer = setTimeout(resolve, ms); timer.unref?.(); });
-    void (async () => {
-      while (!controller.signal.aborted) {
+    const pending: ReceiptState[] = [];
+    const known = new Set<string>();
+    // Every unfinished delivery is worked until it is finished. A step that fails is tried again after a
+    // pause, and `settle` gives up on a step after FEEDBACK_ATTEMPTS, so this always ends. New notes wait in
+    // Liesel meanwhile: asking for more before the last ones are dealt with would only stack them up.
+    const work = async () => {
+      while (pending.length && !signal.aborted) {
+        for (const state of [...pending]) {
+          if (signal.aborted) return;
+          if (await this.settle(watch, state, signal)) pending.splice(pending.indexOf(state), 1);
+        }
+        if (pending.length && !signal.aborted) await pause(retryMs);
+      }
+    };
+    const before = this.loops.get(watch.runId);
+    const loop = (async () => {
+      await before?.catch(() => undefined);
+      if (signal.aborted) return;
+      // Deliveries not yet finished, oldest first: those a previous Core left behind, then this one's.
+      const onRecord = feedbackStates(watch.labDir);
+      pending.push(...onRecord.filter((state) => !state.replied && !state.abandoned));
+      for (const state of onRecord) known.add(state.receipt.id);
+      while (!signal.aborted) {
+        await work();
+        if (signal.aborted) break;
         let answer: PollAnswer;
         try {
-          answer = await poll(watch.board.dir, controller.signal);
+          answer = await poll(watch.board.dir, signal);
         } catch {
           // Liesel is down or busy: George cannot send anything until it is up again, so ask again later.
-          if (!controller.signal.aborted) await pause(retryMs);
+          if (!signal.aborted) await pause(retryMs);
           continue;
         }
+        if (signal.aborted) break;
         if (answer.code) { await pause(retryMs); continue; }
         if (answer.status === "feedback" && answer.prompts?.length) {
-          try { appendFileSync(join(watch.labDir, "board-feedback.jsonl"), `${JSON.stringify({ at: new Date().toISOString(), prompts: answer.prompts })}\n`, { mode: 0o600 }); } catch { /* Kept only as a record. */ }
-          const feedback = readBoardFeedback(answer.prompts);
-          const line = await watch.onFeedback(feedback).catch((error: unknown) => `I couldn't act on that: ${error instanceof Error ? error.message : String(error)}`);
-          await cli(["reply", watch.board.dir, "--agent-reply", line]).catch(() => undefined);
+          const at = new Date().toISOString();
+          const receipt: FeedbackReceipt = { id: receiptId(watch.runId, answer.prompts, at), at, prompts: answer.prompts };
+          // The same notes handed over twice are the work already on record, not new work.
+          if (!known.has(receipt.id)) {
+            known.add(receipt.id);
+            // Flushed before anything acts on it. If it cannot be written the notes are still acted on now:
+            // they exist nowhere else, so declining them would lose them for certain.
+            this.write(watch, RECEIVED, receipt);
+            pending.push({ receipt, replied: false, abandoned: false, failures: 0, replyFailures: 0 });
+          }
+          await work();
+          if (signal.aborted) break;
         }
         if (answer.session_ended || answer.status === "ended") {
           watch.onEnded?.();
@@ -224,5 +391,7 @@ export class BoardWatcher {
       }
       if (this.open.get(watch.runId) === controller) this.open.delete(watch.runId);
     })();
+    this.loops.set(watch.runId, loop);
+    void loop.finally(() => { if (this.loops.get(watch.runId) === loop) this.loops.delete(watch.runId); });
   }
 }

@@ -6,7 +6,6 @@ import type { ConversationTurnSource } from "../runtime/conversation-turn.js";
 import { asksToChangeFlyd, isAccountIntent } from "../connectors/invocation.js";
 import { randomBytes } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
 import { extname, join } from "node:path";
 import { inFlydsVoice } from "./flyd-voice.js";
 import { shortConversationTitle } from "./session-title.js";
@@ -15,6 +14,7 @@ import { plainNote } from "./rail.js";
 import { answerBody, plainAnswer, withoutObviousAsk, workingReply, type AnswerBody } from "./answer-form.js";
 import { answeringLine } from "./living.js";
 import { checkDocuments, MAX_IMAGE_BYTES, MAX_IMAGES, sniffImage } from "./firstmate-inbox.js";
+import { defaultAsksDir, deskImagesDir } from "./desk-paths.js";
 import { documentText } from "./document-text.js";
 import { isPlaceholderStatus, relayStatus, type InFlightTool } from "./status-text.js";
 import { finishedStatus, statusStep, storedStatus, workingStatus } from "./reply-status.js";
@@ -305,9 +305,7 @@ const ROUTED_TURNS = "routed-projects.jsonl";
 
 const ASK_IMAGE = /^a(\d+-[0-9a-f]+-\d+\.(?:png|jpg|gif|webp))$/;
 
-export function defaultAsksDir(): string {
-  return join(homedir(), ".flyd", "view", "asks");
-}
+export { defaultAsksDir } from "./desk-paths.js";
 
 /** The conversation a record belongs to: its own session, or for the old single thread, the calendar day it was asked on. */
 function conversationOf(record: AskRecord): string {
@@ -582,7 +580,7 @@ export class FlydDesk {
       ...(scope ? { scope } : {}),
       ...(record.targetTaskId ? { targetTaskId: record.targetTaskId } : {}),
       ...(record.jobComment ? { jobComment: record.jobComment } : {}),
-      ...((kept.length || filed.length) ? { attachmentRefs: [...kept.map((image) => join(this.dir, "images", image.slice(1))), ...filed.map((file) => file.path)] } : {}),
+      ...((kept.length || filed.length) ? { attachmentRefs: [...kept.map((image) => join(deskImagesDir(this.dir), image.slice(1))), ...filed.map((file) => file.path)] } : {}),
       ...(filed.length || earlierAnswered.some((earlier) => earlier.read?.length) ? { outside: true } : {}),
       turnNumber: earlier.length + 1,
       onInteraction: (interactionClass: "conversation" | "work_status" | "decision" | "deliverable") => { if (!live()) return; record = { ...record, interactionClass }; this.write(record); },
@@ -692,10 +690,10 @@ export class FlydDesk {
       return { bytes, type };
     });
     if (!decoded.length) return [];
-    mkdirSync(join(this.dir, "images"), { recursive: true });
+    mkdirSync(deskImagesDir(this.dir), { recursive: true });
     return decoded.map(({ bytes, type }, index) => {
       const name = `${id}-${index}.${type.ext}`;
-      writeFileSync(join(this.dir, "images", name), bytes, { mode: 0o600, flag: "wx" });
+      writeFileSync(join(deskImagesDir(this.dir), name), bytes, { mode: 0o600, flag: "wx" });
       return `a${name}`;
     });
   }
@@ -718,7 +716,7 @@ export class FlydDesk {
   /** A screenshot kept with a question, by its image id; null when it is not one of ours. */
   image(imageId: string): ImageData | null {
     const name = ASK_IMAGE.exec(imageId)?.[1];
-    const path = name ? join(this.dir, "images", name) : "";
+    const path = name ? join(deskImagesDir(this.dir), name) : "";
     if (!path || !existsSync(path)) return null;
     const data = readFileSync(path);
     const type = sniffImage(data);

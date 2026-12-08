@@ -235,7 +235,8 @@ describe("Design Mate", () => {
 
   it("shows the team what exists today: the current screenshots go to the brief and the real content to every designer", async () => {
     const shot = join(home, "now.png");
-    writeFileSync(shot, "png");
+    // A real picture: a screenshot that is not an image is no longer shown to the team.
+    writeFileSync(shot, Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64"));
     const seen: Array<{ prompt: string; images: number }> = [];
     const deps = staff([9]);
     const run = dispatchDesignMate({ originalMessage: "redo the dashboard", intendedOutcome: "Dashboard lab", doneWhen: ["five versions"], context: { shots: [shot], content: "Deals: 12 open" } }, labs);
@@ -246,15 +247,18 @@ describe("Design Mate", () => {
     expect(seen.filter((call) => call.prompt.startsWith("You are a designer")).every((call) => call.prompt.includes("Deals: 12 open"))).toBe(true);
   });
 
-  it("gives the director a screenshot saved from George's conversation", () => {
-    const images = join(FLYD_DIR, "view", "images");
-    mkdirSync(images, { recursive: true });
-    const image = join(images, `test-${Date.now()}-${Math.random().toString(16).slice(2)}.png`);
-    writeFileSync(image, Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64"));
+  it("keeps an image saved from George's conversation as his reference, from the folder the desk writes", () => {
+    // The desk's own folder (conversation-view/desk-paths.ts). The check once named ~/.flyd/view/images,
+    // which nothing writes, so this test passed while no attached image ever reached the team.
+    process.env.FLYD_ASKS_DIR = join(home, "view", "asks");
     try {
+      const images = join(home, "view", "asks", "images");
+      mkdirSync(images, { recursive: true });
+      const image = join(images, "1700000000000-abcd1234-0.png");
+      writeFileSync(image, Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64"));
       const run = dispatchDesignMate({ originalMessage: "redesign this", intendedOutcome: "Redesign", doneWhen: ["ready"], contextRefs: [image] }, labs);
-      expect(readContext(run.id, labs).shots).toEqual([image]);
-    } finally { rmSync(image, { force: true }); }
+      expect(readContext(run.id, labs)).toEqual({ shots: [], references: [{ path: image, role: "unspecified" }] });
+    } finally { delete process.env.FLYD_ASKS_DIR; }
   });
 
   it("clears the rejected lab's pages before building the new directions", async () => {

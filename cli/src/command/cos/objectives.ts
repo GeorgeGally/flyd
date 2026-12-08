@@ -118,6 +118,9 @@ export function adoptFollowupRun(input: {
   brief: Objective["brief"] & object;
   project?: Objective["project"];
 }, dir = commandDir(), now = new Date()): Objective {
+  // Adopting the same run again (his board notes taken up a second time after a restart) is the adoption already made.
+  const adopted = readObjective(input.objectiveId, dir);
+  if (adopted?.runs.includes(input.runId)) return adopted;
   const saved = mutateObjective(input.objectiveId, (existing) => {
     if (existing) return null;
     const at = now.toISOString();

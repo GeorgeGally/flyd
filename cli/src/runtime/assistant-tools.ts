@@ -284,7 +284,8 @@ function lines(text: unknown): string[] {
  */
 async function startDesignLab(input: import("../command/design.js").DesignDispatchInput, context: AssistantToolContext): Promise<string> {
   const { dispatchDesignLab, designStartLine } = await import("../command/design.js");
-  const lab = await dispatchDesignLab(input);
+  // The images he attached go with the lab on this path too (the Chief of Staff's dispatch passes them itself).
+  const lab = await dispatchDesignLab({ ...input, ...(!input.contextRefs && context.attachmentRefs?.length ? { contextRefs: context.attachmentRefs } : {}) });
   if (lab.status === "refused") return `Error: the design lab did not start: ${lab.reason}. Tell George that in one plain line; do not retry it this turn.`;
   const { startDesignRun, toldInChat } = await import("../command/design-mate.js");
   const start = await startDesignRun(lab.run);
