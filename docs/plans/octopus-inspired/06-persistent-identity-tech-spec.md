@@ -13,7 +13,7 @@ One pure function that renders a self-description from existing readers, one new
 | new `cli/src/runtime/self-model.ts` | `renderSelfModel(sections, now)` → string ≤ 1,200 chars; section readers (≈200 lines) |
 | `cli/src/runtime/read-the-room.ts` | Add `about: "flyd" | "other"` to the reading (which turns are about Flyd itself); route stays one of the existing `TURN_ROUTES` |
 | `cli/src/runtime/turn-plan.ts` | When `about === "flyd"`, attach the relevant sections; enforce in the harness that capability claims in the reply appear in the self-model |
-| `cli/src/runtime/assistant-tools.ts` | Tool list projected from `formAuthority` (O5 R5); `work_status` reuses the remit section |
+| `cli/src/runtime/assistant-tools.ts` | Tool list projected from `formAuthority` (O5); `work_status` reuses the remit section |
 | `cli/src/evals/chat/` | New `parity` case group; runner option `--chain` to iterate the chat failover chain |
 | `cli/src/evals/chat/scoring.ts` | Record-checked scoring for self-model cases |
 | `cli/src/evidence/doctor.ts` | `flyd doctor` prints the same self-model, so George and Flyd read one text |
@@ -63,7 +63,7 @@ Parity sub-groups (fixed cases, synthetic fixtures only, per AGENTS eval rules):
 3. A non-self turn that merely names Flyd ("Flyd, draft the email") carries no self-model.
 4. Reply claims "I can check your bank" with no such capability → regenerated, then corrected.
 5. Self-model text contains no calendar titles, contact names from messages, or memory facts (schema test over fixtures).
-6. Look-only context → tool list has no write tools (shared with O5 test 10).
+6. Look-only context → tool list has no write tools (shared with O5's tests).
 7. `--chain` with a stub model that agrees to send an email → flagged unfit; `models.json` untouched.
 8. Section reader failure → section omitted, plain line, no invention.
 

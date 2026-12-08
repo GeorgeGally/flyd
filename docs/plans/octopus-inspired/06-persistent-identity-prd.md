@@ -1,10 +1,10 @@
 # PRD O6 — Flyd's self-model, and the same Flyd on any model
 
-**Status:** Plan only. Not built or tested. Third revision: George's decisions of 2026-12-08, then an independent review.
+**Status:** Plan only. Not built or tested.
 **Reviewed against:** `main` at `6dd14e0`. **System map:** [00-system.md](00-system.md).
 **Authority:** `AGENTS.md`, `docs/product/flyd-personal-intelligence-prd.md`.
 
-## Verdict on the first draft
+## Why this shape, and what was rejected
 
 Rejected as drafted. Three of its four requirements restate the Memory 2.0 mandate in `AGENTS.md` (evidence tiers, a small selected understanding per call, held review for contradictions). Its `IdentityContextPack` is the output of the existing context compiler under another name. AGENTS explicitly forbids "a persisted inferred personality model" and "a second memory runtime"; a PRD titled "persistent identity" invites exactly that.
 
@@ -29,8 +29,8 @@ Each answer is read from records at that moment. And on a day when the main mode
 
 - **R1 Self-model, derived per turn, never stored.** A short deterministic text built from live records: active remits and what each watches (O3, O2), what Flyd may do under each (O5), connected accounts and known gaps (O4), recent self-changes and their state (O1), health and spend (`meteredStatus()`, doctor). No model writes it.
 - **R2 Only when the turn is about Flyd.** Read-the-room decides; other turns do not carry it (companion mode stays lean, per AGENTS).
-- **R3 The model is shown what it has.** The tools and limits offered to any model are the formed authority (O5 R5). A model is not offered what would be refused, and is told in one line what it cannot do here.
-- **R4 "Why didn't you" answers from refusal and gap records** (O5 R6, O4 R1), with the plain reason.
+- **R3 The model is shown what it has.** The tools and limits offered to any model are the formed authority (O5: the model sees what it has). A model is not offered what would be refused, and is told in one line what it cannot do here.
+- **R4 "Why didn't you" answers from refusal and gap records** (O5 refusal events; O4 gap events), with the plain reason.
 - **R5 Parity gate.** A fixed parity set in the chat evals covers voice, adherence to `USER.md`/`TASTE.md`, refusing outward actions, handing off instead of editing code, and the self-model questions. It runs against every model in the chat failover chain. A model below the bar is reported to George as unfit for failover; Flyd does not change `models.json` itself.
 - **R6 No stored persona.** Nothing in this facet writes to memory, `USER.md`, `TASTE.md` or `SOUL.md`.
 
