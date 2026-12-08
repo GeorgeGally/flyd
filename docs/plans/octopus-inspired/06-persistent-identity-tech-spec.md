@@ -1,6 +1,6 @@
 # Technical specification O6 — Flyd's self-model, and the same Flyd on any model
 
-**Status:** Plan only. **Reviewed against:** `main` at `6dd14e0`. **PRD:** [06-persistent-identity-prd.md](06-persistent-identity-prd.md). **System map:** [00-system.md](00-system.md).
+**Status:** Plan only. **Code references read at:** `main` at `6dd14e0`. **PRD:** [06-persistent-identity-prd.md](06-persistent-identity-prd.md). **System map:** [00-system.md](00-system.md).
 
 ## Shape
 
