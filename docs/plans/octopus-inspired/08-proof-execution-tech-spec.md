@@ -98,3 +98,7 @@ Required suites per `AGENTS.md`: lint, build, the four CoS suites, full `npm tes
 ## Release
 
 `ci_green`, `branch_exists`, `diff_only_touches` and `run_commits_not_on_default` ship with the Stage 1 slice (they only apply to round objectives, which are new). The outcome-state change runs in `shadow` and switches on at the Stage 2 gate in [00-sequence.md](00-sequence.md). Shadow differences are read by the implementing agent and reported in the receipt. Rollback: flag off; with it off `reviewed` is written as today's `verified`.
+
+## Binding verification correction — defect-specific proof
+
+A green CI job and a model review do not prove a repair. Before patching, define a defect-specific falsifiable check (baseline revision, failing evidence, expected effect, approved scope). At the exact candidate SHA, independently show the targeted check passes, relevant regressions pass and test/workflow changes have not weakened the claim. Bind CI run identity, workflow digest and result URLs to the claim. Verifiers cannot trust the patch author to self-report the result. Distinguish scope/branch safety probes from functional proof. No reproduction or only judge text = reviewed/unverified; do not say fixed, and never autonomously land T2. Revalidate on the integrated SHA, and separately verify installed/deployed user behaviour when the task requires it. Add adversarial tests for changed CI workflows, skipped assertions, a green unrelated commit, stale test evidence and evidence replacement. See shared system map §12.
