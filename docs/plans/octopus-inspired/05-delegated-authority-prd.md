@@ -1,46 +1,65 @@
-# PRD 5 — Delegated authority without privilege escalation
+# PRD O5 — One authority, formed at the moment of effect
 
-**Status:** Proposal only — documentation PR, not implemented or tested
-**Date:** 2026-12-08
-**Baseline:** `4baa0cd29bc067a6f1b5d39a4dea8601ed2bd7c2`
-**Product authority:** `docs/product/flyd-personal-intelligence-prd.md`; `AGENTS.md` takes precedence.
-**Inspiration:** https://github.com/miuuyy/Octopus-SI-OS (experimental research preview; not evidence of production correctness).
+**Status:** Plan only. Not built or tested. Rewritten after review of the first draft.
+**Reviewed against:** `main` at `6dd14e0`. **System map:** [00-system.md](00-system.md).
+**Authority:** `AGENTS.md`, `docs/product/flyd-personal-intelligence-prd.md`.
 
-## Product thesis
-Flyd can independently do useful authorized work while retaining strong boundaries on high-impact actions.
+## Verdict on the first draft
 
-## Problem / stake
-Multi-step delegation and resumed runs risk losing the exact user consent and effect scopes that allowed work.
+Built on a false premise. It named `intelligence/capabilities/authority-ledger.ts` as the "existing grants" to extend. That file is an in-memory `Map` that is never written to disk, and its only importer (`capabilities/execute.ts`) is imported by nothing. A restart would forget every grant. The draft's `DelegatedGrant` with parent lineage would have made it a real second ledger beside the mechanisms that do run.
 
-## Desired user outcome
-Delegation scales safely with provable permissions at each boundary. The user's interface remains Flyd chat; CoS and specialists operate behind it. No unsolicited operational chatter. All source and spend authority must already exist or be explicitly granted.
+It also described delegating sends and spends under grants. The locked decision of 2026-11-08 says no outbound sending without George's explicit permission. This PRD does not reopen that.
 
-## User journeys
-1. CoS may research and prepare a proposal but may not send the prepared email without a valid effect grant.
-2. A child team denied private Drive access cannot regain it by asking a parent to delegate again.
-3. A once-approved draft edit cannot be replayed after the target changes.
+## The actual problem
+
+Flyd decides "may I?" in four unrelated places, and R6 is about to add a fifth:
+
+| Where | Decides | For |
+|---|---|---|
+| `runtime/tool-policy.ts` | `FLYD_AUTONOMY`, action category, "always this session", untrusted-turn rule | Chat turns |
+| `runtime/initiative/mandate.ts` | Project-fingerprinted, read-only mandate | Initiative follow-through |
+| `entourage/responsibilities.ts` `standingAcceptanceCurrent` | Is the remit still the one George accepted | Entourage objectives |
+| WhatsApp reviewed drafts | Immutable draft, claimed once | The one outward path |
+| R6-6 `mayDo` (planned) | look / prepare / land per remit | Rounds |
+
+They do not compose. Nothing answers "this worker, on this objective, under this remit, with this consent, right now". The more Flyd acts on its own, the more that matters.
+
+## The Octopus idea worth taking
+
+Authority is **computed at the moment of use from where the work sits**, never stored and never inherited from whoever started it. Same inputs, same answer, so it can be replayed. The model is shown the result; it cannot change it.
+
+## What George gets
+
+He sets limits once, in plain words, when he accepts a remit ("fix on a branch, don't merge"). After that Flyd never asks about things inside those limits and never does things outside them, whoever is doing the work and however it got started. When Flyd can't do something, it can say exactly why: no permission, no consent, or no ability.
 
 ## Requirements
-- **R1:** Centralize action boundary enforcement for source, purpose, destination, effect, subject and exact target fingerprint.
-- **R2:** Effective child authority = intersection of parent grant, worker role, execution context and live source consent; no model output may mint or widen it.
-- **R3:** Persist grant lineage and expiry with effect receipts; enforce at execution time, after any async wait, and during result publication.
-- **R4:** Distinct egress allowlist and effect-grant checks remain mandatory; explicit user gate for sending, spending, publishing, deleting and sensitive relationship changes.
 
-## Non-goals
-No blanket autonomy toggle, opaque permission inheritance or runtime policy modifications by agent.
+- **R1 One function.** `formAuthority(context)` is the only place that decides whether an action category is allowed. Chat tool calls, CoS dispatch, round judgments, crew landing and design commits all call it.
+- **R2 Narrowing only.** The result is the intersection of: the worker's ceiling, the remit's `mayDo` (if any), the objective's origin, live source consent, `FLYD_AUTONOMY`, the surface ceiling (mobile), and the untrusted-content rule. No input can widen another. Who started the work is not an input.
+- **R3 Never stored, always recomputed.** At dispatch, after any wait, and at the effect. A remit paused or a consent revoked between dispatch and effect stops the effect.
+- **R4 Outward stays George's.** send, publish, deploy, spend, delete, credentials → always `ask`, from every caller. Unchanged from today.
+- **R5 The model sees what it has.** The tool list and brief given to a model are projected from the formed authority, so a model is not offered tools that would be refused.
+- **R6 Refusals are records.** Each refusal is one event with a plain reason (`no_permission | no_consent | no_capability | untrusted_turn | paused`). O4 reads `no_capability`; O6 answers "why didn't you?" from these.
+- **R7 Honest about workers.** FirstMate and crew are separate processes Flyd does not sandbox. Enforcement there is: isolated worktree, the land gate inside Core, and an after-the-fact probe (O8) that nothing was pushed or merged outside the limits. The spec must not claim more.
+- **R8 Remove the dead ledger** (or mark it reference-only) so no future plan builds on it again.
 
-## Success / measurement
-Unauthorized effect count (zero), blocked correct actions, authorization latency, replay failures. Capture comparable before/after metrics, including negative cases and notification burden. Never claim improved autonomy merely because a background job ran.
+## Not doing
 
-## Release definition of done
-- E2E test demonstrates the first real user journey, with evidence linked to the canonical Objective.
-- Independent negative-path and crash-replay tests pass; source revocation and private-data erasure remain valid.
-- One installed Mac flow and authenticated mobile projection are examined when applicable; failed or blocked outcomes surface truthfully in chat.
-- Rollback flag and migration/restore procedure are verified; no duplicated state authority is introduced.
-- Consent and provider-spend gates remain off by default for new external sources or paid operations.
+No grant records, lineage or nonces. No new permission UI; limits are set in the R6-1 proposal sentence and changed in chat. No new approval gates (AGENTS: "don't add new approval gates without asking him"); in `on` mode this must ask George **less** often than today, not more.
 
-## Dependencies
-Existing grants, consent contracts, Objective ticket idempotency.
+## Success measures (on the Mac)
 
-## Decision risks
-Overblocking legitimate actions, permission UX friction, complex distributed races.
+- Effects outside formed authority: **0**, checked by probe audit across 30 days of rounds.
+- Times Flyd asks George about something already inside an accepted remit: 0.
+- Chat behaviour change for George's own turns in `shadow`: 0 decisions differ from `tool-policy.ts` today (it is a refactor for chat, not a policy change).
+- Every refusal has a reason Flyd can say in one line.
+
+**Kill criterion:** if `shadow` shows the formed result differs from today's chat decisions in ways that cannot be explained by a listed input, stop; the model of authority is wrong.
+
+## Decisions needed from George
+
+R6 §4.1 (may FirstMate land verified fixes on his own repos without asking). Whether to delete the dead ledger files.
+
+## Depends on
+
+R6-1/R6-2 (remit proposal and notebook). **This is how R6-6 gets built**, not a layer on top of it. O8 for the after-the-fact probe.

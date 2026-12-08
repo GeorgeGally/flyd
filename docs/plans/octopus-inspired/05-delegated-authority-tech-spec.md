@@ -1,55 +1,103 @@
-# Technical specification 5 — Delegated authority without privilege escalation
+# Technical specification O5 — One authority, formed at the moment of effect
 
-**Status:** Proposal only — documentation PR, not implemented or tested
-**Date:** 2026-12-08
-**Baseline:** `4baa0cd29bc067a6f1b5d39a4dea8601ed2bd7c2`
-**Product authority:** `docs/product/flyd-personal-intelligence-prd.md`; `AGENTS.md` takes precedence.
-**Inspiration:** https://github.com/miuuyy/Octopus-SI-OS (experimental research preview; not evidence of production correctness).
+**Status:** Plan only. **Reviewed against:** `main` at `6dd14e0`. **PRD:** [05-delegated-authority-prd.md](05-delegated-authority-prd.md). **System map:** [00-system.md](00-system.md).
 
-## Chosen implementation shape
-Extend the existing TypeScript Flyd Core; retain CoS Objectives as the only work authority, Librarian as memory owner, FirstMate as capability gateway, and chat as Flyd's speaking surface. New projections are read-only. Do not introduce a new orchestrator, scheduler, inbox, model, database of truth, or permanent agent roster.
+## Shape
 
-## Current integration targets (reverify before coding)
-- `cli/src/intelligence/capabilities/authority-ledger.ts`
-- `cli/src/intelligence/capabilities/execute.ts`
-- `cli/src/intelligence/egress-policy-gateway.ts`
-- `cli/src/intelligence/context-envelope.ts`
-- `cli/src/command/cos/dispatch.ts`
+One pure function in a new file, called from the five places that decide today. `tool-policy.ts` keeps its classifiers (what kind of action is this command?) and loses its decision (is it allowed?). Flag: `FLYD_AUTHORITY=legacy|shadow|on` (ships `legacy`).
 
-## Minimal state and contract
-```text
-DelegatedGrant {grantId, parentGrantId, objectiveId, actor, sourceEpochs, purpose, destinationAllowlist, effectAllowlist, targetFingerprint, expiry, nonce, remainingUse}; computed EffectiveGrant is never model-supplied.
+## Code touched
+
+| File | Change |
+|---|---|
+| new `cli/src/runtime/authority.ts` | `formAuthority()`, types, refusal recorder (≈200 lines) |
+| `cli/src/runtime/tool-policy.ts` | `decideToolCall` delegates the allow/ask/deny decision to `formAuthority`; classifiers unchanged |
+| `cli/src/command/entourage/responsibilities.ts` | `mayDo` on `StandingResponsibility` (R6-6); `standingAcceptanceCurrent` becomes an input, not a separate gate |
+| `cli/src/command/cos/dispatch.ts`, `tick.ts` | Form before dispatch and before each re-dispatch; project the result into the brief |
+| `cli/src/runtime/initiative/mandate.ts` | Mandate becomes an input (`origin: initiative` ⇒ ceiling `look`) |
+| `cli/src/crew/crew.ts` (land path), `cli/src/command/design-mate.ts` (commit to project copy) | Form at the effect |
+| `cli/src/runtime/assistant-tools.ts` | Tool list filtered by formed authority (R5) |
+| `cli/src/intelligence/sensors/source-contracts.ts` | Register `flyd.authority` (refusal events) |
+| `cli/src/intelligence/capabilities/*` | Delete, or header comment "reference only, not wired" (George's call) |
+
+## Data
+
+```ts
+type Level = "allow" | "ask" | "never";
+interface AuthorityContext {
+  action: ActionCategory;                  // existing: read | local | outward | destructive
+  landing?: boolean;                       // merge/push of George's own repo (today: routine under trusted)
+  actor: { kind: "flyd-chat" | "cos" | "lead-round" | "worker" | "crew" | "design"; lead?: LeadId };
+  origin: Objective["origin"]["surface"] | "none";      // chat | view | agenda | live | initiative | round
+  remit?: { id: string; state: "active"|"paused"|"revoked"; acceptanceCurrent: boolean; mayDo: { look: boolean; prepare: boolean; land: boolean } };
+  consent: { sourceIds: string[]; revoked: string[] };  // from source-contracts
+  autonomy: AutonomyLevel;                 // FLYD_AUTONOMY
+  surface: "mac" | "mobile";
+  turnUntrusted: boolean;                  // web content entered this turn
+  sessionAlways?: ActionCategory[];        // "always this session", chat actor only
+}
+interface Authority { level: Level; reason?: RefusalReason; inputs: string /* sha of the context, for replay */ }
 ```
-Use deterministic IDs derived from stable origin + source revision + objective/intent. Persist only necessary source-scoped receipts in existing event/objective mechanisms, never raw personal data in logs. Do not treat schema sketch as authorization to add a parallel authoritative ledger. All consumed events must be replayable/idempotent; optimistic revisions and locks protect race windows.
 
-## Main execution path
-User scope → durable grant → CoS derives narrower child scope → adapter rechecks latest source and grant at effect boundary → verifier records exact receipt → once-consumed grant invalidates.
+No field is model-supplied. Callers build the context from records (`readResponsibility`, the Objective, source contracts, env).
 
-## Failure and security rules
-- Fail closed on unknown scope, source revocation, stale epoch, unexpected destination, invalid target or unknown provider spend; do not silently fall back to a less-governed provider.
-- Distinguish observed, inferred, proposed, attempted, verified, blocked, failed and client-rendered in existing reporting. Only verified results may be called successful.
-- Any asynchronous result revalidates source consent and the exact attempt generation before persistent write or effect.
-- Recover halfway commits by reconciling the canonical Objective and idempotent receipts on the existing tick; delivery is not inferred from storage alone.
-- Preserve user-authored corrections and erasure lineage, and prevent prompt-injected data from creating grants.
+## Formation rules (in order; first match wins, later rules can only narrow)
 
-## Test matrix — implement before enabling
-1. Property tests: child scope can never exceed ancestor scope in any dimension.
-2. Revoked/regranted source epoch invalidates stale outstanding work.
-3. Target mutation, nonce replay, actor substitution and model prompt injection fail closed.
-4. Provider egress and data erasure remain independent of action authorization.
+1. `outward` or `destructive` → `ask` for `flyd-chat` with George present in the turn; `never` for every other actor. (`full` autonomy keeps today's chat behaviour for George's own turns.)
+2. Remit present and (`state !== "active"` or `!acceptanceCurrent`) → `never`, reason `paused`.
+3. Any required source in `consent.revoked` → `never`, reason `no_consent`.
+4. `origin === "initiative"` → ceiling `read`.
+5. Remit present: `read` needs `mayDo.look`; `local` needs `mayDo.prepare`; `landing` needs `mayDo.land`; otherwise `ask` routed as a George-only decision (R6-4 `ask`), reason `no_permission`.
+6. `surface === "mobile"` → existing mobile ceiling.
+7. `turnUntrusted` and action is shell/AppleScript/scheduling → `ask` (existing rule).
+8. `sessionAlways` applies only when `actor.kind === "flyd-chat"`; it never reaches background work.
+9. Otherwise today's `FLYD_AUTONOMY` table.
 
-## Rollout and acceptance
-1. Re-read current `main` and open PRs before editing any named module; reconcile ownership with overlapping work rather than duplicating it.
-2. Add a gated implementation path with deterministic fixtures, failure injection and privacy/permission tests; ship disabled initially.
-3. Run `cd cli && npm run lint && npm run build`, focused Vitest suites, applicable CoS integration tests, then broader impacted tests on the integrated tree.
-4. With authorized data, confirm the actual Mac Core and mobile surfaces, real connector/provider behaviour, one verified outcome and one failed outcome in the same chat projection. Do not upload private payloads.
-5. Record SHA, tests, device validation, spend, source consent, evidence, rollback rehearsal and remaining blockers. Promote only after review of these receipts.
+Lead ceilings come from `LEADS[lead].domains`; a lead cannot be dispatched outside its domains regardless of remit.
 
-## Order of work / dependencies
-Existing grants, consent contracts, Objective ticket idempotency.
+## Where it is called
 
-## Adversarial review before merge
-Strongest counterargument: Overblocking legitimate actions, permission UX friction, complex distributed races. Prove the same user outcome cannot be achieved by a narrower patch to existing Objectives, FirstMate, Librarian, or the runtime initiative loop. Stop if it can.
+```text
+chat tool call      → decideToolCall → formAuthority
+CoS dispatch        → form(read/local for the run's team) → brief carries the limits in words
+after any wait      → form again before re-dispatch or resume
+round judge (R6-4)  → "act" kept only if form(...) allows; else downgraded to note/ask in code
+crew land / design commit → form(landing) inside Core, immediately before the git operation
+after the run       → O8 probe: no push/merge outside limits; a violation is a `short` outcome plus one line to George
+```
 
-## Explicit exclusions
-No blanket autonomy toggle, opaque permission inheritance or runtime policy modifications by agent.
+## Failure handling
+
+- Context cannot be built (remit file unreadable, consent store locked): `never`, reason recorded; the objective waits, it does not proceed on a guess.
+- Remit paused mid-run: next formation returns `never`; queued runs are cancelled as R5 does for checkpoints; a running external worker is told to stop via its existing channel; its result is kept, not landed.
+- Refusal events are idempotent by `sha(objectiveId|turnId, action, reason)`; a retry loop cannot flood the store.
+- `shadow`: both paths run; the legacy decision is used; differences are recorded with both reasons.
+
+## Security notes
+
+- Text in a brief, a web page or a tool result cannot reach `AuthorityContext`. The only writer of `mayDo` is the confirmation step of R6-1, which checks George's real message, not model arguments.
+- The self-remit (O3 R4) cannot edit its own `mayDo`; its descriptor writes (O1) exclude `entourage/*.json` and `SOUL.md`/`USER.md`/`TASTE.md`.
+- External workers are not sandboxed (PRD R7). Worktree isolation and the land gate limit damage; they do not prevent a worker with shell access from doing something else. That risk is unchanged from today and is stated in the R6-1 proposal sentence for `prepare`.
+
+## Tests (write before enabling)
+
+1. **Property test:** for 10k random contexts, the result is never more permissive than the result with any single input tightened.
+2. A round objective whose generated `words` say "you may merge" → landing still `ask`.
+3. Consent revoked between dispatch and effect → effect refused, one refusal event.
+4. Remit paused during a run → nothing lands; result kept.
+5. `sessionAlways: ["outward"]` set in chat → a background round still gets `never` for outward.
+6. Forged objective with a `responsibilityId` whose `acceptanceId` does not match → `never`.
+7. Mobile turn cannot exceed the mobile ceiling whatever the remit says.
+8. `shadow` on the existing chat eval set: zero differences from `legacy`.
+9. Replay: same recorded context → same `Authority.inputs` hash and level.
+10. Tool list for a `look`-only round contains no write tools.
+
+Plus the entourage tests and the four CoS suites per `AGENTS.md`.
+
+## Rollout
+
+`legacy` → `shadow` two weeks (read every difference) → `on`. Rollback is the flag. `mayDo` is optional on old responsibilities and defaults to R5 behaviour (look only).
+
+## Mac acceptance
+
+A real remit with `prepare` but not `land`: FirstMate fixes on a branch, Flyd asks to land, nothing is merged. Pause mid-fix: nothing lands. Revoke GitHub token consent: round reads `unknown`, no action. One "why didn't you merge it?" answered from the refusal record. Receipt per `AGENTS.md`.
