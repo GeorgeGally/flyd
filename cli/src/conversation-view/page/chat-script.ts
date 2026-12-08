@@ -1,5 +1,6 @@
 import { DOCUMENT_EXTENSIONS, MAX_FILE_BYTES, MAX_IMAGE_BYTES } from "../attachment-limits.js";
 import { COS_TALK_SCRIPT } from "./script-cos-talk.js";
+import { PEOPLE_SCRIPT } from "./script-people.js";
 import { SWITCHBOARD_SCRIPT } from "./script-switchboard.js";
 import { THEME_SAVE_SNIPPET } from "../view-theme.js";
 
@@ -1182,6 +1183,7 @@ var __name = function (f) { return f; };
 
   ${SWITCHBOARD_SCRIPT}
   ${COS_TALK_SCRIPT}
+  ${PEOPLE_SCRIPT}
   orgRender({ nodes: [] });
 
   // ---- Start: the view's token, then the stream.

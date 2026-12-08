@@ -223,6 +223,15 @@ program
   });
 
 program
+  .command("people")
+  .description("Who Flyd can name from your memory, profile and projects; with a name, what it holds about them. Reads only.")
+  .argument("[name]", "a person's name")
+  .action(async (name?: string) => {
+    const { runPeopleCommand } = await import("./commands/people.js");
+    runPeopleCommand(name);
+  });
+
+program
   .command("care")
   .description("Proactive personal care: status | enable | disable | pause | run (Calendar metadata opt-in)")
   .argument("[action]", "status, enable, disable, pause, run")

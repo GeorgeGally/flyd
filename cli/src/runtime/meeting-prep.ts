@@ -13,8 +13,10 @@ import { retractPublicMeetingJobs } from "./background-jobs.js";
 import { quietReport } from "../command/report.js";
 import type { ConversationMessage } from "../conversation-view/types.js";
 import { purgeRenderReceiptsForSources } from "../conversation-view/render-receipts.js";
+import { derivePeople, personInTitle, prepFor, type PeopleView } from "../people/people.js";
 
-export type MeetingPrepStatus = "preparing" | "ready" | "partial" | "failed" | "needs_connection" | "needs_permission" | "unknown" | "cancelled";
+/** "known": the title names one person George already knows. Nothing is researched and nothing about them is stored here; what Flyd knows is read from memory when the chat line is drawn. */
+export type MeetingPrepStatus = "preparing" | "ready" | "partial" | "failed" | "needs_connection" | "needs_permission" | "unknown" | "cancelled" | "known";
 export interface MeetingPrepRecord {
   key: string;
   status: MeetingPrepStatus;
@@ -38,6 +40,8 @@ export interface MeetingPrepRecord {
 }
 type MeetingPrepDeps = {
   now?: Date;
+  /** Who George knows, for telling a meeting with one of them from a stranger's. Read locally; never sent anywhere. */
+  people?: () => PeopleView;
   list?: () => Promise<GoogleCalendarOccurrence[]>;
   dir?: string;
   registry?: SourceContractRegistry;
@@ -163,6 +167,28 @@ export function publicMeetingTarget(title: string): string | null {
   if (target.split(/\s+/).length < 2 &&
     !/^(?:client call|business meeting|pitch|demo)\b/i.test(raw)) return null;
   return target;
+}
+
+/** Titles Flyd never prepares for unasked, whoever they name. */
+const NOT_PREPARED = /\b(?:birthday|holiday|focus time|all.day|doctor|dentist|medical|therapy|hospital|clinic|surgery|funeral|court|lawyer|out of office)\b/i;
+
+/**
+ * What George already knows about the one person a meeting title names: recent notes and
+ * commitments still in their window, from his own memory. Read at the moment it is shown, so a
+ * corrected, retired or revoked note is gone from the next draw. Null when the title names nobody
+ * for sure, or there is nothing recent enough to offer unasked.
+ */
+export function knownPersonPrep(title: string, view: PeopleView, now: Date): string | null {
+  if (NOT_PREPARED.test(title)) return null;
+  const named = personInTitle(title, view);
+  if (!named) return null;
+  const { notes, loops } = prepFor(named.person, now);
+  if (!notes.length && !loops.length) return null;
+  const lines = [
+    ...notes.map((note) => clean(note.text.replace(/[.!?]+$/, ""), 180) + " (noted " + note.date + (note.provenance === "saved note, unverified" ? ", unverified" : "") + ")."),
+    ...loops.map((loop) => "On record: " + clean(loop.text.replace(/[.!?]+$/, ""), 180) + " (noted " + loop.date + ")."),
+  ];
+  return "From your own notes on " + named.person.name + (named.by === "first-name" ? " (matched on first name)" : "") + ":\n\n" + lines.join("\n\n");
 }
 
 /** Honest local diagnostic without sending ambiguous event details to public search. */
@@ -364,13 +390,36 @@ export async function runGoogleMeetingPrep(deps: MeetingPrepDeps = {}): Promise<
   const setup = readMeetingPrep("setup", dir);
   if (setup && setup.status !== "cancelled") saveMeetingPrep("setup", old => ({ ...old!, status: "cancelled", updatedAt: nowIso(at) }), dir);
   const present = new Set<string>();
+  let peopleView: PeopleView | undefined;
+  const people = (): PeopleView => peopleView ??= (deps.people ?? (() => derivePeople({ now: at })))();
   for (const event of events) {
     const target = publicMeetingTarget(event.title);
-    if (!target && !looksLikeProfessionalMeeting(event.title)) continue;
+    // A meeting with someone George knows is prepared from his own notes, locally, and is never
+    // sent for outside research, whatever the title looks like. That holds only while there is
+    // something recent to show: with nothing to say, the meeting is handled as it always was, so
+    // a failure stays visible. Only the title, time and revision are kept, as for any meeting.
+    let known = false;
+    if (process.env.FLYD_PEOPLE !== "0") { try { known = knownPersonPrep(event.title, people(), at) !== null; } catch { known = false; } }
+    if (!target && !known && !looksLikeProfessionalMeeting(event.title)) continue;
     const key = meetingKey(event);
     present.add(key);
     counts.detected++;
     const existing = readMeetingPrep(key, dir);
+    if (known) {
+      if (!existing || existing.status !== "known" || existing.eventRevision !== event.revision) {
+        saveMeetingPrep(key, previous => {
+          if (previous?.objectiveId) retractMeetingPrepDerivatives(previous, dir);
+          return {
+            ...newRecord(key, "known", clean(event.title, 180), at, {
+              startsAt: event.startsAt, eventRevision: event.revision, attempt: (previous?.attempt ?? -1) + 1,
+            }),
+            ...(previous ? { createdAt: previous.createdAt } : {}),
+          };
+        }, dir);
+        counts.updated++;
+      }
+      continue;
+    }
     if (!target) {
       // An invitation with only "Meeting" or an ambiguous name must produce
       // a visible, source-owned failure, not a silent skipped job or a query
@@ -553,7 +602,7 @@ export async function retryGoogleMeetingPrep(key: string, deps: MeetingPrepDeps 
 }
 
 /** One stable chat item per actual attempt; no new notifications and no separate inbox. */
-export function readMeetingPrepChat(sessionId: string, dir = commandDir(), now = new Date(), registry?: SourceContractRegistry, activeProject?: string): ConversationMessage[] {
+export function readMeetingPrepChat(sessionId: string, dir = commandDir(), now = new Date(), registry?: SourceContractRegistry, activeProject?: string, people?: () => PeopleView): ConversationMessage[] {
   // A general, source-authorized Google briefing remains visible while a
   // user is in a project thread. It never grants project access or changes
   // source scope. The cards use the same canonical Google authorization gate
@@ -567,21 +616,35 @@ export function readMeetingPrepChat(sessionId: string, dir = commandDir(), now =
     research: source.status(GOOGLE_MEETING_RESEARCH_CONTRACT.sourceId) === "enabled",
   };
   const currentEpoch = consent.research ? meetingConsentEpoch(source) : undefined;
+  // Read once per draw and only when a meeting is on record. It is a read of current memory, so
+  // nothing about a person outlives the note it came from.
+  let peopleView: PeopleView | null | undefined;
+  const localPrep = (row: MeetingPrepRecord): string | null => {
+    if (row.key === "setup" || !consent.calendar || process.env.FLYD_PEOPLE === "0") return null;
+    if (peopleView === undefined) { try { peopleView = (people ?? (() => derivePeople({ now })))(); } catch { peopleView = null; } }
+    return peopleView ? knownPersonPrep(row.title, peopleView, now) : null;
+  };
   return listMeetingPrep(dir).filter((row) =>
     row.status !== "cancelled" &&
     (row.key === "setup" || (consent.calendar &&
       (!row.startsAt || Date.parse(row.startsAt) >= now.getTime() - 24 * 3600_000) &&
       // An old READY card must never reappear in the short interval after
       // research consent was revoked then re-granted, before agenda sweep.
-      (!consent.research || row.status === "needs_permission" ||
+      // Prepared from his own notes alone: no research result, Objective or research consent behind it.
+      (!consent.research || row.status === "needs_permission" || (row.status === "known" && !row.objectiveId && !row.result) ||
         // Purely local "could not identify the public target" diagnostics
         // carry no research result, Objective or prior consent generation.
         // Keep these useful failure cards without reviving any old brief.
         (row.status === "failed" && !row.result && !row.objectiveId && !row.consentEpoch) ||
         (currentEpoch !== undefined && row.consentEpoch === currentEpoch)))))
-    .map((row): ConversationMessage => {
+    .flatMap((row): ConversationMessage[] => {
       const name = row.key === "setup" ? "Google Calendar" : clean(row.title, 120);
-      const body = row.key !== "setup" && !consent.research
+      if (row.status === "known") {
+        const own = localPrep(row);
+        // Nothing recent to offer, or the person is no longer on record: say nothing at all.
+        return own ? [{ id: "meeting-prep:" + row.key, role: "assistant", text: "**Before " + name + "**\n\n" + own, timestamp: row.createdAt }] : [];
+      }
+      const researched = row.key !== "setup" && !consent.research
         ? "**Meeting preparation needs permission** — " + name +
           "\n\nPublic research permission is disabled. I cannot show prior findings or continue research without it."
         : row.status === "ready" ? "**Briefing ready** — " + name + "\n\n" + (row.result ?? "Sources confirmed.")
@@ -590,7 +653,7 @@ export function readMeetingPrepChat(sessionId: string, dir = commandDir(), now =
         : row.status === "needs_connection" || row.status === "needs_permission" ? "**Meeting preparation needs access** — " + (row.reason ?? "Permission is missing.")
         : row.status === "unknown" ? "**Meeting preparation interrupted** — " + (row.reason ?? "Checking the previous attempt.")
         : "**Meeting preparation failed** — " + name + "\n\n" + (row.reason ?? "The attempt did not succeed.") + "\n\nAsk Flyd to retry once the issue is fixed.";
-      return { id: "meeting-prep:" + row.key, role: "assistant", text: body, timestamp: row.createdAt };
+      return [{ id: "meeting-prep:" + row.key, role: "assistant", text: researched, timestamp: row.createdAt }];
     })
     .sort((a, b) => (a.timestamp ?? "").localeCompare(b.timestamp ?? ""));
 }

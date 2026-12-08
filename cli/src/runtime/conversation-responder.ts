@@ -1,4 +1,5 @@
 import { admitsDefeat, askedAboutItself, handOnQuestion, isPureGiveUp, promisesFix, repliedAsAsked } from "./unanswered.js";
+import { peoplePromptBlock } from "../people/people.js";
 import { askedAboutFlyd } from "../command/cos/routing.js";
 import { cosEnabled } from "../command/cos/enabled.js";
 import { readObjective } from "../command/cos/objectives.js";
@@ -320,6 +321,8 @@ ${input.situation.outcome ? `- Recent task outcome: ${input.situation.outcome}` 
   try { agenda += morningPromptBlock(input.now?.() ?? new Date()); } catch { /* no morning note */ }
   try { agenda += deliveredPromptBlock(input.now?.() ?? new Date()); } catch { /* no finished work to carry */ }
   try { agenda += stateOfPlayBlock(); } catch { /* no state of play */ }
+  // Who his message names, resolved once and deterministically, so the answer never guesses between two people.
+  try { agenda += peoplePromptBlock(input.message); } catch { /* no people context */ }
 
   const soul = readSoul();
   // What this turn shows the model as fact, without earlier turns: a name or

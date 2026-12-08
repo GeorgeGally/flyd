@@ -52,6 +52,7 @@ ${themeBootScript(options.theme)}
         <button class="tab" id="tab-board" type="button" role="tab" aria-selected="false" aria-controls="panel-board" tabindex="-1">Switchboard</button>
         <button class="tab" id="tab-talk" type="button" role="tab" aria-selected="false" aria-controls="panel-talk" tabindex="-1">Chief of Staff</button>
         <button class="tab" id="tab-teams" type="button" role="tab" aria-selected="false" aria-controls="panel-teams" tabindex="-1">Teams</button>
+        <button class="tab" id="tab-people" type="button" role="tab" aria-selected="false" aria-controls="panel-people" tabindex="-1">People</button>
       </div>
       <div class="panel graph-panel" id="panel-graph" role="tabpanel" aria-labelledby="tab-graph">
       <div class="diagram" id="org-diagram" role="group" aria-label="Organisation" aria-describedby="org-list"></div>
@@ -73,6 +74,16 @@ ${themeBootScript(options.theme)}
       <div class="panel" id="panel-teams" role="tabpanel" aria-labelledby="tab-teams" hidden>
         <p class="talk-empty" id="teams-empty" hidden></p>
         <ol class="talk" id="teams"></ol>
+      </div>
+      <div class="panel people-panel" id="panel-people" role="tabpanel" aria-labelledby="tab-people" hidden>
+        <div id="people-home">
+          <input class="people-search" id="people-search" type="search" placeholder="Find someone" aria-label="Find someone" hidden>
+          <p class="talk-empty" id="people-empty" role="status" hidden></p>
+          <ul class="people-list" id="people-list" aria-label="People"></ul>
+          <div id="people-unsure"></div>
+          <p class="people-foot" id="people-foot"></p>
+        </div>
+        <article class="person" id="person" hidden></article>
       </div>
     </div>
   </aside>

@@ -189,7 +189,7 @@ export const COS_TALK_SCRIPT = `
         empty.textContent = "Couldn't read the conversation just now. It will try again.";
       });
   }
-  var TABS = [["graph", tabGraph, panelGraph], ["board", document.getElementById("tab-board"), document.getElementById("panel-board")], ["talk", tabTalk, panelTalk], ["teams", tabTeams, panelTeams]];
+  var TABS = [["graph", tabGraph, panelGraph], ["board", document.getElementById("tab-board"), document.getElementById("panel-board")], ["talk", tabTalk, panelTalk], ["teams", tabTeams, panelTeams], ["people", document.getElementById("tab-people"), document.getElementById("panel-people")]];
   function showTab(name) {
     talkOpen = name;
     TABS.forEach(function (tab) {
@@ -201,6 +201,8 @@ export const COS_TALK_SCRIPT = `
     clearInterval(talkTimer);
     boardShow(name === "board");
     if (name === "board") return;
+    // People is a reference George opens: read once when shown, never polled.
+    if (name === "people") { peopleShow(); return; }
     if (name !== "graph") {
       talkFresh = true;
       talkLoad();

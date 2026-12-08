@@ -261,6 +261,11 @@ function atomicWrite(path: string, content: string): void {
   renameSync(temporary, path);
 }
 
+/** Which originals each entry came from, by entry id. Read-only: for saying where a note came from. */
+export function readMemorySources(paths = memoryPaths()): Record<string, string[]> {
+  return readSources(paths);
+}
+
 function readSources(paths: MemoryPaths): Record<string, string[]> {
   try {
     return JSON.parse(readFileSync(paths.sources, "utf8")) as Record<string, string[]>;

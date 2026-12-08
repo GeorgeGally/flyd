@@ -7,6 +7,7 @@ import { readProjects, type Project } from "../council/projects.js";
 import { latestEdition, type Edition } from "../council/scout.js";
 import { contextScore, lexicalTokens, workFocusFromProjects } from "../council/inspiration.js";
 import { MEETING_PREP_CONTRACT, SourceContractRegistry } from "../intelligence/sensors/source-contracts.js";
+import { derivePeople, personInTitle } from "../people/people.js";
 
 export interface CareEvent { id: string; title: string; start: string }
 export interface CareDeps {
@@ -74,29 +75,32 @@ export function freshForProactiveMention(item: MemoryEntry, now: Date, maxAgeDay
   return Number.isFinite(age) && age >= -86_400_000 && age <= maxAgeDays * 86_400_000;
 }
 
-/** Require exact two-part names present in both the title and fresh People memory. */
-export function matchingPeople(event: CareEvent, memory: MemoryEntry[], now: Date): MemoryEntry[] {
-  const groups = new Map<string, MemoryEntry[]>();
-  for (const item of memory) {
-    if (item.section.toLowerCase() !== "people" || memoryEntryIsStale(item, now) || !freshForProactiveMention(item, now)) continue;
-    const match = /^([A-Z][a-z]+(?:\s+[A-Z][a-z]+){1,2})(?:\s*[:—–,-]|\s+(?:is|has|works|lives|said|mentioned|wants|likes|and)\b)/.exec(item.text);
-    if (!match) continue;
-    const name = match[1]!.trim().toLowerCase();
-    groups.set(name, [...(groups.get(name) ?? []), item]);
-  }
-  const title = event.title.toLowerCase();
-  const wholeWord = (name: string): boolean => {
-    const index = title.indexOf(name);
-    if (index < 0) return false;
-    return !/[a-z]/i.test(title[index - 1] ?? "") && !/[a-z]/i.test(title[index + name.length] ?? "");
+/**
+ * The one known person a meeting title names, read from fresh People memory through the shared
+ * resolver: a full name, a name George gave for them, or a first name only one fresh person
+ * answers to. A name two people share is nobody. Older notes stay out of an unasked card.
+ */
+function personForMeeting(event: CareEvent, memory: MemoryEntry[], now: Date): { notes: MemoryEntry[]; followups: MemoryEntry[] } | null {
+  const fresh = memory.filter((item) => item.section.toLowerCase() === "people" && !memoryEntryIsStale(item, now) && freshForProactiveMention(item, now));
+  if (!fresh.length) return null;
+  const commitments = memory.filter((item) => item.section.toLowerCase() === "commitments");
+  // Memory alone, as this card always was: no profile, project or Objective is read for it. Who a
+  // name could mean is judged against everyone in memory, not only those noted lately: an older
+  // Chris still makes "Chris" two people.
+  const view = derivePeople({ now, memory, sources: {}, profile: null, projects: [], objectives: [] });
+  const named = personInTitle(event.title, view);
+  if (!named) return null;
+  const noted = new Set(named.person.notes.map((note) => note.text));
+  const owed = new Set(named.person.openLoops.filter((loop) => !loop.stale).map((loop) => loop.text));
+  return {
+    notes: fresh.filter((item) => noted.has(item.text)),
+    followups: commitments.filter((item) => owed.has(item.text) && /\b(?:send|follow up|follow-up|reply|call|review|deliver|prepare)\b/i.test(item.text)),
   };
-  // Prefer the complete verified name. A single first name works only if it
-  // uniquely identifies exactly one known person; otherwise say nothing.
-  const full = [...groups.keys()].filter(wholeWord);
-  if (full.length === 1) return groups.get(full[0]!)!.slice(0, 3);
-  if (full.length > 1) return [];
-  const byFirstName = [...groups.keys()].filter((name) => wholeWord(name.split(" ")[0]!));
-  return byFirstName.length === 1 ? groups.get(byFirstName[0]!)!.slice(0, 3) : [];
+}
+
+/** The fresh People notes about the one person the title names; empty when it names nobody for sure. */
+export function matchingPeople(event: CareEvent, memory: MemoryEntry[], now: Date): MemoryEntry[] {
+  return personForMeeting(event, memory, now)?.notes.slice(0, 3) ?? [];
 }
 
 export function meetingCard(event: CareEvent, memory: MemoryEntry[], now: Date): ActivityRecord | null {
@@ -104,18 +108,11 @@ export function meetingCard(event: CareEvent, memory: MemoryEntry[], now: Date):
   const delay = start.getTime() - now.getTime();
   if (!Number.isFinite(delay) || delay < 0 || delay > 90 * 60_000) return null;
   if (!event.title.trim() || /(?:birthday|holiday|focus time|all.day)/i.test(event.title)) return null;
-  const people = matchingPeople(event, memory, now);
+  const person = personForMeeting(event, memory, now);
+  const people = person?.notes.slice(0, 3) ?? [];
   if (!people.length) return null;
-  // A relevant follow-up must name the matched person in full, not merely
-  // share a first name. Use only fresh, existing curated commitments.
-  const named = /^([A-Z][a-z]+(?:\s+[A-Z][a-z]+){1,2})/.exec(people[0]!.text)?.[1];
-  const exactName = named ? new RegExp("\\b" + named + "\\b", "i") : null;
-  const followups = exactName ? memory.filter((item) =>
-    item.section.toLowerCase() === "commitments"
-    && !memoryEntryIsStale(item, now)
-    && /\b(?:send|follow up|follow-up|reply|call|review|deliver|prepare)\b/i.test(item.text)
-    && exactName.test(item.text),
-  ).slice(0, 2) : [];
+  // Only commitments that name this person, never someone who shares their first name.
+  const followups = person!.followups.slice(0, 2);
   const describePerson = (p: MemoryEntry) => clean(p.text.replace(/[.!?]+$/, ""), 96) + " (noted " + p.date + ")";
   const followup = (p: MemoryEntry) => "Follow-up: " + clean(p.text.replace(/[.!?]+$/, ""), 100) + " (noted " + p.date + ")";
   // The activity card's expanded text is bounded. Put a concrete follow-up
