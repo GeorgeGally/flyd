@@ -1,6 +1,6 @@
 # Technical specification O2 — Signals Flyd can add itself
 
-**Status:** Plan only. **Reviewed against:** `main` at `6dd14e0`. **PRD:** [02-event-nervous-system-prd.md](02-event-nervous-system-prd.md). **System map:** [00-system.md](00-system.md).
+**Status:** Plan only. **Code references read at:** `main` at `6dd14e0`. **PRD:** [02-event-nervous-system-prd.md](02-event-nervous-system-prd.md). **System map:** [00-system.md](00-system.md).
 
 ## Shape
 
