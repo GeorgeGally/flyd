@@ -1,16 +1,27 @@
-# PRD O10 — The explicit-feedback ledger: learning when to speak, from what George actually says
+# PRD O10 — The interruption and explicit-feedback ledger
 
-**Status:** Plan only. Not built or tested. Third revision: George's decisions of 2026-12-08, then an independent review.
+**Status:** Plan only. Not built or tested.
 **Reviewed against:** `main` at `6dd14e0`. **System map:** [00-system.md](00-system.md). **Sequence:** [00-sequence.md](00-sequence.md).
 **Authority:** `AGENTS.md`, `docs/product/flyd-personal-intelligence-prd.md`.
 
-## Verdict on the first draft, and on my first rewrite
+## Why this shape, and what was rejected
 
-The first draft proposed policy trials with cohorts and "safe A/B". With one user who hears from Flyd a handful of times a week, no trial concludes. The machinery it leaned on (`intelligence/policies/policy-registry.ts`) has no production importer.
+Three designs were rejected, each for a reason that still constrains this one.
 
-My first rewrite replaced trials with an "attention ledger" that timed George's reactions: no reply in 48 hours meant *ignored*, three ignored meant slow down, opening a link meant *acted*. **George rejected that, correctly.** Reading silence, delay and clicks as preference is surveillance, and it is also wrong: a message he read, agreed with and had nothing to add to looks identical to one he never saw.
+- **Policy trials and A/B.** With one user who hears from Flyd a handful of times a week, no trial concludes. (`intelligence/policies/policy-registry.ts`, which such a design would lean on, has no production importer and is deleted in leaf L1.)
+- **Timing his reactions.** Treating no reply in two days as "ignored", or a click as "acted", is surveillance, and it is also wrong: a message he read, agreed with and had nothing to add to looks identical to one he never saw.
+- **Guarding against quietness by weekly output.** Comparing output against a baseline reads his being away as a signal.
 
-This revision records only what is explicit.
+So this facet records only what is explicit, and counts every interruption as a cost.
+
+## Every interruption is recorded
+
+Each line or question Flyd raises on its own is one event: a tell, a "land it?", a proposal, a keep/change/bin, an approval request, a question after two failed attempts. **An accepted ask still cost attention**, so it is recorded like any other. Two kinds are waste, and both are decided in code from what is explicit:
+
+- **Rejected:** he answered no, drop or bin.
+- **Repeated:** the ask is of the same kind, about the same remit and subject, as one he has already answered. A repeated ask is a defect: the answer should have been kept as a limit on the remit.
+
+Nothing judges whether an interruption "was needed"; that would be either a survey or Flyd grading itself. There is no target for how many interruptions, tells or outcomes there should be, and no rule rewards more of them.
 
 ## What counts as feedback
 
@@ -35,6 +46,7 @@ This follows the locked decision of 2026-10-30: no interruption cap; Flyd tells 
 
 **Part A — record**
 
+- **R0 One event per interruption** (kind, remit or origin, the objective or finding it was about, the day), and when he answers, the explicit answer class. Recorded where the interruption is raised: `tell()`, the decision handover, the proposal path.
 - **R1 One event per explicit signal** from the table above, linked to the objective, remit or delivered report it was about. No message text is stored anywhere in this facet, including in pinned knobs and their history: only the kind, the link, the day and a reference to the turn.
 - **R2 Nothing is derived from absence.** There is no timer, no window and no "ignored" state anywhere in this facet.
 - **R3 No new prompts to George.** Recording adds zero messages and asks for no ratings.
@@ -55,6 +67,8 @@ No behavioural tracking. No trials, cohorts or A/B. No usefulness surveys. No me
 
 ## Success measures (on the Mac)
 
+- Every interruption Flyd raised appears in the ledger, accepted ones included (audited against delivered records).
+- Repeated asks: each one found is fixed by turning his earlier answer into a remit limit, and that kind does not recur.
 - After a "tell me sooner" or "too much" about a remit, he does not have to say it again for that remit.
 - Every stated preference is confirmed in the same reply and still in force 30 days later.
 - Zero ledger entries without an explicit source; zero stored message text (schema-checked).
@@ -64,4 +78,4 @@ No behavioural tracking. No trials, cohorts or A/B. No usefulness surveys. No me
 
 ## Depends on
 
-Part A: nothing new (Stage 2). Part B: O1a (writer), O3 (remit review for R7) (Stage 6). `policy-registry.ts` is deleted in Stage 0.
+Part A (recording): hooks at code points that exist today are leaf L2; hooks into `tell()`, proposals and finding feedback land with Stage 1, whose gate is read from them. Part B: O1a (writer), O3 (remit review for R7); Stage 6. `policy-registry.ts` is deleted in leaf L1.
