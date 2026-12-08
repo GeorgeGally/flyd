@@ -1,6 +1,6 @@
 # Technical specification O9 — Live widgets Flyd makes for George
 
-**Status:** Plan only. **Reviewed against:** `main` at `6dd14e0`. **PRD:** [09-adaptive-portal-prd.md](09-adaptive-portal-prd.md). **System map:** [00-system.md](00-system.md).
+**Status:** Plan only. **Code references read at:** `main` at `6dd14e0`. **PRD:** [09-adaptive-portal-prd.md](09-adaptive-portal-prd.md). **System map:** [00-system.md](00-system.md).
 
 ## Shape
 
@@ -83,4 +83,4 @@ Flag on only on the Mac after Workspace R6 acceptance. Rollback: flag off hides 
 
 ## Mac acceptance
 
-One widget George asked for, updating from a real signal for a week inside the Flyd window (WKWebView, not a browser). One `unknown` period shown truthfully. Zero focus changes observed. Receipt per `AGENTS.md`.
+One widget George asked for, updating from a real signal inside the Flyd window (WKWebView, not a browser). One `unknown` period shown truthfully. Zero focus changes observed. Receipt per `AGENTS.md`.
