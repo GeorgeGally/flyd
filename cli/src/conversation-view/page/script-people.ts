@@ -2,7 +2,7 @@
  * The People tab beside the chat: who Flyd can name from what it already holds, and for one person
  * what it holds about them. A reference to read, opened on purpose. It never speaks: the two buttons
  * that ask or correct only put words in the message box for George to send.
- * Every name and note is drawn with textContent. Borrows tokenFetch, showTab, orgEl, orgBar, orgTree, input,
+ * Every name and note is drawn with textContent. Borrows VIEW_TOKEN, showTab, orgEl, orgBar, orgTree, input,
  * grow and composer from the page's closure.
  */
 export const PEOPLE_SCRIPT = `
@@ -16,6 +16,9 @@ export const PEOPLE_SCRIPT = `
   var peopleData = null;
   var peopleSelected = null;
   var peopleNaming = false;
+  var peopleTyped = "";
+  // Only the newest read or correction may redraw.
+  var peopleSeq = 0;
   function pNode(tag, cls, text) {
     var node = document.createElement(tag);
     if (cls) node.className = cls;
@@ -33,34 +36,56 @@ export const PEOPLE_SCRIPT = `
     if (isNaN(date.getTime())) return day;
     return date.toLocaleDateString(undefined, date.getFullYear() === new Date().getFullYear() ? { day: "numeric", month: "short" } : { day: "numeric", month: "short", year: "numeric" });
   }
+  // Reads with the window's own view token: it never hands a read-only view the means to send.
+  function peopleFetch(init, retried) {
+    var token = VIEW_TOKEN && !retried ? Promise.resolve(VIEW_TOKEN) : fetch("/api/token").then(function (r) { return r.json(); }).then(function (d) { return d.token; });
+    return token.then(function (value) {
+      var headers = Object.assign({}, init.headers || {}, { "x-flyd-view-token": value });
+      return fetch("/api/people", Object.assign({}, init, { headers: headers }));
+    }).then(function (response) { return response.status === 403 && !retried ? peopleFetch(init, true) : response; });
+  }
+  function peopleFail(text) {
+    var said = document.getElementById("person-said");
+    if (!personEl.hidden && said) said.textContent = text; else peopleSay(text);
+  }
   function peopleSay(text) {
     peopleEmpty.hidden = !text;
     peopleEmpty.textContent = text || "";
   }
   function peopleLoad() {
-    return tokenFetch("/api/people", { method: "GET" }, true)
+    var seq = ++peopleSeq;
+    return peopleFetch({ method: "GET" })
       .then(function (response) { if (!response.ok) throw new Error("unavailable"); return response.json(); })
-      .then(function (data) { peopleData = data; peopleDraw(); })
-      .catch(function () { if (!peopleData) peopleSay("Couldn't read People just now. It will try again when you reopen this."); });
+      .then(function (data) { if (seq !== peopleSeq) return; peopleData = data; peopleDraw(); })
+      .catch(function () {
+        if (seq !== peopleSeq) return;
+        // Old pages are not kept on screen: something on them may since have been withdrawn.
+        peopleData = null; peopleSelected = null;
+        personEl.hidden = true; peopleHome.hidden = false;
+        peopleList.replaceChildren(); peopleUnsure.replaceChildren(); peopleFoot.replaceChildren();
+        peopleSay("Couldn't read People just now. It will try again when you reopen this.");
+      });
   }
   function peopleCorrect(change) {
-    return tokenFetch("/api/people", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(change) }, true)
+    var seq = ++peopleSeq;
+    return peopleFetch({ method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(change) })
       .then(function (response) { return response.json().then(function (data) { return { ok: response.ok, data: data }; }); })
       .then(function (result) {
         if (!result.ok) throw new Error(result.data.error || "Not saved");
-        peopleData = result.data; peopleNaming = false; peopleDraw();
+        if (seq !== peopleSeq) return;
+        peopleData = result.data; peopleNaming = false; peopleTyped = ""; peopleDraw();
       });
   }
   function peopleSaying(words) {
-    // Words for George to send, never sent for him.
-    input.value = words;
+    // Words for George to send, never sent for him, and never over what he had already typed.
+    input.value = input.value.trim() ? input.value.replace(/\\s+$/, "") + "\\n" + words : words;
     grow();
     input.focus();
-    input.setSelectionRange(words.length, words.length);
+    input.setSelectionRange(input.value.length, input.value.length);
     if (window.matchMedia("(max-width: 760px)").matches) { orgEl.classList.remove("open"); orgBar.setAttribute("aria-expanded", "false"); }
   }
   function peopleOpenPerson(id) {
-    peopleSelected = id; peopleNaming = false; peopleDraw();
+    peopleSelected = id; peopleNaming = false; peopleTyped = ""; peopleDraw();
     // Start at their name, whichever box is the one that scrolls at this width.
     orgEl.scrollTop = 0; orgTree.scrollTop = 0;
   }
@@ -95,7 +120,7 @@ export const PEOPLE_SCRIPT = `
       var acts = pNode("div", "person-acts");
       item.candidates.forEach(function (candidate) {
         acts.append(pButton("pbtn", "It means " + candidate.name, function () {
-          peopleCorrect({ action: "alias", id: candidate.id, value: item.name }).catch(function (error) { peopleSay(error.message); });
+          peopleCorrect({ action: "alias", id: candidate.id, value: item.name }).catch(function (error) { peopleFail(error.message); });
         }));
       });
       box.append(acts);
@@ -105,11 +130,17 @@ export const PEOPLE_SCRIPT = `
     if (peopleData.people.length) peopleFoot.append(pNode("span", "", "Read from your memory, your profile and your projects. "));
     peopleData.hidden.forEach(function (person) {
       peopleFoot.append(pNode("span", "", "Hidden: " + person.name + " "), pButton("plink", "Restore", function () {
-        peopleCorrect({ action: "unhide", id: person.id }).catch(function (error) { peopleSay(error.message); });
+        peopleCorrect({ action: "unhide", id: person.id }).catch(function (error) { peopleFail(error.message); });
       }), pNode("span", "", " "));
     });
     var wa = pNode("a", "plink", "WhatsApp connector");
     wa.href = "/whatsapp";
+    // Coming back returns to People.
+    wa.addEventListener("click", function () {
+      var here = new URLSearchParams(window.location.search);
+      here.set("open", "people");
+      window.history.replaceState(null, "", window.location.pathname + "?" + here.toString());
+    });
     peopleFoot.append(wa);
   }
   function peopleSection(title) {
@@ -136,7 +167,7 @@ export const PEOPLE_SCRIPT = `
       var also = pNode("p", "person-also", "Also: ");
       person.aliases.forEach(function (alias) {
         var chip = pNode("span", "person-alias", alias + " ");
-        var drop = pButton("plink", "remove", function () { peopleCorrect({ action: "unalias", id: person.id, value: alias }).catch(function (error) { peopleSay(error.message); }); });
+        var drop = pButton("plink", "remove", function () { peopleCorrect({ action: "unalias", id: person.id, value: alias }).catch(function (error) { peopleFail(error.message); }); });
         drop.setAttribute("aria-label", "Remove the name " + alias);
         chip.append(drop);
         also.append(chip);
@@ -165,15 +196,20 @@ export const PEOPLE_SCRIPT = `
       acts.append(pButton("pbtn", "Ask Flyd", function () { peopleSaying("What should I keep in mind about " + person.name + "?"); }));
       acts.append(pButton("pbtn", "Correct something", function () { peopleSaying("A correction about " + person.name + ": "); }));
     }
-    acts.append(pButton("pbtn", "Add another name", function () { peopleNaming = !peopleNaming; peopleDraw(); }));
+    acts.append(pButton("pbtn", "Add another name", function () { peopleNaming = !peopleNaming; peopleTyped = ""; peopleDraw(); }));
     acts.append(pButton("pbtn quiet", "Not someone to keep", function () {
-      peopleCorrect({ action: "hide", id: person.id }).then(function () { peopleSelected = null; peopleDraw(); }).catch(function (error) { peopleSay(error.message); });
+      peopleCorrect({ action: "hide", id: person.id }).then(function () { peopleSelected = null; peopleDraw(); }).catch(function (error) { peopleFail(error.message); });
     }));
-    parts.push(acts);
+    var failed = pNode("p", "person-none person-said");
+    failed.id = "person-said";
+    failed.setAttribute("role", "alert");
+    parts.push(acts, failed);
     if (peopleNaming) {
       var form = pNode("form", "person-name-form");
       var field = pNode("input");
       field.maxLength = 60; field.placeholder = "A nickname or another spelling"; field.setAttribute("aria-label", "Another name for " + person.name);
+      field.value = peopleTyped;
+      field.addEventListener("input", function () { peopleTyped = field.value; });
       var said = pNode("p", "person-none");
       said.setAttribute("role", "alert");
       var save = pNode("button", "pbtn", "Save");
@@ -241,7 +277,7 @@ export const PEOPLE_STYLE = `
 .person-how { color: var(--muted); font-size: 14px; line-height: 1.4; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .person-meta { flex: none; color: var(--muted); font-size: 13px; white-space: nowrap; }
 .people-unsure { margin-top: 20px; padding: 14px 16px; border: 1px solid var(--faint); border-radius: 12px; color: var(--fg); font-size: 14px; line-height: 1.5; }
-.people-unsure p { margin: 0 0 10px; }
+.people-unsure p { margin: 0 0 20px; }
 .people-foot { margin: 24px 0 0; color: var(--muted); font-size: 13px; line-height: 1.6; }
 .plink { padding: 0; border: 0; background: none; color: var(--muted); font: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .plink:hover { color: var(--strong); }
@@ -251,7 +287,7 @@ export const PEOPLE_STYLE = `
 .person-also { margin: 6px 0 0; color: var(--muted); font-size: 14px; }
 .person-alias { margin-right: 10px; color: var(--fg); }
 .person-part { margin-top: 24px; }
-.person-part h3 { margin: 0 0 8px; color: var(--muted); font: 500 12px/1.3 var(--mono); letter-spacing: 0.04em; text-transform: uppercase; }
+.person-part h3 { margin: 0 0 8px; color: var(--strong); font: 500 15px/1.3 var(--sans); }
 .person-line { margin: 0; color: var(--strong); font-size: 15px; line-height: 1.5; overflow-wrap: anywhere; }
 .person-none { margin: 0; color: var(--muted); font-size: 15px; line-height: 1.5; }
 .person-lines { margin: 0; padding: 0; list-style: none; }
@@ -264,13 +300,15 @@ export const PEOPLE_STYLE = `
 .pbtn { min-height: 40px; padding: 0 14px; border: 1px solid var(--faint); border-radius: 10px; background: var(--bg); color: var(--strong); font: 500 14px/1 var(--sans); cursor: pointer; }
 .pbtn:hover { background: var(--tint); }
 .pbtn.quiet { border-color: transparent; color: var(--muted); }
-.person-name-form { display: flex; gap: 8px; margin-top: 12px; }
+.person-name-form { display: flex; gap: 8px; margin-top: 24px; }
+.person-said:empty { display: none; }
+.person-said { margin-top: 12px; }
 .person-name-form input { flex: 1; min-width: 0; height: 40px; padding: 0 12px; border: 1px solid var(--faint); border-radius: 10px; background: var(--tint); color: var(--strong); font: inherit; }
 @media (max-width: 760px) {
   .tabs { gap: 18px; overflow-x: auto; scrollbar-width: none; }
   .tabs::-webkit-scrollbar { display: none; }
   .tab { flex: none; }
-  .person-row { flex-direction: column; gap: 2px; }
+  .person-row { flex-direction: column; align-items: stretch; gap: 2px; }
   .pbtn { min-height: 44px; }
 }
 `;

@@ -15,6 +15,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { FLYD_DIR } from "../lib/config.js";
+import { assertNotRealFlydHome } from "../lib/test-home-guard.js";
 import { readUserProfile } from "../lib/user-profile.js";
 import { memoryEntryIsStale, memoryPaths, parseMemory, readMemoryEntries, readMemorySources, type MemoryEntry } from "../council/memory-store.js";
 import { projectsPath, readProjects, type Project } from "../council/projects.js";
@@ -69,7 +70,14 @@ export interface PeopleView {
   inventory: { memoryPeopleEntries: number; profilePeopleLines: number; projectPeople: number; commitments: number; attributed: number; unattributed: number };
 }
 
-export interface PersonRecord { id: string; name: string; aliases: string[]; hidden?: boolean; updated: string }
+export interface PersonRecord {
+  id: string; name: string; aliases: string[]; hidden?: boolean; updated: string;
+  /** For a one-word alias: who else answered to it when George gave it. Someone new reopens the question. */
+  namesakes?: Record<string, string[]>;
+}
+
+/** people.json is there but cannot be read: reading it as empty would unhide people and lose corrections. */
+export class PeopleRegistryError extends Error {}
 
 export interface PeopleDeps {
   now?: Date;
@@ -94,23 +102,30 @@ export function peoplePath(): string {
 }
 
 export function readPeopleRegistry(path = peoplePath()): PersonRecord[] {
-  try {
-    const parsed = JSON.parse(readFileSync(path, "utf8")) as { people?: unknown };
-    if (!Array.isArray(parsed.people)) return [];
-    return parsed.people.flatMap((item): PersonRecord[] => {
-      const record = item as Partial<PersonRecord>;
-      if (typeof record.id !== "string" || typeof record.name !== "string" || !record.name.trim()) return [];
-      return [{
-        id: record.id, name: record.name.trim(),
-        aliases: Array.isArray(record.aliases) ? record.aliases.filter((alias): alias is string => typeof alias === "string" && !!alias.trim()) : [],
-        ...(record.hidden === true ? { hidden: true } : {}),
-        updated: typeof record.updated === "string" ? record.updated : "",
-      }];
-    });
-  } catch { return []; }
+  const unreadable = (): PeopleRegistryError => new PeopleRegistryError(`Your People corrections file could not be read (${path}). Fix or move it; nothing was changed.`);
+  let parsed: { people?: unknown };
+  try { parsed = JSON.parse(readFileSync(path, "utf8")) as { people?: unknown }; }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw unreadable();
+  }
+  if (!parsed || !Array.isArray(parsed.people)) throw unreadable();
+  const strings = (value: unknown): string[] => Array.isArray(value) ? value.filter((item): item is string => typeof item === "string" && !!item.trim()) : [];
+  return parsed.people.flatMap((item): PersonRecord[] => {
+    const record = (item ?? {}) as Partial<PersonRecord>;
+    if (typeof record.id !== "string" || typeof record.name !== "string" || !record.name.trim()) return [];
+    const namesakes = Object.entries(record.namesakes && typeof record.namesakes === "object" ? record.namesakes : {}).map(([alias, ids]) => [alias, strings(ids)] as const);
+    return [{
+      id: record.id, name: record.name.trim(), aliases: strings(record.aliases),
+      ...(record.hidden === true ? { hidden: true } : {}),
+      ...(namesakes.length ? { namesakes: Object.fromEntries(namesakes) } : {}),
+      updated: typeof record.updated === "string" ? record.updated : "",
+    }];
+  });
 }
 
 function writePeopleRegistry(records: PersonRecord[], path: string): void {
+  assertNotRealFlydHome(path);
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
   const temporary = `${path}.${process.pid}.tmp`;
   writeFileSync(temporary, JSON.stringify({ version: 1, people: records }, null, 2) + "\n", { encoding: "utf8", mode: 0o600 });
@@ -138,15 +153,20 @@ const ROLE_LEAD = new RegExp(`^(?:(?:my|his|george's)\\s+)?(${ROLES})(?:\\s*(?:i
 // Read case-sensitively, apart from the role before it: a name is capitalised, "away today" is not.
 const NAME_AFTER_ROLE = new RegExp(`^(${TITLED})(?![\\p{L}])`, "u");
 /** First names that are also ordinary words: they count only where the text gives a reason to read them as a name. */
-const WORD_NAMES = new Set(["will", "mark", "may", "made", "rose", "art", "grace", "hope", "bill", "sue", "pat", "rob", "max", "june", "april", "sky", "joy", "dawn", "frank", "jack", "nick", "guy", "angel", "faith", "summer", "page", "chase", "drew", "wade", "lane", "dean", "ray", "gene", "bob", "don", "ken", "rich", "red", "van", "sunny", "baby", "long", "young", "rich", "bali", "sam"]);
+const WORD_NAMES = new Set(["will", "mark", "may", "made", "rose", "art", "grace", "hope", "bill", "sue", "pat", "rob", "max", "june", "april", "sky", "joy", "dawn", "frank", "jack", "nick", "guy", "angel", "faith", "summer", "page", "chase", "drew", "wade", "lane", "dean", "ray", "gene", "bob", "don", "ken", "red", "van", "sunny", "baby", "long", "young", "rich", "bali", "sam"]);
 /** Capitalised words that may follow a name without being a surname. */
 const CALENDAR_WORDS = new Set(["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday", "january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december", "i"]);
 /** Words that can follow a first name without starting a longer name or phrase about something else. */
 const AFTER_NAME = new Set(["is", "was", "has", "had", "will", "would", "can", "said", "says", "wants", "wanted", "asked", "needs", "about", "and", "or", "on", "at", "for", "to", "the", "a", "an", "in", "with", "from", "by", "of",
-  "today", "tomorrow", "tonight", "yet", "again", "back", "now", "too", "if", "when", "that", "this", "his", "her", "their", "my", "me", "i", "we", "it", "before", "after", "next", "last", "re", "this", "soon", "later", "first"]);
+  "today", "tomorrow", "tonight", "yet", "again", "back", "now", "too", "if", "when", "that", "this", "his", "her", "their", "my", "me", "i", "we", "it", "before", "after", "next", "last", "re", "soon", "later", "first"]);
 /** Words that, before a lower-case first name George typed, make it read as someone. */
 const BEFORE_NAME = new Set(["promise", "promised", "owe", "owed", "told", "tell", "ask", "asked", "with", "to", "for", "from", "about", "is", "was", "call", "called", "email", "emailed", "message", "messaged", "meet", "meeting", "met", "see", "saw", "and", "of", "text", "texted", "ping", "remind", "has", "did", "does", "will", "thank", "know", "knows", "on"]);
 const TITLE_BEFORE = new Set(["with", "w/", "and", "&", "+", "for", "to", "meet", "call", "vs", "x"]);
+
+/** Capitalised words that may stand before a first name without being that person's own first name. */
+const LEADS_IN = new Set([...BEFORE_NAME, ...TITLE_BEFORE, ...AFTER_NAME, ...CALENDAR_WORDS, "send", "sent", "pay", "give", "show", "help", "visit", "invite", "book", "brief", "update", "chase", "follow", "reply", "write", "ring", "phone", "zoom", "remember",
+  "lunch", "coffee", "dinner", "breakfast", "drinks", "sync", "catchup", "catch-up", "chat", "review", "intro", "interview", "session", "walk", "planning", "hi", "hey", "thanks", "thank", "dear", "can", "should", "would", "could", "what", "who", "how", "when", "where", "why", "are", "have", "get", "got", "also", "then", "so", "but", "if"]);
+const HONORIFICS_LOWER = new Set([...HONORIFICS].map((title) => title.toLowerCase()));
 
 interface Lead { name: string; relation?: string }
 
@@ -199,7 +219,8 @@ function finder(name: string, insensitive: boolean): RegExp {
   const key = (insensitive ? "i:" : "s:") + name;
   let pattern = compiled.get(key);
   if (!pattern) {
-    pattern = new RegExp(escapeRegExp(name).replace(/\s+/g, "\\s+"), insensitive ? "giu" : "gu");
+    const source = escapeRegExp(name).replace(/\s+/g, "\\s+");
+    pattern = new RegExp(titled(name) ? source.replace("\\s+", "\\.?\\s+") : source, insensitive ? "giu" : "gu");
     if (compiled.size < 5000) compiled.set(key, pattern);
   }
   pattern.lastIndex = 0;
@@ -222,9 +243,16 @@ function standsAsName(text: string, start: number, end: number, value: string, k
   if (!single) return true;
   const next = /^['’]s\b/.test(after) ? "" : (/^[\s,;:]*([^\s,;:]+)/.exec(after)?.[1] ?? "").replace(/[^\p{L}\p{N}/&+]+$/u, "");
   const previous = (/([^\s]+)[\s]*$/.exec(before)?.[1] ?? "").toLowerCase().replace(/^[^\p{L}\p{N}/&+]+|[^\p{L}\p{N}/&+]+$/gu, "");
-  const nextIsSurname = /^\p{Lu}\p{Ll}/u.test(next) && !CALENDAR_WORDS.has(next.toLowerCase());
+  // "Bu Wayan" is not Pak Wayan: a title that is not part of the name found makes it someone else.
+  if (HONORIFICS_LOWER.has(previous)) return false;
+  // "James Jordan" is not Jordan: a capitalised word right before it, that is no ordinary lead-in, is a first name.
+  const joined = /(\p{Lu}[\p{L}'’-]*)[ \t]+$/u.exec(before)?.[1];
+  if (joined && !LEADS_IN.has(joined.toLowerCase())) return false;
+  const surnameAfter = /^[\s,;:]*(?:van|von|de|da|del|der|den|di|le|la|al|bin)\s+(?:(?:der|den|de|la)\s+)?\p{Lu}/u.test(after);
+  const nextIsSurname = surnameAfter || (/^\p{Lu}(?:\p{Ll}|['’]\p{Lu})/u.test(next) && !CALENDAR_WORDS.has(next.toLowerCase()));
   const wordy = WORD_NAMES.has(value.toLowerCase());
   if (kind === "memory") return !nextIsSurname;
+  if (surnameAfter) return false;
   const nextFits = !next || AFTER_NAME.has(next.toLowerCase()) || /^\d/.test(next) || /^[/&+]$/.test(next) || CALENDAR_WORDS.has(next.toLowerCase());
   if (kind === "title") {
     // Title Case hides which word is a name: anything but a small word after it starts a phrase about something else.
@@ -346,7 +374,16 @@ export function derivePeople(deps: PeopleDeps = {}): PeopleView {
 
   // 2. Names become people. A corrected identity wins; otherwise the name is the person.
   type Identity = { id: string; name: string; aliases: string[] };
-  const visible = registry.filter((record) => !record.hidden);
+  // A one-word alias holds only while the people who answer to it are the ones George was choosing
+  // between. A new namesake makes the bare word ambiguous again.
+  const fullNamed = [
+    ...registry.filter((record) => !isBare(record.name)).map((record) => ({ id: record.id, name: record.name })),
+    ...evidence.filter((item) => !isBare(item.lead.name) && !registry.some((record) => [record.name, ...record.aliases].some((name) => name.toLowerCase() === item.lead.name.toLowerCase())))
+      .map((item) => ({ id: personIdFor(item.lead.name), name: item.lead.name })),
+  ];
+  const stands = (record: PersonRecord, alias: string): boolean => !isBare(alias) || fullNamed.every((other) =>
+    other.id === record.id || firstNameOf(other.name).toLowerCase() !== alias.toLowerCase() || !!record.namesakes?.[alias.toLowerCase()]?.includes(other.id));
+  const visible = registry.filter((record) => !record.hidden).map((record) => ({ ...record, aliases: record.aliases.filter((alias) => stands(record, alias)) }));
   const hiddenRecords = registry.filter((record) => record.hidden);
   const hiddenNames = new Set(hiddenRecords.flatMap((record) => [record.name, ...record.aliases]).map((name) => name.toLowerCase()));
   const byName = new Map<string, Identity>();
@@ -368,7 +405,7 @@ export function derivePeople(deps: PeopleDeps = {}): PeopleView {
   //    says so. Hidden people still count: hiding one Chris does not hand "Chris" to the other.
   const answersTo = (first: string, except?: string): { shown: Identity[]; others: number } => ({
     shown: identities.filter((person) => person.id !== except && !isBare(person.name) && firstNameOf(person.name).toLowerCase() === first.toLowerCase()),
-    others: hiddenRecords.filter((record) => firstNameOf(record.name).toLowerCase() === first.toLowerCase()).length,
+    others: hiddenRecords.filter((record) => firstNameOf(record.name).toLowerCase() === first.toLowerCase() || record.aliases.some((alias) => alias.toLowerCase() === first.toLowerCase())).length,
   });
   const pending = new Map<string, { name: string; candidates: Identity[]; others: number; notes: number }>();
   const held = new Set<string>();
@@ -458,6 +495,8 @@ export function derivePeople(deps: PeopleDeps = {}): PeopleView {
     .sort((a, b) => (b.lastEvidence ?? "").localeCompare(a.lastEvidence ?? "") || a.name.localeCompare(b.name));
   const shown = new Set(people.map((person) => person.id));
   const firsts = firstNames(shown);
+  // A hidden person's other name still points at them too.
+  for (const first of firsts) first.others = Math.max(first.others, answersTo(first.name).others);
   // A held bare name is a first name too: asked about, it can only mean its candidates, if it is clear which.
   for (const waiting of pending.values()) {
     if (firsts.some((first) => first.name.toLowerCase() === waiting.name.toLowerCase())) continue;
@@ -511,6 +550,9 @@ export function resolvePerson(query: string, view: PeopleView = derivePeople()):
   if (named.people.length > 1) return { kind: "many", name: query.trim(), candidates: named.people.map(({ person }) => ({ id: person.id, name: person.name })) };
   return { kind: "none" };
 }
+
+/** Titles Flyd never prepares for unasked, whoever they name. */
+export const NOT_PREPARED = /\b(?:birthday|holiday|focus time|all.day|doctor|dentist|medical|therapy|hospital|clinic|surgery|funeral|court|lawyer|out of office)\b/i;
 
 const BY_WORDS: Record<MatchedBy, string> = { "name": "", "alias": " (a name you gave for them)", "first-name": " (matched on first name only)" };
 
@@ -595,7 +637,9 @@ const cleanName = (value: unknown): string => typeof value === "string" ? value.
 /** Identity only. What is known about someone is corrected in chat, through memory's own gate. */
 export function correctPerson(change: PeopleCorrection, deps: PeopleDeps = {}): { ok: true } | { ok: false; error: string } {
   const path = deps.registryPath ?? peoplePath();
-  const registry = deps.registry ?? readPeopleRegistry(path);
+  let registry: PersonRecord[];
+  try { registry = deps.registry ?? readPeopleRegistry(path); }
+  catch (error) { return { ok: false, error: (error as Error).message }; }
   const view = derivePeople({ ...deps, registry });
   let record = registry.find((item) => item.id === change.id);
   if (!record) {
@@ -615,6 +659,12 @@ export function correctPerson(change: PeopleCorrection, deps: PeopleDeps = {}): 
     if (/^(?:he|she|him|her|his|hers|they|them|me|you|i|we|us|the|and|a|an|it|my)$/i.test(value)) return { ok: false, error: `"${value}" is too common a word to be a name for one person.` };
     if (taken(value)) return { ok: false, error: `"${value}" already belongs to someone else. Remove it there first.` };
     if (![record.name, ...record.aliases].some((name) => name.toLowerCase() === value.toLowerCase())) record.aliases.push(value);
+    if (isBare(value)) {
+      record.namesakes = {
+        ...record.namesakes,
+        [value.toLowerCase()]: [...view.people, ...view.hidden].filter((other) => other.id !== record!.id && !isBare(other.name) && firstNameOf(other.name).toLowerCase() === value.toLowerCase()).map((other) => other.id),
+      };
+    }
   } else if (change.action === "unalias") {
     record.aliases = record.aliases.filter((name) => name.toLowerCase() !== cleanName(change.value).toLowerCase());
   } else if (change.action === "hide") record.hidden = true;
