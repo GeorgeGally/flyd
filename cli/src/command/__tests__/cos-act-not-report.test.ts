@@ -14,6 +14,7 @@ import { cosTick, type CosTickDeps } from "../cos/tick.js";
 import { firstmateRequestBody } from "../firstmate.js";
 import { parseDomainResult } from "../result.js";
 import { decideRun } from "../scheduler.js";
+import { deliver, reportFromRun } from "../../runtime/delivery.js";
 import { createDomainRun, readDomainRun, updateDomainRun } from "../store.js";
 
 let home: string;
@@ -103,6 +104,9 @@ describe("a finished review", () => {
       pull: async () => ({ merged: true, title: "Fix another thing" }), commitOnDefault: async () => true,
     });
     expect(JSON.stringify(decision)).not.toContain("Fix another thing");
+    // A link inside the report's sentence stays there: cutting it out leaves "(includes )".
+    const said = deliver(reportFromRun(readDomainRun("review-run")!, decision), "notification").text;
+    expect(said).toBe("Reviewed main (includes https://github.com/o/r/pull/452).");
   });
 
   it("reaches him as a few lines with the report linked, and Flyd starts the safe fixes itself", async () => {

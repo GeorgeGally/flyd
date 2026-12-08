@@ -260,7 +260,7 @@ export function reportFromRun(run: DomainRun, decision?: ExecutiveDecisionRecord
   // With the review step's decision, its reading is what he is told, never the staff's own brief; finished work's
   // line (finished-check.ts), checked or not, leads, its link kept apart so the lead line never cuts it.
   const told = decision?.delivery;
-  const toldLine = told ? (told.url ? told.line.replace(told.url, "") : told.line).replace(/\s+/g, " ").replace(/[\s:—-]+$/, "").trim() : "";
+  const toldLine = told ? (told.url && told.line.endsWith(told.url) ? told.line.slice(0, -told.url.length) : told.line).replace(/\s+/g, " ").replace(/[\s:—-]+$/, "").trim() : "";
   const reading = decision ? toldLine || decision.summary : brief;
   const outcome = saidOnce(kind === "decision" ? question || reading : reading);
   const artefacts = [...new Set([...result.artifacts, ...result.specialistOutputs.flatMap((output) => output.artifacts ?? [])])];
