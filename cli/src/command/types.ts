@@ -60,6 +60,8 @@ export interface DomainRequest {
   /** The brief's decisions field: which calls come back to George, and which his known policy settles. */
   decisions?: BriefDecisions;
   skill?: { name: string; body: string };
+  /** Flyd wrote `originalMessage` itself: it is not George's wording and carries no authority of his. */
+  generated?: true;
   /** Started by unattended work: its specialist jobs never open an app George has closed. */
   background?: boolean;
 }

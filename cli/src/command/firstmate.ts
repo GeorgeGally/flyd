@@ -363,7 +363,7 @@ export function firstmateRequestBody(request: DomainRequest): string {
       : "Flyd is mediating this coding request for George. Own the coding outcome as the domain boss: route it to the right project/workers, supervise it, verify it, and escalate only real decisions.",
     ...(request.objectiveId ? ["For each task created from this inbox note, use the supported --inbox-note binding and verify that Firstmate's request-provenance record links it to this note. Report missing or unsupported provenance rather than guessing which task belongs to this request."] : []),
     "",
-    "ORIGINAL REQUEST — preserve this wording as authority:",
+    request.generated ? "FLYD-GENERATED REQUEST — not George's wording or authority:" : "ORIGINAL REQUEST — preserve this wording as authority:",
     request.originalMessage,
     "",
     request.objectiveId ? "CHIEF OF STAFF BRIEF:" : "FLYD INTERPRETATION:",

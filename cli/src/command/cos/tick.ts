@@ -27,7 +27,7 @@ import { knownLines, knownStillValid, teamContext } from "./team-context.js";
 import { intakeObjective, readRun, type Complete } from "./intake.js";
 import { askedAboutFlyd, routeWork } from "./routing.js";
 import { cosEnabled, listObjectives, mutateObjective, openObjective, readObjective } from "./objectives.js";
-import { keepFullReport, reportsDir } from "../../conversation-view/full-report.js";
+import { dropFullReport, keepFullReport, reportsDir } from "../../conversation-view/full-report.js";
 import { changesNothing, LONG_RESULT, mayStartFix, splitFixes } from "./digest.js";
 import { pullProof, type PullProof } from "../../intelligence/executive/finished-check.js";
 import { noteTold, pullRequestOf, toldKindOf, toldWith } from "./told.js";
@@ -414,8 +414,8 @@ function decided(objective: Objective, worded: Worded, deps: CosTickDeps): strin
 }
 
 /** A report line that carries a result: a long one is linked, not pasted. */
-function withResult(objective: Objective, said: string, note: string, deps: CosTickDeps): string {
-  if (!said) return note;
+function withResult(objective: Objective, said: string, note: string, deps: CosTickDeps, store: IntelligenceEventStore): string {
+  if (!said || !originalBriefSourcesAuthorized(objective, store)) return note;
   if (said.length <= LONG_RESULT) return `${said}\n\n${note}`;
   return `${note} ${keepFullReport(objective.id, said, reportsDir(deps.answerDir)).link}`;
 }
@@ -1133,7 +1133,7 @@ const PULL_TEXT = "Pull request text as written on GitHub:\n";
 export function acceptancePrompt(objective: Objective, finals: Array<{ run: PlannedRun; text: string }>, proof: PullProof = NO_PROOF): string {
   return [
     "You are Flyd's Chief of Staff. Before George hears his work is done, check the finished result against what done means.",
-    `George's exact words: ${objective.words}`,
+    `${objective.followsFrom ? "Flyd-generated follow-up, not George's words" : "George's exact words"}: ${objective.words}`,
     `The outcome: ${objective.brief?.outcome ?? objective.words}`,
     `Done when: ${(objective.brief?.doneWhen ?? []).join("; ")}`,
     ...(objective.lead ? [`Accountable leader: ${LEADS[objective.lead].name}. Their standards: ${LEADS[objective.lead].standards.join("; ")}. Leader judgment is not independent proof.`] : []),
@@ -1309,7 +1309,7 @@ async function finish(id: string, deps: CosTickDeps, store: IntelligenceEventSto
     const said = told && !objective.answerTurn ? "" : await heldResult(finals);
     const note = `${workOf(objective)} was reported finished, but I couldn't verify it against what you asked for.`;
     const made: CosReport = {
-      ...plainReport(objective, "blocked", withResult(objective, said, note, deps), "unchecked:" + reportId), id: reportId,
+      ...plainReport(objective, "blocked", withResult(objective, said, note, deps, store), "unchecked:" + reportId), id: reportId,
       detail: finals.map((run) => resultText(run.ref!, jobs, crew)).filter(Boolean).join("\n\n"), evidenceRefs: finals.map((run) => linkOf(run.ref!)),
     };
     await report(objective, made, deps, store, async () => told ? undefined : (deps.say ?? defaultSay)(made), "done", undefined, { caveat: note, result: said }, "unverified");
@@ -1339,7 +1339,7 @@ async function finish(id: string, deps: CosTickDeps, store: IntelligenceEventSto
     const said = await heldResult(finals);
     const note = `${workOf(objective)} came back short of what you asked for: ${fitToShow(missing) ? missing : "it does not yet meet what done means"}.`;
     const made: CosReport = {
-      ...plainReport(objective, "blocked", withResult(objective, said, note, deps), shortKey),
+      ...plainReport(objective, "blocked", withResult(objective, said, note, deps, store), shortKey),
       detail: said, evidenceRefs: finals.map((run) => linkOf(run.ref!)),
     };
     // He is told, not asked: the result is his, the shortfall is stated in it, and the objective is closed with the
@@ -1729,6 +1729,7 @@ export async function cosTick(deps: CosTickDeps = {}): Promise<void> {
         // Event erasure alone may leave old Objective JSON: cancel its active
         // work before the next model call, watcher or recovery.
         if (!originalBriefSourcesAuthorized(objective, store)) {
+          dropFullReport(objective.id, reportsDir(deps.answerDir));
           mutateObjective(objective.id, current => {
             if (!current || current.status === "done" || current.status === "cancelled") return null;
             const { waitingOn: _wait, snooze: _snooze, pendingReport: _pending, ...rest } = current;

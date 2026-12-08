@@ -6,7 +6,9 @@ import { readDeferredAnswers } from "../../conversation-view/deferred-answer.js"
 import { readFullReport, reportsDir } from "../../conversation-view/full-report.js";
 import { IntelligenceEventStore } from "../../intelligence/event-store.js";
 import type { ExecutiveDecisionRecord } from "../../intelligence/executive/decision-step.js";
+import { changesNothing, mayStartFix, splitFixes } from "../cos/digest.js";
 import type { Dispatch } from "../cos/dispatch.js";
+import type { Objective } from "../cos/types.js";
 import { listObjectives, openObjective } from "../cos/objectives.js";
 import { cosTick, type CosTickDeps } from "../cos/tick.js";
 import { parseDomainResult } from "../result.js";
@@ -23,6 +25,34 @@ afterEach(() => {
 });
 
 const REPORT = `Reviewed main (includes https://github.com/o/r/pull/452). No code changed.\n\n${Array.from({ length: 11 }, (_, i) => `Finding ${i + 1}: a usability problem on the phone, with the steps to reproduce it and a recommended fix.`).join("\n\n")}`;
+
+describe("what counts as looking only, and what stays his call", () => {
+  const asked = (outcome: string, words = "review it", corrections: string[] = []) => ({
+    words, origin: { surface: "chat" }, brief: { outcome, doneWhen: [], project: { root: "/p" } },
+    corrections: corrections.map((text) => ({ text, at: "2026-01-01T00:00:00.000Z" })),
+  }) as unknown as Objective;
+
+  it("does not read a scoped build or a later fix request as looking only", () => {
+    expect(changesNothing(asked("Fix the header spacing; do not change anything else."))).toBe(false);
+    expect(changesNothing(asked("Refactor the router without changing any code behaviour."))).toBe(false);
+    expect(changesNothing(asked("Review the app; do not change code.", "review it", ["now fix it"]))).toBe(false);
+    expect(changesNothing(asked("Review the app; do not change code."))).toBe(true);
+  });
+
+  it("starts nothing when he said to leave it", () => {
+    const outcome = "Review the app; do not change code.";
+    for (const words of ["Review the app without changing anything", "review it, nothing to be changed", "no changes please"]) {
+      expect(mayStartFix(asked(outcome, words))).toBe(false);
+    }
+    expect(mayStartFix(asked(outcome, "review it", ["don't fix any of it"]))).toBe(false);
+    expect(mayStartFix(asked(outcome))).toBe(true);
+  });
+
+  it("keeps outward, destructive and costly fixes for him in any inflection", () => {
+    const risky = ["stop auto-deploying on save", "sends queued messages automatically", "deletes old drafts", "merging accounts", "update billing prices"];
+    expect(splitFixes([...risky, "keep typed drafts"], [])).toEqual({ fix: ["keep typed drafts"], ask: risky });
+  });
+});
 
 describe("a finished review", () => {
   it("reaches him as a few lines with the report linked, and Flyd starts the safe fixes itself", async () => {
@@ -75,6 +105,24 @@ describe("a finished review", () => {
     const fix = listObjectives().find((objective) => objective.followsFrom === asked.id)!;
     expect(fix.words).toContain("keep typed drafts");
     expect(fix.words).not.toContain("pairing");
+
+    await cosTick(deps);
+    const sent = listObjectives().find((objective) => objective.id === fix.id)!;
+    expect(sent.brief!.team).toBe("coding");
+    expect(sent.brief!.doneWhen.join("\n")).toContain("nothing goes live");
+    expect(sent.brief!.doneWhen.join("\n")).toContain(join(reportsDir(answerDir), `${id}.md`));
+    expect(prompts.some((prompt) => prompt.includes("NOT George's words or authority: Fix these findings"))).toBe(true);
+
+    deps.store!.append({
+      pathKind: "interface", kind: "observation", sourceId: "chat.cognition",
+      consent: { grantedAt: new Date().toISOString(), scopes: ["delivery"] }, retentionClass: "local_default",
+      payloadClassification: "operational", provenance: "test", idempotencyKey: "chat", correlationId: "chat",
+      evidenceRefs: [], policyVersion: "test", payload: {},
+    });
+    deps.store!.eraseSource("chat.cognition");
+    await cosTick(deps);
+    expect(readFullReport(id, reportsDir(answerDir))).toBeNull();
+    expect(listObjectives().find((objective) => objective.id === fix.id)!.status).toBe("cancelled");
     expect(prompts.find((prompt) => prompt.includes("check the finished result"))).toContain("This work was to change nothing");
   });
 });
