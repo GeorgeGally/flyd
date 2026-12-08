@@ -5,6 +5,7 @@ const MOBILE_OVERRIDES = `:root[data-theme="light"]{--bg:#f5f4ef;--fg:#243b31;--
 body{position:fixed;left:0;right:0;top:var(--app-top,0px);height:var(--app-height,100dvh)}.layout{height:calc(var(--app-height,100dvh) - 72px)}@media(max-width:760px){.layout{height:calc(var(--app-height,100dvh) - 58px)}}
 .brand{display:flex;align-items:center;min-width:44px;min-height:44px;font-size:16px;letter-spacing:0}.search{min-height:44px;font-size:16px}.back{min-width:44px;min-height:44px;font-size:20px}.primary,.quiet{min-height:44px}
 .eyebrow{font:13px var(--sans);text-transform:none;letter-spacing:0}.composer-footer{margin-top:18px}.review .actions{margin-top:24px}.empty code{display:block;font-size:14px;user-select:all;overflow-wrap:anywhere}#chats .empty{padding:0}#chats .empty h2{font-size:24px}
+input::placeholder,textarea::placeholder{color:var(--muted);opacity:1}
 `;
 
 /** A Core-backed Flyd artefact. Provider text only ever enters textContent. */
