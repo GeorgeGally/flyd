@@ -25,7 +25,7 @@ R5 built ownership, a leader review and a decisions log. Nobody on the staff eve
 > George: "yes"
 >
 > *Two days later, nothing said in between.*
-> Flyd: "Grafix CI broke in the `build` job, at the `restore cache` step, on this morning's commit. I have a change ready. Checked: that step and the job pass on that exact change, with the tests, workflow and build scripts untouched. It changes one file: `scripts/cache-key.sh`. That resolves the CI failure; I can't tell from this whether anything behind it is also wrong. Land it?"
+> Flyd: "Grafix CI broke in the `build` job, at the `typecheck` step, on this morning's commit. I have a change ready. Checked: that step and the job pass on that exact change, with the tests, workflow and build scripts untouched. It changes one file: `src/export/palette.ts`. That resolves the CI failure; I can't tell from this whether anything behind it is also wrong. Land it?"
 
 Idle days produce no messages and no model calls. Flyd speaks in its own voice; leads are accountability roles behind it.
 
@@ -39,7 +39,7 @@ Idle days produce no messages and no model calls. Flyd speaks in its own voice; 
 | R6-4 | Rounds, from the command wake and the agenda tick | new `entourage/rounds.ts`, `runtime/agenda-tick.ts`, `command/scheduler.ts` |
 | R6-5 | Rounds open real CoS work | `cos/objectives.ts`, `cos/types.ts`, `cos/intake.ts`, `cos/tick.ts` |
 | R6-6 | Permissions and limits per responsibility | `entourage/responsibilities.ts`, `cos/dispatch.ts`, `cos/tick.ts` |
-| R6-7 | Delivery (`tell()`) and "what are you looking after?" | new `entourage/tell.ts` over `runtime/delivered.ts` and `runtime/session-briefing.ts`; `organisation.ts`, `assistant-tools.ts` |
+| R6-7 | Delivery (`tell()`) and "what are you looking after?" | new `entourage/tell.ts`, a `noticed:` record in `runtime/delivered.ts`, `noticedPromptBlock()` in `runtime/session-briefing.ts`, the `noticed(key)` tool; `organisation.ts`, `assistant-tools.ts` |
 | R6-8 | Guru context fix | `cos/dispatch.ts` |
 | R6-9 | Tests, Mac acceptance, docs | `__tests__/entourage-rounds.test.ts`, `docs/product/flyd-entourage.md`, `AGENTS.md` |
 
@@ -156,7 +156,7 @@ Each responsibility carries `mayDo`, fixed at acceptance and stated in the propo
 
 ### R6-7 — Delivery
 
-- **Chat only**, through one function, `tell()` (`entourage/tell.ts`). It holds the report with the existing `runtime/delivered.ts` `holdReport()`; the existing `runtime/session-briefing.ts` hands held reports to Flyd's next turn or the morning brief, and Flyd says them in its own words. A native notification (`deliverOnce()`) is used only for kinds `lib/reaches-george.ts` already admits (a decision, a deliverable, a blocker) on a remit set to tell him at once. Flyd speaks only for:
+- **Chat only**, through one function, `tell()` (**new code** in three small parts, because nothing existing carries a line into a chat turn without an objective: (1) a pending record in the `runtime/delivered.ts` store under its own `noticed:` key, which the existing `tellHeld()` does not read (a report held with `holdReport()` is released by the command tick as a native notification within seconds, so that path is not used); (2) a per-turn prompt block, `noticedPromptBlock()` in `runtime/session-briefing.ts`, added in `runtime/conversation-responder.ts` beside `agendaPromptBlock()` and in `composeMorning`, listing each pending item as one headline; (3) a chat tool `noticed(key)` that returns the item's material and sources and records it as told. Flyd calls it only when it is going to say the thing, in its own words; that call is what counts as an interruption. An item not taken up within a day is withdrawn and nothing is recorded as told. A native notification (`deliverOnce()`) is used only for kinds `lib/reaches-george.ts` already admits (a decision, a deliverable, a blocker). Flyd speaks only for:
   - a `tell` decision (something changed that he asked to hear about, or that the round judged worth one line);
   - a prepared result that needs his word ("land it?"), worded from the probes' claim sentences and never beyond them;
   - a result already landed under his limits, bundled into the next natural turn or one end-of-day line;
@@ -207,7 +207,7 @@ Unchanged from R5: no outward actions, no agent-to-agent front door, no new `Dom
 
 1. **Landing.** Safe declarative changes land automatically. Executable code is prepared, checked, and waits for "land it". "Safe declarative" is decided in code from what the change touches (explicit paths named in the remit's proposal sentence; never by file extension; nothing that is executed or that a build, workflow or policy reads). Detail: PR #465.
 2. **Isolation.** A round never hands code-writing work to a process that runs as George. The worker runs as a separate unprivileged macOS user, with no credentials and no remote, and returns a bundle. Core does every Git operation that touches a remote. Until that isolation is proven on the Mac, a round that finds a break diagnoses it read-only and asks; it starts no worker. Detail: PR #465.
-3. **Proof.** A round's CI repair is offered on one deterministic claim: the job that failed passes at the exact candidate commit with tests and workflow byte-identical. That is "CI failure resolved", and Flyd says no more than that. Any change to tests or workflow makes it *reviewed*. Detail: PR #468.
+3. **Proof.** A round's CI repair is offered on one deterministic claim: the step and job that failed pass at the exact candidate commit with tests, workflow and build scripts byte-identical. That is "CI failure resolved", and Flyd says no more than that. Any change to tests or workflow makes it *reviewed*. Detail: PR #468.
 4. **Cadence.** Event-driven operation with bounded periodic recovery. A change writes a durable dirty mark and requests a command wake; rounds run from that wake as well as from the agenda tick; every signal has a recovery interval. `FLYD_COS_BRIDGE=0` remains the rollback. Detail: PR #462.
 5. **Mentor.** Judgment and challenge only: no signals, no rounds, no objectives. Mentor therefore has no row in the R6-3 table. Detail: PR #463.
 6. **Attention.** Every line or question a round raises is recorded as an interruption, accepted ones included. Rejected and repeated asks are waste. No target rewards more rounds, tells or fixes. Detail: PR #470.
