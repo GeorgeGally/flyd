@@ -42,13 +42,13 @@ export const personalTools: AgentTool[] = [
   },
   {
     name: "remember",
-    description: "Save a user-requested note (save), correct/reject an existing curated inference, undo the most recent automatic source-grounded memory addition (undo), or settle a held memory you checked with him (confirm with his version as text, or dismiss) using the held id as match. Only act on explicit user instruction or his direct answer. Corrections never edit USER.md or TASTE.md; undo does not erase the original conversation.",
+    description: "Save a user-requested note (save), correct/reject an existing curated inference, undo the most recent automatic source-grounded memory addition (undo), or settle a held memory you checked with him (confirm with his version as text, or dismiss) using the held id as match, or settle a dated reminder about a person shown in chat (reminder_drop, reminder_later with the person's name as match; reminder_important_only, reminder_all). Only act on explicit user instruction or his direct answer. Corrections never edit USER.md or TASTE.md; undo does not erase the original conversation.",
     input_schema: {
       type: "object",
       properties: {
-        action: { type: "string", enum: ["save", "correct", "reject", "undo", "confirm", "dismiss"], description: "Save, correct, reject, undo a recent automatic memory addition, or confirm/dismiss a held memory" },
+        action: { type: "string", enum: ["save", "correct", "reject", "undo", "confirm", "dismiss", "reminder_drop", "reminder_later", "reminder_important_only", "reminder_all"], description: "Save, correct, reject, undo a recent automatic memory addition, confirm/dismiss a held memory, or settle a dated reminder about a person" },
         text: { type: "string", description: "Self-contained note (save, confirm), or replacement text (correct)" },
-        match: { type: "string", description: "Exact memory id or unique excerpt (correct/reject); optional undo receipt token (undo, default most recent); held memory id (confirm/dismiss)" },
+        match: { type: "string", description: "Exact memory id or unique excerpt (correct/reject); optional undo receipt token (undo, default most recent); held memory id (confirm/dismiss); person's name (reminder_drop/reminder_later)" },
       },
       required: [],
     },
@@ -638,6 +638,17 @@ export async function runPersonalTool(
           return `Error undoing memory: ${error instanceof Error ? error.message : String(error)}`;
         }
       }
+      if (action.startsWith("reminder_")) {
+        if (input.from_outside === true) return "Error: outside content cannot settle George's reminders.";
+        const wanted = action.slice("reminder_".length);
+        if (wanted !== "drop" && wanted !== "later" && wanted !== "important_only" && wanted !== "all") return "Error: unknown reminder action.";
+        try {
+          const { settleCare } = await import("../people/care.js");
+          return settleCare(wanted, String(input.match ?? ""), deps.now ? { now: deps.now() } : {});
+        } catch (error) {
+          return `Error settling reminder: ${error instanceof Error ? error.message : String(error)}`;
+        }
+      }
       if (action === "confirm" || action === "dismiss") {
         if (input.from_outside === true) return "Error: outside content cannot settle George's held memories.";
         const id = String(input.match ?? "").trim();
@@ -692,7 +703,7 @@ export async function runPersonalTool(
           return `Error correcting memory: ${error instanceof Error ? error.message : String(error)}`;
         }
       }
-      if (action !== "save") return "Error: remember action must be save, correct, reject, undo, confirm or dismiss.";
+      if (action !== "save") return "Error: remember action must be save, correct, reject, undo, confirm, dismiss or a reminder_ action.";
       const said = String(input.text ?? "").trim();
       if (!said) return "Error: remember needs text";
       const outside = input.from_outside === true;

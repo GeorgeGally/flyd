@@ -1,4 +1,4 @@
-# People: how it works (slice 1)
+# People: how it works
 
 Plan: `docs/plans/2026-12-08-flyd-people-living-relationship-intelligence.md` (R3).
 This note records the storage seam that was chosen, one real data flow, and what is still unknown.
@@ -15,7 +15,7 @@ People is a read over stores that already exist. It keeps no facts.
 | Projects together | `projects.json` `people` | Librarian project ops |
 | Identity he corrected | `~/.flyd/people.json` | Only George, from the People tab |
 
-`people.json` holds three things per person and nothing else: their name, other names George has confirmed for them, and a hidden flag. It is not written until he corrects something. Until then a person's id is a hash of their name.
+`people.json` holds, per person: their name, other names George has confirmed for them, who else answered to a one-word name when he gave it, and a hidden flag. It is not written until he corrects something. Until then a person's id is a hash of their name. A file that cannot be parsed is never read as empty or written over: People says so, and no meeting name is sent out for research.
 
 Code: `cli/src/people/people.ts`. Everything goes through `derivePeople()`.
 
@@ -42,6 +42,8 @@ George says "Tomas Vale is the studio's fabrication partner" in chat.
 
 - A line makes a person only when it starts with their name, or with a role and their name ("Partner: Maya"). A line that merely mentions someone does not.
 - Notes and commitments attach by full name or by a name George confirmed. Never by first name alone.
+- A confirmed one-word name stops attaching when someone new answers to it, until he says again.
+- Another title ("Bu" for "Pak"), another first name before it ("James Jordan") or another surname after it makes it someone else.
 - A first name in a question or a meeting title resolves only when exactly one person on record answers to it and nobody hidden does. It is always labelled as a first-name match.
 - A first name followed by a different surname ("Chris Evans"), or joined to more letters ("Ann-Marie", "ann@…"), is a different name.
 - A title stays part of the name: Pak Wayan and Bu Wayan are two people.
@@ -49,15 +51,27 @@ George says "Tomas Vale is the studio's fabrication partner" in chat.
 - Hiding someone does not free their first name for anyone else, and does not let a bare-first-name line bring them back.
 - Unasked, before a meeting, only notes from the last 30 days and commitments still in their window are offered. This is the existing `freshForProactiveMention` rule. Asked directly, everything on record is shown, with stale commitments marked.
 - The tab corrects identity only. A wrong fact is corrected in chat, through memory's own gate.
-- `FLYD_PEOPLE=0` turns off the chat block and the Google known-person note.
+- A briefing already researched for an event is not withdrawn because notes about the person appear later.
+- `FLYD_PEOPLE=0` turns off the chat block, the Google known-person note and the dated reminders.
+
+## Care: dated reminders in chat
+
+`cli/src/people/care.ts`. Only two things qualify, from today to two days ahead: a commitment that names a known person and carries exactly one date, and a birthday written about that person in a note from George's own words or his profile. Undated intentions, silence and last contact never do.
+
+- One chat line per event (kind, people, date), under the same id each time it is drawn. It is read from memory then, so a withdrawn note takes the line with it.
+- The matching activity card for the same commitment is not written as well.
+- In chat George can drop it, put it off until tomorrow, or ask to hear only what is due that day (`remember` with a `reminder_` action). Only those choices are kept, in `~/.flyd/people-care.json`.
+- Nothing is sent to anyone. `FLYD_PROACTIVE_CARE=0` turns it off.
 
 ## Not verified, not built
 
-- Not run on George's Mac, in WKWebView, or against his real memory. `flyd people` on the Mac is the first check.
-- No model was called. The chat block is tested as prompt text; the answers a model gives from it are not.
+- Not run on George's Mac, in WKWebView, or against his real memory. `flyd people` on the Mac is the first check. The plan's slice 0 and slice 1 gates (the real app, real memory) are therefore still open.
+- No model was called. The chat blocks are tested as prompt text; the answers and the reminder tool calls a model makes from them are not.
 - In chat, a shared first name is handled by instruction. Curated memory is still in the prompt within its usual budget, so both people's notes can be visible to the model elsewhere in it.
-- The `<people>` block is added on top of that budget: at most two people and about 2.5 KB. It repeats lines already in memory more than it adds new ones, but it does make the prompt larger.
-- Name detection is a heuristic. A place or a company at the start of a People line ("Bali is…", "Client: Acme Corp") becomes a person until George hides it.
+- The `<people>` block is added on top of that budget: at most two people and about 2.5 KB.
+- Name detection is a heuristic. A place or a company at the start of a People line ("Bali is…") becomes a person until George hides it.
+- A known person whose notes have all aged past 30 days is handled like a stranger, so a full name in the meeting title can go to public research when research is permitted.
+- Aliases and hiding are changed only from the People tab, not from chat.
 - Google Calendar was not connected. Events were injected into the real `runGoogleMeetingPrep`.
-- The phone remote surface (`cli/src/mobile/`) still links People to the WhatsApp page. Known-person meeting notes do reach its chat.
-- Care (slice 2), attendee lists, Gmail and WhatsApp as sources: not started.
+- The phone surface (`cli/src/mobile/`) still links People to the WhatsApp page. Known-person meeting notes do reach its chat.
+- A further source (Gmail, attendees, WhatsApp), identity linking across sources and any relationship graph are not started. The plan allows them only after measured use shows what is missing, with George's opt-in.

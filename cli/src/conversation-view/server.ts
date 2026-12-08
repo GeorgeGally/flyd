@@ -1232,7 +1232,11 @@ export class ConversationViewServer {
       const origin = req.headers.origin;
       if ((origin !== undefined && !isLoopbackHost(origin.replace(/^http:\/\//, ""), this.port)) || !sameToken(req.headers["x-flyd-view-token"], this.token)) { sendJson(res, 403, { error: "forbidden" }); return; }
       const people = await import("../people/people.js");
-      if (req.method === "GET") { sendJson(res, 200, people.derivePeople()); return; }
+      if (req.method === "GET") {
+        try { sendJson(res, 200, people.derivePeople()); }
+        catch (error) { sendJson(res, 500, { error: error instanceof people.PeopleRegistryError ? error.message : "People could not be read" }); }
+        return;
+      }
       if (req.method !== "POST") { sendJson(res, 405, { error: "method not allowed" }); return; }
       let change: Record<string, unknown>;
       try { change = JSON.parse(await readBody(req, 4 * 1024)) as Record<string, unknown>; } catch { sendJson(res, 400, { error: "invalid request" }); return; }

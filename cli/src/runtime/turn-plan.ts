@@ -249,7 +249,7 @@ export function offRoute(plan: TurnPlan | null, name: string, input: Record<stri
   if (plan.handoffs.has(name)) return null;
   if (HEARS_HIM.has(name) && plan.hidden !== null) return null;
   // His answer to a held-memory check Flyd raised: settling it is hearing him, on any route.
-  if (name === "remember" && (input.action === "confirm" || input.action === "dismiss")) return null;
+  if (name === "remember" && (input.action === "confirm" || input.action === "dismiss" || String(input.action).startsWith("reminder_"))) return null;
   const category = classifyToolCall(name, input);
   if (plan.allows.has(category)) return null;
   const why = plan.route === "delegate"

@@ -13,7 +13,7 @@ import { retractPublicMeetingJobs } from "./background-jobs.js";
 import { quietReport } from "../command/report.js";
 import type { ConversationMessage } from "../conversation-view/types.js";
 import { purgeRenderReceiptsForSources } from "../conversation-view/render-receipts.js";
-import { derivePeople, personInTitle, prepFor, type PeopleView } from "../people/people.js";
+import { derivePeople, NOT_PREPARED, personInTitle, prepFor, type PeopleView } from "../people/people.js";
 
 /** "known": the title names one person George already knows. Nothing is researched and nothing about them is stored here; what Flyd knows is read from memory when the chat line is drawn. */
 export type MeetingPrepStatus = "preparing" | "ready" | "partial" | "failed" | "needs_connection" | "needs_permission" | "unknown" | "cancelled" | "known";
@@ -168,9 +168,6 @@ export function publicMeetingTarget(title: string): string | null {
     !/^(?:client call|business meeting|pitch|demo)\b/i.test(raw)) return null;
   return target;
 }
-
-/** Titles Flyd never prepares for unasked, whoever they name. */
-const NOT_PREPARED = /\b(?:birthday|holiday|focus time|all.day|doctor|dentist|medical|therapy|hospital|clinic|surgery|funeral|court|lawyer|out of office)\b/i;
 
 /**
  * What George already knows about the one person a meeting title names: recent notes and
@@ -398,8 +395,15 @@ export async function runGoogleMeetingPrep(deps: MeetingPrepDeps = {}): Promise<
     // sent for outside research, whatever the title looks like. That holds only while there is
     // something recent to show: with nothing to say, the meeting is handled as it always was, so
     // a failure stays visible. Only the title, time and revision are kept, as for any meeting.
+    // A briefing already researched for this same event is left alone, not erased.
+    const researched = readMeetingPrep(meetingKey(event), dir);
+    const hasResearch = !!researched?.objectiveId && researched.eventRevision === event.revision;
     let known = false;
-    if (process.env.FLYD_PEOPLE !== "0") { try { known = knownPersonPrep(event.title, people(), at) !== null; } catch { known = false; } }
+    // If who he knows cannot be read, no new name goes out: it might be one of theirs.
+    let unreadable = false;
+    if (process.env.FLYD_PEOPLE !== "0" && !hasResearch) {
+      try { known = knownPersonPrep(event.title, people(), at) !== null; } catch { unreadable = true; }
+    }
     if (!target && !known && !looksLikeProfessionalMeeting(event.title)) continue;
     const key = meetingKey(event);
     present.add(key);
@@ -420,7 +424,7 @@ export async function runGoogleMeetingPrep(deps: MeetingPrepDeps = {}): Promise<
       }
       continue;
     }
-    if (!target) {
+    if (!target || unreadable) {
       // An invitation with only "Meeting" or an ambiguous name must produce
       // a visible, source-owned failure, not a silent skipped job or a query
       // containing private calendar metadata. The user can supply a PUBLIC
@@ -432,7 +436,9 @@ export async function runGoogleMeetingPrep(deps: MeetingPrepDeps = {}): Promise<
             ...newRecord(key, "failed", clean(event.title, 180), at, {
               startsAt: event.startsAt, eventRevision: event.revision,
               attempt: (previous?.attempt ?? -1) + 1,
-              reason: "CoS could not identify an unambiguous public company or person. No private calendar details were sent to outside research. Tell Flyd the public name to prepare this meeting.",
+              reason: unreadable
+                ? "Your People records could not be read, so nothing was sent to outside research."
+                : "CoS could not identify an unambiguous public company or person. No private calendar details were sent to outside research. Tell Flyd the public name to prepare this meeting.",
             }),
             ...(previous ? { createdAt: previous.createdAt } : {}),
           };
@@ -554,6 +560,12 @@ export async function retryGoogleMeetingPrep(key: string, deps: MeetingPrepDeps 
   catch (error) { return "Cannot retry: Google Calendar could not be checked (" + (error instanceof Error ? error.message : "unknown error") + ")."; }
   const event = events.find(item => meetingKey(item) === key && publicMeetingTarget(item.title) === old.target);
   if (!event) return "That meeting is no longer confirmed in the upcoming Google Calendar window; nothing was retried.";
+  if (process.env.FLYD_PEOPLE !== "0" && !old.result) {
+    let known: boolean;
+    try { known = knownPersonPrep(event.title, (deps.people ?? (() => derivePeople({ now: at })))(), at) !== null; }
+    catch { return "Your People records could not be read, so nothing was sent to outside research."; }
+    if (known) return "That meeting is with someone you know; it is prepared from your own notes, with no outside research.";
+  }
   const consentEpoch = meetingConsentEpoch(deps.registry);
   if (!consentEpoch) return "Google research grants have changed; no new work was started.";
   let reserved = false;
@@ -642,7 +654,9 @@ export function readMeetingPrepChat(sessionId: string, dir = commandDir(), now =
       if (row.status === "known") {
         const own = localPrep(row);
         // Nothing recent to offer, or the person is no longer on record: say nothing at all.
-        return own ? [{ id: "meeting-prep:" + row.key, role: "assistant", text: "**Before " + name + "**\n\n" + own, timestamp: row.createdAt }] : [];
+        const starts = row.startsAt && Number.isFinite(Date.parse(row.startsAt))
+          ? "Starts " + new Date(row.startsAt).toLocaleString("en-GB", { weekday: "long", hour: "2-digit", minute: "2-digit" }) + ".\n\n" : "";
+        return own ? [{ id: "meeting-prep:" + row.key, role: "assistant", text: "**Before " + name + "**\n\n" + starts + own, timestamp: row.createdAt }] : [];
       }
       const researched = row.key !== "setup" && !consent.research
         ? "**Meeting preparation needs permission** — " + name +

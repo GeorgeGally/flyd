@@ -1,0 +1,188 @@
+/**
+ * Care: the few dated things about people that are worth one quiet line in chat. Only what George
+ * wrote down with a date qualifies: a commitment carrying one date, or a birthday in a note that
+ * came from his own words or his profile. Silence, last contact and undated intentions never do.
+ * Lines are read from memory each time they are drawn, so a corrected or withdrawn note is gone
+ * from the next draw. Nothing is sent to anyone. The only thing kept is what he waved away.
+ */
+import { createHash } from "node:crypto";
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import type { ConversationMessage } from "../conversation-view/types.js";
+import { readMemoryEntries } from "../council/memory-store.js";
+import { FLYD_DIR } from "../lib/config.js";
+import { assertNotRealFlydHome } from "../lib/test-home-guard.js";
+import { derivePeople, type PeopleView, type PersonView } from "./people.js";
+
+/** How many days ahead a dated thing may be raised. */
+const AHEAD_DAYS = 2;
+
+export interface CareItem {
+  /** The event itself, who and when, so rewording a note neither repeats it nor brings it back. */
+  key: string;
+  kind: "promise" | "birthday";
+  people: { id: string; name: string; aliases: string[] }[];
+  due: string;
+  /** His own words behind it. */
+  texts: string[];
+}
+
+export interface CareState {
+  importantOnly?: boolean;
+  /** No `until` means he dropped it. */
+  silenced: Record<string, { until?: string; due: string }>;
+}
+
+export interface CareOptions { now?: Date; view?: () => PeopleView; statePath?: string }
+
+export const careStatePath = (): string => join(process.env.FLYD_DIR?.trim() || FLYD_DIR, "people-care.json");
+const enabled = (): boolean => process.env.FLYD_PEOPLE !== "0" && process.env.FLYD_PROACTIVE_CARE !== "0";
+const dayOf = (date: Date): string => [date.getFullYear(), String(date.getMonth() + 1).padStart(2, "0"), String(date.getDate()).padStart(2, "0")].join("-");
+const addDays = (date: Date, days: number): Date => new Date(date.getFullYear(), date.getMonth(), date.getDate() + days);
+
+/** Throws when the file is there but unreadable: reading it as empty would bring back dropped lines. */
+export function readCareState(path = careStatePath()): CareState {
+  let raw: string;
+  try { raw = readFileSync(path, "utf8"); }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return { silenced: {} };
+    throw error;
+  }
+  const parsed = JSON.parse(raw) as Partial<CareState>;
+  return { silenced: parsed.silenced ?? {}, ...(parsed.importantOnly ? { importantOnly: true } : {}) };
+}
+
+function writeCareState(state: CareState, path: string): void {
+  assertNotRealFlydHome(path);
+  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  const temporary = `${path}.${process.pid}.tmp`;
+  writeFileSync(temporary, JSON.stringify(state, null, 2) + "\n", { encoding: "utf8", mode: 0o600 });
+  renameSync(temporary, path);
+}
+
+const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+const MONTH = "(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\\b";
+
+/** Month and day of the birthday a note gives for this person, and nobody else's in the same note. */
+function birthdayIn(text: string, person: PersonView): { month: number; day: number } | null {
+  const lower = text.toLowerCase();
+  for (const name of [person.name, ...person.aliases]) {
+    const at = lower.indexOf(name.toLowerCase());
+    if (at < 0) continue;
+    const said = /^(?:['’]s\s+birthday|\s*[:,—–-]\s*birthday|\s+was born)\b\s*(?:is|falls|:)?\s*(?:on\s+)?(?:the\s+)?([^.;]{0,24})/.exec(lower.slice(at + name.length))?.[1];
+    if (!said) continue;
+    const iso = /^\d{4}-(\d{2})-(\d{2})/.exec(said);
+    const dayFirst = new RegExp(`^(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?${MONTH}`).exec(said);
+    const monthFirst = new RegExp(`^${MONTH}\\s+(\\d{1,2})(?!\\d)`).exec(said);
+    const month = iso ? Number(iso[1]) - 1 : MONTHS.indexOf((dayFirst?.[2] ?? monthFirst?.[1] ?? "").slice(0, 3));
+    const day = Number(iso?.[2] ?? dayFirst?.[1] ?? monthFirst?.[2]);
+    if (month >= 0 && day >= 1 && day <= 31) return { month, day };
+  }
+  return null;
+}
+
+/** Every dated thing inside its window, waved away or not: one per event. */
+export function careItems(view: PeopleView, now: Date): CareItem[] {
+  const window = Array.from({ length: AHEAD_DAYS + 1 }, (_, ahead) => addDays(now, ahead));
+  const days = new Set(window.map(dayOf));
+  const promises = new Map<string, { due: string; people: PersonView[] }>();
+  for (const person of view.people) {
+    for (const loop of person.openLoops) {
+      if (loop.stale || !loop.due || !days.has(loop.due)) continue;
+      const entry = promises.get(loop.text) ?? { due: loop.due, people: [] };
+      entry.people.push(person);
+      promises.set(loop.text, entry);
+    }
+  }
+  const items = new Map<string, CareItem>();
+  const add = (kind: CareItem["kind"], people: PersonView[], due: string, text: string): void => {
+    const key = createHash("sha256").update([kind, ...people.map((person) => person.id).sort(), due].join("|")).digest("hex").slice(0, 20);
+    const item = items.get(key) ?? { key, kind, due, people: people.map(({ id, name, aliases }) => ({ id, name, aliases })), texts: [] };
+    if (!item.texts.includes(text)) item.texts.push(text);
+    items.set(key, item);
+  };
+  for (const [text, { due, people }] of promises) add("promise", people, due, text);
+  for (const person of view.people) {
+    for (const note of person.notes) {
+      if (note.provenance !== "from your own words" && note.provenance !== "your profile") continue;
+      const birthday = birthdayIn(note.text, person);
+      const on = birthday && window.find((date) => date.getMonth() === birthday.month && date.getDate() === birthday.day);
+      if (on) add("birthday", [person], dayOf(on), note.text);
+    }
+  }
+  return [...items.values()].sort((a, b) => a.due.localeCompare(b.due) || a.key.localeCompare(b.key));
+}
+
+/** What may be said now: nothing he dropped or put off, and only today's if he asked for that. */
+export function visibleCare(options: CareOptions = {}): CareItem[] {
+  if (!enabled()) return [];
+  const now = options.now ?? new Date();
+  const state = readCareState(options.statePath);
+  const items = careItems((options.view ?? (() => derivePeople({ now })))(), now);
+  return items.filter((item) => {
+    const quiet = state.silenced[item.key];
+    if (quiet && (!quiet.until || Date.parse(quiet.until) > now.getTime())) return false;
+    return !state.importantOnly || item.due === dayOf(now);
+  });
+}
+
+export type CareAction = "drop" | "later" | "important_only" | "all";
+
+/** George's say over these lines. `later` is until tomorrow. */
+export function settleCare(action: CareAction, person: string, options: CareOptions = {}): string {
+  const now = options.now ?? new Date();
+  const path = options.statePath ?? careStatePath();
+  const state = readCareState(path);
+  const today = dayOf(now);
+  // Old entries are past their window and can never match again.
+  for (const [key, quiet] of Object.entries(state.silenced)) if (quiet.due < today) delete state.silenced[key];
+  if (action === "important_only" || action === "all") {
+    if (action === "all") delete state.importantOnly; else state.importantOnly = true;
+    writeCareState(state, path);
+    return action === "all" ? "Dated reminders about people are back to a couple of days ahead." : "From now on only what is due that day is raised.";
+  }
+  const wanted = person.trim().toLowerCase();
+  const shown = visibleCare({ ...options, now, statePath: path });
+  const matched = wanted
+    ? shown.filter((item) => item.people.some((one) => [one.name, one.name.split(" ")[0]!, ...one.aliases].some((name) => name.toLowerCase() === wanted)))
+    : shown;
+  if (!matched.length) return "There is no reminder showing that matches.";
+  const names = new Set(matched.flatMap((item) => item.people.map((one) => one.id)));
+  if (matched.length > 1 && (!wanted || names.size > 1)) return "More than one reminder matches. Ask him which person he means.";
+  for (const item of matched) {
+    state.silenced[item.key] = { due: item.due, ...(action === "later" ? { until: addDays(now, 1).toISOString() } : {}) };
+  }
+  writeCareState(state, path);
+  return action === "later" ? "Put off until tomorrow." : "Dropped. It will not be raised again.";
+}
+
+const when = (due: string, now: Date): string =>
+  due === dayOf(now) ? "today" : due === dayOf(addDays(now, 1)) ? "tomorrow" : "on " + new Date(due + "T00:00:00").toLocaleDateString("en-GB", { weekday: "long" });
+const quoted = (text: string): string => "“" + text.replace(/\s+/g, " ").trim().slice(0, 200) + "”";
+
+/** One chat line per event, under the same id every time it is drawn. */
+export function readCareChat(sessionId: string, options: CareOptions = {}): ConversationMessage[] {
+  if (!/^(?:conversation|window:[A-Za-z0-9-]{8,64})$/.test(sessionId) || !enabled()) return [];
+  const now = options.now ?? new Date();
+  try {
+    // Most draws have nothing dated at all: look before reading everyone.
+    if (!options.view && !readMemoryEntries().some((entry) => /\b20\d{2}-\d{2}-\d{2}\b|\bbirthday\b|\bborn\b/i.test(entry.text))) return [];
+    const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate()).toISOString();
+    return visibleCare({ ...options, now }).map((item) => {
+      const names = item.people.map((one) => one.name).join(" and ");
+      const head = item.kind === "birthday" ? `**${names}’s birthday is ${when(item.due, now)}.**` : `**Due ${when(item.due, now)}, with ${names}.**`;
+      return {
+        id: "people-care:" + item.key, role: "assistant" as const, timestamp: midnight,
+        text: `${head}\n\nYour note: ${item.texts.map(quoted).join(" ")}`,
+      };
+    });
+  } catch { return []; }
+}
+
+/** So "drop that" in chat can be understood: what is showing, and how to wave it away. */
+export function carePromptBlock(options: CareOptions = {}): string {
+  const lines = readCareChat("conversation", options);
+  if (!lines.length) return "";
+  return ["\n<reminders>", "Dated reminders George can see in this chat. If he asks to drop or put off one, call remember with action reminder_drop or reminder_later and match set to the person's name; reminder_important_only or reminder_all change how many he gets. Do not bring them up yourself.",
+    ...lines.map((line) => line.text.replace(/\n+/g, " ")), "</reminders>\n"].join("\n");
+}

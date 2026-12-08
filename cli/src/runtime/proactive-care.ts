@@ -7,7 +7,8 @@ import { readProjects, type Project } from "../council/projects.js";
 import { latestEdition, type Edition } from "../council/scout.js";
 import { contextScore, lexicalTokens, workFocusFromProjects } from "../council/inspiration.js";
 import { MEETING_PREP_CONTRACT, SourceContractRegistry } from "../intelligence/sensors/source-contracts.js";
-import { derivePeople, personInTitle } from "../people/people.js";
+import { careItems } from "../people/care.js";
+import { derivePeople, NOT_PREPARED, personInTitle } from "../people/people.js";
 
 export interface CareEvent { id: string; title: string; start: string }
 export interface CareDeps {
@@ -87,7 +88,9 @@ function personForMeeting(event: CareEvent, memory: MemoryEntry[], now: Date): {
   // Memory alone, as this card always was: no profile, project or Objective is read for it. Who a
   // name could mean is judged against everyone in memory, not only those noted lately: an older
   // Chris still makes "Chris" two people.
-  const view = derivePeople({ now, memory, sources: {}, profile: null, projects: [], objectives: [] });
+  let view: ReturnType<typeof derivePeople>;
+  try { view = derivePeople({ now, memory, sources: {}, profile: null, projects: [], objectives: [] }); }
+  catch { return null; }
   const named = personInTitle(event.title, view);
   if (!named) return null;
   const noted = new Set(named.person.notes.map((note) => note.text));
@@ -107,7 +110,7 @@ export function meetingCard(event: CareEvent, memory: MemoryEntry[], now: Date):
   const start = new Date(event.start);
   const delay = start.getTime() - now.getTime();
   if (!Number.isFinite(delay) || delay < 0 || delay > 90 * 60_000) return null;
-  if (!event.title.trim() || /(?:birthday|holiday|focus time|all.day)/i.test(event.title)) return null;
+  if (!event.title.trim() || NOT_PREPARED.test(event.title)) return null;
   const person = personForMeeting(event, memory, now);
   const people = person?.notes.slice(0, 3) ?? [];
   if (!people.length) return null;
@@ -209,7 +212,13 @@ export async function runProactiveCare(deps: CareDeps = {}): Promise<CareResult>
   if (creative?.key && !seen(creative.key, day)) { write(creative); result.inspiration++; }
   // Reuse already consented curated memory only; no calendar, contact or model lookup.
   const memory = (deps.memory ?? readMemoryEntries)();
-  for (const commitment of commitmentCards(memory, now)) {
+  // A dated promise to a known person is said once, in chat (people/care.ts), not here as well.
+  const inChat = new Set<string>();
+  if (process.env.FLYD_PEOPLE !== "0") {
+    try { for (const item of careItems(derivePeople({ now, memory }), now)) for (const text of item.texts) inChat.add(text); }
+    catch { /* People unreadable: the cards stand alone */ }
+  }
+  for (const commitment of commitmentCards(memory.filter((item) => !inChat.has(item.text)), now)) {
     if (!commitment.key || seen(commitment.key, day)) continue;
     write(commitment); result.commitments++;
   }
