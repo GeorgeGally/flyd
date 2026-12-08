@@ -66,3 +66,26 @@ it.each([
   document.body.innerHTML=MAIL_PAGE.match(/<body[^>]*>([\s\S]*)<\/body>/)![1];new Function(MAIL_SCRIPT)();await flush();
   expect(document.getElementById('notice')!.textContent).toBe(text);
 });
+
+it('keeps an unconfirmed save across a reload as a read-only draft',async()=>{
+  sessionStorage.clear();
+  vi.stubGlobal('fetch',vi.fn(async(url:string,options?:{body:string})=>{
+    if(url==='/api/state')return new Response(JSON.stringify({csrf:'csrf'}));
+    const {action}=JSON.parse(options!.body);
+    return new Response(JSON.stringify({result:action==='accounts'?{accounts:[{id:'personal',email:'me@example.com',provider:'google'}]}:action==='inbox'?{items:[]}:action==='drafts'?{drafts:[]}:{status:'unknown'}}));
+  }));
+  const load=async()=>{document.body.innerHTML=MAIL_PAGE.match(/<body[^>]*>([\s\S]*)<\/body>/)![1];new Function(MAIL_SCRIPT)();await flush()};
+  await load();
+  document.getElementById('new-draft')!.click();
+  (document.getElementById('to') as HTMLInputElement).value='a@example.com';
+  (document.getElementById('body') as HTMLTextAreaElement).value='A long letter';
+  document.getElementById('draft-form')!.dispatchEvent(new Event('submit',{cancelable:true}));
+  document.getElementById('save')!.click();await flush();
+  await load();
+  expect(document.getElementById('review-panel')!.hidden).toBe(false);
+  expect(document.getElementById('review-text')!.textContent).toContain('A long letter');
+  expect(document.getElementById('save')!.hidden).toBe(true);
+  expect(document.getElementById('edit')!.hidden).toBe(true);
+  expect(document.getElementById('new-draft')!.hidden).toBe(false);
+  expect(document.getElementById('notice')!.textContent).toContain('could not be confirmed');
+});
