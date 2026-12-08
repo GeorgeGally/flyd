@@ -179,7 +179,8 @@ authoritative path. This change does not rewrite historical private entries.
     fences (`artefactRequiredViolation` in `cli/src/runtime/honesty-check.ts`)
     — is also kept whole in the Artefacts column, and the chat answer still
     carries all of it: never a pointer in its place. The conversation window
-    shows such an answer to his own question open and whole, and an older
+    shows such an answer to his own question open and whole (a list past the
+    chat's limit is the exception in requirement 5), and an older
     answer saved as only "The full breakdown is in Artefacts." reads with the
     list it kept there. Follow-up turns see the full list once.
 - **What is read.** Chat turns (the journal), the conversation window's
