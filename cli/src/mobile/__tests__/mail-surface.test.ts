@@ -25,3 +25,20 @@ it('renders provider text safely and saves only the reviewed snapshot after expl
   expect(calls.find(c=>c.action==='save')!.input).toMatchObject({body:'Reviewed words',to:'friend@example.com',thread_id:'thread'});
   expect(document.getElementById('notice')!.textContent).toContain('not been sent');
 });
+
+it('keeps an unsaved draft across a reload and cannot clear it with New draft',async()=>{
+  sessionStorage.clear();
+  vi.stubGlobal('fetch',vi.fn(async(url:string,options?:{body:string})=>{
+    if(url==='/api/state')return new Response(JSON.stringify({csrf:'csrf'}));
+    const {action}=JSON.parse(options!.body);
+    return new Response(JSON.stringify({result:action==='accounts'?{accounts:[{id:'personal',email:'me@example.com',provider:'google'}]}:action==='inbox'?{items:[]}:{drafts:[]}}));
+  }));
+  const load=async()=>{document.body.innerHTML=MAIL_PAGE.match(/<body[^>]*>([\s\S]*)<\/body>/)![1];new Function(MAIL_SCRIPT)();await flush()};
+  await load();
+  document.getElementById('new-draft')!.click();
+  expect(document.getElementById('new-draft')!.hidden).toBe(true);
+  const body=document.getElementById('body') as HTMLTextAreaElement;body.value='A long letter';body.dispatchEvent(new Event('input',{bubbles:true}));
+  await load();
+  expect((document.getElementById('body') as HTMLTextAreaElement).value).toBe('A long letter');
+  expect(document.getElementById('draft')!.hidden).toBe(false);
+});

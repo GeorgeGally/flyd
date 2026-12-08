@@ -16,7 +16,9 @@ export interface MobileServerOptions {
   requests: MobileRequests;
   /** Read-only projection from the canonical local meeting-prep store, never mobile task authority. */
   meetingCards?(): Array<{ id: string; text: string; html: string; status: string; at: string; kind: "meeting"; target?: string }>;
-  answer(text: string, history: Array<{ role: "user" | "assistant"; content: string }>, requestId: string, askUser: (prompt: string) => Promise<boolean>): Promise<string>;
+  answer(text: string, history: Array<{ role: "user" | "assistant"; content: string }>, requestId: string, askUser: (prompt: string) => Promise<boolean>, signal: AbortSignal): Promise<string>;
+  /** How long one turn may hold the queue before it settles as unconfirmed. */
+  turnTimeoutMs?: number;
   transcribe?(pcm: Buffer): Promise<string>;
   mail?(action: string, input: Record<string, unknown>): Promise<unknown>;
   whatsapp?(name: string, input: Record<string, unknown>): Promise<unknown>;
@@ -161,7 +163,7 @@ export class MobileServer {
       const { randomBytes } = await import("node:crypto");
       const nonce = randomBytes(24).toString("hex");
       res.setHeader("Content-Security-Policy", `default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'`);
-      const page = renderWhatsAppPage(session.csrf).replace("<script>", `<script nonce="${nonce}">`)
+      const page = renderWhatsAppPage(session.csrf, { host: this.options.hostLabel || "your Flyd host" }).replace("<script>", `<script nonce="${nonce}">`)
         .replace("Text retained locally for 30 days.", "Text retained by your Flyd host for 30 days.")
         .replace("Focus here and use Flyd dictation to speak.", "Type here or use your iPhone keyboard microphone.");
       asset("text/html; charset=utf-8", page); return;
@@ -170,7 +172,7 @@ export class MobileServer {
       json(res, 200, { csrf: session.csrf, accountsEnabled: !!this.options.whatsapp, host: this.options.hostLabel || "your Flyd host", voice: !!this.options.transcribe,
         news: this.news(),
         confirm: [...this.confirmations.entries()].filter(([, item]) => item.session === session.digest).map(([id, item]) => ({ id, requestId: item.requestId, prompt: item.prompt }))[0],
-        requests: [...this.options.requests.list().slice(-40).map(row => ({ ...row, html: row.answer ? renderMarkdown(row.answer) : undefined })), ...(this.options.meetingCards?.() ?? [])] }); return;
+        requests: [...this.options.requests.list().filter(row => row.status !== "cancelled").slice(-40).map(row => ({ ...row, html: row.answer ? renderMarkdown(row.answer) : undefined })), ...(this.options.meetingCards?.() ?? [])] }); return;
     }
     if (req.method === "POST" && path === "/auth/logout") {
       for (const [id, pending] of this.confirmations) if (pending.session === session.digest) this.resolveConfirm(id, false);
@@ -194,15 +196,36 @@ export class MobileServer {
       if (!previous && !this.queued.has(row.id)) {
         const { id, text } = row; this.queued.add(id);
         this.work = this.work.then(async () => {
-          this.options.requests.settle(id, "running");
+          if (this.options.requests.settle(id, "running").status !== "running") return;
           const history = this.options.requests.list().filter(item => item.status === "succeeded" && item.id !== id).slice(-12)
             .flatMap(item => [{ role: "user" as const, content: item.text }, { role: "assistant" as const, content: item.answer ?? "" }]);
-          try { this.options.requests.settle(id, "succeeded", await this.options.answer(text, history, id, prompt => this.options.auth.session(req.headers.cookie)?.digest === session.digest ? this.askUser(session.digest, id, prompt) : Promise.resolve(false))); }
-          catch { this.options.requests.settle(id, "unknown", "I couldn't confirm the result. Check any account changes before trying again; I haven't retried this request."); }
+          const turn = new AbortController();
+          let timer: ReturnType<typeof setTimeout> | undefined;
+          const expired = new Promise<never>((_, reject) => {
+            timer = setTimeout(() => {
+              turn.abort();
+              for (const [key, pending] of this.confirmations) if (pending.requestId === id) this.resolveConfirm(key, false);
+              reject(new Error("Turn timed out"));
+            }, this.options.turnTimeoutMs ?? 10 * 60_000);
+          });
+          const askUser = (prompt: string): Promise<boolean> => !turn.signal.aborted && this.options.auth.session(req.headers.cookie)?.digest === session.digest
+            ? this.askUser(session.digest, id, prompt) : Promise.resolve(false);
+          try { this.options.requests.settle(id, "succeeded", await Promise.race([this.options.answer(text, history, id, askUser, turn.signal), expired])); }
+          catch {
+            this.options.requests.settle(id, "unknown", turn.signal.aborted
+              ? "This took too long, so I stopped waiting. Check any account changes before trying again; I haven't retried this request."
+              : "I couldn't confirm the result. Check any account changes before trying again; I haven't retried this request.");
+          } finally { clearTimeout(timer); }
         }).catch(() => { /* Persistence failed: restart recovery marks it unknown. Never dispatch it again. */ })
           .finally(() => this.queued.delete(id));
       }
       json(res, 202, { id: row.id, status: row.status }); return;
+    }
+    if (req.method === "POST" && path === "/api/cancel") {
+      const value = await parse(req);
+      if (typeof value.id !== "string" || !this.options.requests.cancel(value.id)) throw new HttpError(409, "That message has already started");
+      this.queued.delete(value.id);
+      json(res, 200, { ok: true }); return;
     }
     if (req.method === "POST" && path === "/api/news/feedback") {
       if (!this.options.rateStory) throw new HttpError(503, "News is not available on this Flyd host");

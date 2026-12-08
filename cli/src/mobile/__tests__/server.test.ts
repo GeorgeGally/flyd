@@ -290,3 +290,19 @@ describe("mobile action confirmations", () => {
     await vi.waitFor(() => expect(rows.get("mobile-confirm-123456")?.answer).toBe("Done"));
   });
 });
+
+describe("a stuck turn", () => {
+  it("settles as unconfirmed after its limit, and a queued message can be withdrawn", async () => {
+    const answer = vi.fn((text: string) => text === "hang" ? new Promise<string>(() => {}) : Promise.resolve("done"));
+    await start({ answer, turnTimeoutMs: 150 });
+    await request("/api/send", { id: "stuck-request-123456", text: "hang" });
+    await request("/api/send", { id: "queued-request-12345", text: "withdrawn" });
+    expect((await request("/api/cancel", { id: "queued-request-12345" })).status).toBe(200);
+    await vi.waitFor(() => expect(rows.get("stuck-request-123456")?.status).toBe("unknown"));
+    await request("/api/send", { id: "later-request-123456", text: "later" });
+    await vi.waitFor(() => expect(rows.get("later-request-123456")?.status).toBe("succeeded"));
+    expect(answer.mock.calls.map(call => call[0])).toEqual(["hang", "later"]);
+    const state = await (await request("/api/state")).json();
+    expect(state.requests.map((row: { id: string }) => row.id)).not.toContain("queued-request-12345");
+  });
+});

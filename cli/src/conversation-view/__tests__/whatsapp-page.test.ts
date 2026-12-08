@@ -103,4 +103,17 @@ describe("People artefact", () => {
     await settle();
     expect(document.getElementById("chats")!.textContent).toBe("Accounts are not enabled on this Flyd host yet");
   });
+  it("tells a hosted phone where to link, in the column it can see, without asking to pair", async () => {
+    vi.stubGlobal("setInterval", vi.fn());
+    const urls: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => { urls.push(url); return new Response(JSON.stringify({ result: { paired: false, state: "disconnected" } }), { status: 200 }); }));
+    const html = renderWhatsAppPage("test-token", { host: "your PC" });
+    document.body.innerHTML = /<body[^>]*>([\s\S]*)<\/body>/.exec(html)![1].replace(/<script>[\s\S]*<\/script>/, "");
+    new Function(/<script>([\s\S]*)<\/script>/.exec(html)![1])();
+    await settle();
+    expect(document.getElementById("chats")!.textContent).toContain("Link WhatsApp on your PC");
+    expect(document.getElementById("chats")!.textContent).toContain("flyd whatsapp connect");
+    expect(document.querySelector(".qr")).toBe(null);
+    expect(urls).toEqual(["/api/whatsapp"]);
+  });
 });
