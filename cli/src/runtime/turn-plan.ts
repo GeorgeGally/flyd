@@ -112,7 +112,12 @@ const PASS_ON = ["pass_on_question"];
 // in sight its correction runs. Blocked, the model went hunting through mail
 // and the shell for the same thing.
 // Him saying a card is old is the same: retiring it keeps the promise to stop raising it, on any turn that hears it.
-const HEARS_HIM = new Set(["work_model", "retire_card"]);
+// So is him telling Flyd a fact about himself or his people ("nope, Singaporean",
+// "Erica" after "what's her name?"): those turns read as answers, and with
+// remember out of sight the fact was lost while Flyd said "Got it".
+const HEARS_HIM = new Set(["work_model", "retire_card", "remember"]);
+// What an answer or a question back must still do when he tells Flyd something about his life.
+const KEEP_WHAT_HE_SAYS = "If he tells you or corrects a fact about himself, his life or his people, save it with remember in this turn as one self-contained sentence in his terms (\"George's wife Erica is Singaporean\"), then reply.";
 
 // A short reply is his answer to what was just said or asked: a yes or no, a
 // pick from the options offered, or an acknowledgement.
@@ -197,14 +202,14 @@ function basePlan(reading: Pick<RouteReading, "route" | "source" | "domain"> | n
     case "answer":
       return {
         route, source, cover, allows: new Set(["read"]), handoffs: new Set(PASS_ON), budget: null,
-        hidden: new Set(CHANGE_ONLY.filter((name) => !PASS_ON.includes(name))),
-        instruction: "This turn is an answer. Look up what you need with your tools now, then answer him in full. Never offer to look something up or ask whether to: look. If your tools can't get the answer, pass it on in this turn with pass_on_question, then give a short natural acknowledgment only if useful; do not explain the handoff. Don't start work or change anything; if doing something beyond his ask would clearly help, offer it in one line. Never ask whether to take the obvious next step of what he asked.",
+        hidden: new Set(CHANGE_ONLY.filter((name) => !PASS_ON.includes(name) && !HEARS_HIM.has(name))),
+        instruction: "This turn is an answer. Look up what you need with your tools now, then answer him in full. Never offer to look something up or ask whether to: look. If your tools can't get the answer, pass it on in this turn with pass_on_question, then give a short natural acknowledgment only if useful; do not explain the handoff. Don't start work or change anything; if doing something beyond his ask would clearly help, offer it in one line. Never ask whether to take the obvious next step of what he asked. " + KEEP_WHAT_HE_SAYS,
       };
     case "clarify":
       return {
         route, source, cover, allows: new Set(["read"]), handoffs: new Set(), budget: { iterations: 3, toolCalls: 2 },
-        hidden: new Set(CHANGE_ONLY),
-        instruction: "What he wants isn't clear enough to act on. Ask one short question about what he means. Offer options only if the conversation points to them; never invent any. Don't research first.",
+        hidden: new Set(CHANGE_ONLY.filter((name) => !HEARS_HIM.has(name))),
+        instruction: `What he wants isn't clear enough to act on. Ask one short question about what he means. Offer options only if the conversation points to them; never invent any. Don't research first. ${KEEP_WHAT_HE_SAYS}`,
       };
     case "delegate":
       // With the Chief of Staff on, Flyd hands the work over whole: the CoS chooses the team and writes the brief.

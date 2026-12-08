@@ -73,8 +73,8 @@ describe("held memory in a real chat turn", () => {
     expect(pendingMemoryReviews(paths)).toEqual([]);
   });
 
-  it("a skipped check is not marked asked, and an unrelated turn offers no remember tool", async () => {
-    const { paths } = heldPeopleItem();
+  it("a skipped check is not marked asked, and an unrelated turn raises no held check", async () => {
+    const { paths, held } = heldPeopleItem();
     await respondToConversation({
       message: "Can Sam still help with the market setup before Ubud?",
       sessionId: "held-2", turnNumber: 1, history: [],
@@ -87,16 +87,51 @@ describe("held memory in a real chat turn", () => {
     await new Promise(resolve => setTimeout(resolve, 50));
     expect(pendingMemoryReviews(paths)[0].askedAt).toBeUndefined();
 
-    let tools: string[] = [];
+    let prompt = "";
     await respondToConversation({
       message: "What time does the venue open on Saturday?",
       sessionId: "held-3", turnNumber: 1, history: [],
       memory: { verdict: "insufficient", matches: [] }, situation: null, onToken: () => undefined,
     }, {
       routeTurn: answerRoute,
-      runAgentLoop: async (_system, _prompt, offered) => { tools = offered.map(tool => tool.name); return "<final>9am.</final>"; },
+      runAgentLoop: async (system, sent) => { prompt = system + "\n" + sent; return "<final>9am.</final>"; },
       persistReceipt: async (input) => input as never,
     });
-    expect(tools).not.toContain("remember");
+    expect(prompt).not.toContain(held.id);
+  });
+});
+
+// George told Flyd his wife is Singaporean and named Erica. Both turns
+// read as answers, remember was out of sight, and Flyd said "Got it" while
+// nothing was kept.
+describe("facts he states on an answer turn", () => {
+  it("are saved to memory when Flyd files them with remember", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "flyd-stated-fact-"));
+    roots.push(dir);
+    vi.stubEnv("FLYD_MEMORY_DIR", dir);
+    const said = [
+      { message: "nope. Singaporean", asked: "guess her nationality", guessed: "Indonesian, only because you once had me pull together Indonesian boutique brands to send her.", fact: "George's wife is Singaporean." },
+      { message: "Erica", asked: "whats her name?", guessed: "I don't know her name.", fact: "George's wife is named Erica." },
+    ];
+    for (const [turn, { message, asked, guessed, fact }] of said.entries()) {
+      let saved = "";
+      await respondToConversation({
+        message, sessionId: "stated-facts", turnNumber: turn + 1,
+        history: [{ role: "user", content: asked }, { role: "assistant", content: guessed }],
+        memory: { verdict: "insufficient", matches: [] }, situation: null, onToken: () => undefined,
+      }, {
+        routeTurn: answerRoute,
+        runAgentLoop: async (system, prompt, tools, onToolCall) => {
+          expect(tools.map(tool => tool.name)).toContain("remember");
+          expect(system + prompt).toMatch(/fact about himself, his life or his people, save it with remember/);
+          saved = await onToolCall("remember", { action: "save", text: fact });
+          return "<final>Got it.</final>";
+        },
+        persistReceipt: async (input) => input as never,
+      });
+      expect(saved).toBe(`Saved to Flyd memory: ${fact}`);
+    }
+    expect(readMemoryEntries(memoryPaths(dir), false).filter(entry => entry.section === "Facts").map(entry => entry.text))
+      .toEqual(said.map(({ fact }) => fact));
   });
 });
