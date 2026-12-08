@@ -1,20 +1,16 @@
 # PRD O1 — Flyd improves its own methods
 
-**Status:** Plan only. Not built or tested. Third revision: George's decisions of 2026-12-08, then an independent review.
+**Status:** Plan only. Not built or tested.
 **Reviewed against:** `main` at `6dd14e0`. **System map:** [00-system.md](00-system.md). **Sequence:** [00-sequence.md](00-sequence.md).
 **Authority:** `AGENTS.md`, `docs/product/flyd-personal-intelligence-prd.md`.
 
-## Verdict on the first draft
+## What exists, and what is missing
 
-It proposed a new `ImprovementProposal` record and pipeline. Flyd already has six learners, each with its own store and gate: `crew/self-improve.ts` (daily, one change, crew branch), `work-intelligence/skillify/` (promotion off behind `FLYD_SKILL_PROMOTION`), taste skills, `runtime/routing-learning.ts`, `intelligence/dream/work-proposals.ts`, memory curation. A seventh would make it worse. The real failures: nothing checks whether a change worked; almost everything waits on George; no learner owns a failure.
-
-## What the independent review changed
-
-The second revision claimed more than can be built. Corrected here:
+Flyd already has six learners, each with its own store and gate: `crew/self-improve.ts` (daily, one change), `work-intelligence/skillify/` (promotion off behind `FLYD_SKILL_PROMOTION`), taste skills, `runtime/routing-learning.ts`, `intelligence/dream/work-proposals.ts`, memory curation. A seventh would make it worse. What is missing: nothing checks whether a change worked; almost everything waits on George; no learner owns a failure. Four facts about the code bound what can honestly be built:
 
 - **A method can only be *proven* where its effect can be probed.** Skills are loaded in chat turns and the design lab (`runtime/turn-stages.ts`, `command/design.ts`), which have no `finalOutcome` and no probes. "The correction did not come back" is silence, and George has ruled out reading silence as approval. So changes are split into *probe-backed* (can be proven) and *correction-backed* (can only be tried, disclosed, and rolled back).
 - **There is no replay harness today** (`evals/real-job-skill-gate.ts` says no production default exists). The pre-check is therefore narrow and stated honestly.
-- **Flyd's own code fixes already land themselves on model review alone** (`crew/crew.ts` `landsOnItsOwn`). Left unchanged, a self-improvement thread could edit the very code that limits it. That is closed in O5 (only declarative changes to the Flyd repo land themselves) and is a tightening of today's behaviour.
+- **Flyd's own code fixes already land themselves** on model review (`crew/crew.ts` `landsOnItsOwn`), or FirstMate merges them (`crew/self-improve.ts`), and the workers that write them run as George. Left unchanged, a self-improvement thread could edit the very code that limits it. O5 closes this: code fixes to Flyd are written by the isolated worker and wait for George's `/land`; only admitted method files land themselves.
 - **The existing fix-layer ladder puts harness fixes first and prompt rules last** (`crew/fix-layers.ts`). The second revision inverted it. It stands as it is.
 - **Evidence was too wide.** Several evidence kinds in `self-improve.ts` are Flyd grading itself. Only George's corrections and probe-backed shortfalls count.
 

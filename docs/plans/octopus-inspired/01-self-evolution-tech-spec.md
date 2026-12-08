@@ -12,8 +12,8 @@
 |---|---|
 | new `cli/src/runtime/self-change.ts` | `applySelfChange()`, `undoSelfChange()`, `restoreSelfChange()`, allowed-path table, version chain |
 | `cli/src/work-intelligence/skillify/skill-promotion.ts` | Unchanged: `evaluateAndPromoteSkillLesson`, its twenty-job gate and `FLYD_SKILL_PROMOTION` keep governing promotion. New export `applyCorrectionLesson()` beside it: builds the block with the existing `candidateSkillLesson()`, marks it `trial`, and writes **both** the skill file and the lineage sidecar `.flyd-lessons.json` (hash and live event refs) in one atomic step, because `runtime/skills.ts` only loads a lesson block whose sidecar entry matches. Today the only writer of that sidecar is the private `promoteLocked`; its sidecar-writing part is extracted into a shared helper used by both. The pair is written through `applySelfChange` (one `SelfChange`, two files) and removed with the existing `removeEvaluatedSkillLesson()` plus the sidecar entry. It never calls `evaluateRealJobSkill` and never marks anything promoted. Gated by `FLYD_SELF_CHANGE` and by George's confirmation in system map §10 |
-| `cli/src/crew/self-improve.ts` | Evidence filtered to the whitelist (PRD R4) and attached to self-remit threads. Code fixes keep the existing fix-layer ladder and the existing route (FirstMate when installed, crew as fallback), with the landing change O5 makes to both |
-| `cli/src/crew/crew.ts` | `landsOnItsOwn()` narrowed by O5 to declarative diffs under the Flyd-repo allowlist. Listed here only because self-improvement threads use this path |
+| `cli/src/crew/self-improve.ts` | Evidence filtered to the whitelist (PRD R4) and attached to self-remit threads. Code fixes keep the existing fix-layer ladder; they are written by the isolated executor (O5) and wait for `/land`. The direct FirstMate dispatch from this file is removed by O5 |
+| `cli/src/crew/crew.ts` | `landsOnItsOwn()` narrowed by O5 to admitted method files. Listed here only because self-improvement threads use this path |
 | `cli/src/command/entourage/rounds.ts` (R6-4) | Self-remit judge may return `selfChange`; loop-closing check per open change |
 | `cli/src/runtime/turn-stages.ts` | When a matched skill has an open `in_use` change not yet disclosed: add one clause to the delivery and mark it disclosed |
 | `cli/src/command/cos/steer.ts`, `runtime/turn-plan.ts` | A correction on a turn or objective where a changed method was in play → `recurrence(targetKey)` |
@@ -60,7 +60,7 @@ interface SelfChange {
      skill  → parseSkill ok, ≤ MAX_SKILL_CHARS, code-audit scan; written only as a trial lesson block via applyCorrectionLesson()
      signal → O2 validation    role → O7 validation    knob → in bounds, not pinned
      (Validators are defence in depth. The real control is that no method file can confer authority: O5 decides that in code.)
-2. formAuthority({ actor, remit, target: "flyd-method" }) allows                                   [O5]
+2. formAuthority({ actor, remit, action: "method" }) allows                                        [O5]
 3. origin not tainted (O5 taint on the thread, reading or turn)
 4. basis "probe"/"correction": evidence from the whitelist, ≥2 distinct incidents (a third correction ⇒ ≥3)
 5. caps: ≤3 changes that are `applied` (not yet used) or inside a probe window; `in_use` lessons that have been disclosed do not count; ≤1 open change per targetKey; ≤2 attempts per thread
@@ -111,7 +111,7 @@ Reporting: only `held` changes may be described as improvements, anywhere. `in_u
 6. Probe-backed change: probed failure recurs → rolled back; five probed jobs clean → held; too few twice → `not_shown`.
 7. Evidence of kind `review`, `eval`, `dream`, `taste`, or from a tainted origin → no thread.
 8. Writer refuses: traversal, symlink out, `SOUL.md`/`USER.md`/`TASTE.md`, `entourage/*.json`, `models.json`, `.env`, pinned knob.
-9. `landsOnItsOwn` false for any diff with a file outside the Flyd-repo allowlist (O5 test 9).
+9. `landsOnItsOwn` false for any diff with a file that is not an admitted method file (O5 test 10).
 10. Crash between rename and event → restored; no orphan.
 11. Erasure of the evidence turn → rollback and content purge.
 12. Idle week → zero model calls from this facet.
