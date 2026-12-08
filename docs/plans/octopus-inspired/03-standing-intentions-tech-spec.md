@@ -1,6 +1,6 @@
 # Technical specification O3 — Noticing, remits and unasked work
 
-**Status:** Plan only. **Reviewed against:** `main` at `6dd14e0`. **PRD:** [03-standing-intentions-prd.md](03-standing-intentions-prd.md). **System map:** [00-system.md](00-system.md).
+**Status:** Plan only. **Code references read at:** `main` at `6dd14e0`. **PRD:** [03-standing-intentions-prd.md](03-standing-intentions-prd.md). **System map:** [00-system.md](00-system.md).
 
 ## Shape
 
@@ -12,16 +12,16 @@ No new discovery engine. The existing cycle keeps its sources, scoring, consent 
 
 | File | Change |
 |---|---|
-| `cli/src/runtime/initiative/cycle.ts` | In the presentation block (the `mode === "on"` loop that today calls `recordActivity(initiativeActivity(candidate))`): call `tell()` (R6-7) with the candidate's material: project, source item with its `why`, question, source links. `countInitiativeCards` becomes a count of that day's held or briefed findings from the delivered records, keeping the one-a-day cap. `initiativeActivity` and the card write are removed |
-| `cli/src/runtime/initiative/policy.ts` | `attention: "ambient"` today needs `sources.length >= 2`. Allow one source when every source is `local_operational` |
-| `cli/src/runtime/initiative/candidates.ts` | Candidate quality work lives here and is in scope for Stage 1: deadline candidates name the open item from `Project.next`/`facts`; the Scout cross-reference carries the item's own `why` instead of two overlapping words |
+| `cli/src/runtime/initiative/cycle.ts` | In the presentation block (the `mode === "on"` loop that today calls `recordActivity(initiativeActivity(candidate))`): call `tell()` (R6-7) with the candidate's material: project, source item with its `why`, question, source links. `countInitiativeCards` becomes a count of that day's `noticed:` records, keeping the one-a-day cap. `initiativeActivity` and the card write are removed |
+| `cli/src/runtime/initiative/policy.ts` | `attention: "ambient"` today needs `sources.length >= 2`. Allow one source when every source is `local_operational` and the origin is not `council` |
+| `cli/src/runtime/initiative/candidates.ts` | Candidate quality work lives here and is in scope for Stage 1: the existing deadline candidate (a `waiting` project with `due` and `next`) carries the due date and the `next` item as material; candidates of `origin: council` are not told (Council already owns how advisories are shown); the Scout cross-reference carries the item's own `why` instead of two overlapping words |
 | `cli/src/runtime/initiative/research-cycle.ts` | A source-confirmed public finding is handed over the same way, marked tainted |
 | `cli/src/runtime/initiative/outcomes.ts` | `recordInitiativeReview` eligibility is keyed on the delivered record for the finding. Today it returns `not_eligible` without a research event and an `initiative:research:` Activity card |
-| `cli/src/runtime/session-briefing.ts` | Held findings appear in the briefing as "noticed, say only if worth it" with their sources; a finding Flyd does not use is withdrawn (`withdrawReport`) after that turn |
+| `cli/src/runtime/session-briefing.ts`, `conversation-responder.ts` | `noticedPromptBlock()` (R6-7): pending findings as headlines in each turn's prompt and in `composeMorning`. Flyd fetches one with `noticed(key)` only when it will say it; untouched after a day → withdrawn |
 | `cli/src/runtime/assistant-tools.ts` | New tool `finding_feedback(key, useful | not_useful | look_into)`, accepted only when the turn's user message is George's own. `not_useful` → `recordInitiativeReview`; `look_into` → the existing `hand_off`, creating an objective **he** originated |
 | `cli/src/runtime/feedback.ts` (O10) | A finding Flyd actually said is recorded as an interruption of kind `told`; `finding_feedback` sets its answer |
 
-Nothing in this path can dispatch, prepare or change a method: `formAuthority` gives `origin: initiative` read-only, and a tainted finding stays tainted until his yes. Flyd's wording never names backstage machinery (`AGENTS.md`, one voice).
+Nothing in this path can dispatch, prepare or change a method. In Stage 1 that rests on what exists: the cycle only records, and an initiative outcome needs the existing `initiative.mandate` grant and is read-only. From Stage 2 `formAuthority` and taint (O5) enforce the same thing in one place. Flyd's wording never names backstage machinery (`AGENTS.md`, one voice).
 
 Precondition: the `initiative.curated` consent is enabled (`flyd initiative enable`, existing). It is off by default.
 
@@ -121,7 +121,7 @@ Seeded once. Its built-in descriptors (O2 kinds): `objective.outcomes` over all 
 
 ## Tests (write before enabling)
 
-0. Noticing: a ranked candidate → exactly one held finding that day; a second → none. Consent off → none. A single-source local candidate can surface; a single-source public one cannot. Public-source finding → told, tainted, and no objective, method change or unasked work follows without George's yes. `finding_feedback(not_useful)` on George's own turn → review recorded and the bar rises; the same call on a turn that is not his → refused. A finding Flyd chose not to say → withdrawn, no interruption recorded. No Activity card is written.
+0. Noticing: a ranked candidate → exactly one pending finding that day; a second → none. Consent off → none. A single-source local candidate can surface; a single-source public one cannot. Public-source finding → told, tainted, and no objective, method change or unasked work follows without George's yes. `finding_feedback(not_useful)` on George's own turn → review recorded and the bar rises; the same call on a turn that is not his → refused. A finding never fetched with `noticed(key)` → withdrawn after a day, no interruption recorded. A pending finding is never released as a notification by `tellHeld()`. No Activity card is written.
 1. Three chat-origin objectives on one project and team in 30 days, confirmed as the same ask → one proposal; a fourth → no second proposal. Prefilter fires but the model says not the same ask → nothing.
 2. "no" → nothing for that subject for 90 days; a different subject may still be proposed after 7 days.
 3. Hypothetical ("what if you kept an eye on…") is not a confirmation (R6-1 guard).
