@@ -6,7 +6,7 @@ import { readDeferredAnswers } from "../../conversation-view/deferred-answer.js"
 import { readFullReport, reportsDir } from "../../conversation-view/full-report.js";
 import { IntelligenceEventStore } from "../../intelligence/event-store.js";
 import type { ExecutiveDecisionRecord } from "../../intelligence/executive/decision-step.js";
-import { changesNothing, findingsReport, mayStartFix, splitFixes } from "../cos/digest.js";
+import { changesNothing, findingsReport, mayStartFix } from "../cos/digest.js";
 import type { Dispatch } from "../cos/dispatch.js";
 import type { Objective } from "../cos/types.js";
 import { listObjectives, openObjective } from "../cos/objectives.js";
@@ -54,6 +54,19 @@ describe("what counts as looking only, and what stays his call", () => {
     expect(changesNothing(asked("Login works", "fix the login bug without changing files in vendor"))).toBe(false);
   });
 
+  it("reads a limit on a named target as build work", () => {
+    for (const [words, limit] of [
+      ["Make the dashboard load faster", "No code changes to the public API"],
+      ["Sort out the login bug, don't change any files in legacy", "login works"],
+      ["The export is broken. No changes to the file format please.", "export works"],
+      ["Make the dashboard load faster", "No code is changed in the public API"],
+    ] as const) {
+      const objective = asked(limit, words);
+      expect(changesNothing(objective)).toBe(false);
+      expect(mayStartFix(objective)).toBe(false);
+    }
+  });
+
   it("starts nothing when he said to leave it", () => {
     const outcome = "Review the app; do not change code.";
     for (const words of ["Review the app without changing anything", "review it, nothing to be changed", "no changes please"]) {
@@ -63,15 +76,12 @@ describe("what counts as looking only, and what stays his call", () => {
     expect(mayStartFix(asked(outcome))).toBe(true);
   });
 
-  it("holds back only a risky action, never an ordinary bug fix that mentions one", () => {
-    const risky = ["deploy the new build", "send the summary to clients", "delete old drafts", "merge the two accounts", "buy a larger plan", "link WhatsApp from the phone", "store passwords in the browser"];
-    const ordinary = ["make Check / retry send the corrected text", "show People status and buttons on a phone", "remove the duplicate header", "keep typed drafts", "unblock a stuck turn", "show a clear error when pairing fails", "fix the microphone permissions message layout", "remove duplicate messages from the thread view"];
-    expect(splitFixes([...risky, ...ordinary], [])).toEqual({ fix: ordinary, ask: risky });
-  });
-
   it("digests a review's findings, not something he asked to read", () => {
     expect(findingsReport(asked("Review the app; do not change code.", "review the app"))).toBe(true);
     for (const words of ["Review the mobile app and write up the problems", "Audit onboarding and propose fixes", "Review the settings options screen"]) {
+      expect(findingsReport(asked("Ranked problems", words))).toBe(true);
+    }
+    for (const words of ["Check the mobile app for problems, change nothing", "Do a usability pass on the mobile app. No code changes."]) {
       expect(findingsReport(asked("Ranked problems", words))).toBe(true);
     }
     expect(findingsReport(asked("A plan", "review the app and write me a plan"))).toBe(false);
@@ -99,7 +109,7 @@ describe("a finished review", () => {
           return JSON.stringify({ team: "coding", outcome: "Review the mobile app; do not change code.", done_when: ["problems are ranked", "No files have been changed."], project: { root: home } });
         }
         if (prompt.startsWith("Answer George's question")) {
-          return JSON.stringify({ answer: "People is the weak part.", fix: ["keep typed drafts", "add WhatsApp pairing routes to the public server"], ask: [] });
+          return JSON.stringify({ answer: "People is the weak part.", fix: [{ action: "keep typed drafts", needs_george: false }, { action: "add WhatsApp pairing routes to the public server", needs_george: true }, "rewrite the composer", { action: "tidy the header", needs_george: "false" }], ask: [] });
         }
         return JSON.stringify({ met: true });
       },
@@ -123,7 +133,7 @@ describe("a finished review", () => {
     expect(said).not.toContain("Finding 1");
     expect(said).not.toContain("came back short");
     expect(said).toContain("I've started fixing 1: keep typed drafts.");
-    expect(said).toContain("Your call on 1: add WhatsApp pairing routes");
+    expect(said).toContain("Your call on 3: add WhatsApp pairing routes to the public server; rewrite the composer; tidy the header.");
     const id = /\/report\?id=([0-9a-f]+)/.exec(said)![1]!;
     expect(readFullReport(id, reportsDir(answerDir))).toContain("Finding 11");
 

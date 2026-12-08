@@ -28,7 +28,7 @@ import { intakeObjective, readRun, type Complete } from "./intake.js";
 import { askedAboutFlyd, routeWork } from "./routing.js";
 import { cosEnabled, listObjectives, mutateObjective, openObjective, readObjective } from "./objectives.js";
 import { dropFullReport, keepFullReport, reportsDir } from "../../conversation-view/full-report.js";
-import { changesNothing, findingsReport, LONG_RESULT, mayStartFix, splitFixes } from "./digest.js";
+import { changesNothing, findingsReport, LONG_RESULT, mayStartFix } from "./digest.js";
 import { pullProof, type PullProof } from "../../intelligence/executive/finished-check.js";
 import { noteTold, pullRequestOf, toldKindOf, toldWith } from "./told.js";
 import { decisionSourceVersion, flushPendingCorrections, flushPendingDecision } from "./steer.js";
@@ -370,6 +370,14 @@ const items = (value: unknown): string[] => Array.isArray(value)
   ? value.filter((item): item is string => typeof item === "string").map((item) => answerText(item).replace(/\s+/g, " ").replace(/[.;\s]+$/, "")).filter(Boolean)
   : [];
 
+/** The model's proposed fixes: only one explicitly marked as not needing him is started; the rest are asked about. */
+function splitFixes(fix: unknown, ask: unknown): { fix: string[]; ask: string[] } {
+  const proposed = (Array.isArray(fix) ? fix : []) as unknown[];
+  const cleared = (item: unknown): boolean => (item as { needs_george?: unknown } | null)?.needs_george === false;
+  const actions = (found: unknown[]): string[] => items(found.map((item) => typeof item === "string" ? item : (item as { action?: unknown } | null)?.action));
+  return { fix: actions(proposed.filter(cleared)), ask: [...items(ask), ...actions(proposed.filter((item) => !cleared(item)))] };
+}
+
 /**
  * The result as George's answer: a short lead in Flyd's voice, with a short result below it. A long result stays out of
  * his chat; with `fixable`, Flyd also decides which of its findings to have fixed and which are his call.
@@ -380,13 +388,13 @@ async function answerFrom(objective: Objective, raw: string, deps: CosTickDeps, 
   if (!whole) return { ...none, text: "", long: false };
   const long = whole.length > LONG_RESULT && findingsReport(objective);
   const date = deps.now?.() ?? new Date();
-  const prompt = `Answer George's question in one to three short sentences. Lead with the outcome, then say what is true now and what happens next when known. Use only facts supported by the result. Never mention screenshots, paths, internal briefs, start times, retries, status labels, or team process. Do not present dated figures as current: keep their dates and call figures older than a week historical, not current. ${long ? "He will not read the full result: say what he needs from it." : "The full result is shown to him below your answer."}${fixable ? ' Also decide what to do about its findings. "fix": each finding that can be fixed now by a code change left for review. "ask": only what needs his say because the action is destructive, touches security or account linking, spends money, goes live or messages other people. Word every item in both as the action to take, a few words starting with a verb.' : ""} Current date: ${date.toISOString().slice(0, 10)}. Reply as JSON: {"answer": "..."${fixable ? ', "fix": ["..."], "ask": ["..."]' : ""}}.\n\nHis question: ${objective.words}\n\nResult:\n${whole}`;
+  const prompt = `Answer George's question in one to three short sentences. Lead with the outcome, then say what is true now and what happens next when known. Use only facts supported by the result. Never mention screenshots, paths, internal briefs, start times, retries, status labels, or team process. Do not present dated figures as current: keep their dates and call figures older than a week historical, not current. ${long ? "He will not read the full result: say what he needs from it." : "The full result is shown to him below your answer."}${fixable ? ' Also decide what to do about its findings. "fix": each finding that can be fixed now by a code change left for review, with "needs_george": true when the action is destructive, touches security or account linking, spends money, goes live or messages other people, and false otherwise. "ask": anything else only he can decide. Word every action as a few words starting with a verb.' : ""} Current date: ${date.toISOString().slice(0, 10)}. Reply as JSON: {"answer": "..."${fixable ? ', "fix": [{"action": "...", "needs_george": false}], "ask": ["..."]' : ""}}.\n\nHis question: ${objective.words}\n\nResult:\n${whole}`;
   let lead = "";
   let split: { fix: string[]; ask: string[] } = none;
   try {
     const said = JSON.parse((await (deps.complete ?? defaultComplete)(prompt)).replace(/^```(?:json)?\s*|\s*```$/g, "")) as Record<string, unknown>;
     lead = typeof said.answer === "string" ? sentencesOf(answerText(said.answer)).slice(0, 3).join(" ") : "";
-    if (fixable && long) split = splitFixes(items(said.fix), items(said.ask));
+    if (fixable && long) split = splitFixes(said.fix, said.ask);
   } catch {}
   if (long) return { whole, ...split, long, text: lead || clipAtThought(sentencesOf(whole).slice(0, 2).join(" "), 300, 400) };
   return { ...none, long, text: whole.includes(lead) ? whole : `${lead}\n\n${whole}` };
