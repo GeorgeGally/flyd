@@ -42,6 +42,8 @@ export interface CosBrief {
   decisions: BriefDecisions;
   /** Work that needs more than one team: the runs known now, in plan order. Absent for one-team work (one run). */
   runs?: RunBrief[];
+  /** What the Chief of Staff took his request to be, in one plain sentence, told back so he can see the reading. */
+  took?: string;
   /** A routing rule that settled the team after intake's model read it (cos/routing.ts); absent when the model's choice stands. */
   teamRule?: import("./routing.js").TeamRule;
 }
@@ -100,7 +102,7 @@ export type DecisionReceipt = { reportId: string; submissionId: string; digest: 
 );
 
 /** What the Chief of Staff told Flyd on its own, in one plain line, kept on the objective: the Chief of Staff tab reads it back. */
-export type ToldKind = "started" | "ready" | "done" | "stuck" | "decision" | "review" | "again";
+export type ToldKind = "took" | "started" | "ready" | "done" | "stuck" | "decision" | "review" | "again";
 export interface Told { id: string; at: string; kind: ToldKind; line: string }
 
 export interface Objective {
@@ -142,6 +144,8 @@ export interface Objective {
   leaderReview?: { reportId: string; briefRevision: number; lead: LeadId; met: boolean; checked: boolean; missing: string; decision: string; at: string };
   /** Risk-tiered second-model pre-dispatch review. Not an action authorization. */
   preflight?: import("./preflight.js").PreflightReview;
+  /** The one clarifying question intake asked him, when his words could not be read any other way; never a second. */
+  clarified?: { question: string; at: string };
   /** Set once intake has decided; a restart dispatches it again by the same request id instead of asking again. */
   brief?: CosBrief;
   /** DomainRun ids, or "job:<id>" / "crew:<id>" for background jobs and the compatibility crew, as dispatched. */

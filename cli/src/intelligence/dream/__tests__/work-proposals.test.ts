@@ -48,7 +48,7 @@ describe("Dream operational learning", () => {
         decisions: { comes_back: [], settled_by_policy: [] },
       }), {});
       expect("refused" in intake).toBe(false);
-      if (!("refused" in intake)) {
+      if ("outcome" in intake) {
         expect(intake.avoid?.[0]?.text).toContain("Don't add blue glows");
         expect(intake.doneWhen.some(item => item.includes("Verify this earlier user-rejected approach"))).toBe(true);
       }

@@ -217,7 +217,7 @@ describe("COS project correction learning", () => {
       expect(saved.plan?.[0]?.avoidDigest).toBe(avoidDigest(saved.plan?.[0]?.avoid ?? []));
       const different = await intakeObjective({ ...next, project: { name: "Project B", root: otherRoot } }, model, {});
       expect("refused" in different).toBe(false);
-      if (!("refused" in different)) expect(different.avoid ?? []).toEqual([]);
+      if ("outcome" in different) expect(different.avoid ?? []).toEqual([]);
       const original = requests[0]!.text;
       expect(readObjective(next.id)?.plan?.[0]?.sent).toBe(original);
     } finally { store.close(); }
