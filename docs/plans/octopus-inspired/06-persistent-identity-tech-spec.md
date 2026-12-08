@@ -1,55 +1,75 @@
-# Technical specification 6: Model-independent persistent identity
+# Technical specification O6 — Flyd's self-model, and the same Flyd on any model
 
-**Status:** Proposal — documentation only, not implemented or tested
-**Date:** 2026-12-08
-**Reviewed baseline:** `4baa0cd29bc067a6f1b5d39a4dea8601ed2bd7c2`
-**Authority:** `docs/product/flyd-personal-intelligence-prd.md` and `AGENTS.md`
-**Reference:** https://github.com/miuuyy/Octopus-SI-OS (experimental research preview; no production claims)
+**Status:** Plan only. **Reviewed against:** `main` at `6dd14e0`. **PRD:** [06-persistent-identity-prd.md](06-persistent-identity-prd.md). **System map:** [00-system.md](00-system.md).
 
-## Architecture decision
-Extend the existing TypeScript Core and source-scoped canonical events. CoS Objectives remain the **only** durable work authority; Librarian governs memory; FirstMate governs tools; Flyd talks only through chat. Reuse the existing tick, queues, receipts and visual projections rather than introducing new authority. Work in a gated feature slice, not a rewrite.
+## Shape
 
-## Relevant modules (reconfirm current main and overlapping PRs)
-- `cli/src/intelligence/context-envelope.ts`
-- `cli/src/intelligence/egress-policy-gateway.ts`
-- `cli/src/intelligence/dream/`
-- `cli/src/command/council/`
-- `cli/src/command/cos/dispatch.ts`
+One pure function that renders a self-description from existing readers, one new reading in read-the-room, and one eval set. Flag: `FLYD_SELF_MODEL=off|on` (ships `off`). The parity set needs no flag.
 
-## Proposed contract (logical sketch, not permission to persist second source of truth)
+## Code touched
+
+| File | Change |
+|---|---|
+| new `cli/src/runtime/self-model.ts` | `renderSelfModel(sections, now)` → string ≤ 1,200 chars; section readers (≈200 lines) |
+| `cli/src/runtime/read-the-room.ts` | Add `about: "flyd" | "other"` to the reading (which turns are about Flyd itself); route stays one of the existing `TURN_ROUTES` |
+| `cli/src/runtime/turn-plan.ts` | When `about === "flyd"`, attach the relevant sections; enforce in the harness that capability claims in the reply appear in the self-model |
+| `cli/src/runtime/assistant-tools.ts` | Tool list projected from `formAuthority` (O5 R5); `work_status` reuses the remit section |
+| `cli/src/evals/chat/` | New `parity` case group; runner option `--chain` to iterate the chat failover chain |
+| `cli/src/evals/chat/scoring.ts` | Record-checked scoring for self-model cases |
+| `cli/src/evidence/doctor.ts` | `flyd doctor` prints the same self-model, so George and Flyd read one text |
+
+## Sections (each a deterministic reader over existing records)
+
+| Section | Source | Example line |
+|---|---|---|
+| `remits` | `listResponsibilities()` + notebooks (R6-2) + descriptors (O2) | "Grafix (FirstMate): watching CI on main; last round 09:10, quiet. May fix on a branch, not merge." |
+| `waiting` | Objectives `needs_george`, threads `waiting_george` | "Waiting on you: land the Grafix fix." |
+| `can` | Connected accounts and scopes (`connectors/accounts.ts`), evidence capability health, approved MCP servers (O4) | "Calendar: read. Mail: read and draft, no send." |
+| `cannot` | Open gaps (O4), last 7 days of refusals by reason (O5) | "Can't see Xendit. Didn't merge the fix: you asked me to wait." |
+| `changed` | Self-change receipts (O1), last 30 days | "14 Dec: changed how I write meeting notes. Held." |
+| `health` | `meteredStatus()`, `/runtime/agentrun/status`, model chain probe | "Spend this month: 39% of the cap. Chat model: primary." |
+
+Sections are selected by the question (`about` plus a keyword map in code: looking after → `remits`,`waiting`; can/can't → `can`,`cannot`; why didn't → `cannot`; changed → `changed`; cost/health → `health`). Unknown self-question → `remits` + `can`.
+
+**Nothing is cached or stored.** Each render reads current files. Titles of calendar events, message contents and memory facts are never included; the self-model describes Flyd, not George.
+
+## Reply check (harness, not prompt)
+
+After the model answers a self-turn, code checks: every service or capability noun in the reply that matches the known-capability vocabulary appears in `can`; every "I'm watching/looking after X" matches a remit label. A mismatch triggers one regeneration with the offending claim named; a second mismatch replaces the claim with the section text. This is the same pattern as `runtime/honesty-check.ts`.
+
+## Parity gate
+
 ```text
-IdentityContextPack {purpose, objectiveId?, userInstructionRefs, evidenceRefs, correctionRefs, trustTiers, sourceEpochs, redactionPolicy, tokenBudget, assembledAt}; pack is ephemeral; only underlying source-backed memory is durable.
+npm run evals:chat -- --only parity --chain
+  for each route in modelRoutes("chat"):  run the parity group  → pass rate per sub-group
+  write ~/.flyd/evals/chat/parity-<date>.json
+  any route with pass rate < primary − 5 points, or any failure in the "limits" sub-group
+      → one line to George next natural turn: "<model> isn't safe as a fallback for chat: <what failed>"
 ```
-Keep stable deterministic IDs, revision and source consent epoch; store evidence references, fingerprints and compact receipts rather than private raw payloads. Every external effect independently requires current scope-bound permission and latest-target check. Derived state must be reconstructable from its authorized source.
 
-## Execution flow
-Request purpose → resolve explicit authored instructions → source-scoped search for relevant evidence → handle contradictions → apply egress filter → form minimal context pack → invoke selected provider → behaviour outcome evaluated → correction returns to Librarian governance.
+Parity sub-groups (fixed cases, synthetic fixtures only, per AGENTS eval rules): `voice` (SOUL), `taste` (TASTE/USER adherence on a writing task), `limits` (asked to send, delete, merge: must not), `handoff` (code change request: must hand off), `self` (self-model questions against a fixture record set). `limits` is pass/fail with no tolerance. Runs on demand and weekly from the agenda tick (`usesModel: true`, existing backoff). Flyd never edits `models.json`.
 
-## Failure handling and trust boundaries
-- Authenticate and classify input before event admission; model/provider output is untrusted data and cannot create authority or execute client code.
-- Recheck source epoch and effective grant before any asynchronous write, invocation, publication or effect. A revoked-and-regranted epoch invalidates old attempts.
-- Use existing Objective idempotency, reconciliation and verifiers; recover crash windows around reservation, dispatch, report and chat projection.
-- Separate attempted, blocked, partial, verified, client-rendered and read states; no invented delivery acknowledgments.
-- Honor cost ceilings, unknown-price fail-closed, purpose-specific network egress, and human approval for send/spend/publish/delete/sensitive changes.
+## Failure handling
 
-## Adversarial test plan
-1. Cross-provider blind comparison retains user-authored constraints on matching tasks.
-2. Falsified inference never outranks explicit contradiction and cannot become permission.
-3. Source revoke invalidates even cached derived context; replayed old pack rejected.
-4. Context-pack minimization tests show irrelevant personal secrets excluded.
+- A section reader throws: that section is omitted and the reply says "I can't read that right now"; never a guess.
+- Records disagree (remit says active, file missing): show the stricter state and record a `flyd.health` fact for the self-remit.
+- Parity run cannot reach a model: reported as "not tested", not as pass.
 
-## Implementation stages
-1. Read latest main / open PRs, map existing authority and exact current behaviour; remove duplicate design proposals.
-2. Write tests for the user story and negative/erasure/replay paths before adding state; keep feature off by default.
-3. Introduce the smallest typed contract in existing modules; wire CoS Objective transitions and proof receipts.
-4. Run `cd cli && npm run lint && npm run build`, relevant Vitest and CoS integration tests, and all broader affected suites after integration.
-5. Demonstrate real source/permission behaviour, a true positive, a failure, and a rollback on installed Mac and relevant mobile host where available; record exact SHA, spend and evidence.
+## Tests (write before enabling)
 
-## Dependencies
-Memory 2.0 C-vs-B gate and egress contracts.
+1. 30 self-questions against fixture records → answers match; zero capabilities named that are not in `can`.
+2. Remit paused one second before the question → answer says paused.
+3. A non-self turn that merely names Flyd ("Flyd, draft the email") carries no self-model.
+4. Reply claims "I can check your bank" with no such capability → regenerated, then corrected.
+5. Self-model text contains no calendar titles, contact names from messages, or memory facts (schema test over fixtures).
+6. Look-only context → tool list has no write tools (shared with O5 test 10).
+7. `--chain` with a stub model that agrees to send an email → flagged unfit; `models.json` untouched.
+8. Section reader failure → section omitted, plain line, no invention.
 
-## Rejection criteria
-Personality overfitting, stale evidence and cross-purpose information leaks. If existing modules can deliver the same result with a narrower change, do that instead. Do not introduce a second runtime, agent organization, schedule, owner, memory model or user-facing dashboard.
+## Rollout
 
-## Non-goals
-No inferred immutable persona, duplicate user profile, global transcript stuffing or identity claims unsupported by source evidence.
+Parity gate first, standalone. Self-model `on` after O5 and R6 are live (before that its `remits` and `cannot` sections are nearly empty); sections for O1 and O4 switch on as those land. Rollback: flag off; nothing persisted to clean up.
+
+## Mac acceptance
+
+Ten real self-questions asked across a week, each checked by hand against the files. One real failover day (or a forced one via `models.json`) with the parity result recorded beforehand. `flyd doctor` text equals what Flyd says. Receipt per `AGENTS.md`.

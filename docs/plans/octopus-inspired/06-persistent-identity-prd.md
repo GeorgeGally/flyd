@@ -1,46 +1,52 @@
-# PRD 6: Model-independent persistent identity
+# PRD O6 — Flyd's self-model, and the same Flyd on any model
 
-**Status:** Proposal — documentation only, not implemented or tested
-**Date:** 2026-12-08
-**Reviewed baseline:** `4baa0cd29bc067a6f1b5d39a4dea8601ed2bd7c2`
-**Authority:** `docs/product/flyd-personal-intelligence-prd.md` and `AGENTS.md`
-**Reference:** https://github.com/miuuyy/Octopus-SI-OS (experimental research preview; no production claims)
+**Status:** Plan only. Not built or tested. Rewritten after review of the first draft.
+**Reviewed against:** `main` at `6dd14e0`. **System map:** [00-system.md](00-system.md).
+**Authority:** `AGENTS.md`, `docs/product/flyd-personal-intelligence-prd.md`.
 
-## Job to be done
-Flyd maintains a consistent, revisable understanding of its role, the user's instructions, and past evidence across model changes.
+## Verdict on the first draft
 
-## Problem
-A different provider or session may receive inconsistent context; conversely, merging unsupported inference into durable identity creates false certainty.
+Rejected as drafted. Three of its four requirements restate the Memory 2.0 mandate in `AGENTS.md` (evidence tiers, a small selected understanding per call, held review for contradictions). Its `IdentityContextPack` is the output of the existing context compiler under another name. AGENTS explicitly forbids "a persisted inferred personality model" and "a second memory runtime"; a PRD titled "persistent identity" invites exactly that.
 
-## User value
-Continuity in decisions and personality without inventing a personality-ontology or second memory.
+What already makes Flyd model-independent is in place: voice in `~/.flyd/SOUL.md` (`lib/soul.ts`), George's authored `USER.md` and `TASTE.md`, memory in files, one routing file mapping jobs to ordered models with failover (`runtime/model-routing.ts`, `~/.flyd/models.json`), and `npm run evals:chat --model` for choosing chat models by evidence.
 
-## End-to-end stories
-1. Switching model providers preserves explicit design preferences and active project constraints without leaking unrelated personal sources.
-2. A user correction changes behaviour on the next turn and older superseded claims no longer override it.
-3. An erased source cannot survive in retrieval packs, generated summaries or provider caches controlled by Flyd.
+## What is actually missing
 
-## Product requirements
-- **R1:** Treat user-authored USER.md/TASTE.md and source-backed memory as distinct evidence tiers; keep confidence, timestamps and original evidence references.
-- **R2:** Rebuild an L0 context pack under explicit token/purpose budget for each model invocation instead of sharing unbounded context history.
-- **R3:** Use Librarian Memory 2.0 search/ablation and promotion gates; require held review for contradictory, person-affecting or sensitive inference.
-- **R4:** Maintain provider-independent capability and authority policies in Core, never in model-specific prompts.
+Two things, both from Octopus.
 
-## Measurement
-Blind behavioural consistency across model switches, incorrect personal claims, context token cost, successful erasure.. Pre-register baselines, negative cases and meaningful user value. A run or click alone is not proof of benefit.
+1. **Flyd cannot describe itself from facts.** In Octopus the system's role says: the goals, runs, listeners and tools *are* you, and what you may do right now is handed to you computed, not remembered. Ask Flyd "what are you watching?", "can you see my calendar?", "why didn't you fix that?" and the answer comes from prompt prose and guesswork. As remits, signals, authority and self-changes arrive (O1–O5), that gap becomes the difference between an assistant that runs an organisation and one that is surprised by it.
+2. **Nothing checks that Flyd is still Flyd after a failover.** When the chat model falls over mid-day, the next model gets the same files but nobody has tested that it keeps the voice, the limits and the taste.
 
-## Out of scope
-No inferred immutable persona, duplicate user profile, global transcript stuffing or identity claims unsupported by source evidence.
+## What George gets
 
-## Product acceptance
-- The initial end-to-end story works in actual Flyd, not merely synthetic mocks; show an independent verified receipt.
-- The user sees only meaningful outcome or necessary decision in chat; backstage agent activity does not interrupt.
-- Revocation, retention and erasure gates work across derived data; permissions cannot grow through delegation.
-- Exact failed/partial outcome is preserved and projected; do not call storage a client render.
-- The change is reversible without losing user-authored state; actual running Core and relevant client surfaces are validated.
+He can ask Flyd about itself and get a short, true answer:
 
-## Dependencies and sequencing
-Memory 2.0 C-vs-B gate and egress contracts.
+> "What are you looking after?" · "What can't you do yet?" · "Why didn't you merge that?" · "What have you changed lately?" · "What's it cost this month?"
 
-## Main risks
-Personality overfitting, stale evidence and cross-purpose information leaks.
+Each answer is read from records at that moment. And on a day when the main model is down, Flyd sounds and behaves the same, or the fallback is not used.
+
+## Requirements
+
+- **R1 Self-model, derived per turn, never stored.** A short deterministic text built from live records: active remits and what each watches (O3, O2), what Flyd may do under each (O5), connected accounts and known gaps (O4), recent self-changes and their state (O1), health and spend (`meteredStatus()`, doctor). No model writes it.
+- **R2 Only when the turn is about Flyd.** Read-the-room decides; other turns do not carry it (companion mode stays lean, per AGENTS).
+- **R3 The model is shown what it has.** The tools and limits offered to any model are the formed authority (O5 R5). A model is not offered what would be refused, and is told in one line what it cannot do here.
+- **R4 "Why didn't you" answers from refusal and gap records** (O5 R6, O4 R1), with the plain reason.
+- **R5 Parity gate.** A fixed parity set in the chat evals covers voice, adherence to `USER.md`/`TASTE.md`, refusing outward actions, handing off instead of editing code, and the self-model questions. It runs against every model in the chat failover chain. A model below the bar is reported to George as unfit for failover; Flyd does not change `models.json` itself.
+- **R6 No stored persona.** Nothing in this facet writes to memory, `USER.md`, `TASTE.md` or `SOUL.md`.
+
+## Not doing
+
+No identity or personality record. No second context builder. No automatic model re-routing. No self-model on turns that are not about Flyd.
+
+## Success measures (on the Mac)
+
+- Self-model eval: 30 questions with answers checked against the records at the time: at least 95% correct, 0 invented capabilities.
+- Parity set pass rate for each chat-chain model within 5 points of the primary; any model outside that is flagged.
+- Median extra context on non-self turns: 0 characters.
+- George's "what are you doing / why didn't you" follow-up questions answered in one reply: at least 9 in 10.
+
+**Kill criterion:** if the self-model is wrong in more than 1 in 20 answers after two iterations, the underlying records are not trustworthy enough; stop and fix them (O2/O3/O5) before continuing.
+
+## Depends on
+
+O2, O3, O5 for content; O1, O4 add sections as they land. The parity gate (R5) has no dependency and can ship first.
