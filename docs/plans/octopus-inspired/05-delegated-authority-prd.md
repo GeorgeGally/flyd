@@ -1,6 +1,6 @@
 # PRD O5 — Authority and isolation
 
-**Status:** Plan only. Not built or tested.
+**Status:** Planning only; not implemented, merged, tested on Mac, or authorized to start. **Readiness:** Real OS-level worker isolation is unproven; Mac credentials, GUI/pasteboard, local HTTP services and job directory ownership are outstanding. No unattended code-writing activation. See the live readiness table in [00-sequence.md](00-sequence.md).
 **Code references read at:** `main` at `6dd14e0`. **System map:** [00-system.md](00-system.md). **Sequence:** [00-sequence.md](00-sequence.md).
 **Authority:** `AGENTS.md`, `docs/product/flyd-personal-intelligence-prd.md`.
 
