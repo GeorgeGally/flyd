@@ -170,7 +170,7 @@ export function publicMeetingTarget(title: string): string | null {
 }
 
 /** Titles Flyd never prepares for unasked, whoever they name. */
-const NOT_PREPARED = /\b(?:birthday|holiday|focus time|all.day|doctor|dentist|medical|therapy|out of office)\b/i;
+const NOT_PREPARED = /\b(?:birthday|holiday|focus time|all.day|doctor|dentist|medical|therapy|hospital|clinic|surgery|funeral|court|lawyer|out of office)\b/i;
 
 /**
  * What George already knows about the one person a meeting title names: recent notes and
@@ -394,16 +394,18 @@ export async function runGoogleMeetingPrep(deps: MeetingPrepDeps = {}): Promise<
   const people = (): PeopleView => peopleView ??= (deps.people ?? (() => derivePeople({ now: at })))();
   for (const event of events) {
     const target = publicMeetingTarget(event.title);
-    // A meeting with someone George knows needs no outside research: it is prepared from his own
-    // notes, locally. Only the title, time and revision are kept, as for any other meeting.
+    // A meeting with someone George knows is prepared from his own notes, locally, and is never
+    // sent for outside research, whatever the title looks like. That holds only while there is
+    // something recent to show: with nothing to say, the meeting is handled as it always was, so
+    // a failure stays visible. Only the title, time and revision are kept, as for any meeting.
     let known = false;
-    if (!target && !NOT_PREPARED.test(event.title)) { try { known = personInTitle(event.title, people()) !== null; } catch { known = false; } }
+    if (process.env.FLYD_PEOPLE !== "0") { try { known = knownPersonPrep(event.title, people(), at) !== null; } catch { known = false; } }
     if (!target && !known && !looksLikeProfessionalMeeting(event.title)) continue;
     const key = meetingKey(event);
     present.add(key);
     counts.detected++;
     const existing = readMeetingPrep(key, dir);
-    if (!target && known) {
+    if (known) {
       if (!existing || existing.status !== "known" || existing.eventRevision !== event.revision) {
         saveMeetingPrep(key, previous => {
           if (previous?.objectiveId) retractMeetingPrepDerivatives(previous, dir);
@@ -637,8 +639,8 @@ export function readMeetingPrepChat(sessionId: string, dir = commandDir(), now =
         (currentEpoch !== undefined && row.consentEpoch === currentEpoch)))))
     .flatMap((row): ConversationMessage[] => {
       const name = row.key === "setup" ? "Google Calendar" : clean(row.title, 120);
-      const own = localPrep(row);
       if (row.status === "known") {
+        const own = localPrep(row);
         // Nothing recent to offer, or the person is no longer on record: say nothing at all.
         return own ? [{ id: "meeting-prep:" + row.key, role: "assistant", text: "**Before " + name + "**\n\n" + own, timestamp: row.createdAt }] : [];
       }
@@ -651,7 +653,7 @@ export function readMeetingPrepChat(sessionId: string, dir = commandDir(), now =
         : row.status === "needs_connection" || row.status === "needs_permission" ? "**Meeting preparation needs access** — " + (row.reason ?? "Permission is missing.")
         : row.status === "unknown" ? "**Meeting preparation interrupted** — " + (row.reason ?? "Checking the previous attempt.")
         : "**Meeting preparation failed** — " + name + "\n\n" + (row.reason ?? "The attempt did not succeed.") + "\n\nAsk Flyd to retry once the issue is fixed.";
-      return [{ id: "meeting-prep:" + row.key, role: "assistant", text: own ? researched + "\n\n" + own : researched, timestamp: row.createdAt }];
+      return [{ id: "meeting-prep:" + row.key, role: "assistant", text: researched, timestamp: row.createdAt }];
     })
     .sort((a, b) => (a.timestamp ?? "").localeCompare(b.timestamp ?? ""));
 }

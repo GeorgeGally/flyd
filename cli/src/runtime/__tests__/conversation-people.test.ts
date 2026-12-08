@@ -29,6 +29,7 @@ describe("what a chat turn is told about the people it names", () => {
       const { prompt, grounding } = ask("what did I promise Tomas?", projectTurn);
       expect(prompt).toContain("<people>");
       expect(prompt).toContain("### Tomas Vale (matched on first name only)");
+      expect(prompt.slice(prompt.indexOf("<people>"), prompt.indexOf("</people>")).length).toBeLessThan(3000);
       expect(prompt).toContain("Send Tomas Vale the revised enclosure drawings by 2026-12-10.");
       expect(prompt).toContain("never infer one or a due date");
       // The names it may repeat are grounded by this turn's own evidence.

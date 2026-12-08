@@ -82,6 +82,21 @@ describe("proactive local personal care", () => {
     expect(card?.line).not.toContain("2026-01-04");
   });
 
+  it("never adds a note or follow-up that says only a first name, and counts an older namesake when judging a first name", () => {
+    const facts: MemoryEntry[] = [
+      { id: "j1", section: "People", text: "Chris Jones is a client at Acme.", date: "2026-11-14", tier: "aging" },
+      { id: "j2", section: "People", text: "Chris is my brother; he is going through a divorce.", date: "2026-11-14", tier: "aging" },
+      { id: "b1", section: "People", text: "Chris Baker is an old flatmate.", date: "2026-08-01", tier: "aging" },
+      { id: "c1", section: "Commitments", text: "Send Chris the divorce lawyer's number.", date: "2026-11-14", tier: "aging" },
+    ];
+    const card = meetingCard(meeting, facts, now);
+    expect(card?.line).toContain("Chris Jones is a client at Acme");
+    expect(card?.line).not.toMatch(/divorce|brother/);
+    // Chris Baker's note is too old to show, but he still makes "Chris" two people.
+    expect(meetingCard({ ...meeting, title: "Call with Chris" }, facts, now)).toBeNull();
+    expect(meetingCard({ ...meeting, title: "Call with Chris Evans" }, facts, now)).toBeNull();
+  });
+
   it("curates only directly related, actual Scout references", () => {
     const card = creativeCard([project], edition, now);
     expect(card?.title).toBe("For Generative Typography");

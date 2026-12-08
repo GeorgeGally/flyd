@@ -35,12 +35,16 @@ describe("reading a name out of a line", () => {
     expect(leadName("Nadia — runs the gallery on Jalan Raya")).toEqual({ name: "Nadia", relation: "runs the gallery on Jalan Raya" });
     expect(leadName("Partner: Maya")).toEqual({ name: "Maya", relation: "partner" });
     expect(leadName("Partner is Maya and she likes the sea.")).toEqual({ name: "Maya", relation: "partner" });
-    expect(leadName("Pak Wayan: the landlord's agent")).toEqual({ name: "Wayan", relation: "the landlord's agent" });
+    expect(leadName("Pak Wayan: the landlord's agent")).toEqual({ name: "Pak Wayan", relation: "the landlord's agent" });
+    expect(leadName("Émile Durand is the framer.")).toEqual({ name: "Émile Durand", relation: "framer" });
+    expect(leadName("Wife: Sarah's birthday is in May.")).toEqual({ name: "Sarah", relation: "wife" });
+    expect(leadName("Son-Hee Park is the gallerist.")).toEqual({ name: "Son-Hee Park", relation: "gallerist" });
+    expect(leadName("Mike (Block42) is the venue contact.")).toEqual({ name: "Mike", relation: "venue contact" });
     expect(leadName("Erwin is not coming back.")).toEqual({ name: "Erwin" });
     expect(leadName("Sam is moving to Ubud next month.")).toEqual({ name: "Sam" });
   });
   it("does not make a person out of an instruction, a pronoun, a project or a lower-case word", () => {
-    for (const line of ["Always ask before calling Theo", "He likes tea.", "The gallery is closed.", "partner is away today", "Never book Mondays"]) expect(leadName(line)).toBeNull();
+    for (const line of ["Always ask before calling Theo", "He likes tea.", "The gallery is closed.", "partner is away today", "Never book Mondays", "Accountant: needs the Q3 receipts"]) expect(leadName(line)).toBeNull();
     expect(leadName("Lantern is due in March.", new Set(["lantern"]))).toBeNull();
   });
 });
@@ -51,7 +55,9 @@ describe("deriving people from what is already known", () => {
     expect(view.people.map((person) => person.name).sort()).toEqual(["Chris Jones", "Chris Smith", "Ines", "Maya", "Nadia", "Theo", "Tomas Vale"]);
     const tomas = view.people.find((person) => person.name === "Tomas Vale")!;
     expect(tomas.relation).toBe("studio's fabrication partner in Denpasar");
-    expect(tomas.notes.map((note) => [note.provenance, note.matchedBy])).toEqual([["from your own words", "name"], ["saved note, unverified", "first-name"]]);
+    // "Tomas prefers voice notes" says only "Tomas": it waits for George, it is not assumed to be Tomas Vale.
+    expect(tomas.notes.map((note) => [note.provenance, note.matchedBy])).toEqual([["from your own words", "name"]]);
+    expect(view.unresolved).toContainEqual(expect.objectContaining({ name: "Tomas", notes: 1, candidates: [{ id: tomas.id, name: "Tomas Vale" }] }));
     expect(tomas.openLoops).toEqual([expect.objectContaining({ due: "2026-12-10", stale: false, matchedBy: "name" })]);
     expect(tomas.projects).toEqual([{ id: "lantern", name: "Lantern", status: "active" }]);
     expect(view.people.find((person) => person.name === "Maya")!.notes[0]).toMatchObject({ provenance: "your profile", source: "profile" });
@@ -59,7 +65,7 @@ describe("deriving people from what is already known", () => {
   });
   it("keeps two people who share a first name apart and attaches a bare first name to neither", () => {
     const view = derivePeople(base());
-    expect(view.unresolved).toEqual([{ name: "Chris", notes: 2, candidates: expect.arrayContaining([expect.objectContaining({ name: "Chris Jones" }), expect.objectContaining({ name: "Chris Smith" })]) }]);
+    expect(view.unresolved).toContainEqual(expect.objectContaining({ name: "Chris", notes: 3, candidates: expect.arrayContaining([expect.objectContaining({ name: "Chris Jones" }), expect.objectContaining({ name: "Chris Smith" })]) }));
     for (const name of ["Chris Jones", "Chris Smith"]) {
       const person = view.people.find((item) => item.name === name)!;
       expect(person.notes).toHaveLength(1);
@@ -106,7 +112,7 @@ describe("resolving a name", () => {
   it("names exactly one person in a calendar title or nobody", () => {
     expect(personInTitle("Coffee with Nadia", view)?.person.name).toBe("Nadia");
     expect(personInTitle("Call with Chris", view)).toBeNull();
-    expect(personInTitle("Tomas Vale and Nadia studio visit", view)).toBeNull();
+    expect(personInTitle("Tomas Vale and Nadia", view)).toBeNull();
     expect(personInTitle("Dentist", view)).toBeNull();
   });
 });
@@ -119,7 +125,7 @@ describe("what chat is told", () => {
     const block = peoplePromptBlock("What did I promise Tomas?", base());
     expect(block).toContain("### Tomas Vale (matched on first name only)");
     expect(block).toContain("Send Tomas Vale the revised enclosure drawings by 2026-12-10. [noted 2026-12-05, date in the note 2026-12-10]");
-    expect(block).toContain("[saved note, unverified, noted 2026-11-30, first name only]");
+    expect(block).not.toContain("voice notes");
     expect(block).toContain("Projects together: Lantern (active)");
     expect(block).not.toContain("Chris");
     expect(block).not.toContain("Nadia");
@@ -140,7 +146,7 @@ describe("before a meeting", () => {
   it("offers only recent notes and commitments still in their window", () => {
     const view = derivePeople(base());
     const tomas = prepFor(view.people.find((person) => person.name === "Tomas Vale")!, now);
-    expect(tomas.notes).toHaveLength(2);
+    expect(tomas.notes).toHaveLength(1);
     expect(tomas.loops).toHaveLength(1);
     const nadia = prepFor(view.people.find((person) => person.name === "Nadia")!, now);
     expect(nadia).toEqual({ notes: [], loops: [] });
@@ -164,13 +170,13 @@ describe("corrections George makes by hand", () => {
     const jones = derivePeople(deps).people.find((person) => person.name === "Chris Jones")!;
     correctPerson({ action: "alias", id: jones.id, value: "Chris" }, deps);
     const settled = derivePeople(deps);
-    expect(settled.unresolved).toEqual([]);
+    expect(settled.unresolved.some((item) => item.name === "Chris")).toBe(false);
     expect(settled.people.find((person) => person.id === jones.id)!.openLoops).toHaveLength(1);
     expect(settled.people.find((person) => person.name === "Chris Smith")!.openLoops).toEqual([]);
     correctPerson({ action: "unalias", id: jones.id, value: "Chris" }, deps);
-    expect(derivePeople(deps).unresolved).toHaveLength(1);
+    expect(derivePeople(deps).unresolved.some((item) => item.name === "Chris")).toBe(true);
   });
-  it("keeps the same person through a rename and refuses a name that belongs to someone else", () => {
+  it("refuses a name that belongs to someone else, in the file or on record, and a pronoun", () => {
     const deps = base(); delete deps.registry;
     const view = derivePeople(deps);
     const nadia = view.people.find((person) => person.name === "Nadia")!;
@@ -178,10 +184,9 @@ describe("corrections George makes by hand", () => {
     correctPerson({ action: "alias", id: tomas.id, value: "Tommy" }, deps);
     expect(correctPerson({ action: "alias", id: nadia.id, value: "tommy" }, deps)).toMatchObject({ ok: false });
     expect(correctPerson({ action: "alias", id: nadia.id, value: "her" }, deps)).toMatchObject({ ok: false });
-    expect(correctPerson({ action: "rename", id: nadia.id, value: "Nadia Rahim" }, deps)).toEqual({ ok: true });
-    const renamed = derivePeople(deps).people.find((person) => person.id === nadia.id)!;
-    expect(renamed).toMatchObject({ name: "Nadia Rahim", aliases: ["Nadia"] });
-    expect(renamed.notes).toHaveLength(1);
+    // Maya is on record but not in the file: her name still cannot be given to Nadia.
+    expect(correctPerson({ action: "alias", id: nadia.id, value: "Maya" }, deps)).toMatchObject({ ok: false });
+    expect(derivePeople(deps).people.find((person) => person.name === "Maya")!.notes).toHaveLength(1);
   });
   it("hides someone from every read and brings them back", () => {
     const deps = base(); delete deps.registry;
@@ -193,5 +198,79 @@ describe("corrections George makes by hand", () => {
     expect(peoplePromptBlock("how is Theo", deps)).toBe("");
     correctPerson({ action: "unhide", id: theo.id }, deps);
     expect(derivePeople(deps).people.some((person) => person.name === "Theo")).toBe(true);
+  });
+});
+
+// Each of these was a way for one person's notes to reach another. Found by independent review.
+describe("one person's notes never reach another", () => {
+  const view = (entries: MemoryEntry[], extra: Partial<PeopleDeps> = {}) => derivePeople(base({ memory: entries, profile: null, projects: [], sources: {}, ...extra }));
+  const only = (v: ReturnType<typeof derivePeople>, name: string) => v.people.find((person) => person.name === name)!;
+
+  it("does not read a first name followed by a different surname as the person he knows", () => {
+    const m = [entry("x1", "People", "Chris Jones is a client; he is going through a divorce."), entry("x2", "Commitments", "Send Chris Evans the lawyer's letter.", "2026-12-05", "perishable")];
+    const v = view(m);
+    expect(only(v, "Chris Jones").openLoops).toEqual([]);
+    expect(personInTitle("Coffee with Chris Evans", v)).toBeNull();
+    expect(peoplePromptBlock("Who is Chris Evans?", base({ memory: m, profile: null, projects: [] }))).toBe("");
+    expect(resolvePerson("who is chris evans", v)).toEqual({ kind: "none" });
+  });
+  it("treats a hyphenated or joined name as a different name", () => {
+    const v = view([entry("x1", "People", "Ann Lee is my accountant."), entry("x2", "People", "Ann-Marie Jones is a gallerist."), entry("x3", "Commitments", "Send Ann-Marie the deck.", "2026-12-05", "perishable")]);
+    expect(only(v, "Ann Lee").openLoops).toEqual([]);
+    const alone = view([entry("x1", "People", "Ann Lee is my accountant.")]);
+    for (const title of ["Lunch with Ann-Marie", "ann@example.com intro", "Annual review", "Ann Lee-Baker wedding"]) expect(personInTitle(title, alone)).toBeNull();
+    expect(personInTitle("Lunch with Ann Lee", alone)?.person.name).toBe("Ann Lee");
+  });
+  it("never assumes a bare first name means the one person with that first name", () => {
+    const v = view([entry("x1", "People", "Chris Jones is a client at Acme."), entry("x2", "People", "Chris is my brother; he is going through a divorce.")]);
+    expect(only(v, "Chris Jones").notes.map((note) => note.text)).toEqual(["Chris Jones is a client at Acme."]);
+    expect(v.people.map((person) => person.name)).toEqual(["Chris Jones"]);
+    expect(v.unresolved).toEqual([expect.objectContaining({ name: "Chris", notes: 1 })]);
+  });
+  it("does not hand a shared first name to the other person when one of them is hidden", () => {
+    const m = [entry("x1", "People", "Chris Jones is a client at Acme."), entry("x2", "People", "Chris Baker is my brother."), entry("x3", "People", "Chris is going through a divorce."), entry("x4", "Commitments", "Send Chris the divorce lawyer's number.", "2026-12-05", "perishable")];
+    const deps = base({ memory: m, profile: null, projects: [], sources: {} }); delete deps.registry;
+    correctPerson({ action: "hide", id: only(derivePeople(deps), "Chris Baker").id }, deps);
+    const after = derivePeople(deps);
+    expect(after.people.map((person) => person.name)).toEqual(["Chris Jones"]);
+    expect(only(after, "Chris Jones").notes).toHaveLength(1);
+    expect(only(after, "Chris Jones").openLoops).toEqual([]);
+    expect(personInTitle("Call with Chris", after)).toBeNull();
+    expect(resolvePerson("Chris", after)).toMatchObject({ kind: "many" });
+  });
+  it("keeps a hidden person hidden when another line uses only their first name", () => {
+    const m = [entry("x1", "People", "Maya Chen is a former tenant."), entry("x2", "People", "Maya is asking for the deposit back."), entry("x3", "Commitments", "Pay Maya Chen back.", "2026-12-05", "perishable")];
+    const deps = base({ memory: m, profile: null, projects: [], sources: {} }); delete deps.registry;
+    correctPerson({ action: "hide", id: only(derivePeople(deps), "Maya Chen").id }, deps);
+    const after = derivePeople(deps);
+    expect(after.people).toEqual([]);
+    expect(after.unresolved).toEqual([]);
+    expect(peoplePromptBlock("what does Maya want", deps)).toBe("");
+  });
+  it("keeps two people apart who share a name under different titles", () => {
+    const v = view([entry("x1", "People", "Pak Wayan: the landlord's agent."), entry("x2", "People", "Bu Wayan: runs the warung; her son is ill.")]);
+    expect(v.people.map((person) => person.name).sort()).toEqual(["Bu Wayan", "Pak Wayan"]);
+    expect(only(v, "Pak Wayan").notes).toHaveLength(1);
+    expect(personInTitle("Meeting with Pak Wayan", v)?.person.name).toBe("Pak Wayan");
+    expect(personInTitle("Meeting with Wayan", v)).toBeNull();
+  });
+  it("gives a new person their own identity when an old record once had their name", () => {
+    const deps = base({ memory: [entry("x1", "People", "Sam is my nephew.")], profile: null, projects: [], sources: {}, registry: [{ id: "p-" + "0".repeat(10), name: "Other", aliases: [], updated: "" }] });
+    const sam = derivePeople(deps).people[0]!;
+    const collided = derivePeople({ ...deps, registry: [{ id: sam.id, name: "Samuel Okafor", aliases: [], updated: "" }], memory: [entry("x1", "People", "Sam is my nephew."), entry("x2", "People", "Samuel Okafor is the surveyor.")] });
+    expect(new Set(collided.people.map((person) => person.id)).size).toBe(collided.people.length);
+    expect(collided.people.find((person) => person.name === "Samuel Okafor")!.notes.map((note) => note.text)).toEqual(["Samuel Okafor is the surveyor."]);
+  });
+  it("does not read an ordinary word, an acronym or a longer phrase in a calendar title as a person", () => {
+    const v = view([entry("x1", "People", "May Lin is the bookkeeper."), entry("x2", "People", "Will Carter is the printer."), entry("x3", "People", "Long Nguyen is the lawyer."), entry("x4", "People", "Sam is my nephew."), entry("x5", "People", "Nadia Rahim runs the gallery.")]);
+    for (const title of ["May Planning", "Will Review", "Long weekend planning", "Sam Altman keynote", "SAM audio workshop", "Nadia birthday dinner planning"]) expect(personInTitle(title, v)).toBeNull();
+    expect(peoplePromptBlock("how long will the art review take in may?", base({ memory: [entry("x1", "People", "May Lin is the bookkeeper."), entry("x3", "People", "Long Nguyen is the lawyer.")], profile: null, projects: [] }))).toBe("");
+    expect(personInTitle("Lunch with May", v)?.person.name).toBe("May Lin");
+    expect(personInTitle("Coffee with Nadia", v)?.person.name).toBe("Nadia Rahim");
+    expect(personInTitle("Call Nadia Friday", v)?.person.name).toBe("Nadia Rahim");
+  });
+  it("survives a malformed project and a malformed memory entry", () => {
+    const v = derivePeople(base({ projects: [{ id: "x", name: "X" } as never, null as never, ...projects], memory: [...memory, { id: "bad", section: "People" } as never] }));
+    expect(v.people.length).toBeGreaterThan(0);
   });
 });

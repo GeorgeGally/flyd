@@ -84,8 +84,10 @@ function personForMeeting(event: CareEvent, memory: MemoryEntry[], now: Date): {
   const fresh = memory.filter((item) => item.section.toLowerCase() === "people" && !memoryEntryIsStale(item, now) && freshForProactiveMention(item, now));
   if (!fresh.length) return null;
   const commitments = memory.filter((item) => item.section.toLowerCase() === "commitments");
-  // Memory alone, as this card always was: no profile, project or Objective is read for it.
-  const view = derivePeople({ now, memory: [...fresh, ...commitments], sources: {}, profile: null, projects: [], objectives: [] });
+  // Memory alone, as this card always was: no profile, project or Objective is read for it. Who a
+  // name could mean is judged against everyone in memory, not only those noted lately: an older
+  // Chris still makes "Chris" two people.
+  const view = derivePeople({ now, memory, sources: {}, profile: null, projects: [], objectives: [] });
   const named = personInTitle(event.title, view);
   if (!named) return null;
   const noted = new Set(named.person.notes.map((note) => note.text));

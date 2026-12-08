@@ -80,10 +80,28 @@ describe("a Google meeting with someone George already knows", () => {
     expect(shown()).toEqual([]);
   });
 
-  it("says nothing when all it holds about them is old", async () => {
-    await run([event("e6", "Coffee with Ossian Berg")]);
-    expect(readMeetingPrep(meetingKey(event("e6", "")), dir)?.status).toBe("known");
+  it("with nothing recent to say, handles the meeting exactly as before: ignored if personal, a visible failure if business", async () => {
+    expect(await run([event("e6", "Coffee with Ossian Berg")])).toMatchObject({ detected: 0 });
+    registry.setStatus(GOOGLE_MEETING_RESEARCH_CONTRACT.sourceId, "enabled");
+    const call = event("e8", "Call with Ossian");
+    await run([call]);
+    expect(readMeetingPrep(meetingKey(call), dir)?.status).toBe("failed");
+    expect(shown().map((item) => item.text).join("\n")).toContain("could not identify");
+  });
+
+  it("switches off with FLYD_PEOPLE=0 and leaves the old failure visible", async () => {
+    vi.stubEnv("FLYD_PEOPLE", "0");
+    registry.setStatus(GOOGLE_MEETING_RESEARCH_CONTRACT.sourceId, "enabled");
+    const call = event("e2", "Call with Nadia");
+    await run([call]);
+    expect(readMeetingPrep(meetingKey(call), dir)?.status).toBe("failed");
+    expect(shown().map((item) => item.text).join("\n")).toMatch(/could not identify/);
+  });
+
+  it("does not show a different person's notes for a first name with another surname, or a hyphenated one", async () => {
+    await run([event("e9", "Coffee with Nadia Evans"), event("e10", "Lunch with Nadia-Rose")]);
     expect(shown()).toEqual([]);
+    expect(listObjectives(dir)).toEqual([]);
   });
 
   it("drops a note from the next draw once it is corrected or gone, without any cleanup run", async () => {
@@ -112,14 +130,19 @@ describe("a Google meeting with someone George already knows", () => {
     expect(shown()).toEqual([]);
   });
 
-  it("adds what he knows beside public research for a named professional meeting, without telling the researcher", async () => {
+  it("never sends someone he knows for outside research, even when the title looks like a business meeting", async () => {
     registry.setStatus(GOOGLE_MEETING_RESEARCH_CONTRACT.sourceId, "enabled");
-    await run([event("e7", "Meeting with Nadia Rahim")]);
-    const objectives = listObjectives(dir);
-    expect(objectives).toHaveLength(1);
-    expect(JSON.stringify(objectives[0])).not.toMatch(/gallery|hanging plan/);
+    const meeting = event("e7", "Meeting with Nadia Rahim");
+    expect(await run([meeting])).toMatchObject({ started: 0 });
+    expect(listObjectives(dir)).toEqual([]);
+    expect(readMeetingPrep(meetingKey(meeting), dir)).toMatchObject({ status: "known" });
     const text = shown()[0]!.text;
-    expect(text).toContain("Preparing for Meeting with Nadia Rahim");
     expect(text).toContain("From your own notes on Nadia Rahim:");
+    expect(text).not.toMatch(/Preparing|research/i);
+  });
+
+  it("shows the note while Calendar permission is on, so its absence afterwards means something", async () => {
+    await run([event("e1", "Coffee with Nadia")]);
+    expect(shown().some((item) => /Nadia/.test(item.text))).toBe(true);
   });
 });

@@ -89,8 +89,9 @@ export const PEOPLE_SCRIPT = `
       : !people.length ? "Nobody matches that." : "");
     peopleUnsure.replaceChildren.apply(peopleUnsure, query ? [] : peopleData.unresolved.map(function (item) {
       var box = pNode("div", "people-unsure");
-      box.append(pNode("p", "", "\\u201c" + item.name + "\\u201d could be " + item.candidates.map(function (c) { return c.name; }).join(" or ") + ". "
-        + (item.notes === 1 ? "One line names" : item.notes + " lines name") + " only \\u201c" + item.name + "\\u201d, so nothing is attached to either."));
+      var could = item.candidates.map(function (c) { return c.name; }).concat(item.others ? ["someone you have hidden"] : []);
+      box.append(pNode("p", "", (item.notes === 1 ? "One line says" : item.notes + " lines say") + " only \\u201c" + item.name + "\\u201d. That could be " + could.join(" or ")
+        + (could.length > 1 ? ", so it is attached to nobody." : ", but a first name alone is not proof, so it is attached to nobody until you say.")));
       var acts = pNode("div", "person-acts");
       item.candidates.forEach(function (candidate) {
         acts.append(pButton("pbtn", "It means " + candidate.name, function () {

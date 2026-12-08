@@ -15,7 +15,7 @@ People is a read over stores that already exist. It keeps no facts.
 | Projects together | `projects.json` `people` | Librarian project ops |
 | Identity he corrected | `~/.flyd/people.json` | Only George, from the People tab |
 
-`people.json` holds three things per person and nothing else: a display name, other names for them, and a hidden flag. It is not written until he corrects something. Until then a person's id is a hash of their name. A rename keeps the id and keeps the old name as an alias.
+`people.json` holds three things per person and nothing else: their name, other names George has confirmed for them, and a hidden flag. It is not written until he corrects something. Until then a person's id is a hash of their name.
 
 Code: `cli/src/people/people.ts`. Everything goes through `derivePeople()`.
 
@@ -25,8 +25,8 @@ George says "Tomas Vale is the studio's fabrication partner" in chat.
 
 1. The Librarian proposes a People entry. The existing write gate holds it for his approval. Nothing in People changes this.
 2. Once in `MEMORY.md`, `derivePeople()` reads it through `readMemoryEntries()`, the same effective reader chat uses. The line starts with a name, so there is now a person "Tomas Vale".
-3. A Commitments line that names him is attached as an open loop. A later line that only says "Tomas" attaches too, marked "matched on first name", because only one known person has that first name.
-4. If a second Tomas appears, the bare "Tomas" lines attach to neither. The tab shows the name as unresolved with one button per candidate.
+3. A Commitments line that names him in full ("Send Tomas Vale the drawings") is attached as an open loop.
+4. A line that says only "Tomas" attaches to nobody, even though one person has that first name. The tab lists it with a button, "It means Tomas Vale". One click makes "Tomas" a confirmed name for him and the line attaches. With two people called Tomas there is a button for each.
 5. If the entry is corrected, retired, or its original is erased, step 2 stops returning it. The tab, the chat block and the meeting note all read at the moment they are shown, so there is no copy to clean up.
 
 ## Where it shows up
@@ -35,12 +35,18 @@ George says "Tomas Vale is the studio's fabrication partner" in chat.
 - **Chat**: `peoplePromptBlock()` adds a `<people>` block to a turn only when the message names someone known. A shared first name produces an instruction to ask which, and no notes.
 - **Before a meeting**:
   - Apple Calendar (`proactive-care.ts`): the same card as before, matched through the shared resolver.
-  - Google Calendar (`meeting-prep.ts`): a meeting whose title names one known person gets status `known`. No Objective, no research, no outside request. The record keeps title, time and revision only; the note text is read from memory when the chat line is drawn.
+  - Google Calendar (`meeting-prep.ts`): a meeting whose title names one known person, with something recent to show, gets status `known`. It is never sent for outside research, whatever the title looks like: no Objective, no outside request. The record keeps title, time and revision only; the note text is read from memory when the chat line is drawn. With nothing recent to show, the meeting is handled exactly as before this change, including public research when the title has a full name and research is permitted.
 - **CLI**: `flyd people` counts what is on record; `flyd people <name>` shows one person.
 
 ## Rules that are deliberate
 
 - A line makes a person only when it starts with their name, or with a role and their name ("Partner: Maya"). A line that merely mentions someone does not.
+- Notes and commitments attach by full name or by a name George confirmed. Never by first name alone.
+- A first name in a question or a meeting title resolves only when exactly one person on record answers to it and nobody hidden does. It is always labelled as a first-name match.
+- A first name followed by a different surname ("Chris Evans"), or joined to more letters ("Ann-Marie", "ann@…"), is a different name.
+- A title stays part of the name: Pak Wayan and Bu Wayan are two people.
+- In a calendar title, a name counts only if nothing but a small word, a time or a day follows it. "Nadia birthday dinner" is not read as Nadia. This misses some real meetings on purpose.
+- Hiding someone does not free their first name for anyone else, and does not let a bare-first-name line bring them back.
 - Unasked, before a meeting, only notes from the last 30 days and commitments still in their window are offered. This is the existing `freshForProactiveMention` rule. Asked directly, everything on record is shown, with stale commitments marked.
 - The tab corrects identity only. A wrong fact is corrected in chat, through memory's own gate.
 - `FLYD_PEOPLE=0` turns off the chat block and the Google known-person note.
@@ -49,7 +55,9 @@ George says "Tomas Vale is the studio's fabrication partner" in chat.
 
 - Not run on George's Mac, in WKWebView, or against his real memory. `flyd people` on the Mac is the first check.
 - No model was called. The chat block is tested as prompt text; the answers a model gives from it are not.
-- In chat, a shared first name is handled by instruction. `MEMORY.md` is still in the prompt in full, so both people's notes are visible to the model elsewhere in it.
+- In chat, a shared first name is handled by instruction. Curated memory is still in the prompt within its usual budget, so both people's notes can be visible to the model elsewhere in it.
+- The `<people>` block is added on top of that budget: at most two people and about 2.5 KB. It repeats lines already in memory more than it adds new ones, but it does make the prompt larger.
+- Name detection is a heuristic. A place or a company at the start of a People line ("Bali is…", "Client: Acme Corp") becomes a person until George hides it.
 - Google Calendar was not connected. Events were injected into the real `runGoogleMeetingPrep`.
 - The phone remote surface (`cli/src/mobile/`) still links People to the WhatsApp page. Known-person meeting notes do reach its chat.
 - Care (slice 2), attendee lists, Gmail and WhatsApp as sources: not started.
