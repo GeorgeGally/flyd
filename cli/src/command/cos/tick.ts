@@ -414,6 +414,8 @@ function decided(objective: Objective, worded: Worded, deps: CosTickDeps): strin
       origin: { surface: objective.origin.surface, ...(objective.origin.sessionId ? { sessionId: objective.origin.sessionId } : {}) },
       contextRefs: [`objective:${objective.id}`], followsFrom: objective.id,
       ...(objective.brief?.project ? { project: objective.brief.project } : {}),
+      // Its result comes back to the chat the review was asked in.
+      ...(objective.general ? { general: true } : {}),
     }, undefined, deps.now?.() ?? new Date(), `fix:${objective.id}`);
   }
   const listed = (found: string[]): string => `${found.slice(0, 3).join("; ")}${found.length > 3 ? `; and ${found.length - 3} more` : ""}`;
@@ -425,9 +427,9 @@ function decided(objective: Objective, worded: Worded, deps: CosTickDeps): strin
   ].filter(Boolean).join("\n\n");
 }
 
-/** A long findings report is linked wherever he reads it, never pasted. */
+/** A long findings report, or a long report on a fix Flyd started itself, is linked wherever he reads it, never pasted. */
 function heldBack(objective: Objective, result: string): boolean {
-  return result.length > LONG_RESULT && findingsReport(objective);
+  return result.length > LONG_RESULT && (Boolean(objective.followsFrom) || findingsReport(objective));
 }
 
 /** A report line that carries a result: a long one is left out, since a notification cannot open its link. */
@@ -882,7 +884,7 @@ async function settle(objective: Objective, run: PlannedRun, deps: CosTickDeps, 
   }
   if (decision) decisions.set(ref, decision);
   if (domain.status === "completed") {
-    const pull = run.validFor === (objective.briefRevision ?? 0) ? pullRequestOf(resultText(ref)) : undefined;
+    const pull = run.validFor === (objective.briefRevision ?? 0) && !changesNothing(objective) ? pullRequestOf(resultText(ref)) : undefined;
     if (pull) noteTold(objective.id, `ready:${pull}`, "ready", `Ready: ${workName(run.outcome, objective.words)}, ${pull}`);
     return completed(objective, run, key);
   }

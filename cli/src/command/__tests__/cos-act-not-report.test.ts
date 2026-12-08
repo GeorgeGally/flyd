@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { readCosObjectiveChat } from "../../conversation-view/cos-objective-chat.js";
 import { readDeferredAnswers } from "../../conversation-view/deferred-answer.js";
 import { readFullReport, reportsDir } from "../../conversation-view/full-report.js";
 import { IntelligenceEventStore } from "../../intelligence/event-store.js";
@@ -18,12 +19,15 @@ import { deliver, reportFromRun } from "../../runtime/delivery.js";
 import { createDomainRun, readDomainRun, updateDomainRun } from "../store.js";
 
 let home: string;
+const flydDir = process.env.FLYD_DIR;
 beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), "flyd-cos-act-"));
   process.env.FLYD_COMMAND_DIR = join(home, "command");
 });
 afterEach(() => {
   delete process.env.FLYD_COMMAND_DIR;
+  if (flydDir === undefined) delete process.env.FLYD_DIR;
+  else process.env.FLYD_DIR = flydDir;
   rmSync(home, { recursive: true, force: true });
 });
 
@@ -179,6 +183,30 @@ describe("a finished review", () => {
     const answer = readDeferredAnswers(answerDir)[0]!.text;
     expect(answer).toContain("I've started fixing 1: unblock a stuck turn.");
     expect(answer).not.toContain("keep typed drafts");
+  });
+
+  it("shows him the finished self-started fix, short, in the chat he asked from", async () => {
+    process.env.FLYD_DIR = home;
+    const { deps, finish } = reviewing();
+    const rang: string[] = [];
+    deps.tell = async (run) => { rang.push(run.request.objectiveId!); };
+    const reviewed = deps.complete!;
+    deps.complete = async (prompt) => prompt.includes("Flyd handed you this piece") && prompt.includes("Fix these findings")
+      ? JSON.stringify({ team: "coding", outcome: "Fix the listed findings.", done_when: ["fixed"], project: { root: home } })
+      : reviewed(prompt);
+    const asked = openObjective({ words: "review the mobile app", flydNotes: "", general: true, answerTurn: true, origin: { surface: "chat", sessionId: "window:abcdefgh", turnId: "ask:1" } });
+    await finish();
+    await cosTick(deps);
+    const fix = () => listObjectives().find((objective) => objective.followsFrom === asked.id)!;
+    updateDomainRun(fix().plan![0]!.ref!, (current) => ({ ...current, status: "completed", updatedAt: new Date(Date.now() + 2_000).toISOString(), result: parseDomainResult(REPORT).result }));
+    await cosTick(deps);
+
+    const cards = readCosObjectiveChat("window:abcdefgh");
+    expect(cards.map((card) => card.id)).toEqual([`cos:outcome:${fix().id}`]);
+    expect(cards[0]!.text).toContain("/report?id=");
+    expect(cards[0]!.text).not.toContain("Finding 1");
+    expect(rang).toContain(fix().id);
+    expect(listObjectives().flatMap((objective) => objective.told ?? []).filter((item) => item.id.startsWith("ready:") && item.line.includes("Review the mobile app"))).toEqual([]);
   });
 
   it("reaches him as a few lines with the report linked, and Flyd starts the safe fixes itself", async () => {
