@@ -265,6 +265,22 @@ describe("board feedback survives a crash and a restart", () => {
     watcher.stop();
   });
 
+  it("does not post the answer twice when listening is stopped while the answer is being posted", async () => {
+    const replies: string[] = [];
+    let release!: () => void;
+    const posting = new Promise<void>((resolve) => { release = resolve; });
+    const first: BoardWatcher = new BoardWatcher({ poll: handsOver(NOTE), cli: async (args) => { replies.push(args[3]!); first.stop(); await posting; return ""; }, retryMs: 1 });
+    first.sync([watchOf(async () => "Another round.")]);
+    await until(() => replies.length === 1, "the answer is being posted");
+    release();
+    await until(() => settled().includes("replied"), "the answer is on record although listening had stopped");
+    const second = new BoardWatcher({ poll: forever, cli: async (args) => { replies.push(args[3]!); return ""; }, retryMs: 1 });
+    second.sync([watchOf(async () => "x")]);
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    expect(replies).toEqual(["Another round."]);
+    second.stop();
+  });
+
   it("names a delivery by its notes' own ids, in any order, and by its moment when a note has none", () => {
     const a = { prompt: "a", uid: "u-a" };
     const b = { prompt: "b", prompt_id: "p-b" };
