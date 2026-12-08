@@ -1,9 +1,97 @@
 # Flyd Workspace — persistent, user-invoked creative surface
 
 **Date:** 2026-12-08  
-**Status:** R3 open-source-first architecture and implementation plan, **not implemented**  
+**Status:** R4 adversarial code-validated delivery plan, **not implemented**  
 **Authority:** `AGENTS.md`, `docs/product/flyd-personal-intelligence-prd.md` and security/consent rules prevail.  
 **Related:** `2026-12-03-flyd-living-intelligence-vision-and-roadmap.md`, `2026-12-03-flyd-bare-chat-first-living-organisation.md`, `2026-11-21-rounds-firstmate-work-canvas.md`.
+
+## R4 — binding adversarial audit and implementation corrections (2026-12-08)
+
+**CONTROLLED DELIVERY CONTRACT:** This R4 section governs implementation. R3 permissive OSS licensing, R2 manual-only view selection and all privacy/safety constraints remain mandatory. Conflicting older design sketches and API examples below are historical, not implementation instructions. Read this section before implementing; it is a deliberately narrow product and release contract, not permission to rewrite every Flyd UI.
+
+### Source facts verified on current GitHub main, not the running Mac
+
+| Source | Actual finding | Binding correction |
+|---|---|---|
+| Flyd cli/src/conversation-view/page/markup.ts | Main conversation view already contains Team/Pele, Switchboard, CoS and Teams tabs; existing board means routing/coordination. | Build a **single manually invoked Graph or Workspace host** around the current inspector. Do not add a fifth permanent tab or confuse Switchboard with a creative board. |
+| Flyd cli/src/conversation-view/page/script-cos-talk.ts | showTab and TABS own the four existing inspector modes. | Extend one navigation state machine; keep existing inspector state through Workspace switches. |
+| Flyd cli/src/conversation-view/page/front-markup.ts | Separate older rail has People (/whatsapp), Work (/work under old flag), and a differently named Canvas. | **First prove which route and entry point the installed Mac actually displays.** Map and reconcile old/main surfaces; never implement only in a hidden or obsolete route. People repair is a separate workstream. |
+| Flyd cli/src/conversation-view/page/script-session.ts | /api/stream and /api/token have session-token recovery and reload behaviour. | Boards must not live in ephemeral chat sessions. Authenticated workspace ID and durable view state survive token rotation and conversation changes. |
+| Flyd cli/src/conversation-view/server.ts | Existing huge route handler includes legacy canvas, asset, chat, graph and Liesel launch plumbing. | Isolate WorkspaceService, storage, asset handler and UI bundle into own modules; minimal server route wiring. Reuse authentication rules, not a second chat transport. |
+| Flyd cli/src/conversation-view/semantic.ts | SemanticWorkObject and communication actions already represent work references. | Attach selected board object IDs/revisions to existing chat semantics; do not invent a second conversational runtime. |
+| Flyd mac-adapter/Sources/Conversation/ConversationWindow.swift | Actual host is WKWebView; native self-test already exercises PNG paste, Finder drop and navigation. | Extend **real Mac** probes to canvas gestures, file import, keyboard/text focus, iframe mediation and window switching. Browser-only prototypes do not count as proof. |
+| Liesel src/whiteboard-frame.js | Excalidraw is an opaque-origin iframe embedded for Mermaid diagrams; autosave debounces about 800ms. | Reuse build/security/SDK lessons, **not** Liesel's diagram-specific editor and timing as a turnkey universal board. |
+| Liesel src/whiteboard-store.js | Per-session scene JSON sidecars use serialised atomic replace writes. | Atomic replacement is good; it **does not solve agent/user racing edits**, reliable save ACK, multiple windows, or scene+document+asset transactions. |
+| Liesel src/whiteboard-core.js | Saved scene can regenerate when Mermaid source hashes change, with special user-edit preservation rules. | A Flyd creative board is **human-authored canonical state**; NEVER reconvert/redraw it automatically because a reference/source changed. |
+| Liesel src/board-page.js and docs/invariants.md | Main Liesel board is HTML review and feedback; Excalidraw is embedded whiteboard capability, not full board host. | Extract low-level reusable code and lessons, not the Liesel HTML review app or process lifecycle. |
+| Liesel package.json and THIRD-PARTY-NOTICES.md | Excalidraw 0.18.1, React 18.3.1, bundled Mermaid converter and separately licensed fonts. | Start from known-working Excalidraw version; do not import Mermaid, Tailwind or other review dependencies unless actually needed. Full SBOM and font/asset notice audit mandatory. |
+
+**Unverified**: deployed UI routing, Mac editor behaviour and performance, user gesture/clipboard handling in new frame, concurrent agent edits, offline recovery, production source permissions, entire dependency license closure and actual end-to-end CoS design roundtrip. Never declare shipped on source review alone.
+
+### Product decision — one chat, one diagnostic view, one creative workspace
+
+- Chat is the anchor and the only voice. Graph is a distinct inspectable portrayal of *actual* CoS/team runs; retain Pele, Switchboard as an optional diagnostic lens, and CoS/Teams trace drills.
+- Workspace is the user's spatial creative document: image/reference cards, sketches, annotations, text and rich documents, registered widgets, agent result objects. No extra primary tabs for Canvas / Board / Easel / Writing / Widgets.
+- **Flyd may alter the work; it may not alter the view.** No automatic mode/board switch, camera movement, selection/typing focus theft, scroll, regrouping or layout shift on agent events. New agent work arrives in a stable staging frame; a quiet count or explicit user-clicked “Go to result” action handles navigation.
+- Selection references are explicit object ID + version (and source scope). "These two images" resolves only to objects actually attached/selected by the user, not items guessed from visible pixels or earlier board context.
+- Longform writing needs a keyboard-first, distraction-free editor focused from a canvas document card and returning to the same board/camera. It must NOT be a tiny always-live rich-text editor drifting over the Excalidraw zoom transform.
+- Widgets start as **typed, non-executable canvas cards** with static preview and a focused interactive inspector/editor on user click. Do not attempt arbitrary HTML/JS widgets on the canvas. Prove spatial overlay correctness and accessibility before ever upgrading to in-place live widgets.
+
+### Single authority: Excalidraw scene + Flyd-owned semantic attachments
+
+R3's “single authoritative composite document” is too vague. Define a versioned WorkspaceDocument with:
+1. Workspace record (owner, board ID, optional project, title, schema, revision, access/source scopes).
+2. Exact Excalidraw scene plus binary files in a stable, officially supported scene format; preserve element IDs and asset bytes.
+3. Flyd-owned metadata keyed to stable scene object IDs (human/agent author, source, objective/run, verification, type-specific document/widget IDs), outside untrusted native element custom fields.
+4. First-class rich text document records with independent content revisions and text-range anchors; a canvas card merely references them.
+5. Widget records with schema, declared data permissions, independent version, static export representation and honest disconnected/error states.
+6. Idempotent **semantic** workspace commands with actor, capability, expected revision and receipt. Do not build a second pointer-move geometry/CRDT implementation.
+
+Persistence must atomically link scene revision and metadata (transaction or staged immutable manifest commit), while asset uploads stage bytes before reference commit. Preserve deletion history for revisioned feedback and consented history. Add source-scoped revocation/erasure and garbage collection that never removes referenced assets. Explicit export/import: native .excalidraw alone is insufficient; a complete Flyd archive must contain scene, actual asset bytes, documents, widgets, provenance and redaction metadata.
+
+**V1 concurrency rule: one active geometry editor per board**, with explicit editor lease and read-only secondary window or handoff. Agent writes are version-checked **semantic commands through the same WorkspaceService**, queued with edits. A stale agent must propose rather than overwrite the latest user document/geometry. No hidden multi-writer syncing, no false CRDT claims. Save UI uses only actual states: Saving, Saved after server durable ACK, Offline draft, Conflict, Read-only, Recoverable. Debounced autosave is not durability. Provide bounded browser/local recovery for unacknowledged changes, deterministic crash-reopen recovery, expected revisions, idempotent retries and a visible lease takeover. Test races with two windows and agent writes before phase signoff.
+
+### Trust boundaries — deliberate, testable
+
+- Native WKWebView top-level navigation policy does not protect every iframe. If reusing Liesel's opaque-origin editor: host validates exact event.source, per-session nonce, message schema/types/size, board owner/revision and allowed operations; child must never hold the host view token. If choosing a trusted same-origin editor instead, justify the choice and prohibit executable untrusted content in its document.
+- Links, image metadata, external previews, PDF, Markdown, uploads and agent output are **untrusted data**, not instructions or automatically usable model context. No untrusted same-origin executable iframe, no arbitrary JavaScript widget/HTML/SVG, no SSRF/internal-URL fetch, path traversal, guessed-ID data access, script-capable image or unsafe SVG.
+- User/agent authority is distinct. Source-based memory/asset permissions, private board reads by agents, sending external references or reviews, and exports must follow existing Flyd permission/consent policy. Revoked source data must no longer render from cached thumbnails or appear in model context.
+- Fully permissive OSS source and shipped dependencies only, no proprietary SDK, runtime CDN, licence key, mandatory vendor sync or telemetry. Preserve MIT/BSD/Apache/ISC notices and review font/OFL conditions; scan the exact built artefact, not merely direct package.json.
+
+### Executable sequence — seven reviewable changes, each with evidence
+
+**W0. Route + host truth.** Inspect actual installed Mac and browser entry points, graph/People/old work routes and panel ownership. Freeze a route map + visual baseline. Test existing graph first; preserve all inspector capabilities. No accidental extra navigation.
+
+**W1. Minimal real Mac editor.** Build a locally bundled Excalidraw-only frame, derived from Liesel security/bundling patterns (not dependent on Liesel service). Demonstrate actual WKWebView paste, drag/drop, pen/arrow, text, zoom/pan, export/restore with assets, explicit opening, and no camera movement on graph updates. If Mac spike fails, compare only permissive open-source alternatives.
+
+**W2. First useful persistent board.** One board, images, reference URL, strokes, notes, grouping, resize, viewport and board restore; dedicated secure WorkspaceStore, media ingestion, save ACK, crash recovery and editor lease. No agent code required. A real user can quit/restart Core and Mac without losing acknowledged work. Build cleanly offline; no hidden Rounds canvas dependency.
+
+**W3. Documents and reviews.** Add document card + full focused rich-text editor; versioned text/selection feedback, safe link cards and source metadata, export/import. Keyboard flow and return-to-canvas state prove a writing space rather than static sticky notes.
+
+**W4. Existing Flyd/CoS collaboration.** Wire selected object/version refs via existing /api/send + semantic model. Add permissioned workspace read/add/propose/comment tools; no parallel scheduler. Stage non-overlapping agent outputs; no camera/focus change. Run one real design loop: five image refs → select two → Flyd requests variants → three versioned results → anchored comment → review routed to right CoS/worker generation → new variant. Preserve previous versions and verification truth.
+
+**W5. Trusted widgets + accurate graph.** Implement only two useful schema-validated widgets, with static canvas preview, focused interaction, offline/error/revoked fallback; maintain deterministic export. Improve Pele graph state/edge truth, Switchboard inspector, verified vs unknown and blocked state, accessible debug traces, no synthetic run animation. Must not interrupt workspace typing.
+
+**W6. Integration, rollback, real release.** Exercise two windows, interrupted save, agent races, disconnected edits, source revoke/erase, malicious uploads, 100 shapes/20 images, long document, actual Mac gestures/keyboard, mobile read-only capability, backup/export/import, offline boot and complete dependency licence scan. Run final-tree lint/tests/build, focused CoS tests, relevant native tests; after merge/pull rerun per AGENTS.md, rebuild/restart installed Core and document screenshots, SHA, commands and exact failures. Feature flag rollback must preserve all stored boards and permit recovery. Installed validation unavailable => not shipped.
+
+**Each step has a rollback and proof receipt**; do not pile up speculative implementation phases without a first useful board. W2 is the first customer-visible release gate; W4 is the first genuine Flyd collaboration gate.
+
+### Adversarial kill tests
+
+- **Wrong host:** the new workspace works in a browser but not the WKWebView or URL actually used on the Mac. W0 and W1 explicitly block further work.
+- **Wrong product:** it is only an Excalidraw drawing tab with no direct Flyd selected-object collaboration. W4 is mandatory before declaring full product success.
+- **Wrong composition:** embedded rich text/widgets fight zoom, hit testing, click/selection and export. Focused content surfaces solve this until a proven editor overlay exists.
+- **Wrong persistence:** Liesel's per-diagram atomic sidecar and 800ms debounce are mistakenly assumed to prevent lost edits or agent races. Inject crashes at each write boundary, retries and lease transfers; assert last ACKed revision and recoverable unacked drafts.
+- **Wrong security:** an untrusted iframe inherits host tokens or an agent blindly follows pasted “instructions”. Test hostile HTML/SVG, cross-board IDs, iframe messages and private asset revocation.
+- **Wrong licence:** an unreviewed font/extension/renderer creates proprietary restrictions. Generate third-party notices from the actual locked build and fail on UNKNOWN or prohibited licences.
+- **Wrong UI:** adding a fifth primary tab or hiding Switchboard destroys the simplicity and diagnostic value. The shell has only Chat + user-invoked Graph or Workspace and preserves known debugging features.
+- **Wrong autonomy:** agents refresh/move the canvas on every update or recompose its layout. On arrival, existing camera, selection, focused doc cursor and user edit authority remain byte-for-byte the same.
+
+### Canonical end-to-end acceptance
+
+George opens Flyd (Chat) and invokes Workspace manually, builds a board with five images, reference links, freehand arrows, a 500-word editable brief and a typed widget. Saves and closes, then restores exact scene/assets/zoom/selection after Mac/Core restart. Explicitly selects two references and asks Flyd for three design directions; CoS delivers real versioned result objects without moving his view or stealing his writing focus. He comments on a specific version, and a real scoped follow-up arrives without duplication or lost edits. Switching to Graph shows genuine running, blocked and verified states and inspector evidence; returning preserves board state. Offline, two-window conflict, partial write, source revocation, export/import and licence/no-network tests pass. Only a real installed Mac receipt earns “fully implemented”.
+
+---
 
 ## R3 — binding open-source-only decision (2026-12-08)
 
