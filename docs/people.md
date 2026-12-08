@@ -36,6 +36,7 @@ George says "Tomas Vale is the studio's fabrication partner" in chat.
 - **Before a meeting**:
   - Apple Calendar (`proactive-care.ts`): the same card as before, matched through the shared resolver.
   - Google Calendar (`meeting-prep.ts`): a meeting whose title names one known person, with something recent to show, gets status `known`. It is never sent for outside research, whatever the title looks like: no Objective, no outside request. The record keeps title, time and revision only; the note text is read from memory when the chat line is drawn. With nothing recent to show, the meeting is handled exactly as before this change, including public research when the title has a full name and research is permitted.
+- **His documents** (`cli/src/people/documents.ts`): the person page and a chat turn that asks about them read `~/Documents` live for their full name or a full-name alias, never a first name. A letter they signed comes first, then files named for them, then lines that name them, each quoted verbatim with its path. Types: md, txt, html, rtf, docx, pdf (PDF needs `pdftotext`). Extracted text stays in process memory only; nothing is written to memory. The first read of a large folder takes about 15 seconds; chat waits at most 12 and says when the search was incomplete. Not on the phone surface. Mail and Drive are not read by the page; the chat block asks the model to check them if connected.
 - **CLI**: `flyd people` counts what is on record; `flyd people <name>` shows one person.
 
 ## Rules that are deliberate

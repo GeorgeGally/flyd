@@ -1,5 +1,6 @@
 import { admitsDefeat, askedAboutItself, handOnQuestion, isPureGiveUp, promisesFix, repliedAsAsked } from "./unanswered.js";
 import { peoplePromptBlock } from "../people/people.js";
+import { personDocumentsBlock } from "../people/documents.js";
 import { askedAboutFlyd } from "../command/cos/routing.js";
 import { cosEnabled } from "../command/cos/enabled.js";
 import { readObjective } from "../command/cos/objectives.js";
@@ -255,7 +256,7 @@ const ARTICLE_RULES = [
 export function buildConversationPrompt(
   input: ConversationInput,
   compiledContext?: CompiledContext,
-  options: { projectTurn?: boolean; room?: { core: string; facts: string; brief: string }; plan?: string } = {},
+  options: { projectTurn?: boolean; room?: { core: string; facts: string; brief: string }; plan?: string; documents?: string } = {},
 ): { system: string; prompt: string; grounding: string; route: ContextRoute } {
   const projectTurn = options.projectTurn ?? true;
   const repositoryQuestion = /\b(?:current (?:repository|repo|project|task|branch)|latest (?:commit|code change)|recent (?:commit|code change)|working tree)\b/i.test(input.message);
@@ -323,6 +324,7 @@ ${input.situation.outcome ? `- Recent task outcome: ${input.situation.outcome}` 
   try { agenda += stateOfPlayBlock(); } catch { /* no state of play */ }
   // Who his message names, resolved once and deterministically, so the answer never guesses between two people.
   try { agenda += peoplePromptBlock(input.message); } catch { /* no people context */ }
+  agenda += options.documents ?? "";
 
   const soul = readSoul();
   // What this turn shows the model as fact, without earlier turns: a name or
@@ -1431,10 +1433,16 @@ export async function respondToConversation(
     selfSetup ? `He's asking about you, Flyd. This is your setup, looked up from this process now. Answer the question from the relevant facts below, and distinguish the intended chain from the enabled state. For anything it doesn't cover, read your own code at the path it gives, pass the question on, or say what you cannot verify.\n\n${selfSetup}` : "",
     liveWork ? `He may be asking how handed-off work stands. These records were read just now. If he is asking about this work, answer from them, not from earlier messages or screenshots; otherwise ignore them and answer what he asked. Call work_status with an objective id for detail. Never say nothing is being worked on while one is under way. For such a question, say the outcome, where it stands and what happens next in one to three short sentences, with no ids.\n\n${liveWork}` : "",
   ].filter(Boolean).join("\n\n");
+  // What his own documents say about whoever he is asking about. The phone surface has no local files.
+  let documents = "";
+  if (input.surface !== "mobile" && !input.article) {
+    try { documents = await personDocumentsBlock(input.message); } catch { /* no documents to quote */ }
+  }
   const request = buildConversationPrompt(input, compiledContext, {
     projectTurn,
     ...(room ? { room: { core: roomContext.core, facts: roomContext.facts, brief: roomBrief(room, roomContext.knowledge, notes) } } : {}),
     ...(planBlock ? { plan: planBlock } : {}),
+    ...(documents ? { documents } : {}),
   });
   if (compiledContext.memory.current.length || compiledContext.memory.governedScopeHashes?.length) input.memory = memoryEvidenceFromCompiled(compiledContext.memory, `${request.system}\n${request.prompt}`);
   if (!dependencies.readOnly && compiledContext.interpretation.temporalFrame !== "past" && compiledContext.interpretation.temporalFrame !== "mixed") {
