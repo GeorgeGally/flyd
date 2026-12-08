@@ -1,6 +1,6 @@
 # Octopus-inspired work: one system, ten facets
 
-**Status:** Plan only. Nothing here is built or tested.
+**Status:** Planning-only; not ready for full implementation. No implementation, merge, Mac isolation proof or deploy verification has occurred. Five bounded leaf activities are specified as implementation-ready on paper; that does not authorize starting them in this planning revision.
 **Code references read at:** `main` at `6dd14e0` (source read; not run on the Mac). The FirstMate harness at `~/Documents/firstmate` is outside the repository and has not been read.
 **Authority:** `AGENTS.md` and `docs/product/flyd-personal-intelligence-prd.md` win over this file.
 **This file and [00-sequence.md](00-sequence.md) are identical on all ten branches.** There are no override sections anywhere in this plan: where two documents disagree, that is a defect to fix in the text, not something a later paragraph settles.
@@ -161,6 +161,13 @@ Each is made in the same change that implements it, never ahead of it.
 8. **Correction lessons** (O1), only if George confirms §10.1.
 
 ## 10. Open, and why each is still open
+
+**Decision status — 2026-12-08 final review:** This document records open decisions; it does not assume George has authorized any setup, credential changes, `flyd initiative enable`, or a change to self-landing behaviour. The user requested **plans/PRDs/technical specifications and PR metadata only**. The final `tell()` correction and job-directory ownership details have not been independently re-reviewed or run. The Mac must establish whether the agent can run from a token file as a separate user, whether sandboxing truly excludes clipboard/screen/localhost, and whether one-time administrator changes protect George's home. The worker still retains its own coding-agent sign-in and may reach unauthenticated local services unless these are explicitly blocked; document residual risk, do not claim zero exposure.
+
+**External effects and trust:** A GitHub Actions read token does not prove absence of third-party deploy-from-branch hooks. Any repo with uninspectable deploy hooks is excluded from autonomous branch publication; downgrade to notice-and-ask or local prepare-only. A changed workflow or tests fails `same_job_passes` as a verified gate. An unchanged job going green after a flaky failure proves only that the named CI failure is no longer observed at the exact SHA, never that the underlying defect was causally fixed.
+
+**Approvals still open:** Explicit confirmation is still required to stop Flyd's current autonomous self-landing of its own executable code; until then the plan records the proposed safer behaviour, not a change already in force. Initiative consent remains off until George independently grants it; no agent should enable it on his behalf.
+
 
 1. **Trial correction lessons for skills** (Stage 5). His decision 1 allows Flyd to improve skills unasked; `AGENTS.md` requires a twenty-job evaluation whose harness does not exist. O1 specifies a lesser thing (a trial lesson from his repeated corrections, disclosed at first use, rolled back on his next correction, never called promoted). It stays in shadow until he says that is what he meant.
 2. **One-time Mac setup for isolation** (Stage 1). Creating the worker user, installing the wrapper, closing George's home directory to other local users and signing the coding agent in for the worker user need an administrator once. O5 specifies the steps. Until it is done and the proof passes, Flyd stays in notice-and-ask mode.
