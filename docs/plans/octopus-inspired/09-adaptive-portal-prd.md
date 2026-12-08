@@ -1,6 +1,6 @@
 # PRD O9 — Live widgets Flyd makes for George
 
-**Status:** Plan only. Not built or tested. Rewritten after review of the first draft.
+**Status:** Plan only. Not built or tested. Third revision: George's decisions of 2026-12-08, then an independent review (no structural change to this facet).
 **Reviewed against:** `main` at `6dd14e0`. **System map:** [00-system.md](00-system.md).
 **Authority:** `AGENTS.md`, `docs/product/flyd-personal-intelligence-prd.md`, `docs/plans/2026-12-08-flyd-user-invoked-creative-workspace.md` (Workspace R6).
 

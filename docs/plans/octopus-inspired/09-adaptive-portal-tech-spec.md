@@ -4,7 +4,7 @@
 
 ## Shape
 
-A widget is a small JSON spec stored with the workspace board, bound to an O2 signal id, drawn by a fixed renderer in the conversation view. It is one more typed component in Workspace R6's widget set, not a new surface. Flag: `FLYD_WIDGETS=off|on` (ships `off`). **Do not start until Workspace R6's Mac definition of done is met.**
+A widget is a small JSON spec stored with the workspace board, bound to an O2 signal id, drawn by a fixed renderer in the conversation view. It is one more typed component in Workspace R6's widget set, not a new surface. Flag: `FLYD_WIDGETS` (on at the Stage 7 gate in [00-sequence.md](00-sequence.md)). **Do not start until Workspace R6's Mac definition of done is met.**
 
 ## Code touched
 
@@ -48,7 +48,7 @@ signal changes → next poll shows it; "unknown" → tile shows "can't read this
 George deletes tile → spec removed → signal ref count 0 and authoredBy flyd → retire via undoSelfChange (O1)
 ```
 
-Offer path: `routines.ts` already notices repeated conversation-view requests. Add one detector: the same fact key answered three times in 14 days → one line, once, "Want that on your board?". "No" is remembered for that fact for 90 days (same store as O3's declined list).
+Offer path: `routines.ts` already notices repeated conversation-view requests. Add one detector: the same fact key answered three times in 14 days → one line, once, "Want that on your board?". "No" is remembered for that fact for 90 days in O3's declined list (one store, owned by O3). The yes is taken with `confirmFromGeorge()` (owned by R6-1).
 
 ## Security
 
