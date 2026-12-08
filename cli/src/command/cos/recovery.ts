@@ -11,7 +11,7 @@ import { validateEnvelope, type ContextEnvelope } from "../../intelligence/conte
 import { createHash } from "node:crypto";
 
 /** Never infer permission to retry an effect that may already have happened. */
-const UNSAFE_EFFECT = /\b(?:send|email|message a client|whatsapp|book|reserve|buy|purchase|pay|transfer|publish|push|merge|deploy|delete|erase|destroy|migrate production|change permissions|rotate credentials|charge)\b/i;
+export const UNSAFE_EFFECT = /\b(?:send|email|message a client|whatsapp|book|reserve|buy|purchase|pay|transfer|publish|push|merge|deploy|delete|erase|destroy|migrate production|change permissions|rotate credentials|charge)\b/i;
 const DEFAULT_ATTEMPTS = 3;
 
 export function maxAutonomousAttempts(raw = process.env.FLYD_COS_MAX_ATTEMPTS): number {

@@ -1,3 +1,4 @@
+import { readFullReport } from "./full-report.js";
 import { markWindowClosed, markWindowOpen } from "./window-presence.js";
 import { listItems, oversizedListItems } from "../council/standard.js";
 import { recommendationText } from "../intelligence/executive/decision-step.js";
@@ -1398,6 +1399,13 @@ export class ConversationViewServer {
         try { (await import("../command/design-mate.js")).noteBoardOpened(key); } catch { /* The board still opens. */ }
       }
       sendJson(res, 200, outcome.state === "ready" ? { ...outcome, ...boardUrls(key) } : outcome);
+      return;
+    }
+    if (url.pathname === "/report") {
+      const report = readFullReport(url.searchParams.get("id") ?? "");
+      if (report === null) { sendJson(res, 404, { error: "no such report" }); return; }
+      res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'", "referrer-policy": "no-referrer" });
+      res.end(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Full report</title><style>body{font:16px/1.5 system-ui;max-width:46em;margin:2em auto;padding:0 1em}pre{white-space:pre-wrap}</style>${renderCaptainMarkdown(report)}`);
       return;
     }
     if (url.pathname === "/whatsapp") {

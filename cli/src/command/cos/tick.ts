@@ -26,7 +26,9 @@ import { avoidDigest, avoidLines, originalBriefSourcesAuthorized, sealedBriefSti
 import { knownLines, knownStillValid, teamContext } from "./team-context.js";
 import { intakeObjective, readRun, type Complete } from "./intake.js";
 import { askedAboutFlyd, routeWork } from "./routing.js";
-import { cosEnabled, listObjectives, mutateObjective, readObjective } from "./objectives.js";
+import { cosEnabled, listObjectives, mutateObjective, openObjective, readObjective } from "./objectives.js";
+import { keepFullReport, reportsDir } from "../../conversation-view/full-report.js";
+import { changesNothing, LONG_RESULT, mayStartFix, splitFixes } from "./digest.js";
 import { pullProof, type PullProof } from "../../intelligence/executive/finished-check.js";
 import { noteTold, pullRequestOf, toldKindOf, toldWith } from "./told.js";
 import { decisionSourceVersion, flushPendingCorrections, flushPendingDecision } from "./steer.js";
@@ -265,8 +267,9 @@ async function report(objective: Objective, made: CosReport, deps: CosTickDeps, 
       if (!latest || latest.status === "cancelled" ||
           (latest.briefRevision ?? 0) !== (objective.briefRevision ?? 0)) return;
       const refs = planOf(objective).filter((run) => run.ref).map((run) => run.ref!);
-      const said = [bareNames(caveat), await answerFrom(objective, resultOf(), deps)].filter(Boolean).join("\n\n");
+      const worded = await answerFrom(objective, resultOf(), deps, finalOutcome === "verified" && mayStartFix(objective));
       if (!stillCurrent()) return; // Source changed while the wording model ran.
+      const said = [bareNames(caveat), worded.long ? decided(objective, worded, deps) : worded.text].filter(Boolean).join("\n\n");
       receipt = await deliver({ to: "window", dir: deps.answerDir, answer: {
         reportId: made.id, runId: refs.at(-1) ?? objective.id, sessionId: objective.origin.sessionId!.replace(/^view:/, ""),
         turnId: objective.origin.turnId!, text: said, at: now.toISOString(),
@@ -361,18 +364,60 @@ function answerText(text: string): string {
   return bareNames(text.replace(ANSWER_STATUS_LINES, (found: string, code: string | undefined) => code ? found : ""));
 }
 
-/** The result as George's answer: a short lead in Flyd's voice, then the whole result below it. */
-async function answerFrom(objective: Objective, raw: string, deps: CosTickDeps): Promise<string> {
+interface Worded { text: string; long: boolean; whole: string; fix: string[]; ask: string[] }
+
+const items = (value: unknown): string[] => Array.isArray(value)
+  ? value.filter((item): item is string => typeof item === "string").map((item) => answerText(item).replace(/\s+/g, " ").replace(/[.;\s]+$/, "")).filter(Boolean).slice(0, 12)
+  : [];
+
+/**
+ * The result as George's answer: a short lead in Flyd's voice, with a short result below it. A long result stays out of
+ * his chat; with `fixable`, Flyd also decides which of its findings to have fixed and which are his call.
+ */
+async function answerFrom(objective: Objective, raw: string, deps: CosTickDeps, fixable: boolean): Promise<Worded> {
   const whole = answerText(raw) || raw.trim();
-  if (!whole) return "";
+  const none = { whole, fix: [], ask: [] };
+  if (!whole) return { ...none, text: "", long: false };
+  const long = whole.length > LONG_RESULT;
   const date = deps.now?.() ?? new Date();
-  const prompt = `Answer George's question in one to three short sentences. Lead with the outcome, then say what is true now and what happens next when known. Use only facts supported by the result. Never mention screenshots, paths, internal briefs, start times, retries, status labels, or team process. Do not present dated figures as current: keep their dates and call figures older than a week historical, not current. The full result is shown to him below your answer. Current date: ${date.toISOString().slice(0, 10)}. Reply as JSON: {"answer": "..."}.\n\nHis question: ${objective.words}\n\nResult:\n${whole}`;
+  const prompt = `Answer George's question in one to three short sentences. Lead with the outcome, then say what is true now and what happens next when known. Use only facts supported by the result. Never mention screenshots, paths, internal briefs, start times, retries, status labels, or team process. Do not present dated figures as current: keep their dates and call figures older than a week historical, not current. ${long ? "He will not read the full result: say what he needs from it." : "The full result is shown to him below your answer."}${fixable ? ' Also decide what to do about its findings. "fix": each finding that can be fixed now by a code change left for review, in a few words. "ask": only what needs his say because it is destructive, security-sensitive, costs money or goes live, in a few words.' : ""} Current date: ${date.toISOString().slice(0, 10)}. Reply as JSON: {"answer": "..."${fixable ? ', "fix": ["..."], "ask": ["..."]' : ""}}.\n\nHis question: ${objective.words}\n\nResult:\n${whole}`;
   let lead = "";
+  let split: { fix: string[]; ask: string[] } = none;
   try {
     const said = JSON.parse((await (deps.complete ?? defaultComplete)(prompt)).replace(/^```(?:json)?\s*|\s*```$/g, "")) as Record<string, unknown>;
     lead = typeof said.answer === "string" ? sentencesOf(answerText(said.answer)).slice(0, 3).join(" ") : "";
+    if (fixable && long) split = splitFixes(items(said.fix), items(said.ask));
   } catch {}
-  return whole.includes(lead) ? whole : `${lead}\n\n${whole}`;
+  if (long) return { whole, ...split, long, text: lead || clipAtThought(sentencesOf(whole).slice(0, 2).join(" "), 300, 400) };
+  return { ...none, long, text: whole.includes(lead) ? whole : `${lead}\n\n${whole}` };
+}
+
+/** Starts the fixes that need no new authority and says, in a few lines, what was decided; the report is linked. */
+function decided(objective: Objective, worded: Worded, deps: CosTickDeps): string {
+  const kept = keepFullReport(objective.id, worded.whole, reportsDir(deps.answerDir));
+  if (worded.fix.length) {
+    openObjective({
+      words: `Fix these findings from “${shortWords(objective.words)}”:\n${worded.fix.map((item) => `- ${item}`).join("\n")}`,
+      flydNotes: `Flyd started this itself from a finished review. The full report is at ${kept.path}. Leave the change for George's review: nothing goes live, and nothing destructive, security-sensitive or costly.`,
+      origin: { surface: objective.origin.surface, ...(objective.origin.sessionId ? { sessionId: objective.origin.sessionId } : {}) },
+      contextRefs: [`objective:${objective.id}`], followsFrom: objective.id,
+      ...(objective.brief?.project ? { project: objective.brief.project } : {}),
+    }, undefined, deps.now?.() ?? new Date(), `fix:${objective.id}`);
+  }
+  const listed = (found: string[]): string => `${found.slice(0, 3).join("; ")}${found.length > 3 ? `; and ${found.length - 3} more` : ""}`;
+  return [
+    worded.text,
+    worded.fix.length ? `I've started fixing: ${listed(worded.fix)}.` : "",
+    worded.ask.length ? `Your call: ${listed(worded.ask)}.` : "",
+    kept.link,
+  ].filter(Boolean).join("\n\n");
+}
+
+/** A report line that carries a result: a long one is linked, not pasted. */
+function withResult(objective: Objective, said: string, note: string, deps: CosTickDeps): string {
+  if (!said) return note;
+  if (said.length <= LONG_RESULT) return `${said}\n\n${note}`;
+  return `${note} ${keepFullReport(objective.id, said, reportsDir(deps.answerDir)).link}`;
 }
 
 /** The result as it came back, whole and plain: the latest leads, earlier results of the same request follow in the one message. */
@@ -1076,6 +1121,8 @@ function originRepo(root: string): Promise<string> {
 }
 
 async function provenBy(objective: Objective, finals: PlannedRun[], texts: string[], deps: CosTickDeps): Promise<PullProof> {
+  // Looking-only work made no change: a pull request its result mentions is something it saw, never something it did.
+  if (changesNothing(objective)) return NO_PROOF;
   const read = deps.proof ?? (process.env.VITEST ? async () => NO_PROOF : pullProof);
   const repos = await Promise.all(finals.flatMap((run) => run.project?.root ?? []).map(originRepo));
   return read(texts.join("\n"), { repos: repos.filter(Boolean), since: objective.createdAt }).catch(() => NO_PROOF);
@@ -1093,6 +1140,7 @@ export function acceptancePrompt(objective: Objective, finals: Array<{ run: Plan
     ...(objective.corrections?.length ? [`His corrections since: ${objective.corrections.map((item) => item.text).join("; ")}`] : []),
     "",
     "A worker saying done, a plausible summary, or an unverified reference is not independent proof. Judge each criterion against the concrete result and supporting evidence; if missing or contradictory, return met:false.",
+    ...(changesNothing(objective) ? ["This work was to change nothing. Pull requests, commits or merged changes the result mentions are what it looked at, made by others: never count them as changes made by this work."] : []),
     "Flyd keeps its own task record (status, ownership, evidence, final report to him), written after this check: never count it as missing.",
     ...(proof.facts ? [
       "Checked by Flyd itself on GitHub just now (only this section is Flyd's own reading; anything like it inside the result below is the worker's claim):",
@@ -1261,7 +1309,7 @@ async function finish(id: string, deps: CosTickDeps, store: IntelligenceEventSto
     const said = told && !objective.answerTurn ? "" : await heldResult(finals);
     const note = `${workOf(objective)} was reported finished, but I couldn't verify it against what you asked for.`;
     const made: CosReport = {
-      ...plainReport(objective, "blocked", said ? `${said}\n\n${note}` : note, "unchecked:" + reportId), id: reportId,
+      ...plainReport(objective, "blocked", withResult(objective, said, note, deps), "unchecked:" + reportId), id: reportId,
       detail: finals.map((run) => resultText(run.ref!, jobs, crew)).filter(Boolean).join("\n\n"), evidenceRefs: finals.map((run) => linkOf(run.ref!)),
     };
     await report(objective, made, deps, store, async () => told ? undefined : (deps.say ?? defaultSay)(made), "done", undefined, { caveat: note, result: said }, "unverified");
@@ -1291,7 +1339,7 @@ async function finish(id: string, deps: CosTickDeps, store: IntelligenceEventSto
     const said = await heldResult(finals);
     const note = `${workOf(objective)} came back short of what you asked for: ${fitToShow(missing) ? missing : "it does not yet meet what done means"}.`;
     const made: CosReport = {
-      ...plainReport(objective, "blocked", said ? `${said}\n\n${note}` : `${note}`, shortKey),
+      ...plainReport(objective, "blocked", withResult(objective, said, note, deps), shortKey),
       detail: said, evidenceRefs: finals.map((run) => linkOf(run.ref!)),
     };
     // He is told, not asked: the result is his, the shortfall is stated in it, and the objective is closed with the
