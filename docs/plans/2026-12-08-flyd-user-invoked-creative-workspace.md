@@ -1,9 +1,55 @@
 # Flyd Workspace — persistent, user-invoked creative surface
 
 **Date:** 2026-12-08  
-**Status:** R2 architectural audit and revised implementation plan, **not implemented**  
+**Status:** R3 open-source-first architecture and implementation plan, **not implemented**  
 **Authority:** `AGENTS.md`, `docs/product/flyd-personal-intelligence-prd.md` and security/consent rules prevail.  
 **Related:** `2026-12-03-flyd-living-intelligence-vision-and-roadmap.md`, `2026-12-03-flyd-bare-chat-first-living-organisation.md`, `2026-11-21-rounds-firstmate-work-canvas.md`.
+
+## R3 — binding open-source-only decision (2026-12-08)
+
+**This decision supersedes all tldraw-as-candidate and commercial-license-gate language in R2 and the original plan below.** George explicitly requires a **completely open-source, self-hostable workspace without commercial/vendor licensing restrictions**. This is a hard product constraint, not a comparative preference. Do not trial, prototype toward production, purchase, embed, or make runtime fallback depend on the modern tldraw SDK. Do not interpret access to public source as an open-source grant.
+
+### Verified legal and code evidence
+
+- **tldraw SDK:** its official licensing docs state that the SDK is source-available rather than Open Source and requires a valid production license key; production usage/continued updates are license-governed. Disqualified: https://tldraw.dev/community/license ; https://tldraw.dev/faq ; https://github.com/tldraw/tldraw/blob/main/LICENSE.md . Legacy tldraw 1.x MIT status is not approval to rely on today's proprietary SDK.
+- **Excalidraw:** upstream project/package uses **MIT**; verified at https://github.com/excalidraw/excalidraw/blob/master/LICENSE and https://www.npmjs.com/package/@excalidraw/excalidraw . It permits commercial use, modification, redistribution and self-hosting without production keys, ongoing fees or vendor approval, **subject to retaining legally required MIT notices**. An open-source licence is not literally free of all obligations.
+- **Existing Liesel repo `GeorgeGally/liesel` inspected on current main:** `package.json` pins `@excalidraw/excalidraw@0.18.1`, `@excalidraw/mermaid-to-excalidraw@2.2.2`, React 18 and Mermaid 11.12.1; `src/whiteboard-frame.js` is a self-contained esbuild-bundled Excalidraw editor in an **opaque-origin iframe** with `allow-scripts allow-popups` but **no `allow-same-origin`**, communicating through a strictly mediated host bridge. `src/whiteboard-libraries.js` handles portable `.excalidrawlib` libraries. `docs/invariants.md` records signed event channels, saved Mermaid/whiteboard state and review feedback. `THIRD-PARTY-NOTICES.md` records MIT dependencies and independently licensed fonts, including SIL OFL 1.1. This is a proven internal integration pattern, **not proof** that Liesel already has a universal creative workspace, rich documents or arbitrary widget shapes.
+- **Writing editor:** `@tiptap/core` is MIT (https://www.npmjs.com/package/@tiptap/core). Use only individually audited permissively licensed extensions. Exclude Tiptap Cloud / proprietary or paid components, and evaluate alternatives such as ProseMirror under their exact licences if needed.
+
+### Binding licence policy — all runtime and shipped assets
+
+1. **Allowed without additional product approval:** OSI-approved *permissive* licences that permit commercial use, modification, sublicensing/redistribution, self-hosting, unmetered use and continued operation without keys or vendor accounts: MIT, BSD-2-Clause/BSD-3-Clause, Apache-2.0, ISC, and compatible equivalents after checking precise terms. Retain notices/attributions, respect patents and trademarks. **Do not claim "zero restrictions"; instead guarantee no usage, revenue, seat, production, hosted-service, or commercial limitations.**
+2. **Review separately before inclusion:** OFL-licensed fonts, other permissive asset licences and their reservation/redistribution terms, and copyleft dependencies. Prefer freely redistributable local fonts; do not block open-source OFL merely because its notices/name requirements differ from MIT. Incompatible packaging or distribution obligations → replace. Any GPL/AGPL/LGPL or network-copyleft dependency requires explicit legal/architecture evaluation, **not automatic inclusion**, since Flyd's intended distribution form matters.
+3. **Prohibited for this workspace:** source-available-but-proprietary SDKs (modern tldraw), non-commercial / research-only licences, Commons Clause, BSL/SSPL, restricted field-of-use, obligatory telemetry, production watermark keys, time-limited free tiers, paid-only editor extensions, vendor-hosted authorisation/sync, and asset delivery from third-party CDN as an operational requirement.
+4. **Verify the complete shipped dependency closure:** exact versions, transitive packages, fonts/icons, export tools, worker/wrapper code, widget runtimes, extensions, sample asset licenses and build output. Produce SBOM, SPDX IDs, source LICENSE files, THIRD-PARTY-NOTICES, licence policy allowlist/denylist, and CI checks for changed dependencies. A tool reporting `UNKNOWN` or dual licensing must be resolved before release; don't fabricate licence approval.
+5. **No vendor lock-in in persistence:** boards/objects/media stay on a Flyd-controlled local service; export/import canonical, versioned `.excalidraw` scene JSON, referenced binary assets and a Flyd metadata/review manifest. Test export→import without a proprietary service, internet access, account or licence server. A user's content is not converted into a tldraw-only format.
+
+### R3 engineering choice
+
+**Preferred spatial editor: Excalidraw, reused from Liesel, not copied blindly.**
+
+- **Reuse/adapt from Liesel:** `src/whiteboard-frame.js` integration patterns (build/asset bundling, Excalidraw state and interface, opaque-origin sandbox, carefully authenticated `postMessage`), `src/whiteboard-libraries.js`, SVG/font asset decisions, secure host bridge, annotated review/provenance and persistence lessons in `docs/invariants.md`. **Do not couple Flyd to a running Liesel process, private board state, or live HTTP endpoints.** If code can be extracted cleanly, add an explicitly versioned, permissively licensed shared package; otherwise copy/adapt the minimum code with correct attribution and independent tests. Keep Liesel and Flyd release cycles isolated.
+- **Board engine authority:** use Excalidraw's native scene model, supported scene update/export hooks and assets. Persist editor scene and Flyd-owned object/document/widget descriptors as an explicit **composite workspace document** with one authoritative save coordinator; do not force unsupported widgets into fake Excalidraw shapes or introduce a second shape engine. For rich documents and widgets, use anchored overlay objects or separate focus surfaces with stable geometry and versioned semantic content. Implement bidirectional updates and a deterministic export fallback; test drag, pan, zoom, resize, selection, hit-testing and keyboard focus with a real prototype.
+- **Licencing and reuse aren't the only gates:** the technical spike must prove canvas + image pasting + pen + longform text editor focus + widget overlay + direct programmatic inserts + exact saved-state restoration on Mac WKWebView. If Excalidraw's plugin/overlay model fails, **prefer a different truly permissive canvas implementation**, not tldraw or a proprietary escape hatch. The constraint outranks the engine preference.
+- **SDK security:** reuse the opaque-origin sandbox boundary from Liesel, but do not transplant a privileged bridge unreviewed. If Flyd supports rich text/interactive widgets, each receives minimum capabilities via host-validated actions, no arbitrary server token in frame JS, no untrusted HTML execution. Keep bundled fonts/images local for offline mode.
+
+### R3 implementation patch to controlling R2 milestones
+
+**Milestone A:** replace the "tldraw vs OSS candidate" licensing spike with an **Excalidraw-in-Flyd/Liesel-reuse spike**. Inventory & licence-check exact reused code and dependencies, extract an isolated build, prove editor save/restore (including images and sketches) and no reliance on Liesel server. Then ship the user-invoked persistent board. Prevent tldraw from entering `package.json`, lockfiles or bundle.
+
+**Milestone B:** use Liesel's proven review anchoring/event-delivery lessons and existing Flyd CoS channels. Excalidraw native scene IDs and explicit asset IDs become stable user selection refs. New agent objects are inserted via the **same scene document authority**; existing-user-object changes remain version-gated proposals. No automatic camera or tab changes.
+
+**Milestone C:** evaluate `@tiptap/core` (MIT) as an **optional document object editor**, check every shipped extension. Widgets should be locally implemented using licence-audited OSS chart/table tools and schema-driven permissions. Portability/export, keyboard use and offline operation must cover documents/widgets even when the canvas scene only contains their placement references.
+
+**Milestone D:** add licensing/SBOM verification to build and release gates, with **offline clean install + package scan + export/import** proving the product works with no tldraw, no proprietary service, no licence key and no vendor-dependent resources. Continue to require real Mac installed tests and graph integrity evidence.
+
+### R3 stop criteria and explicit correction to original alternatives
+
+- **Stop** if the dependency tree contains a prohibited licence, if a noncommercial/paid extension is needed for an essential interaction, or if offline canvas boot depends on a third-party asset host. Replace that component before shipping.
+- **Stop** if Excalidraw cannot support a high-quality combined editor without brittle overlay hacks; compare only alternatives passing the same permissive licence gate.
+- Older text below that says "**tldraw as recommended**", "**subject to commercial licensing**", "**@tldraw/sync**", or presents tldraw as a production candidate is **historical/overridden** and must not direct implementation. Use the Excalidraw native scene model and its supported persistence mechanisms instead. No automated tldraw package installation during implementation.
+
+---
 
 ## R2 — adversarial code re-audit and binding corrections (2026-12-08)
 
@@ -37,13 +83,13 @@
 
 ### R2 architectural correction — don't build an infinite-canvas engine beside an infinite-canvas engine
 
-The original plan proposed an entire server-side `WorkspaceOp` geometry ledger, generic `CanvasObject` model, revision stream and custom concurrency scheme before choosing an editor. That is **too much** and can fight an editor SDK's own store, undo stack, migrations and sync. For tldraw, official docs recommend its supported store/snapshot APIs and `@tldraw/sync` for production multi-client collaboration, rather than constructing a second realtime geometry engine. Reference: https://tldraw.dev/docs/persistence and https://tldraw.dev/docs/sync .
+The original plan proposed an entire server-side `WorkspaceOp` geometry ledger, generic `CanvasObject` model, revision stream and custom concurrency scheme before choosing an editor. That is **too much** and can fight an editor SDK's own store, undo stack, migrations and sync. For Excalidraw, use the library's supported scene/API export and update mechanisms, rather than constructing a second realtime geometry engine. Do not imply that a proprietary tldraw sync service is needed.
 
 **Choose one canonical editor format per board**, persisted by a Flyd-owned, authenticated adapter; **Flyd owns cross-object semantic identity and agent contracts**, not pixel-level redraw operations. The board's domain envelope is:
 ```ts
 type WorkspaceDocument = {
   id: string; ownerId: string; projectRef?: string; title: string;
-  editor: "tldraw" | "approved-alternative";
+  editor: "excalidraw" | "permissive-oss-alternative";
   editorSchemaVersion: string; revision: string;
   sourceScopes: string[]; updatedAt: string;
 };
@@ -110,7 +156,7 @@ The intended default picture is **one chat + at most one invoked side surface**;
 
 **Pass 1 — architectural failure modes.** A board that becomes a general-purpose filesystem or agent control plane is unsafe; the same model adding arbitrary HTML and changing files behind the view is a privilege escalation. Fix with typed board objects, separate asset auth and scoped agent APIs. A generic SQL shape schema that mirrors every SDK property is an expensive dual authority. Fix with one editor-native document store and small Flyd semantic/provenance envelope.
 
-**Pass 2 — product failure modes.** An endless collection of tabs makes Flyd feel like work again, while an automatically changing view breaks trust. Fix with explicit view control and a stable, user-owned camera. A plan with ten phases but no usable board is operationally identical to no implementation. Fix with Milestone A release **before** CoS automation, widget system or elaborate sync. The strongest expert objection is tldraw licence/React/WebView weight; if the spike fails, the portable board envelope and test journey permit a different engine without rewriting Flyd's product identity.
+**Pass 2 — product failure modes.** An endless collection of tabs makes Flyd feel like work again, while an automatically changing view breaks trust. Fix with explicit view control and a stable, user-owned camera. A plan with ten phases but no usable board is operationally identical to no implementation. Fix with Milestone A release **before** CoS automation, widget system or elaborate sync. The strongest expert objection is Excalidraw's fit for embedded rich text/widgets and React/WebView weight; if the spike fails, the portable board envelope and test journey permit a **permissive open-source** alternative without rewriting Flyd's product identity.
 
 **Decision:** Milestones A→D are the controlling delivery order. Original Phases 0–6 below remain a reference checklist, but cannot delay early Milestone A, add extra shell navigation or force a second geometry authority. Source claims do not equal actual installed runtime acceptance.
 
@@ -147,7 +193,7 @@ Examined GitHub default branch on 2026-12-08 (not the installed Mac or uncommitt
 | Established editor engine with Flyd-owned durable document and object APIs | High | Moderate-high | Manageable with hard gates | High if domain model portable | **Choose, subject to licence/SDK spike** |
 | Unusual alternative: a set of isolated document apps embedded in a portal | Good per-format depth | Moderate | High fragmentation of selection/agent edits/context | Moderate | Keep only as specialised object editors |
 
-**Recommended engine:** Evaluate tldraw SDK for the infinite plane, selection, pen, custom shapes, zoom and asset handling, with a separate rich-text editing layer (e.g. Lexical/Tiptap/ProseMirror, evaluate compatibility). IMPORTANT: tldraw current official documentation states production licensing is required; do not enable production without a valid authorised licence, terms and confirmed costs. Do not assume MIT/free-use. In a short, measured spike compare with Excalidraw or another appropriately licensed embeddable canvas and document trade-offs. Flyd's **canonical, versioned workspace domain** must remain editor-agnostic, so changing canvas SDK does not erase boards.
+**Recommended engine (R3):** Excalidraw from Liesel's proven open-source integration, after a Mac-embedded composite board prototype and full licence audit. Use only permissive open-source libraries and self-hosted assets; modern tldraw is disqualified. Compare another permissive engine only if Excalidraw fails the interaction spike. Flyd's portable board and content references must survive editor version upgrades.
 
 Primary documentation: https://tldraw.dev/community/license ; https://tldraw.dev/sdk-features/persistence ; https://tldraw.dev/sdk-features/shapes ; https://tldraw.dev/sdk-features/assets .
 
@@ -180,7 +226,7 @@ chat / voice / explicit workspace commands
 
 Separate **board content state** from **personal presentation state**:
 - Server-authoritative `Workspace` / `Board` (id, owner/tenant, title, projectRef optional, created/updated timestamps, rev, archive, schemaVersion, access scope), `CanvasObject` (id, boardId, type, geometry, contentRef or validated payload, zIndex, parent/frame, createdBy actor, source objective/run, assetRefs, schemaVersion, rev, deletedAt), `Asset` (content hash, MIME, size, dimensions, owner, encrypted/local store locator, derived preview, source/provenance), `WorkspaceOp` (idempotency key, board rev, actor, operation, timestamp, target IDs, before/after audit reference), and `ReviewAnchor` (object id, exact object revision, text range/point, user-authored feedback, linked run). Do not expose filesystem paths in client IDs.
-- **One authoritative editor document store**, not two competing geometry/operation systems. If tldraw is chosen, persist its schema-versioned store snapshot/incremental changes through a secured server adapter; metadata, asset registry, provenance and review receipts are Flyd-owned sidecars linked by stable IDs. Only add Flyd-level durable, idempotent commands for **meaningful product operations** (insert asset, attach output, user review), not a parallel reimplementation of all pointer/geometry edits. Follow the selected engine's supported sync/conflict model; use its official sync primitives if multi-client collaboration becomes necessary. Require periodic snapshots, schema migrations, source-scoped tombstones/retention, explicit export/import and corruption recovery. Browser caches can speed editing but are never the only durable copy. Browser cache permitted for optimistic rendering only.
+- **One authoritative editor document store**, not two competing geometry/operation systems. For Excalidraw, persist its schema-versioned scene and asset records through a secured server adapter; metadata, asset registry, provenance and review receipts are Flyd-owned sidecars linked by stable IDs. Only add Flyd-level durable, idempotent commands for **meaningful product operations** (insert asset, attach output, user review), not a parallel reimplementation of all pointer/geometry edits. Follow the selected engine's supported sync/conflict model; use its official sync primitives if multi-client collaboration becomes necessary. Require periodic snapshots, schema migrations, source-scoped tombstones/retention, explicit export/import and corruption recovery. Browser caches can speed editing but are never the only durable copy. Browser cache permitted for optimistic rendering only.
 - Use SQLite via existing `better-sqlite3` and inspect patterns under `cli/src/work/database.ts`, but **do not put canvas documents into `work-index.sqlite` without proving this is the correct lifecycle/security boundary**. Prefer a dedicated workspace database and asset root under Flyd's guarded local data directory, with explicit backup, quota, migration, consent and erasure ownership. No Rails, no new always-on external database, no unapproved cloud sync.
 - Stable object IDs, board schema/revisions and source metadata, idempotent **agent commands**. Use SDK-native client document operations and sync where possible; apply conditional version checks for agent changes to *existing* user objects. Enforce owner/project scope on every operation and media access. Conflicts produce a visible review/proposal state; **never last-writer-wins over user-authored changes**.
 - Assets: hash incoming bytes server-side; check MIME by magic/decoder, size and dimensions; reject SVG/HTML/script as direct renderable content unless sanitised and isolated; thumbnail generation bounded, EXIF/GPS metadata stripping policy, quota + duplicate dedupe, path traversal/symlink protection, secure attachment provenance. Reuse safe media patterns in `work-canvas.ts` and `workshop.ts` but do not confuse a discovered screenshot with an editable durable object.
@@ -210,10 +256,10 @@ Separate **board content state** from **personal presentation state**:
 **Gate:** source-to-screen map, regression baseline, security boundary and demonstrable graph state.
 
 ### Phase 1 — editor/license spike and portable schema
-- Timebox short spike: tldraw custom image/doc/widget placeholders, embedding within existing Flyd layout, Mac WKWebView pointer/clipboard, build size, read/write round-trip, editor-in-shape, stylus/touch; compare an OSS alternative. Capture verified production licence eligibility and cost/terms as an explicit user decision only if needed.
+- Timebox an Excalidraw/Liesel reuse spike: inspect existing whiteboard bundle and licences, embed canvas into Flyd's own host, test images, drawings, document/widget overlay placeholders, Mac WKWebView pointer/clipboard, export/import, size, full scene round-trip, stylus/touch and offline boot. Compare only permissive open-source alternatives if necessary.
 - Select engine with written matrix: drawing quality, custom shapes, Mac fit, accessibility, persistence interoperability, bundle weight, maintained status, licence, offline runtime, risk. If tldraw licence is unacceptable, use best viable alternative rather than blocking the product or using unlicensed production code.
 - Implement domain schema + migration fixtures and asset threat model before editor-specific data writes.
-**Gate:** licensed or appropriately permissive candidate, isolated working spike, canonical JSON ↔ renderer round-trip.
+**Gate:** fully permissive OSS dependency tree with verified notices, working Excalidraw-based isolated spike, canonical JSON ↔ renderer round-trip, no vendor key/server/CDN.
 
 ### Phase 2 — durable Core workspace and secure assets
 - New `cli/src/workspace/` service (types/schema, store, migrations, revisions, assets, auth, events, tools). Add `conversation-view` routes as thin adapters; use the existing authentication and guard against cross-tenant/project reads. Start local single-user, but enforce owner identity from day one.
