@@ -156,3 +156,7 @@ Procedure: re-run the import search on current `main`; move what is useful (`fin
 ## Release
 
 The lander and the limit probe ship with the Stage 1 slice for round work only. Full formation runs in `shadow` and switches on at the Stage 2 gate in [00-sequence.md](00-sequence.md). `AGENTS.md` is updated in the same change (FirstMate request body for Flyd-initiated work; crew self-landing allowlist). Rollback: the flag; `mayDo` is optional and defaults to look only.
+
+## Binding security correction — worker credentials, not instructions
+
+The worker's brief cannot constrain a Git credential. Before any autonomous branch-producing work, require isolated identity and host-enforced protection so worker/harness cannot update default branches, API-merge, force push, change protection, or acquire Core's landing token. Prove denial with deliberate negative tests using the *actual* FirstMate harness and GitHub permissions. If branch-scoped credentials are unavailable, use an explicitly restricted fork or brokered push gate that enforces allowed refs server-side. Core's own trusted landing path uses a separate identity after fresh grant, commit and verifier checks; no worker inherits its environment. A post hoc `run_commits_not_on_default` probe is alerting only, not security. Without enforcement, Stage 1 is prepare-only. Protect declarative files by consumer semantics and explicit schema/path allowlist, not extension. Never autonomously land interpreted policy, build input or code disguised as text. See shared system map §12.
