@@ -1,6 +1,6 @@
 # One implementation sequence
 
-**Status:** Plan only. Nothing here is built or tested.
+**Status:** Plan only; not ready as a whole. No work authorized by this documentation update, no code implemented or merged, and no Mac execution proof.
 **System map:** [00-system.md](00-system.md). **Identical on all ten branches.**
 **Authority:** `AGENTS.md` (merge, test and Mac acceptance rules apply to every stage).
 
@@ -163,6 +163,15 @@ One conversation with George after Stage 5, the only time he is asked to judge t
 | #469 O9 | | 7 |
 
 ## Readiness (2026-12-08)
+
+**Planning disposition, not a start instruction.** Review and commit these specifications only. Do not begin even the buildable leaf tasks, Mac administration, harness inspection, consent setup or implementation without a separate instruction. Five independent work items are *described as ready to build*, not started: dead ledger/registry removal, existing-point explicit-feedback recording, failover parity evals, capability-gap recording, and a Mac-side inspection of FirstMate. The isolated worker wrapper is specified but *unproven*.
+
+**Known activation barriers and honest degradation.** Stage 1A has no reliable delivery until the new `tell()` path is re-reviewed against actual chat notification behaviour; template word-overlap Scout candidates may be noisy, so quality must be evaluated using actual sourced candidate examples before enabling unsolicited tells. Initiative consent is off and must remain so until explicitly enabled by George. Stage 1B is notice-and-ask only until a full Mac isolation probe passes, including credential, screen, pasteboard, loopback and unprivileged job-directory tests. An Actions token with required permission is needed to prove the repository CI boundary; branch-to-deploy services outside GitHub Actions are not visible and must be excluded or independently bounded. The same job passing at an exact SHA with identical workflow/test definitions proves *CI failure resolved*, not the underlying defect fixed; if the failure was flaky or unproven, report that limitation.
+
+**Open product/policy decision.** Flyd's own executable changes currently can self-land. Narrowing that to declarative-only self-landing remains *proposed*, pending George's explicit confirmation and proof that both existing code-landing routes are fenced. Nothing in these documents silently changes that policy.
+
+**Independent review truth.** Earlier independent passes found substantive defects. The final `tell()` and ownership corrections have **not** been re-reviewed and nothing was tested on the Mac. Planning readiness does not equal validated behaviour.
+
 
 An independent reviewer read this revision against the code and `AGENTS.md`. It checked forty-odd code claims, found the crew, self-improvement, dispatch, `/work`, checker-fallback, dead-code and accounts claims correct, and found seven blockers. A second, narrow pass re-checked those fixes: the probe, proof numbering, wrapper verbs and staging were clean; the first `tell()` fix was wrong, the 1A example was not derivable, and job-directory ownership was underspecified. Those are corrected. **The corrections from the second pass have not been re-checked**, and nothing here has been run on the Mac.
 
