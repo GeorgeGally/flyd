@@ -51,15 +51,15 @@ Only L1–L6 are parallel (L1, L3, L4 and L6 can start today; L2 and L5 as scope
 ### 1A Intelligence: Flyd tells him something worth knowing
 
 **Builds**
-- `entourage/tell.ts` `tell()` (R6-7): `holdReport()` into the existing session briefing, so Flyd says it at his next turn or in the morning brief, in its own words, and may judge it not worth saying (then it is withdrawn and nothing is recorded as told).
+- `entourage/tell.ts` `tell()`, **new code** in three small parts, because nothing existing carries a line into a chat turn without an objective: (1) a pending record in the `runtime/delivered.ts` store under its own `noticed:` key, which the existing `tellHeld()` does not read (a report held with `holdReport()` is released by the command tick as a native notification within seconds, so that path is not used); (2) a per-turn prompt block, `noticedPromptBlock()` in `runtime/session-briefing.ts`, added in `runtime/conversation-responder.ts` beside `agendaPromptBlock()` and in `composeMorning`, listing each pending item as one headline; (3) a chat tool `noticed(key)` that returns the item's material and sources and records it as told. Flyd calls it only when it is going to say the thing, in its own words; that call is what counts as an interruption. An item not taken up within a day is withdrawn and nothing is recorded as told. A native notification (`deliverOnce()`) is used only for kinds `lib/reaches-george.ts` already admits (a decision, a deliverable, a blocker).
 - `runtime/initiative/cycle.ts`: the presentation block calls `tell()` with the candidate's material (the project, the source item and why it was picked, the question) instead of writing an Activity card (O3 R0).
-- `runtime/initiative/policy.ts`: a candidate whose sources are all local (a deadline with nothing moving, an advisory he has not acted on) may be presented with one source; today only two-source candidates can, which leaves just the Scout cross-reference and the recurring-obstacle question.
+- `runtime/initiative/policy.ts`: a candidate whose sources are all local (a waiting project with a due date) may be presented with one source, Council advisories excepted; today only two-source candidates can, which leaves just the Scout cross-reference and the recurring-obstacle question.
 - `runtime/initiative/outcomes.ts`: `recordInitiativeReview` is keyed on the delivered record. Today it requires an Activity card and a research event, so with cards gone "not useful" would teach nothing.
 - One small chat tool, `finding_feedback(key, useful | not_useful | look_into)`, accepted only on a turn whose user message is George's own. It sets the interruption's answer (O10) and calls the review.
 
 **Experience**
 
-> *Nobody asked, and no watch was set. In the morning brief:* "One thing I noticed: the Grafix launch is due in nine days and nothing on it has moved in two weeks. The store listing is the open item. Want me to pick that up?"
+> *Nobody asked, and no watch was set. In the morning brief:* "One thing I noticed: the Grafix launch is due in nine days and it's still waiting on the store listing. Want me to pick that up?"
 > *Or:* "A tool that came up in this morning's reading does shader-based dithering in the browser. It overlaps with what you're trying on Dead Internet Radio's grid. Worth a look?"
 
 **What limits it, stated plainly.** The existing candidates are template questions built from word overlap. `tell()` gives Flyd the material and lets it decide what is worth a line; it does not make thin candidates good. If the first tells are thin, the thing to improve is `runtime/initiative/candidates.ts`, and that work belongs to 1A, not to a later stage.
@@ -77,7 +77,7 @@ Only L1–L6 are parallel (L1, L3, L4 and L6 can start today; L2 and L5 as scope
 **Builds**
 - R6-1 (remit by proposal and confirmation, exporting `confirmFromGeorge()`), R6-2 (notebook threads).
 - One hard-coded reader: the failing job on the default branch of the remit's repo (GitHub Actions, read-only).
-- Minimal R6-4/R6-5: a round on change; the thread pins the failing commit, job, workflow path and run URL; a round objective.
+- Minimal R6-4/R6-5: a round on change; the thread pins the failing commit, job, failing step, workflow path and run URL; a round objective.
 - O5 §1 and §2: isolated executor, bundle intake, CI precondition, lander asking "land it?". `formAuthority` in its minimal form (remit active, `mayDo.prepare`, isolated).
 - O8: `same_job_passes` and `run_commits_not_on_default`, their claim sentences, the wording check, and the new outcome states for round-origin objectives from day one (existing objectives keep today's states until Stage 2).
 
@@ -85,7 +85,7 @@ Only L1–L6 are parallel (L1, L3, L4 and L6 can start today; L2 and L5 as scope
 
 > George: "Look after Grafix." · Flyd: "I'll watch CI on main and, when a job breaks, prepare a fix: an isolated worker writes it, I push it to a branch named `flyd/…` so the checks run, and I ask you before anything lands. I won't merge, deploy or touch your working copy. OK?" · "yes"
 >
-> *Later, nobody asked:* "Grafix CI broke in the `build` job, at the `restore cache` step, on this morning's commit. I have a change ready. Checked: that step and the job pass on that exact change, with the tests, workflow and build scripts untouched. It changes one file: `scripts/cache-key.sh`. That resolves the CI failure; I can't tell from this whether anything behind it is also wrong. Land it?"
+> *Later, nobody asked:* "Grafix CI broke in the `build` job, at the `typecheck` step, on this morning's commit. I have a change ready. Checked: that step and the job pass on that exact change, with the tests, workflow and build scripts untouched. It changes one file: `src/export/palette.ts`. That resolves the CI failure; I can't tell from this whether anything behind it is also wrong. Land it?"
 
 **Activation gate**
 - **Isolation proof passed on this Mac** (O5 spec, every item, with permission prompts skipped) and recorded. Until then 1B runs in **notice-and-ask mode**: the round diagnoses read-only and asks "Want me to fix it?"; no worker is started. That mode needs no isolation and may be switched on as soon as it is built.
@@ -104,7 +104,7 @@ Only L1–L6 are parallel (L1, L3, L4 and L6 can start today; L2 and L5 as scope
 
 **Experience:** For all work, not just round fixes, Flyd names what it looked at and says "reviewed" when it could not look. His own chat turns behave exactly as before.
 
-**Activation gate:** shadow on outcome states and non-chat authority until at least twenty real decisions have been compared with every difference explained; chat parity with zero differences; a Flyd-repo code fix waits for `/land` while an admitted `SKILL.md` change lands itself; the Mac has two model families configured or Flyd has told him once that a checker model is missing; hard gates 1 and 2.
+**Activation gate:** shadow on outcome states and non-chat authority until every difference seen in real use has been explained; chat parity with zero differences; a Flyd-repo code fix waits for `/land` while an admitted `SKILL.md` change lands itself; the Mac has two model families configured or Flyd has told him once that a checker model is missing; hard gates 1 and 2.
 
 ## Stage 3 — More senses, less asking
 
@@ -164,7 +164,7 @@ One conversation with George after Stage 5, the only time he is asked to judge t
 
 ## Readiness (2026-12-08)
 
-An independent reviewer read this revision against the code and `AGENTS.md`. It checked forty-odd code claims, found the crew, self-improvement, dispatch, `/work`, checker-fallback, dead-code and accounts claims correct, and found seven blockers. All seven are addressed in the text above and in the owning specs. **Those last corrections have not themselves been independently re-checked**, and nothing here has been run on the Mac.
+An independent reviewer read this revision against the code and `AGENTS.md`. It checked forty-odd code claims, found the crew, self-improvement, dispatch, `/work`, checker-fallback, dead-code and accounts claims correct, and found seven blockers. A second, narrow pass re-checked those fixes: the probe, proof numbering, wrapper verbs and staging were clean; the first `tell()` fix was wrong, the 1A example was not derivable, and job-directory ownership was underspecified. Those are corrected. **The corrections from the second pass have not been re-checked**, and nothing here has been run on the Mac.
 
 | Piece | Ready to build? | Ready to switch on? | What stands in the way |
 |---|---|---|---|
@@ -174,7 +174,7 @@ An independent reviewer read this revision against the code and `AGENTS.md`. It 
 | L6 FirstMate harness inspection | Yes (a Mac task) | n/a | Needs the Mac |
 | L2 feedback recording at existing code points | Yes | Yes | Nothing |
 | L5 isolation setup and wrapper | Yes | **Unknown until the proof is run** | One administrator step by George; whether the coding agent runs as another user from a token file; whether a `sudo -u` process can reach his GUI session (proof item 12) |
-| 1A noticing | Yes | After `flyd initiative enable` | Quality: today's candidates are template questions. The candidate work in `runtime/initiative/candidates.ts` decides whether this feels like intelligence or noise |
+| 1A noticing | Yes, including `tell()` as new code | After `flyd initiative enable` | `tell()` was specified wrongly once and its replacement has not been re-checked. Quality: today's candidates are template questions; the work in `runtime/initiative/candidates.ts` decides whether this reads as intelligence or noise |
 | 1B competence, notice-and-ask mode | Yes | Yes, once built | Needs R6-1, R6-2, one reader, a minimal round |
 | 1B competence, prepared fixes | Build can start (remit, reader, round, probe, lander) | **No** | The isolation proof; a GitHub token able to read the repo's Actions permission; a remit repo whose CI meets the precondition |
 

@@ -1,6 +1,6 @@
 # Technical specification O1 — Flyd improves its own methods
 
-**Status:** Plan only. **Reviewed against:** `main` at `6dd14e0`. **PRD:** [01-self-evolution-prd.md](01-self-evolution-prd.md). **System map:** [00-system.md](00-system.md).
+**Status:** Plan only. **Code references read at:** `main` at `6dd14e0`. **PRD:** [01-self-evolution-prd.md](01-self-evolution-prd.md). **System map:** [00-system.md](00-system.md).
 
 ## Shape
 
