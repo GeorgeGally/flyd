@@ -59,7 +59,7 @@ Use a synthetic/empty state directory for the first smoke test. For real state, 
 
 Read [email/Drive setup](flyd-email-drive-setup.md) and [WhatsApp setup](flyd-whatsapp-setup.md). Provision/re-enroll accounts as the service user, outside git. Enable `FLYD_MOBILE_ACCOUNTS=1` only after the account/credential migration has been reviewed. It authorizes existing account tooling, not new account permissions. A server-side WhatsApp linked-device connection must have exactly one owner; do not leave a Mac socket active. The current PID lock cannot prove another host has stopped. Re-pair only when required, explicitly. Never retry a send whose result is uncertain.
 
-The phone cannot pair WhatsApp. While it is unlinked, People says to run `flyd whatsapp connect` on the host as the service user.
+The phone cannot pair WhatsApp. While it is unlinked, People says to run `sudo flyd-mobile-admin whatsapp connect` on the host. That wrapper comes from the tailnet installer above; on other hosts, run `node /opt/flyd/current/cli/dist/entry.js whatsapp connect` as the service user with its home.
 
 Enable `FLYD_MOBILE_VOICE=1` after testing its configured OpenAI transcription key. The phone sends only an explicitly recorded utterance to the server and configured transcription provider. PRESENT and desktop sensing are unchanged. Speech corrections here are editable input, not automatic promotion of dictation correction rules; existing voice vocabulary is reused.
 

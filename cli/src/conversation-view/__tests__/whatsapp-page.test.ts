@@ -112,7 +112,7 @@ describe("People artefact", () => {
     new Function(/<script>([\s\S]*)<\/script>/.exec(html)![1])();
     await settle();
     expect(document.getElementById("chats")!.textContent).toContain("Link WhatsApp on your PC");
-    expect(document.getElementById("chats")!.textContent).toContain("flyd whatsapp connect");
+    expect(document.getElementById("chats")!.textContent).toContain("sudo flyd-mobile-admin whatsapp connect");
     expect(document.querySelector(".qr")).toBe(null);
     expect(urls).toEqual(["/api/whatsapp"]);
   });
