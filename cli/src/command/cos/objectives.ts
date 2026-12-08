@@ -98,6 +98,34 @@ export function openStandingResponsibilityObjective(
   }), dir)!;
 }
 
+/**
+ * One objective a lead's round opened under an accepted remit. Deterministic id from the
+ * round's claim, so a replayed or concurrent round finds it instead of opening another.
+ * `words` is the lead's generated brief, marked as such; George's words stay on the remit.
+ */
+export function openRoundObjective(input: {
+  claimKey: string; responsibilityId: string; acceptanceId: string; lead: NonNullable<Objective["lead"]>;
+  threadId: string; factKey: string; branch?: string; mayDo: ("look" | "prepare")[];
+  words: string; flydNotes: string; contextRefs?: string[]; project?: Objective["project"];
+}, dir = commandDir(), now = new Date()): { objective: Objective; created: boolean } {
+  const id = "obj-ent-round-" + createHash("sha256").update([input.responsibilityId, input.claimKey, input.threadId].join("\0")).digest("hex").slice(0, 24);
+  const at = now.toISOString();
+  let created = false;
+  const objective = mutateObjective(id, (current) => {
+    if (current) return null;
+    created = true;
+    return {
+      id, revision: 0, createdAt: at, updatedAt: at, origin: { surface: "round" },
+      words: input.words.slice(0, 4_000), flydNotes: input.flydNotes, contextRefs: input.contextRefs ?? [],
+      lead: input.lead, responsibilityId: input.responsibilityId, standingAcceptanceId: input.acceptanceId,
+      round: { threadId: input.threadId, factKey: input.factKey, mayDo: input.mayDo, ...(input.branch ? { branch: input.branch } : {}) },
+      ...(input.project ? { project: input.project } : {}),
+      status: "intake", runs: [], reportIds: [],
+    };
+  }, dir)!;
+  return { objective, created };
+}
+
 /** The objective a team's own follow-up run is adopted into: one per follow-up request, so a replay finds it. */
 export function followupObjectiveId(requestId: string): string {
   return `obj-followup-${createHash("sha256").update(requestId).digest("hex").slice(0, 24)}`;

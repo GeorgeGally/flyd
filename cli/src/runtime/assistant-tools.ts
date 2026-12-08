@@ -89,11 +89,11 @@ export const assistantTools: AgentTool[] = [
   },
   {
     name: "responsibility",
-    description: "Flyd's permanent entourage: assign an explicitly entrusted ongoing area, read status, pause/resume/stop it, or schedule one explicitly requested read-only review on a specific date (checkpoint). A standing remit never grants new source access or external effects. A checkpoint requires George's own words naming the subject, future time and review; it opens a single knowledge-domain CoS objective only when due.",
+    description: "Flyd's permanent entourage: a lead (FirstMate, Creative Director, Librarian, Guru, Mentor) looks after an area George entrusts, doing its own rounds: watching what it can see, noting threads, telling George what matters, and opening work within what he accepted (look into things; prepare fixes or drafts on branches; never land, send, publish or spend). assign records his outright assignment, or returns a one-sentence proposal to put to him when his words were not an outright assignment; confirm applies his answer to that proposal on his next message. list/status read what each lead is carrying; pause/resume/stop change it; checkpoint books one explicitly requested dated review",
     input_schema: {
       type: "object",
       properties: {
-        action: { type: "string", enum: ["assign", "list", "status", "pause", "resume", "stop", "checkpoint"], description: "Manage an accepted standing responsibility or read its status" },
+        action: { type: "string", enum: ["assign", "confirm", "list", "status", "pause", "resume", "stop", "checkpoint"], description: "Manage an accepted standing responsibility or read its status. Use confirm when George answers a remit you just proposed" },
         lead: { type: "string", enum: ["firstmate", "creative-director", "librarian", "guru", "mentor"], description: "The one accountable leader when assigning an area" },
         subject: { type: "string", description: "Exact existing project name, area name, or responsibility id" },
         subject_kind: { type: "string", enum: ["project", "area"], description: "Registered project, or a user-named area that is not a project" },
@@ -471,33 +471,34 @@ export async function runAssistantTool(
           const suggested = LEAD_IDS.includes(input.lead as typeof LEAD_IDS[number])
             ? input.lead as typeof LEAD_IDS[number] : undefined;
           const assigned = named ?? suggested ?? leadForWork(words + " " + subject, { team: "knowledge" }).lead;
-          let owned;
-          try {
-            owned = acceptResponsibility({
-              leadId: assigned, subjectKind: kind, subject, userWords: words,
-              sessionId: context.sessionId, turnId: context.turnId,
-            });
-          } catch (error) { return "No standing ownership recorded: " + (error instanceof Error ? error.message : String(error)); }
-          // The initial objective is keyed by the *accepted remit*, not a random
-          // UUID. A crash between writing it and linking it cannot launch a
-          // second worker, and a genuinely revised remit gets a new objective.
-          const objective = openStandingResponsibilityObjective({
-            acceptanceId: owned.acceptanceId ?? owned.id + ":" + owned.createdAt,
-            words, flydNotes: "This is the initial delivery under an accepted standing responsibility. " +
-              LEADS[owned.leadId].name + " is accountable for the result, with the Chief of Staff coordinating specialist teams. No new source or effect authorization is implied.",
-            origin: { surface: "chat", ...(context.sessionId ? { sessionId: context.sessionId } : {}), ...(context.turnId ? { turnId: context.turnId } : {}) },
-            lead: owned.leadId, responsibilityId: owned.id,
-            ...(context.attachmentRefs?.length ? { contextRefs: context.attachmentRefs } : {}),
-            ...(owned.subject.kind === "project" ? { project: { name: owned.subject.label } }
-              : context.chatScope?.project ? { project: { name: context.chatScope.project } } : {}),
-          });
-          const alreadyLinked = owned.objectiveIds.includes(objective.id);
-          linkResponsibilityObjective(owned.id, objective.id);
-          if (!alreadyLinked) {
-            if (!process.env.VITEST) void import("../command/cos/tick.js").then(({ cosTick }) => cosTick()).catch(() => undefined);
-            return LEADS[owned.leadId].name + " now owns " + owned.subject.label + ". The first piece of work is recorded (" + objective.id + "). This is not proof of a completed result.";
+          const { explicitAssignment, DEFAULT_MAY_DO } = await import("../command/entourage/responsibilities.js");
+          const { proposeRemit, proposalSentence } = await import("../command/entourage/proposals.js");
+          const { DEFAULT_WATCH } = await import("../command/entourage/signals.js");
+          const mayDo = /\b(?:just|only)\s+(?:tell|look|watch|flag|report)\b|\bdon'?t\s+(?:fix|change|touch)\b/i.test(words) ? ["look" as const] : DEFAULT_MAY_DO[assigned];
+          const watching = DEFAULT_WATCH[assigned].map((item) => item === "ci" ? "CI" : item === "work" ? "its work" : item === "commitments" ? "your commitments" : "what Flyd notices about it").join(", ");
+          if (!explicitAssignment(words)) {
+            // Not an outright assignment in his words: state the deal and let his next message accept it.
+            if (!context.sessionId) return "Ask George plainly whether he wants " + LEADS[assigned].name + " to look after " + subject + ".";
+            proposeRemit({ sessionId: context.sessionId, ...(context.turnId ? { turnId: context.turnId } : {}), leadId: assigned,
+              subjectKind: kind, subject, words, mayDo: [...mayDo], at: new Date().toISOString() });
+            return "Not yet accepted. Say this to George, as one sentence, and wait for his answer: " +
+              proposalSentence(LEADS[assigned].name, subject, [...mayDo], watching);
           }
-          return LEADS[owned.leadId].name + " already owns " + owned.subject.label + "; the remit is preserved, not duplicated.\n" + responsibilityStatus(owned);
+          return await assignRemit({ leadId: assigned, subjectKind: kind, subject, words, mayDo: [...mayDo], watching, context });
+        }
+        if (action === "confirm") {
+          if (!context.sessionId) return "No proposal to confirm.";
+          const { pendingProposal, clearProposal, answerTo, proposalSentence } = await import("../command/entourage/proposals.js");
+          const proposal = pendingProposal(context.sessionId, context.turnId);
+          if (!proposal) return "There is no pending proposal from an earlier turn to confirm.";
+          const answer = answerTo(context.userMessage ?? "");
+          if (answer.kind === "no") { clearProposal(context.sessionId); return "Declined. Nothing is owned."; }
+          if (answer.kind === "unclear") return "His reply doesn't clearly accept it. Nothing changed: " + proposalSentence(LEADS[proposal.leadId].name, proposal.subject, proposal.mayDo, "");
+          clearProposal(context.sessionId);
+          const { DEFAULT_WATCH } = await import("../command/entourage/signals.js");
+          const watching = DEFAULT_WATCH[proposal.leadId].join(", ");
+          return await assignRemit({ leadId: proposal.leadId, subjectKind: proposal.subjectKind, subject: proposal.subject,
+            words: proposal.words, mayDo: answer.mayDo ?? proposal.mayDo, watching, context });
         }
         const matched = findResponsibilityBySubject(subject);
         if (matched.length !== 1) return matched.length
@@ -877,4 +878,44 @@ export async function runAssistantTool(
   } catch (error) {
     return `Error: ${error instanceof Error ? error.message : String(error)}`;
   }
+}
+
+
+/** Record an accepted remit and open its first piece of work (keyed by the acceptance, never duplicated). */
+async function assignRemit(input: {
+  leadId: import("../command/entourage/leads.js").LeadId; subjectKind: "project" | "area"; subject: string; words: string;
+  mayDo: import("../command/entourage/responsibilities.js").MayDo[]; watching: string;
+  context: { sessionId?: string; turnId?: string; attachmentRefs?: string[]; chatScope?: { project?: string } };
+}): Promise<string> {
+  const { openStandingResponsibilityObjective } = await import("../command/cos/objectives.js");
+  const { recordAcceptance, linkResponsibilityObjective, responsibilityStatus } = await import("../command/entourage/responsibilities.js");
+  const { LEADS } = await import("../command/entourage/leads.js");
+  const { context } = input;
+  let owned;
+  try {
+    owned = recordAcceptance({ leadId: input.leadId, subjectKind: input.subjectKind, subject: input.subject, userWords: input.words,
+      mayDo: input.mayDo, sessionId: context.sessionId, turnId: context.turnId });
+  } catch (error) { return "No standing ownership recorded: " + (error instanceof Error ? error.message : String(error)); }
+  // The initial objective is keyed by the *accepted remit*, not a random
+  // UUID. A crash between writing it and linking it cannot launch a
+  // second worker, and a genuinely revised remit gets a new objective.
+  const objective = openStandingResponsibilityObjective({
+    acceptanceId: owned.acceptanceId ?? owned.id + ":" + owned.createdAt,
+    words: input.words, flydNotes: "This is the initial delivery under an accepted standing responsibility. " +
+      LEADS[owned.leadId].name + " is accountable for the result, with the Chief of Staff coordinating specialist teams. No new source or effect authorization is implied.",
+    origin: { surface: "chat", ...(context.sessionId ? { sessionId: context.sessionId } : {}), ...(context.turnId ? { turnId: context.turnId } : {}) },
+    lead: owned.leadId, responsibilityId: owned.id,
+    ...(context.attachmentRefs?.length ? { contextRefs: context.attachmentRefs } : {}),
+    ...(owned.subject.kind === "project" ? { project: { name: owned.subject.label } }
+      : context.chatScope?.project ? { project: { name: context.chatScope.project } } : {}),
+  });
+  const alreadyLinked = owned.objectiveIds.includes(objective.id);
+  linkResponsibilityObjective(owned.id, objective.id);
+  if (!alreadyLinked) {
+    if (!process.env.VITEST) void import("../command/cos/tick.js").then(({ cosTick }) => cosTick()).catch(() => undefined);
+    const doing = owned.mayDo?.includes("prepare") ? "look into problems and prepare fixes or drafts on branches" : "look into things and tell you what matters";
+    return LEADS[owned.leadId].name + " now owns " + owned.subject.label + ". From here it will watch " + input.watching + ", " + doing +
+      ", and won't land, send, publish or spend anything without you. The first piece of work is recorded (" + objective.id + "). This is not proof of a completed result. Tell George these terms in one sentence.";
+  }
+  return LEADS[owned.leadId].name + " already owns " + owned.subject.label + "; the remit is preserved, not duplicated.\n" + responsibilityStatus(owned);
 }

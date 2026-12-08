@@ -126,6 +126,18 @@ export async function defaultTickJobs(options: { now?: () => Date; backoffPath?:
       },
     },
     {
+      // Each lead's round over its accepted remit. Model-free unless a watched signal
+      // changed; the judge call is metered under this job's own source.
+      name: "entourage-rounds", usesModel: false,
+      run: async () => {
+        const { runEntourageRounds } = await import("../command/entourage/rounds.js");
+        const result = await runEntourageRounds({ judge: completeFor("entourage-rounds"), ...(options.now ? { now: options.now } : {}) });
+        return result.judged || result.acted || result.told
+          ? `Rounds: ${result.evaluated} evaluated, ${result.judged} judged, ${result.acted} opened work, ${result.told} told George`
+          : undefined;
+      },
+    },
+    {
       name: "council", usesModel: true,
       run: async () => {
         if (process.env.FLYD_COUNCIL === "0") return;

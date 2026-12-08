@@ -9,6 +9,25 @@ import { readProjects } from "../../council/projects.js";
 import { listObjectives, mutateObjective, readObjective } from "../cos/objectives.js";
 import { outcomeOf, outcomeWords } from "../cos/outcome.js";
 import type { AcceptedCheckpoint } from "./checkpoints.js";
+import type { Notebook } from "./notebook.js";
+import { notebookLines } from "./notebook.js";
+import type { SignalKind } from "./signals.js";
+
+/**
+ * What a lead may do on its own rounds, fixed when George accepts the remit.
+ * `look`: read signals, repos and files, research. `prepare`: local, reversible
+ * work (reproduce, branch, commit on a branch, build, test, draft). Landing on a
+ * default branch, outward sends, spending and credentials are never in this set.
+ */
+export type MayDo = "look" | "prepare";
+export const DEFAULT_MAY_DO: Record<LeadId, MayDo[]> = {
+  firstmate: ["look", "prepare"],
+  "creative-director": ["look", "prepare"],
+  librarian: ["look", "prepare"],
+  guru: ["look"],
+  // Mentor gives judgment and challenge; it does not run another management layer.
+  mentor: ["look"],
+};
 
 export interface StandingResponsibility {
   id: string;
@@ -31,6 +50,12 @@ export interface StandingResponsibility {
   checkpoints?: AcceptedCheckpoint[];
   /** A due date is optional: lack of one is not a mandate to poll every tick. */
   nextCheckpoint?: string;
+  /** Accepted round permissions. Absent on R5 records: treated as `look` only. */
+  mayDo?: MayDo[];
+  /** Signals this lead watches; absent means the lead's defaults. */
+  watching?: SignalKind[];
+  /** The lead's working notebook: open threads, attempts, last round. */
+  notebook?: Notebook;
 }
 
 const ID = /^ent-[a-f0-9]{24}$/;
@@ -174,6 +199,13 @@ function projectSubject(label: string): StandingResponsibility["subject"] {
 }
 
 /** The actual user message (not model arguments) is the sole acceptance of a standing remit. */
+/** George's own message assigns an ongoing remit outright (no confirmation needed). */
+export function explicitAssignment(words: string): boolean {
+  const text = words.trim();
+  return STANDING.test(text) && !(/\?\s*$/.test(text) && !POLITE_DIRECT_REQUEST.test(text)) && !REFUSAL.test(text) && !HYPOTHETICAL.test(text);
+}
+const HYPOTHETICAL = /^\s*(?:hypothetically|suppose|imagine|what if|quote:|example:)/i;
+
 export function acceptResponsibility(input: {
   leadId: LeadId;
   subjectKind: "project" | "area";
@@ -182,12 +214,32 @@ export function acceptResponsibility(input: {
   sessionId?: string;
   turnId?: string;
   standards?: string[];
+  mayDo?: MayDo[];
+}, dir = commandDir()): StandingResponsibility {
+  if (!explicitAssignment(input.userWords))
+    throw new Error("This does not explicitly assign standing responsibility; use an ordinary hand_off instead");
+  return recordAcceptance(input, dir);
+}
+
+/**
+ * Record an accepted remit. Callers prove acceptance: either George's own message is an
+ * explicit assignment, or he confirmed a stated proposal on his next turn.
+ */
+export function recordAcceptance(input: {
+  leadId: LeadId;
+  subjectKind: "project" | "area";
+  subject: string;
+  userWords: string;
+  sessionId?: string;
+  turnId?: string;
+  standards?: string[];
+  mayDo?: MayDo[];
 }, dir = commandDir()): StandingResponsibility {
   if (!entourageEnabled()) throw new Error("Entourage is disabled; existing CoS work continues");
   if (!LEADS[input.leadId]) throw new Error("Unknown entourage leader");
   const words = input.userWords.trim();
-  if (!STANDING.test(words) || (/\?\s*$/.test(words) && !POLITE_DIRECT_REQUEST.test(words)) || REFUSAL.test(words) || /^\s*(?:hypothetically|suppose|imagine|what if|quote:|example:)/i.test(words))
-    throw new Error("This does not explicitly assign standing responsibility; use an ordinary hand_off instead");
+  if (!words || HYPOTHETICAL.test(words)) throw new Error("There is no acceptance in George's own words");
+  const mayDo = input.mayDo?.length ? [...new Set(input.mayDo)] : DEFAULT_MAY_DO[input.leadId];
   const label = labelOf(input.subject);
   if (label.length < 2 || label.length > 120) throw new Error("Name the exact subject of the responsibility");
   const subject = input.subjectKind === "project" ? projectSubject(label)
@@ -198,18 +250,22 @@ export function acceptResponsibility(input: {
   const saved = mutateResponsibility(id, (current) => {
     if (current?.state === "revoked") {
       // A new explicit assignment can reopen the responsibility; a stale background tick cannot.
-      return { ...current, acceptanceId: randomUUID(), state: "active", desiredOutcome: words, standards: input.standards?.slice(0, 8) ?? [], acceptedFrom: { surface: "chat", ...(input.sessionId ? { sessionId: input.sessionId } : {}), ...(input.turnId ? { turnId: input.turnId } : {}) }, nextCheckpoint: undefined };
+      return { ...current, acceptanceId: randomUUID(), state: "active", desiredOutcome: words, mayDo, standards: input.standards?.slice(0, 8) ?? [], acceptedFrom: { surface: "chat", ...(input.sessionId ? { sessionId: input.sessionId } : {}), ...(input.turnId ? { turnId: input.turnId } : {}) }, nextCheckpoint: undefined };
     }
-    if (current && current.state === "active" && current.desiredOutcome === words) return null;
+    if (current && current.state === "active" && current.desiredOutcome === words && sameSet(current.mayDo ?? ["look"], mayDo)) return null;
     return {
       ...(current ?? { id, leadId: input.leadId, subject, createdAt: now, objectiveIds: [], decisions: [], revision: 0 }),
-      acceptanceId: randomUUID(), state: "active" as const, desiredOutcome: words, standards: input.standards?.slice(0, 8) ?? [],
+      acceptanceId: randomUUID(), state: "active" as const, desiredOutcome: words, mayDo, standards: input.standards?.slice(0, 8) ?? [],
       acceptedFrom: { surface: "chat" as const, ...(input.sessionId ? { sessionId: input.sessionId } : {}), ...(input.turnId ? { turnId: input.turnId } : {}) },
       updatedAt: now,
     };
   }, dir);
   if (!saved) throw new Error("Could not record accepted responsibility");
   return saved;
+}
+
+function sameSet(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((item) => b.includes(item));
 }
 
 export function updateResponsibilityState(id: string, state: "active" | "paused" | "revoked", dir = commandDir()): StandingResponsibility | null {
@@ -248,6 +304,9 @@ export function responsibilityStatus(responsibility: StandingResponsibility, dir
     "Accepted goal: " + responsibility.desiredOutcome,
     ...(linked.length ? ["Known work: " + outcomes.join("; ")] : ["No objectives have been linked yet."]),
     ...(decisions.length ? ["Lead decisions: " + decisions.join("; ")] : []),
+    "May do on its own: " + (responsibility.mayDo ?? ["look"]).map((item) => item === "look" ? "look into things" : "prepare work on branches and drafts (never land, send or spend)").join("; ") + ".",
+    ...(notebookLines(responsibility.notebook).length ? ["Open threads:", ...notebookLines(responsibility.notebook)] : []),
+    ...(responsibility.notebook?.lastRound ? ["Last round: " + responsibility.notebook.lastRound.at + " — " + responsibility.notebook.lastRound.decision] : []),
     ...(responsibility.checkpoints?.some((item) => item.state === "pending") ?
       ["Next accepted checkpoint: " + [...responsibility.checkpoints].filter((item) => item.state === "pending").sort((a,b) => a.scheduledAt.localeCompare(b.scheduledAt))[0]!.scheduledAt] : []),
   ].join("\n");

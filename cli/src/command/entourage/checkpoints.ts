@@ -6,8 +6,8 @@ import { entourageEnabled } from "./leads.js";
 import { activeResponsibility, linkResponsibilityObjective, listResponsibilities, mutateResponsibility, type StandingResponsibility } from "./responsibilities.js";
 
 /**
- * One bounded, explicitly accepted checkpoint. An ongoing remit alone is not
- * a licence to schedule recurring work or grant a new effect capability.
+ * One bounded, explicitly accepted dated review. Recurring attention is the
+ * lead's rounds (rounds.ts); a checkpoint never grants a new effect capability.
  */
 export interface AcceptedCheckpoint {
   id: string;

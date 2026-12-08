@@ -1,7 +1,7 @@
 # Flyd Entourage — leadership ownership operating contract
 
-**Status:** R5 code merged into GitHub `main` via [PR #410](https://github.com/GeorgeGally/flyd/pull/410), commit [`32a4cc1`](https://github.com/GeorgeGally/flyd/commit/32a4cc1988c5330916ef1d9948f22c0f3fe36172). Exact feature-head CI passed; installed Mac/Core user acceptance **not yet verified**.  
-**Implementation plan:** [R5 leadership-first](../plans/2026-12-05-flyd-entourage-r5-leadership-first-implementation.md).
+**Status:** R5 ownership merged in [`32a4cc1`](https://github.com/GeorgeGally/flyd/commit/32a4cc1988c5330916ef1d9948f22c0f3fe36172); R6 rounds, signals and notebooks implemented on `main` (see the plan). Installed Mac/Core acceptance **not yet verified**.  
+**Implementation plans:** [R5 leadership-first](../plans/2026-12-05-flyd-entourage-r5-leadership-first-implementation.md), [R6 rounds](../plans/2026-12-08-flyd-entourage-r6-rounds.md).
 
 ## Product promise
 
@@ -17,17 +17,31 @@ One accountable, stable leader owns each accepted outcome, with specialist work 
 | Guru | Accepted personal growth and commitments | Existing consented Life/coaching mode |
 | Mentor | Commercial strategy and ventures | Knowledge, creative, coding and Life; no invented business transport |
 
-**The role is not an always-running model.** A standing responsibility holds the original accepted intent, owner, evidence-backed decisions, verified outcomes and the remaining goal. A CoS objective is one delivery under that remit, never its lifetime. The leader may accept or reject specialist output on professional grounds; a separate CoS verifier remains authoritative for claiming success.
+**The role is not an always-running model.** Each lead does *rounds* on the existing agenda tick (below): it reads what it can see, and only when something changed does it judge once and decide.  A standing responsibility holds the original accepted intent, owner, evidence-backed decisions, verified outcomes and the remaining goal. A CoS objective is one delivery under that remit, never its lifetime. The leader may accept or reject specialist output on professional grounds; a separate CoS verifier remains authoritative for claiming success.
 
 ## Conversation controls
 
-- “Look after [named area]” / “Take responsibility for [named project]” can create **one** standing responsibility, only when the user actually asks. Ambiguous one-off or hypothetical wording must not silently create a permanent remit.
+- “Look after [named area]” / “Take responsibility for [named project]” creates **one** standing responsibility at once, and Flyd states its terms in one sentence. Other wording (“Grafix is yours now”, “keep an eye on Grafix”) gets a one-sentence proposal; George's own next message accepts (“yes”), narrows (“yes, but just tell me”) or declines it. Hypothetical wording and model arguments never accept.
+- Each remit carries what the lead may do on its own: `look` (read signals, repos, files; research) and, by default for FirstMate, Creative Director and Librarian, `prepare` (local, reversible work: reproduce, commit on a `flyd/round-*` branch, test, draft). Guru and Mentor default to `look`. Landing on a default branch, sending, publishing, spending and credentials are never in the set.
 - “What are you looking after?” / “Where are we on [project]?” reads the retained scope, owner, objective receipts, decisions and truthful outcome.
 - “Pause [subject]”, “Resume [subject]”, “Stop looking after [subject]” change the standing remit; no new work may dispatch after it is paused or revoked.
-- “Review [already owned subject] next week” creates **one explicitly scheduled read-only checkpoint** if the user actually accepted the subject and schedule. It is not recurring; the existing agenda starts one deterministic CoS Knowledge review when due. Pending checks are canceled on pause; revocation also invalidates already queued autonomous checkpoints. No new tool/source/effect permissions are created.
+- “What's FirstMate doing?” / “Anything on Grafix?” reads the lead's notebook: open threads, attempts, last round.
+- “Review [already owned subject] next week” still creates **one explicitly scheduled read-only checkpoint** if the user actually accepted the subject and schedule. It is not recurring; the existing agenda starts one deterministic CoS Knowledge review when due. Pending checks are canceled on pause; revocation also invalidates already queued autonomous checkpoints. No new tool/source/effect permissions are created.
 - An ordinary one-off task continues to use `hand_off`; owning a subject does not transform every mention of it into an action.
 - The only delivery surface is **Flyd chat**; significant verified results and genuine decisions come through the existing conversation. No Activity feed, notification spam or permanent staff roster. The graph represents *real* CoS work and is empty when idle.
 - Still-open decisions follow the **accepted responsibility**, not the chat window where they originated. New conversations show the current user-only decision from live CoS `waitingOn` and verified source revision; answered or stale decisions retract themselves. This is a read-only projection, not a duplicate notification.
+
+## Rounds
+
+On every agenda tick (`entourage-rounds`, `command/entourage/rounds.ts`), for each active remit whose cadence is due (FirstMate 15 min, Creative Director hourly, Librarian and Guru daily, Mentor weekly) or whose work just finished:
+
+1. **Reconcile** threads whose round objective finished: a short or unverified attempt is retried once with what was missing; after two failed attempts Flyd asks George once. A verified fix branch is pushed (that branch only, never the default branch) so the same CI workflow can check it.
+2. **Read signals**, deterministically and without a model (`signals.ts`): GitHub Actions on the default branch of the subject's repos (FirstMate), the outcomes of the remit's own work, due or overdue commitments from People (Guru), and existing curated initiative findings about the subject. An unreadable source is `unknown`, never “all clear”.
+3. **Claim** the combined revision under the responsibility's lock. An unchanged revision ends the round: idle rounds make no model call and say nothing.
+4. **Judge** at most three new observations in one metered quick-model call, then enforce in code: `quiet`, `note` (a thread, no message), `tell`, `ask` or `act`. Mentor can only reach quiet, note or tell: it gives judgment and challenge, it does not dispatch. `act` opens one round objective (`origin.surface: "round"`, deterministic id) through ordinary CoS intake, with the lead accountable; at most one active round objective per remit and four a day.
+5. **Tell** through Flyd chat only, tied to the notebook thread. A prepared CI fix is told only once a run of the **same workflow on the fix branch's exact commit** passes with the previously failing jobs green and no change to tests or workflows; otherwise it is told as “ready, not CI-verified” with the reason. A green CI run is described as resolving the CI failure, not as proof the underlying defect is fixed. Landing remains George's word.
+
+CoS revalidates the remit, its acceptance and its permitted actions before dispatching a round objective; pausing, revoking, narrowing or `FLYD_ENTOURAGE=0` stops new round work. Worker isolation is not yet OS-enforced: the prepare-only limit on round objectives is stated in the brief and checked at CoS dispatch, not enforced inside the worker. Until isolation lands, that is a known gap, not a guarantee.
 
 ## The main-session / CoS noise barrier
 
@@ -40,7 +54,8 @@ The domain workers generate many internal events. CoS owns the noise; Flyd retai
 - Existing `AGENTS.md` tool policy and grants apply unchanged. A named lead, project goal, long-lived remit or remembered preference **never** grants new source reads, access keys, money movement, deployments, external sends, contacts or destructive changes.
 - Current standing policy for routine local work and ordinary approved pushes to George's own origin is not revoked by a new fictional “land it” requirement. Do not enlarge it either.
 - Do not persist independent private autobiographical memory in the entourage. Librarian and Council remain governed by Memory 2.0; source consent and erasure must apply to derived portfolio and chat state.
-- `FLYD_ENTOURAGE=0` prevents accepting or reviewing new standing leadership while preserving existing ordinary CoS behavior and historical acceptance state.
+- `FLYD_ENTOURAGE=0` stops new remits, rounds and round objectives while preserving existing ordinary CoS behavior and historical acceptance state.
+- A lead's notebook holds work state and evidence references only; chat erasure scrubs it with the remit and retracts round messages.
 - Objective `status: "done"` is administrative closure; only independent **same-revision** final acceptance is verified success. Missing evidence is unknown, checker failure unverified, explicit acceptance shortfall short, user “take as is” not independently verified.
 
 ## Verification and release

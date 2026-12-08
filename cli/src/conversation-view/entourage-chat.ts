@@ -13,7 +13,11 @@ import type { ConversationMessage } from "./types.js";
 
 interface ChatResult {
   reportId: string;
+  /** Empty for a lead's round message, which belongs to a notebook thread instead. */
   objectiveId: string;
+  responsibilityId?: string;
+  acceptanceId?: string;
+  threadId?: string;
   sessionId: string;
   at: string;
   kind: "decision" | "outcome";
@@ -42,6 +46,36 @@ export function recordEntourageChat(input: ChatResult, dir = commandDir()): bool
   });
 }
 
+/**
+ * A lead's round message (a finding, a prepared fix, a question) tied to its notebook
+ * thread rather than an objective. Same folder, same once-only write, same erasure.
+ */
+export function recordRoundMessage(input: {
+  responsibilityId: string; acceptanceId: string; threadId: string; reportId: string;
+  sessionId: string; kind: "decision" | "outcome"; text: string; at: string;
+}, dir = commandDir()): boolean {
+  if (!SAFE_SESSION.test(input.sessionId) || !input.reportId || !input.responsibilityId || !input.threadId || !input.text.trim()) return false;
+  const path = pathFor(input.reportId, dir);
+  return withFileLock(path, () => {
+    if (existsSync(path)) return false;
+    writeJsonFile(path, { ...input, objectiveId: "", briefRevision: 0, text: input.text.slice(0, 4000) });
+    return true;
+  });
+}
+
+function roundMessageCurrent(item: ChatResult, dir: string, activeProject?: string): boolean {
+  if (!item.responsibilityId || !item.threadId) return false;
+  // Erased, revoked or re-accepted remits retract their round messages.
+  const remit = readResponsibility(item.responsibilityId, dir);
+  if (!remit || remit.state === "revoked" || !remit.acceptanceId || remit.acceptanceId !== item.acceptanceId) return false;
+  const thread = remit.notebook?.threads.find((entry) => entry.id === item.threadId);
+  if (!thread) return false;
+  // A question stops showing once the thread has moved on.
+  if (item.kind === "decision" && thread.state !== "waiting_george") return false;
+  if (activeProject && remit.subject.label.toLowerCase() !== activeProject.toLowerCase()) return false;
+  return true;
+}
+
 /** Derived user-visible chat messages: no fake staff presence and never cross-session. */
 export function readEntourageChat(sessionId: string, dir = commandDir(), activeProject?: string): ConversationMessage[] {
   if (!SAFE_SESSION.test(sessionId)) return [];
@@ -58,7 +92,12 @@ export function readEntourageChat(sessionId: string, dir = commandDir(), activeP
   for (const name of (existsSync(folder) ? readdirSync(folder) : []).filter((name) => /^[a-f0-9]{40}\.json$/.test(name))) {
     try {
       const item = JSON.parse(readFileSync(join(folder, name), "utf8")) as ChatResult;
-      if (item.sessionId !== sessionId || !item.reportId || !item.objectiveId || !item.text) continue;
+      if (item.sessionId !== sessionId || !item.reportId || !item.text) continue;
+      if (!item.objectiveId) {
+        if (!roundMessageCurrent(item, dir, activeProject)) continue;
+        messages.push({ id: "entourage:" + name.slice(0, -5), role: "assistant", text: item.text, timestamp: item.at, aside: true });
+        continue;
+      }
       // Revocation/erasure of the accepted originating responsibility removes its derived chat content.
       const objective = readObjective(item.objectiveId, dir);
       if (!objective?.responsibilityId || !objective.reportIds.includes(item.reportId)
@@ -130,6 +169,12 @@ export function purgeChatErasedEntourageMessages(erasedAt: string, dir = command
     const path = join(folder, name);
     try {
       const item = JSON.parse(readFileSync(path, "utf8")) as ChatResult;
+      if (!item.objectiveId) {
+        // A round message is derived from a remit accepted in chat; erased with it.
+        const remit = item.responsibilityId ? readResponsibility(item.responsibilityId, dir) : null;
+        if (!remit || item.at <= erasedAt) { unlinkSync(path); removed += 1; }
+        continue;
+      }
       const original = readObjective(item.objectiveId, dir);
       if (original && original.createdAt <= erasedAt) { unlinkSync(path); removed += 1; }
     } catch { /* Keep unreadable records out of projection; operator can audit. */ }

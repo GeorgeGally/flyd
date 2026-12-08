@@ -260,8 +260,13 @@ async function report(objective: Objective, made: CosReport, deps: CosTickDeps, 
     if (chatOnly) {
       // Leaders never speak through Mac notifications or Activity cards. Flyd's
       // conversation owns the result/decision; unrelated worker chatter is silent.
+      // A lead's own round speaks only for a verified result without a pending CI check;
+      // short results are retried by the round, and a prepared fix branch is told once
+      // CI has checked its exact commit.
+      const roundQuiet = Boolean(objective.round && status === "done"
+        && (objective.round.branch || finalOutcome !== "verified"));
       const relevant = (status === "done" || status === "needs_george") && (!handover || handover.notify)
-        && originalBriefSourcesAuthorized(objective, store);
+        && !roundQuiet && originalBriefSourcesAuthorized(objective, store);
       if (relevant && stillCurrent()) {
         const sessionId = objective.origin.sessionId?.replace(/^view:/, "") || "conversation";
         const text = finalOutcome === "accepted_as_is" ? made.outcome + " (accepted as is; not independently verified)"
@@ -412,7 +417,9 @@ function standingAuthorized(objective: Objective): boolean {
   // authorized it; unversioned legacy jobs fail closed after reassignment.
   if (!objective.standingAcceptanceId || remit.acceptanceId !== objective.standingAcceptanceId) return false;
   // A rollout rollback also blocks queued, not-yet-dispatched autonomous checks.
-  if (objective.checkpointId && !entourageEnabled()) return false;
+  if ((objective.checkpointId || objective.round) && !entourageEnabled()) return false;
+  // A round may only use what the remit still permits; a narrowed remit stops wider work.
+  if (objective.round && !objective.round.mayDo.every((item) => (remit.mayDo ?? ["look"]).includes(item))) return false;
   if (!objective.checkpointId) return true;
   return Boolean(remit.checkpoints?.some((item) => item.id === objective.checkpointId && item.state === "queued"));
 }

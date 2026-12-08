@@ -120,7 +120,9 @@ export interface Objective {
   revision: number;
   createdAt: string;
   updatedAt: string;
-  origin: { surface: "chat" | "view" | "agenda" | "live" | "initiative"; sessionId?: string; turnId?: string };
+  origin: { surface: "chat" | "view" | "agenda" | "live" | "initiative" | "round"; sessionId?: string; turnId?: string };
+  /** A lead's own round opened this objective under an accepted remit: generated, never George's words. */
+  round?: { threadId: string; factKey: string; branch?: string; mayDo: ("look" | "prepare")[] };
   /** This objective answers a conversation turn rather than announcing work. */
   answerTurn?: true;
   /** George's exact words on user-authored objectives; for initiative-origin this is a generated scoped brief. */

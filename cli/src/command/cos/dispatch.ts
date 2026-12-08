@@ -122,8 +122,13 @@ export const briefDispatcher = (teams: DispatchTeams = {}): Dispatch => async (o
       const coach = await import("../life-coach.js");
       // A team label is not consent to reveal coaching context. A Guru-owned
       // remit uses it only when the user actually entrusted personal growth.
-      const guruRemit = Boolean(objective.responsibilityId && objective.lead === "guru"
-        && /\b(?:coach|coaching|life coach|guru|personal growth|personal development|habits?|personal goal|motivation)\b/i.test(objective.words));
+      // The remit itself is the entrustment: an active Guru-owned responsibility gets
+      // its coaching context however the request happens to be worded. Context never
+      // follows Guru work into another lead's objectives.
+      const { activeResponsibility } = await import("../entourage/responsibilities.js");
+      const remit = objective.responsibilityId ? activeResponsibility(objective.responsibilityId) : null;
+      const guruRemit = Boolean(remit && remit.leadId === "guru" && objective.lead === "guru"
+        && remit.acceptanceId && remit.acceptanceId === objective.standingAcceptanceId);
       const task = (coach.isLifeCoachAsk(brief.outcome) || guruRemit)
         ? coach.lifeCoachTask(lines, await coach.readLifeCoachContext()) : lines.join("\n");
       return { ref: `job:${jobs.startBackgroundJob({ task, doneWhen: brief.doneWhen, objectiveId: objective.id, requestId }, { run: jobs.runJobTurn, verify: jobs.verifyJobTurn })}` };

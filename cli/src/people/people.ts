@@ -441,7 +441,7 @@ export function derivePeople(deps: PeopleDeps = {}): PeopleView {
   for (const objective of objectives) {
     // Meeting research is a source-owned agenda Objective; its lifetime belongs to that source.
     // An initiative Objective holds a generated brief, not his words.
-    if (objective.surface === "agenda" || objective.surface === "initiative" || !["intake", "working", "needs_george"].includes(objective.status)) continue;
+    if (objective.surface === "agenda" || objective.surface === "initiative" || objective.surface === "round" || !["intake", "working", "needs_george"].includes(objective.status)) continue;
     const found = namesIn(objective.words, names, [], "typed");
     for (const id of found.people.keys()) views.get(id)?.objectives.push({ id: objective.id, words: oneLine(objective.words, 160), status: objective.status });
   }
