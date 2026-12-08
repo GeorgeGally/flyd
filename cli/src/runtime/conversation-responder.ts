@@ -324,7 +324,7 @@ ${input.situation.outcome ? `- Recent task outcome: ${input.situation.outcome}` 
   try { agenda += stateOfPlayBlock(); } catch { /* no state of play */ }
   // Who his message names, resolved once and deterministically, so the answer never guesses between two people.
   try { agenda += peoplePromptBlock(input.message); } catch { /* no people context */ }
-  try { agenda += carePromptBlock(); } catch { /* no reminders context */ }
+  try { if (input.source?.surface === "view") agenda += carePromptBlock(); } catch { /* no reminders context */ }
 
   const soul = readSoul();
   // What this turn shows the model as fact, without earlier turns: a name or

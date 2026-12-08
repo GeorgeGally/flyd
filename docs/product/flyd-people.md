@@ -56,10 +56,12 @@ George says "Tomas Vale is the studio's fabrication partner" in chat.
 
 ## Care: dated reminders in chat
 
-`cli/src/people/care.ts`. Only two things qualify, from today to two days ahead: a commitment that names a known person and carries exactly one date, and a birthday written about that person in a note from George's own words or his profile. Undated intentions, silence and last contact never do.
+`cli/src/people/care.ts`. Only two things qualify, from today to two days ahead (plus the overdue case below): a commitment that names a known person and carries exactly one date, and a birthday written about that person in a note from George's own words or his profile. Undated intentions, silence and last contact never do.
 
-- One chat line per event (kind, people, date), under the same id each time it is drawn. It is read from memory then, so a withdrawn note takes the line with it.
-- The matching activity card for the same commitment is not written as well.
+- One chat line per event (kind, people, date, and for a promise its wording, so a reworded or new promise is a new line), under the same id each time it is drawn. It is read from memory then, so a withdrawn note takes the line with it.
+- The matching activity card for the same commitment is not written as well, unless the chat line cannot be shown.
+- Something put off on its due day shows once more the next day, marked overdue.
+- The lines are drawn in the desktop conversation view only; the phone and terminal chats are not told about them.
 - In chat George can drop it, put it off until tomorrow, or ask to hear only what is due that day (`remember` with a `reminder_` action). Only those choices are kept, in `~/.flyd/people-care.json`.
 - Nothing is sent to anyone. `FLYD_PROACTIVE_CARE=0` turns it off.
 

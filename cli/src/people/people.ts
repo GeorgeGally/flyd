@@ -164,7 +164,7 @@ const BEFORE_NAME = new Set(["promise", "promised", "owe", "owed", "told", "tell
 const TITLE_BEFORE = new Set(["with", "w/", "and", "&", "+", "for", "to", "meet", "call", "vs", "x"]);
 
 /** Capitalised words that may stand before a first name without being that person's own first name. */
-const LEADS_IN = new Set([...BEFORE_NAME, ...TITLE_BEFORE, ...AFTER_NAME, ...CALENDAR_WORDS, "send", "sent", "pay", "give", "show", "help", "visit", "invite", "book", "brief", "update", "chase", "follow", "reply", "write", "ring", "phone", "zoom", "remember",
+const LEADS_IN = new Set([...BEFORE_NAME, ...TITLE_BEFORE, ...AFTER_NAME, ...CALENDAR_WORDS, "send", "sent", "pay", "give", "show", "help", "visit", "invite", "book", "brief", "update", "chase", "follow", "follow-up", "reply", "submit", "deliver", "renew", "finish", "prepare", "draft", "share", "forward", "bring", "confirm", "check", "write", "ring", "phone", "zoom", "remember",
   "lunch", "coffee", "dinner", "breakfast", "drinks", "sync", "catchup", "catch-up", "chat", "review", "intro", "interview", "session", "walk", "planning", "hi", "hey", "thanks", "thank", "dear", "can", "should", "would", "could", "what", "who", "how", "when", "where", "why", "are", "have", "get", "got", "also", "then", "so", "but", "if"]);
 const HONORIFICS_LOWER = new Set([...HONORIFICS].map((title) => title.toLowerCase()));
 
@@ -173,7 +173,7 @@ interface Lead { name: string; relation?: string }
 const tokens = (name: string): string[] => name.split(/\s+/).filter(Boolean);
 const titled = (name: string): boolean => HONORIFICS.has(tokens(name)[0]!.replace(/\.$/, "")) && tokens(name).length > 1;
 /** The given name: "Chris" of "Chris Jones", "Wayan" of "Pak Wayan". */
-function firstNameOf(name: string): string {
+export function firstNameOf(name: string): string {
   const parts = tokens(name);
   return titled(name) ? parts[1]! : parts[0]!;
 }

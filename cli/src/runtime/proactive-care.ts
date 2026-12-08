@@ -7,7 +7,7 @@ import { readProjects, type Project } from "../council/projects.js";
 import { latestEdition, type Edition } from "../council/scout.js";
 import { contextScore, lexicalTokens, workFocusFromProjects } from "../council/inspiration.js";
 import { MEETING_PREP_CONTRACT, SourceContractRegistry } from "../intelligence/sensors/source-contracts.js";
-import { careItems } from "../people/care.js";
+import { careItems, readCareState } from "../people/care.js";
 import { derivePeople, NOT_PREPARED, personInTitle } from "../people/people.js";
 
 export interface CareEvent { id: string; title: string; start: string }
@@ -215,8 +215,10 @@ export async function runProactiveCare(deps: CareDeps = {}): Promise<CareResult>
   // A dated promise to a known person is said once, in chat (people/care.ts), not here as well.
   const inChat = new Set<string>();
   if (process.env.FLYD_PEOPLE !== "0") {
-    try { for (const item of careItems(derivePeople({ now, memory }), now)) for (const text of item.texts) inChat.add(text); }
-    catch { /* People unreadable: the cards stand alone */ }
+    try {
+      readCareState();
+      for (const item of careItems(derivePeople({ now, memory }), now)) for (const text of item.texts) inChat.add(text);
+    } catch { /* chat cannot show its lines: the cards stand alone */ }
   }
   for (const commitment of commitmentCards(memory.filter((item) => !inChat.has(item.text)), now)) {
     if (!commitment.key || seen(commitment.key, day)) continue;

@@ -37,19 +37,38 @@ describe("what is worth a line", () => {
 });
 
 describe("one line, his to wave away", () => {
-  it("keeps one stable chat item per event, with two promises on the same day merged", () => {
+  it("keeps one stable chat item per promise, even two on the same day", () => {
     const given = options([people[0]!, promise, entry("c2", "Commitments", "Call Tomas Vale about the invoice by 2026-12-09.")]);
     const first = readCareChat("conversation", given);
-    expect(first).toHaveLength(1);
+    expect(first).toHaveLength(2);
     expect(first[0]!.text).toContain("Due tomorrow, with Tomas Vale");
     expect(readCareChat("conversation", given)).toEqual(first);
   });
-  it("stays dropped after a restart and after the note is reworded", () => {
+  it("stays dropped after a restart, without hiding a different promise on the same day", () => {
     const given = options([people[0]!, promise]);
     expect(settleCare("drop", "Tomas", given)).toContain("Dropped");
     expect(readCareChat("conversation", given)).toEqual([]);
-    const edited = { ...given, view: view([people[0]!, { ...promise, text: "Email Tomas Vale the drawings by 2026-12-09." }]) };
-    expect(visibleCare(edited)).toEqual([]);
+    const other = { ...given, view: view([people[0]!, { ...promise, text: "Call Tomas Vale about the invoice by 2026-12-09." }]) };
+    expect(visibleCare(other)).toHaveLength(1);
+  });
+  it("shows once more, as overdue, what was put off on its due day", () => {
+    const given = options([people[0]!, promise], { now: new Date(2026, 11, 9, 10, 0) });
+    settleCare("later", "Tomas", given);
+    const next = { ...given, now: new Date(2026, 11, 10, 10, 1) };
+    expect(readCareChat("conversation", next)[0]!.text).toContain("Overdue, was due yesterday");
+    expect(readCareChat("conversation", { ...given, now: new Date(2026, 11, 11, 10, 1) })).toEqual([]);
+  });
+  it("takes a title as part of the name and prefers the reminder about that person alone", () => {
+    const given = options([
+      entry("a", "People", "Pak Wayan is the builder."), entry("b", "People", "Tomas Vale is the fabrication partner."),
+      entry("c", "Commitments", "Pay Pak Wayan by 2026-12-09."), entry("d", "Commitments", "Meet Pak Wayan and Tomas Vale on 2026-12-09."),
+    ]);
+    expect(settleCare("drop", "Wayan", given)).toContain("Dropped");
+    expect(visibleCare(given).map((item) => item.texts[0])).toEqual(["Meet Pak Wayan and Tomas Vale on 2026-12-09."]);
+  });
+  it("attaches a commitment opening with an action verb to a one-word name", () => {
+    const jordan = [entry("j", "People", "Jordan is the printer."), entry("c", "Commitments", "Deliver Jordan the prints by 2026-12-09.")];
+    expect(careItems(view(jordan)(), now)).toHaveLength(1);
   });
   it("comes back the next day when put off, and a moved date is a new event", () => {
     const given = options([people[0]!, promise]);

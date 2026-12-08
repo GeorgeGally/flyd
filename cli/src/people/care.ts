@@ -12,13 +12,14 @@ import type { ConversationMessage } from "../conversation-view/types.js";
 import { readMemoryEntries } from "../council/memory-store.js";
 import { FLYD_DIR } from "../lib/config.js";
 import { assertNotRealFlydHome } from "../lib/test-home-guard.js";
-import { derivePeople, type PeopleView, type PersonView } from "./people.js";
+import { readUserProfile } from "../lib/user-profile.js";
+import { derivePeople, firstNameOf, type PeopleView, type PersonView } from "./people.js";
 
 /** How many days ahead a dated thing may be raised. */
 const AHEAD_DAYS = 2;
 
 export interface CareItem {
-  /** The event itself, who and when, so rewording a note neither repeats it nor brings it back. */
+  /** The event itself: who and when, and for a promise which one. */
   key: string;
   kind: "promise" | "birthday";
   people: { id: string; name: string; aliases: string[] }[];
@@ -63,27 +64,45 @@ function writeCareState(state: CareState, path: string): void {
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 const MONTH = "(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\\b";
 
+const BIRTHDAY_SAID = "\\s*(?:is|falls|:)?\\s*(?:on\\s+)?(?:the\\s+)?([^.;]{0,24})";
+
+function monthDay(said: string): { month: number; day: number } | null {
+  const iso = /^\d{4}-(\d{2})-(\d{2})/.exec(said);
+  const dayFirst = new RegExp(`^(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?${MONTH}`).exec(said);
+  const monthFirst = new RegExp(`^${MONTH}\\s+(\\d{1,2})(?!\\d)`).exec(said);
+  const month = iso ? Number(iso[1]) - 1 : MONTHS.indexOf((dayFirst?.[2] ?? monthFirst?.[1] ?? "").slice(0, 3));
+  const day = Number(iso?.[2] ?? dayFirst?.[1] ?? monthFirst?.[2]);
+  return month >= 0 && day >= 1 && day <= 31 ? { month, day } : null;
+}
+
+const onDay = (window: Date[], said: { month: number; day: number } | null): Date | undefined =>
+  said ? window.find((date) => date.getMonth() === said.month && date.getDate() === said.day) : undefined;
+
+/** Yesterday, for what was put off on its day, through the days ahead. */
+const careWindow = (now: Date): Date[] => Array.from({ length: AHEAD_DAYS + 2 }, (_, at) => addDays(now, at - 1));
+
+/** Whether a line could put anything in the window, before everyone is read to find out whose it is. */
+function mayQualify(text: string, window: Date[]): boolean {
+  return window.some((date) => text.includes(dayOf(date)))
+    || [...text.toLowerCase().matchAll(new RegExp(`\\b(?:birthday|born)\\b${BIRTHDAY_SAID}`, "g"))].some((match) => !!onDay(window, monthDay(match[1]!)));
+}
+
 /** Month and day of the birthday a note gives for this person, and nobody else's in the same note. */
 function birthdayIn(text: string, person: PersonView): { month: number; day: number } | null {
   const lower = text.toLowerCase();
   for (const name of [person.name, ...person.aliases]) {
     const at = lower.indexOf(name.toLowerCase());
     if (at < 0) continue;
-    const said = /^(?:['’]s\s+birthday|\s*[:,—–-]\s*birthday|\s+was born)\b\s*(?:is|falls|:)?\s*(?:on\s+)?(?:the\s+)?([^.;]{0,24})/.exec(lower.slice(at + name.length))?.[1];
-    if (!said) continue;
-    const iso = /^\d{4}-(\d{2})-(\d{2})/.exec(said);
-    const dayFirst = new RegExp(`^(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?${MONTH}`).exec(said);
-    const monthFirst = new RegExp(`^${MONTH}\\s+(\\d{1,2})(?!\\d)`).exec(said);
-    const month = iso ? Number(iso[1]) - 1 : MONTHS.indexOf((dayFirst?.[2] ?? monthFirst?.[1] ?? "").slice(0, 3));
-    const day = Number(iso?.[2] ?? dayFirst?.[1] ?? monthFirst?.[2]);
-    if (month >= 0 && day >= 1 && day <= 31) return { month, day };
+    const said = new RegExp(`^(?:['’]s\\s+birthday|\\s*[:,—–-]\\s*birthday|\\s+was born)\\b${BIRTHDAY_SAID}`).exec(lower.slice(at + name.length))?.[1];
+    const found = said ? monthDay(said) : null;
+    if (found) return found;
   }
   return null;
 }
 
 /** Every dated thing inside its window, waved away or not: one per event. */
 export function careItems(view: PeopleView, now: Date): CareItem[] {
-  const window = Array.from({ length: AHEAD_DAYS + 1 }, (_, ahead) => addDays(now, ahead));
+  const window = careWindow(now);
   const days = new Set(window.map(dayOf));
   const promises = new Map<string, { due: string; people: PersonView[] }>();
   for (const person of view.people) {
@@ -96,7 +115,8 @@ export function careItems(view: PeopleView, now: Date): CareItem[] {
   }
   const items = new Map<string, CareItem>();
   const add = (kind: CareItem["kind"], people: PersonView[], due: string, text: string): void => {
-    const key = createHash("sha256").update([kind, ...people.map((person) => person.id).sort(), due].join("|")).digest("hex").slice(0, 20);
+    const which = kind === "promise" ? text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim() : "";
+    const key = createHash("sha256").update([kind, ...people.map((person) => person.id).sort(), due, which].join("|")).digest("hex").slice(0, 20);
     const item = items.get(key) ?? { key, kind, due, people: people.map(({ id, name, aliases }) => ({ id, name, aliases })), texts: [] };
     if (!item.texts.includes(text)) item.texts.push(text);
     items.set(key, item);
@@ -105,15 +125,14 @@ export function careItems(view: PeopleView, now: Date): CareItem[] {
   for (const person of view.people) {
     for (const note of person.notes) {
       if (note.provenance !== "from your own words" && note.provenance !== "your profile") continue;
-      const birthday = birthdayIn(note.text, person);
-      const on = birthday && window.find((date) => date.getMonth() === birthday.month && date.getDate() === birthday.day);
+      const on = onDay(window, birthdayIn(note.text, person));
       if (on) add("birthday", [person], dayOf(on), note.text);
     }
   }
   return [...items.values()].sort((a, b) => a.due.localeCompare(b.due) || a.key.localeCompare(b.key));
 }
 
-/** What may be said now: nothing he dropped or put off, and only today's if he asked for that. */
+/** What may be said now: nothing he dropped or put off. A past day shows only if he put it off on or after that day. */
 export function visibleCare(options: CareOptions = {}): CareItem[] {
   if (!enabled()) return [];
   const now = options.now ?? new Date();
@@ -122,6 +141,7 @@ export function visibleCare(options: CareOptions = {}): CareItem[] {
   return items.filter((item) => {
     const quiet = state.silenced[item.key];
     if (quiet && (!quiet.until || Date.parse(quiet.until) > now.getTime())) return false;
+    if (item.due < dayOf(now)) return !!quiet?.until && dayOf(new Date(quiet.until)) > item.due;
     return !state.importantOnly || item.due === dayOf(now);
   });
 }
@@ -135,7 +155,8 @@ export function settleCare(action: CareAction, person: string, options: CareOpti
   const state = readCareState(path);
   const today = dayOf(now);
   // Old entries are past their window and can never match again.
-  for (const [key, quiet] of Object.entries(state.silenced)) if (quiet.due < today) delete state.silenced[key];
+  const yesterday = dayOf(addDays(now, -1));
+  for (const [key, quiet] of Object.entries(state.silenced)) if (quiet.due < yesterday) delete state.silenced[key];
   if (action === "important_only" || action === "all") {
     if (action === "all") delete state.importantOnly; else state.importantOnly = true;
     writeCareState(state, path);
@@ -143,9 +164,10 @@ export function settleCare(action: CareAction, person: string, options: CareOpti
   }
   const wanted = person.trim().toLowerCase();
   const shown = visibleCare({ ...options, now, statePath: path });
-  const matched = wanted
-    ? shown.filter((item) => item.people.some((one) => [one.name, one.name.split(" ")[0]!, ...one.aliases].some((name) => name.toLowerCase() === wanted)))
-    : shown;
+  const isWanted = (one: CareItem["people"][number]): boolean => [one.name, firstNameOf(one.name), ...one.aliases].some((name) => name.toLowerCase() === wanted);
+  const naming = wanted ? shown.filter((item) => item.people.some(isWanted)) : shown;
+  const theirsAlone = wanted ? naming.filter((item) => item.people.every(isWanted)) : [];
+  const matched = theirsAlone.length ? theirsAlone : naming;
   if (!matched.length) return "There is no reminder showing that matches.";
   const names = new Set(matched.flatMap((item) => item.people.map((one) => one.id)));
   if (matched.length > 1 && (!wanted || names.size > 1)) return "More than one reminder matches. Ask him which person he means.";
@@ -153,11 +175,12 @@ export function settleCare(action: CareAction, person: string, options: CareOpti
     state.silenced[item.key] = { due: item.due, ...(action === "later" ? { until: addDays(now, 1).toISOString() } : {}) };
   }
   writeCareState(state, path);
-  return action === "later" ? "Put off until tomorrow." : "Dropped. It will not be raised again.";
+  if (action !== "later") return "Dropped. It will not be raised again.";
+  return matched.every((item) => item.due < today) ? "It is already overdue and will not be raised again." : "Put off until tomorrow.";
 }
 
 const when = (due: string, now: Date): string =>
-  due === dayOf(now) ? "today" : due === dayOf(addDays(now, 1)) ? "tomorrow" : "on " + new Date(due + "T00:00:00").toLocaleDateString("en-GB", { weekday: "long" });
+  due === dayOf(addDays(now, -1)) ? "yesterday" : due === dayOf(now) ? "today" : due === dayOf(addDays(now, 1)) ? "tomorrow" : "on " + new Date(due + "T00:00:00").toLocaleDateString("en-GB", { weekday: "long" });
 const quoted = (text: string): string => "“" + text.replace(/\s+/g, " ").trim().slice(0, 200) + "”";
 
 /** One chat line per event, under the same id every time it is drawn. */
@@ -165,12 +188,17 @@ export function readCareChat(sessionId: string, options: CareOptions = {}): Conv
   if (!/^(?:conversation|window:[A-Za-z0-9-]{8,64})$/.test(sessionId) || !enabled()) return [];
   const now = options.now ?? new Date();
   try {
-    // Most draws have nothing dated at all: look before reading everyone.
-    if (!options.view && !readMemoryEntries().some((entry) => /\b20\d{2}-\d{2}-\d{2}\b|\bbirthday\b|\bborn\b/i.test(entry.text))) return [];
+    // Most draws have nothing near: look before reading everyone.
+    const window = careWindow(now);
+    if (!options.view && !readMemoryEntries().some((entry) => mayQualify(entry.text, window))
+      && !mayQualify(readUserProfile(undefined, Infinity) ?? "", window)) return [];
     const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate()).toISOString();
     return visibleCare({ ...options, now }).map((item) => {
       const names = item.people.map((one) => one.name).join(" and ");
-      const head = item.kind === "birthday" ? `**${names}’s birthday is ${when(item.due, now)}.**` : `**Due ${when(item.due, now)}, with ${names}.**`;
+      const overdue = item.due < dayOf(now);
+      const head = item.kind === "birthday"
+        ? `**${overdue ? "Overdue: " : ""}${names}’s birthday ${overdue ? "was" : "is"} ${when(item.due, now)}.**`
+        : `**${overdue ? "Overdue, was due" : "Due"} ${when(item.due, now)}, with ${names}.**`;
       return {
         id: "people-care:" + item.key, role: "assistant" as const, timestamp: midnight,
         text: `${head}\n\nYour note: ${item.texts.map(quoted).join(" ")}`,
