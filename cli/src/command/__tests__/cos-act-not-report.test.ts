@@ -13,7 +13,8 @@ import { listObjectives, openObjective } from "../cos/objectives.js";
 import { cosTick, type CosTickDeps } from "../cos/tick.js";
 import { firstmateRequestBody } from "../firstmate.js";
 import { parseDomainResult } from "../result.js";
-import { createDomainRun, updateDomainRun } from "../store.js";
+import { decideRun } from "../scheduler.js";
+import { createDomainRun, readDomainRun, updateDomainRun } from "../store.js";
 
 let home: string;
 beforeEach(() => {
@@ -90,6 +91,20 @@ describe("what counts as looking only, and what stays his call", () => {
 });
 
 describe("a finished review", () => {
+  it("is not announced as the merged pull request its report only mentions", async () => {
+    const objective = openObjective({ words: "review the mobile app, change nothing", flydNotes: "", origin: { surface: "chat" } });
+    const at = new Date().toISOString();
+    createDomainRun({
+      id: "review-run", owner: "Team", status: "completed", createdAt: at, updatedAt: at, transport: { kind: "native", requestId: "review-run" },
+      request: { id: "review-run", domain: "coding", originalMessage: objective.words, intendedOutcome: "Review the mobile app", doneWhen: [], createdAt: at, objectiveId: objective.id },
+      result: parseDomainResult(REPORT).result,
+    });
+    const decision = await decideRun(readDomainRun("review-run")!, async () => ({ delivered: false }) as never, async () => "{}", {
+      pull: async () => ({ merged: true, title: "Fix another thing" }), commitOnDefault: async () => true,
+    });
+    expect(JSON.stringify(decision)).not.toContain("Fix another thing");
+  });
+
   it("reaches him as a few lines with the report linked, and Flyd starts the safe fixes itself", async () => {
     const prompts: string[] = [];
     const answerDir = join(home, "deferred-answers");
