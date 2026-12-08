@@ -1,6 +1,6 @@
 # PRD O10 — The interruption and explicit-feedback ledger
 
-**Status:** Plan only. Not built or tested.
+**Status:** Planning only; not implemented, merged, tested on Mac, or authorized to start. **Readiness:** Only explicit-feedback capture at existing code points is independently buildable; no learning from silence, timing or unanswered requests. See [00-sequence.md](00-sequence.md).
 **Code references read at:** `main` at `6dd14e0`. **System map:** [00-system.md](00-system.md). **Sequence:** [00-sequence.md](00-sequence.md).
 **Authority:** `AGENTS.md`, `docs/product/flyd-personal-intelligence-prd.md`.
 
