@@ -242,7 +242,7 @@ async function report(objective: Objective, made: CosReport, deps: CosTickDeps, 
       (!wait || latest.waitingOn?.reportId === made.id) &&
       originalBriefSourcesAuthorized(latest, store);
   };
-  // What a finished report says wherever it lands: a lead, then the result as it came back, whole.
+  // What a finished report says wherever it lands: a lead, then the result; a long findings report is linked instead.
   const caveat = answer?.caveat ?? (made.kind === "blocked" ? made.outcome : "");
   const resultOf = (): string => answer?.result ?? (caveat ? "" : sinks(objective).flatMap((run) => run.ref ? [resultText(run.ref, undefined, undefined, true)] : []).filter(Boolean).join("\n\n") || made.detail || made.outcome);
   // A note on the result (`note`) stays with the lead, before the result.
@@ -252,6 +252,7 @@ async function report(objective: Objective, made: CosReport, deps: CosTickDeps, 
     const result = answerText(raw) || raw.trim();
     const lead = caveat ? bareNames(caveat) : made.outcome;
     if (!result || lead.includes(result)) return lead + note;
+    if (heldBack(objective, result)) return `${lead}${note}\n\n${keepFullReport(objective.id, result, reportsDir(deps.answerDir)).link}`;
     if (result.includes(lead)) return note ? `${note.trim()}\n\n${result}` : result;
     return `${lead}${note}\n\n${result}`;
   };
@@ -386,7 +387,7 @@ async function answerFrom(objective: Objective, raw: string, deps: CosTickDeps, 
   const whole = answerText(raw) || raw.trim();
   const none = { whole, fix: [], ask: [] };
   if (!whole) return { ...none, text: "", long: false };
-  const long = whole.length > LONG_RESULT && findingsReport(objective);
+  const long = heldBack(objective, whole);
   const date = deps.now?.() ?? new Date();
   const prompt = `Answer George's question in one to three short sentences. Lead with the outcome, then say what is true now and what happens next when known. Use only facts supported by the result. Never mention screenshots, paths, internal briefs, start times, retries, status labels, or team process. Do not present dated figures as current: keep their dates and call figures older than a week historical, not current. ${long ? "He will not read the full result: say what he needs from it." : "The full result is shown to him below your answer."}${fixable ? ' Also decide what to do about its findings. "fix": each finding that can be fixed now by a code change left for review, with "needs_george": true when the action is destructive, touches security or account linking, spends money, goes live or messages other people, and false otherwise. "ask": anything else only he can decide. Word every action as a few words starting with a verb.' : ""} Current date: ${date.toISOString().slice(0, 10)}. Reply as JSON: {"answer": "..."${fixable ? ', "fix": [{"action": "...", "needs_george": false}], "ask": ["..."]' : ""}}.\n\nHis question: ${objective.words}\n\nResult:\n${whole}`;
   let lead = "";
@@ -402,11 +403,13 @@ async function answerFrom(objective: Objective, raw: string, deps: CosTickDeps, 
 
 /** Starts the fixes that need no new authority and says, in a few lines, what was decided; the report is linked. */
 function decided(objective: Objective, worded: Worded, deps: CosTickDeps): string {
+  const started = listObjectives().find((other) => other.followsFrom === objective.id);
+  const fix = started ? started.words.split("\n").flatMap((line) => line.startsWith("- ") ? [line.slice(2)] : []) : worded.fix;
   const section = (title: string, found: string[]): string => found.length ? `## ${title}\n\n${found.map((item) => `- ${item}`).join("\n")}` : "";
-  const kept = keepFullReport(objective.id, [section("Started fixing", worded.fix), section("Your call (not to be done without George)", worded.ask), worded.whole].filter(Boolean).join("\n\n"), reportsDir(deps.answerDir));
-  if (worded.fix.length) {
+  const kept = keepFullReport(objective.id, [section("Started fixing", fix), section("Your call (not to be done without George)", worded.ask), worded.whole].filter(Boolean).join("\n\n"), reportsDir(deps.answerDir));
+  if (!started && fix.length) {
     openObjective({
-      words: `Fix these findings from “${shortWords(objective.words)}”:\n${worded.fix.map((item) => `- ${item}`).join("\n")}`,
+      words: `Fix these findings from “${shortWords(objective.words)}”:\n${fix.map((item) => `- ${item}`).join("\n")}`,
       flydNotes: `Flyd started this itself from a finished review. The full report is at ${kept.path}. Leave the change for George's review: nothing goes live, and nothing destructive, security-sensitive or costly.`,
       origin: { surface: objective.origin.surface, ...(objective.origin.sessionId ? { sessionId: objective.origin.sessionId } : {}) },
       contextRefs: [`objective:${objective.id}`], followsFrom: objective.id,
@@ -416,17 +419,21 @@ function decided(objective: Objective, worded: Worded, deps: CosTickDeps): strin
   const listed = (found: string[]): string => `${found.slice(0, 3).join("; ")}${found.length > 3 ? `; and ${found.length - 3} more` : ""}`;
   return [
     worded.text,
-    worded.fix.length ? `I've started fixing ${worded.fix.length}: ${listed(worded.fix)}.` : "",
+    fix.length ? `I've started fixing ${fix.length}: ${listed(fix)}.` : "",
     worded.ask.length ? `Your call on ${worded.ask.length}: ${listed(worded.ask)}.` : "",
     kept.link,
   ].filter(Boolean).join("\n\n");
 }
 
-/** A report line that carries a result: a long one is linked, not pasted. */
-function withResult(objective: Objective, said: string, note: string, deps: CosTickDeps, store: IntelligenceEventStore): string {
-  if (!said || !originalBriefSourcesAuthorized(objective, store)) return note;
-  if (said.length <= LONG_RESULT || !findingsReport(objective)) return `${said}\n\n${note}`;
-  return `${note} ${keepFullReport(objective.id, said, reportsDir(deps.answerDir)).link}`;
+/** A long findings report is linked wherever he reads it, never pasted. */
+function heldBack(objective: Objective, result: string): boolean {
+  return result.length > LONG_RESULT && findingsReport(objective);
+}
+
+/** A report line that carries a result: a long one is left out, since a notification cannot open its link. */
+function withResult(objective: Objective, said: string, note: string, store: IntelligenceEventStore): string {
+  if (!said || heldBack(objective, said) || !originalBriefSourcesAuthorized(objective, store)) return note;
+  return `${said}\n\n${note}`;
 }
 
 /** The result as it came back, whole and plain: the latest leads, earlier results of the same request follow in the one message. */
@@ -1318,7 +1325,7 @@ async function finish(id: string, deps: CosTickDeps, store: IntelligenceEventSto
     const said = told && !objective.answerTurn ? "" : await heldResult(finals);
     const note = `${workOf(objective)} was reported finished, but I couldn't verify it against what you asked for.`;
     const made: CosReport = {
-      ...plainReport(objective, "blocked", withResult(objective, said, note, deps, store), "unchecked:" + reportId), id: reportId,
+      ...plainReport(objective, "blocked", withResult(objective, said, note, store), "unchecked:" + reportId), id: reportId,
       detail: finals.map((run) => resultText(run.ref!, jobs, crew)).filter(Boolean).join("\n\n"), evidenceRefs: finals.map((run) => linkOf(run.ref!)),
     };
     await report(objective, made, deps, store, async () => told ? undefined : (deps.say ?? defaultSay)(made), "done", undefined, { caveat: note, result: said }, "unverified");
@@ -1348,7 +1355,7 @@ async function finish(id: string, deps: CosTickDeps, store: IntelligenceEventSto
     const said = await heldResult(finals);
     const note = `${workOf(objective)} came back short of what you asked for: ${fitToShow(missing) ? missing : "it does not yet meet what done means"}.`;
     const made: CosReport = {
-      ...plainReport(objective, "blocked", withResult(objective, said, note, deps, store), shortKey),
+      ...plainReport(objective, "blocked", withResult(objective, said, note, store), shortKey),
       detail: said, evidenceRefs: finals.map((run) => linkOf(run.ref!)),
     };
     // He is told, not asked: the result is his, the shortfall is stated in it, and the objective is closed with the

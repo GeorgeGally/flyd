@@ -109,7 +109,7 @@ describe("a finished review", () => {
     expect(said).toBe("Reviewed main (includes https://github.com/o/r/pull/452).");
   });
 
-  it("reaches him as a few lines with the report linked, and Flyd starts the safe fixes itself", async () => {
+  function reviewing(said: string[] = []) {
     const prompts: string[] = [];
     const answerDir = join(home, "deferred-answers");
     const dispatch: Dispatch = async (objective, brief, requestId) => {
@@ -138,14 +138,53 @@ describe("a finished review", () => {
         verification: { status: "verified", evidenceRefs: [] }, show: true, notify: true, createdAt: new Date().toISOString(),
       }),
       tell: async () => undefined,
-      say: async () => undefined,
+      say: async (made) => { said.push(made.outcome); },
     };
-    const asked = openObjective({ words: "review the mobile app", flydNotes: "", answerTurn: true, origin: { surface: "chat", sessionId: "window:abcdefgh", turnId: "ask:1" } });
-    await cosTick(deps);
-    await cosTick(deps);
-    const run = listObjectives()[0]!.plan![0]!.ref!;
-    updateDomainRun(run, (current) => ({ ...current, status: "completed", updatedAt: new Date(Date.now() + 1_000).toISOString(), result: parseDomainResult(REPORT).result }));
-    await cosTick(deps);
+    const finish = async (before = () => {}) => {
+      await cosTick(deps);
+      await cosTick(deps);
+      const run = listObjectives()[0]!.plan![0]!.ref!;
+      updateDomainRun(run, (current) => ({ ...current, status: "completed", updatedAt: new Date(Date.now() + 1_000).toISOString(), result: parseDomainResult(REPORT).result }));
+      before();
+      await cosTick(deps);
+    };
+    return { deps, prompts, answerDir, finish };
+  }
+  const fromWindow = () => openObjective({ words: "review the mobile app", flydNotes: "", answerTurn: true, origin: { surface: "chat", sessionId: "window:abcdefgh", turnId: "ask:1" } });
+
+  it("is linked on its chat card, with no link in the notification, when asked outside the window", async () => {
+    const notified: string[] = [];
+    const { deps, answerDir, finish } = reviewing(notified);
+    deps.decide = undefined;
+    deps.complete = async (prompt) => prompt.includes("Flyd handed you this piece")
+      ? JSON.stringify({ team: "coding", outcome: "Review the mobile app; do not change code.", done_when: ["problems are ranked"], project: { root: home } })
+      : JSON.stringify({ met: false, missing: "no screenshots" });
+    deps.recoveryJudge = async () => ({ action: "stop", reason: "enough" }) as never;
+    const asked = openObjective({ words: "review the mobile app", flydNotes: "", origin: { surface: "chat" } });
+    await finish();
+
+    const card = listObjectives().find((objective) => objective.id === asked.id)!.told!.find((item) => item.id.startsWith("report:"))!;
+    expect(card.text).not.toContain("Finding 1");
+    const id = /\/report\?id=([0-9a-f]+)/.exec(card.text!)![1]!;
+    expect(readFullReport(id, reportsDir(answerDir))).toContain("Finding 11");
+    expect(notified.join("\n")).toContain("came back short");
+    expect(notified.join("\n")).not.toContain("/report?id=");
+  });
+
+  it("names only the fixes already under way when the answer is written again", async () => {
+    const { answerDir, finish } = reviewing();
+    const asked = fromWindow();
+    await finish(() => openObjective({ words: "Fix these findings from “review”:\n- unblock a stuck turn", flydNotes: "", origin: { surface: "chat" }, followsFrom: asked.id }, undefined, new Date(), `fix:${asked.id}`));
+
+    const answer = readDeferredAnswers(answerDir)[0]!.text;
+    expect(answer).toContain("I've started fixing 1: unblock a stuck turn.");
+    expect(answer).not.toContain("keep typed drafts");
+  });
+
+  it("reaches him as a few lines with the report linked, and Flyd starts the safe fixes itself", async () => {
+    const { deps, prompts, answerDir, finish } = reviewing();
+    const asked = fromWindow();
+    await finish();
 
     const said = readDeferredAnswers(answerDir)[0]!.text;
     expect(said.length).toBeLessThan(500);
