@@ -29,14 +29,17 @@ describe("what George's documents say about a person", () => {
     expect(found.documents[1]!.excerpt).toBe('*"A rare mix."*\n— Jordan Example, Head of Testing');
   });
 
-  it("quotes a line-wrapped testimonial whole and skips code repositories", async () => {
+  it("quotes a line-wrapped testimonial whole, also from a folder kept in git", async () => {
     const lines = ["\u201cThey rebuilt our pipeline in a fortnight,", "and nothing has broken since,", "which we did not expect.\u201d"];
     writeFileSync(join(root, "wrapped.txt"), `Earlier text.\n\n${lines.join("\n")}\n\u2014 Robin\nSample\n`);
     writeFileSync(join(root, "said.txt"), `"Calm under pressure,\nalways," said Robin\nSample.\n`);
     mkdirSync(join(root, "clone", ".git"), { recursive: true });
     writeFileSync(join(root, "clone", "README.md"), "Written by Robin Sample.\n");
+    mkdirSync(join(root, "clone", "node_modules"));
+    writeFileSync(join(root, "clone", "node_modules", "README.md"), "Packaged by Robin Sample.\n");
     const found = await searchPersonDocuments({ name: "Robin Sample", aliases: [] });
     expect(found.documents.map((document) => [document.source, document.excerpt]).sort()).toEqual([
+      ["clone/README.md", "Written by Robin Sample."],
       ["said.txt", '"Calm under pressure,\nalways," said Robin\nSample.'],
       ["wrapped.txt", `${lines.join("\n")}\n\u2014 Robin\nSample`],
     ]);
@@ -81,6 +84,13 @@ describe("what George's documents say about a person", () => {
       ["note.txt", "mention", "Sam Dummy, Director"],
       ["page.txt", "mention", "Sam Dummy, Head of Testing"],
     ]);
+  });
+
+  it("keeps a formal letter whole when it thanks the reader before closing", async () => {
+    const body = "To Whom It May Concern:\n\nGreat work.\n\nThank you.\n\nThanks!\nI would hire them again.\n\nSincerely yours,\n\nAvery Stub\navery@example.com\n+1 555 0100";
+    writeFileSync(join(root, "formal.txt"), `${body}\n`);
+    const [found] = (await searchPersonDocuments({ name: "Avery Stub", aliases: [] })).documents;
+    expect([found!.kind, found!.excerpt]).toEqual(["signed", body]);
   });
 
   it("does not mistake a list bullet for a signed quote", async () => {

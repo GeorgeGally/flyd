@@ -60,7 +60,6 @@ async function listFiles(root: string): Promise<string[]> {
     const dir = queue.pop()!;
     let entries;
     try { entries = await readdir(dir, { withFileTypes: true }); } catch { continue; }
-    if (dir !== root && entries.some((entry) => entry.name === ".git")) continue;
     for (const entry of entries) {
       if (entry.name.startsWith(".")) continue;
       const path = join(dir, entry.name);
@@ -88,16 +87,15 @@ async function textOf(path: string, pdftotext: string | null): Promise<string | 
   const held = converted.get(path);
   if (held?.stamp === stamp) return held.text;
   if (type === ".pdf" && !pdftotext) return null;
-  let text = "";
   try {
     const options = { timeout: 15_000, maxBuffer: 8_000_000 };
-    text = type === ".pdf"
+    const text = type === ".pdf"
       ? (await run(pdftotext!, ["-q", "-enc", "UTF-8", path, "-"], options)).stdout
       // textutil puts one paragraph on each line.
       : (await run("/usr/bin/textutil", ["-convert", "txt", "-stdout", path], options)).stdout.replace(/\n/g, "\n\n");
-  } catch { /* an unreadable file has no words to quote */ }
-  converted.set(path, { stamp, text });
-  return text;
+    converted.set(path, { stamp, text });
+    return text;
+  } catch { return ""; /* an unreadable file has no words to quote */ }
 }
 
 const escape = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -129,6 +127,13 @@ const SALUTATION = /^(?:dear\b|to whom it may concern|(?:hi|hello)\b.{0,40}$)/gi
 const signatureLine = (pattern: RegExp): RegExp =>
   new RegExp(`^[*_ ]*(?:(?:dr|mr|mrs|ms|mx|prof|professor|sir|dame)\\.? )?(?:${pattern.source})[*_ ]*(?:\\.?$|[,|(—–-]|(?:phd|mba|msc|ma|bsc|md|obe|mbe|cbe|jr|sr)\\b)`, "iu");
 
+const NAME_LINE = /^[*_ ]*\p{Lu}[\p{L}.'’]*(?:[ -]\p{Lu}[\p{L}.'’]*){0,3}[*_ ]*(?:[,|(—–].*)?$/u;
+/** A closing with a name under it; a thank-you above another closing or more prose is not one. */
+const hasSigner = (text: string): boolean => [...text.matchAll(SIGNOFF)].some((signoff) => {
+  const line = /^\n*([^\n]*)/.exec(text.slice(signoff.index + signoff[0].length))![1]!;
+  return NAME_LINE.test(line) && line.search(SIGNOFF) < 0;
+});
+
 /** The whole passage that names them: its paragraph, or the quote they are signed under. */
 function passage(paragraphs: string[], index: number, match: RegExpExecArray, pattern: RegExp): { text: string; quoted: boolean } {
   const rows = paragraphs[index]!.split("\n");
@@ -137,7 +142,7 @@ function passage(paragraphs: string[], index: number, match: RegExpExecArray, pa
   const trails = index === paragraphs.length - 1 || greets(paragraphs[index + 1]!);
   if (greeting >= 0 && trails && signatureLine(pattern).test(rows[0]!) && rows.every((row) => row.length < 80 && !/[!?:"”]$/.test(row))) {
     const text = paragraphs.slice(greeting, index + 1).join("\n\n");
-    if (text.search(SIGNOFF) < 0) return { text, quoted: /[“"]/.test(text) };
+    if (!hasSigner(text)) return { text, quoted: /[“"]/.test(text) };
   }
   const at = paragraphs[index]!.slice(0, match.index).split("\n").length - 1;
   const attribution = signs(rows[at]!, rows[at - 1] ?? paragraphs[index - 1]);
@@ -159,17 +164,15 @@ function passage(paragraphs: string[], index: number, match: RegExpExecArray, pa
 /** The letter they signed, from its greeting to their signature, and where their name ends in it. */
 function signedLetter(whole: string, pattern: RegExp): { text: string; named: number } | null {
   const signature = signatureLine(pattern);
-  let previous = 0;
   for (const signoff of whole.matchAll(SIGNOFF)) {
     const from = signoff.index + signoff[0].length;
     const [below, gap, line] = /^(\n*)([^\n]*)/.exec(whole.slice(from))!;
-    const greeting = [...whole.slice(previous, signoff.index).matchAll(SALUTATION)].pop();
-    if (greeting && line!.length < 80 && signature.test(line!)) {
-      const start = previous + greeting.index;
+    const greeting = [...whole.slice(0, signoff.index).matchAll(SALUTATION)].pop();
+    if (greeting && line!.length < 80 && signature.test(line!) && !hasSigner(whole.slice(greeting.index, signoff.index + signoff[0].length))) {
+      const start = greeting.index;
       const blank = whole.indexOf("\n\n", from + gap!.length);
       return { text: whole.slice(start, blank < 0 ? whole.length : blank).trim(), named: from + below.length - start };
     }
-    previous = from + below.length;
   }
   return null;
 }
