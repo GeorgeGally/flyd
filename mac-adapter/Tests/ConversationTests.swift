@@ -24,6 +24,15 @@ final class ConversationLinkPolicyTests: XCTestCase {
         XCTAssertEqual(ConversationLinkPolicy.decide(URL(string: "file:///Users/x/shot.png"), serverOrigin: origin, inFrame: true), .block)
     }
 
+    func testOnlyTheViewsOwnFilesCanBeDownloaded() {
+        let own = URL(string: "blob:http://127.0.0.1:4818/8f1c2a44")
+        XCTAssertEqual(ConversationLinkPolicy.decide(own, serverOrigin: origin, isDownload: true), .download)
+        XCTAssertEqual(ConversationLinkPolicy.decide(own, serverOrigin: origin), .block)
+        XCTAssertEqual(ConversationLinkPolicy.decide(own, serverOrigin: origin, inFrame: true, isDownload: true), .block)
+        XCTAssertEqual(ConversationLinkPolicy.decide(URL(string: "blob:https://example.com/8f1c2a44"), serverOrigin: origin, isDownload: true), .block)
+        XCTAssertEqual(ConversationLinkPolicy.decide(URL(string: "https://example.com/a.zip"), serverOrigin: origin, isDownload: true), .openExternally)
+    }
+
     func testDroppedFilesAndOtherSchemesGoNowhere() {
         XCTAssertEqual(ConversationLinkPolicy.decide(URL(string: "file:///Users/x/shot.png"), serverOrigin: origin), .block)
         XCTAssertEqual(ConversationLinkPolicy.decide(URL(string: "javascript:alert(1)"), serverOrigin: origin), .block)

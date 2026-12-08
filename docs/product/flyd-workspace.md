@@ -64,16 +64,16 @@ guarded against each other. Not offered on a narrow window or the phone.
 
 ## Not yet proven
 
-Everything above was run on Linux in Chrome. **Nothing has been run in the Mac app's WKWebView**, and
-`mac-adapter` was not changed. Still to check on the Mac:
+Everything above was run on Linux in Chrome. **Nothing has been run in the Mac app's WKWebView.** The window
+now answers the page's file pickers, confirm and alert boxes, and saves its downloads through a save panel
+(`ConversationWindow.swift`). Still to check on the Mac:
 
 1. Pinch-zoom over the board. The window sets `allowsMagnification = true`, which may zoom the page instead.
 2. Cmd+Z and Cmd+Shift+Z on the board. The Edit menu binds them to the native undo.
 3. Paste and drop of pictures onto the board, and typing in a note.
-4. Export, "Download .md" and "Export CSV". These save a file from the page, which WKWebView may ignore
-   without a download delegate.
+4. Export, "Download .md" and "Export CSV" through the save panel.
+5. Import, "Import CSV" and the board's own image tool through the file picker, and the confirm and alert boxes.
 6. Closing the window right after drawing. The last half second of drawing is saved on a timer and may not
    make it; a card being edited is sent as the page closes.
-5. Import and "Import CSV". These open a file picker, and the window has no open-panel delegate.
 
 Also open: the product authority (`flyd-personal-intelligence-prd.md`) does not mention a Workspace.
