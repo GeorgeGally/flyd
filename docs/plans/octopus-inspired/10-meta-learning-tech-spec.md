@@ -1,55 +1,98 @@
-# Technical specification 10: Outcome-based operational meta-learning
+# Technical specification O10 — The attention ledger
 
-**Status:** Proposal — documentation only, not implemented or tested
-**Date:** 2026-12-08
-**Reviewed baseline:** `4baa0cd29bc067a6f1b5d39a4dea8601ed2bd7c2`
-**Authority:** `docs/product/flyd-personal-intelligence-prd.md` and `AGENTS.md`
-**Reference:** https://github.com/miuuyy/Octopus-SI-OS (experimental research preview; no production claims)
+**Status:** Plan only. **Reviewed against:** `main` at `6dd14e0`. **PRD:** [10-meta-learning-prd.md](10-meta-learning-prd.md). **System map:** [00-system.md](00-system.md).
 
-## Architecture decision
-Extend the existing TypeScript Core and source-scoped canonical events. CoS Objectives remain the **only** durable work authority; Librarian governs memory; FirstMate governs tools; Flyd talks only through chat. Reuse the existing tick, queues, receipts and visual projections rather than introducing new authority. Work in a gated feature slice, not a rewrite.
+## Shape
 
-## Relevant modules (reconfirm current main and overlapping PRs)
-- `cli/src/runtime/initiative/`
-- `cli/src/intelligence/evaluation/`
-- `cli/src/intelligence/outcomes/`
-- `cli/src/command/cos/strategic-judgment.ts`
-- `cli/src/intelligence/event-store.ts`
+Part A is two event kinds in the existing event store, written from the existing delivery path and joined by a model-free projector. Part B is one knobs file and a rule table run by the self-remit's round. Flags: `FLYD_ATTENTION=off|on` (Part A, recording only), `FLYD_ATTENTION_TUNING=off|shadow|on` (Part B). Both ship `off`.
 
-## Proposed contract (logical sketch, not permission to persist second source of truth)
-```text
-OperationalPolicyTrial {trialId, version, targetPolicy, eligibleCohort, baselineRef, candidateRef, falsifier, primaryOutcome, guardrailMetrics, sampleCount, sourceEpochs, promotionReceipt?, rollbackRef?}; no second user model.
+## Code touched
+
+| File | Change |
+|---|---|
+| new `cli/src/runtime/attention.ts` | `recordSpoke()`, `recordReaction()`, `attentionProjection()`, knob read/write, rule table (≈300 lines) |
+| `cli/src/runtime/delivered.ts` | On outcome `shown` for an unprompted report → `recordSpoke()` |
+| `cli/src/command/cos/steer.ts`, `tick.ts` | Where a reply resumes a wait, a correction is accepted, a snooze is set → `recordReaction()` |
+| `cli/src/runtime/turn-plan.ts` | Two deterministic phrase classes on George's real message: wanted-sooner, too-much (same style as existing harness checks; no prompt rule) |
+| `cli/src/conversation-view/server.ts` | Artefact/link open on a delivered report → `recordReaction("acted")` |
+| `cli/src/intelligence/sensors/source-contracts.ts` | Register `flyd.attention`; retention 180 days; erased with chat erasure |
+| `cli/src/runtime/initiative/outcomes.ts` | `originScoreBar()` reads its bar from the knobs file (same values today) |
+| `cli/src/command/entourage/review.ts` (O3) | Reads `attentionProjection()` for the scorecard |
+| `cli/src/intelligence/policies/policy-registry.ts` | Delete (George's call) |
+
+## Data
+
+```ts
+// event store, source "flyd.attention"
+interface Spoke   { key: string;              // deliveredKey; idempotency key
+                    kind: "result" | "decision" | "finding" | "proposal" | "digest";
+                    origin: { remitId?: string; signalId?: string; surface: Objective["origin"]["surface"] };
+                    objectiveId?: string; at: string }
+interface Reaction { key: string;             // same key; idempotent per (key, type)
+                     type: "acted" | "corrected" | "dismissed" | "ignored" | "wanted_sooner" | "too_much";
+                     at: string; evidenceRef: string }   // turn id or event reference; never message text
+
+// ~/.flyd/knobs.json  (readable, George may edit; a hand edit pins the knob)
+interface Knob { id: string; value: number; min: number; max: number; step: number;
+                 pinned?: { by: "george"; at: string; words?: string };   // his exact words when said in chat
+                 lastChange?: { at: string; from: number; rule: string; undoRef: string } }
 ```
-Keep stable deterministic IDs, revision and source consent epoch; store evidence references, fingerprints and compact receipts rather than private raw payloads. Every external effect independently requires current scope-bound permission and latest-target check. Derived state must be reconstructable from its authorized source.
 
-## Execution flow
-Select bounded optimization hypothesis → freeze cohort/evaluation rule → shadow compare or safe A/B → independently assess meaningful value, interruption, cost, and privacy → governed promote/revert → reevaluate drift.
+Initial knobs: `signal.<id>.cadenceMinutes` (mirrors the descriptor), `origin.<origin>.scoreBar`, `remit.<id>.bundle` (0 = say now, 1 = next natural turn, 2 = end-of-day line), `digest.endOfDay` (0/1), `returned.gapHours`, `rounds.dailyCap`, `plan.fanoutBar` (O7).
 
-## Failure handling and trust boundaries
-- Authenticate and classify input before event admission; model/provider output is untrusted data and cannot create authority or execute client code.
-- Recheck source epoch and effective grant before any asynchronous write, invocation, publication or effect. A revoked-and-regranted epoch invalidates old attempts.
-- Use existing Objective idempotency, reconciliation and verifiers; recover crash windows around reservation, dispatch, report and chat projection.
-- Separate attempted, blocked, partial, verified, client-rendered and read states; no invented delivery acknowledgments.
-- Honor cost ceilings, unknown-price fail-closed, purpose-specific network egress, and human approval for send/spend/publish/delete/sensitive changes.
+## Projection (model-free)
 
-## Adversarial test plan
-1. Adversarial high-click but low-value action loses to lower-noise policy.
-2. No silent promotion from tiny or confounded synthetic fixture sample.
-3. Restart and source revocation preserve evaluation lineage without private payload leakage.
-4. Model provider change cannot loosen immutable authority policy.
+```text
+for each Spoke: first Reaction within 48 h wins in this order:
+  wanted_sooner > too_much > corrected > acted > dismissed; none → ignored (written by the projector at 48 h)
+per origin: counts, current streak, acted share (trailing 30 d)
+global: unprompted messages/week, verified outcomes delivered/week
+```
 
-## Implementation stages
-1. Read latest main / open PRs, map existing authority and exact current behaviour; remove duplicate design proposals.
-2. Write tests for the user story and negative/erasure/replay paths before adding state; keep feature off by default.
-3. Introduce the smallest typed contract in existing modules; wire CoS Objective transitions and proof receipts.
-4. Run `cd cli && npm run lint && npm run build`, relevant Vitest and CoS integration tests, and all broader affected suites after integration.
-5. Demonstrate real source/permission behaviour, a true positive, a failure, and a rollback on installed Mac and relevant mobile host where available; record exact SHA, spend and evidence.
+`wanted_sooner` has no Spoke to attach to; it is keyed to the objective or subject George names and matched to the origin that held or bundled it (`heldReports()` in `delivered.ts`).
 
-## Dependencies
-v10 R2–R6 independent investigation, operational-learning gate, memory ablations and verification receipts.
+## Rules (Part B)
 
-## Rejection criteria
-Reward hacking, biased sample selection, intrusive experiments and shifting user priorities. If existing modules can deliver the same result with a narrower change, do that instead. Do not introduce a second runtime, agent organization, schedule, owner, memory model or user-facing dashboard.
+Run once a day inside the self-remit's round, no model.
 
-## Non-goals
-No online RL over uncontrolled private life data, autonomous policy widening, self-scored benchmark gaming, or permanent experimentation on sensitive relationships.
+| Condition | Change | Bound |
+|---|---|---|
+| 3 `ignored`/`dismissed` in a row from one origin | `bundle` +1, else cadence ×2, else `scoreBar` +1 step | knob max |
+| `acted` after a slow-down | undo one step | previous value |
+| `wanted_sooner` | `bundle` → 0 and `scoreBar` → min for that origin, now | knob min |
+| `too_much` | `bundle` → 2 and cadence → max for that origin, now; pin with his words | knob max |
+| George states a preference in chat | set and pin | — |
+| After any change: next 14 d acted share lower, or verified outcomes/week below trailing baseline | revert that change; do not retry the same rule on that origin for 30 d | — |
+
+Each change goes through O1's descriptor-tier writer (exact-content undo, thread note "slowed X: ignored 3 times"). Pinned knobs are never changed by rules. Decisions that only George can make (`decision` kind) are never bundled or slowed.
+
+## Failure handling
+
+- Reaction arrives after 48 h: recorded; the projector replaces `ignored` (latest evidence wins) so slow replies are not punished forever.
+- George away (no conversation events at all for the window): windows pause; absence is not `ignored`.
+- Knobs file unreadable or out of bounds: fall back to built-in defaults; `flyd doctor` reports it; no rule runs.
+- Two rules fire for one origin: apply the stronger (immediate rules first), one change per origin per day.
+- Phrase classifier is unsure: record nothing. A missed `wanted_sooner` costs less than a false one.
+
+## Tests (write before enabling)
+
+1. One `shown` → one Spoke across crash and replay.
+2. Reply that resumes the wait → `acted`; snooze → `dismissed`; silence 48 h → `ignored`.
+3. George silent for a week on everything → no `ignored`, no knob moves.
+4. "why didn't you tell me about the Grafix break" → that origin's bar at min the same day.
+5. "stop telling me about scout stuff" → pinned at max with his words; later `acted` does not unpin.
+6. Three ignored → one step, within bounds; never past max.
+7. Tuning that drops verified outcomes/week below baseline → reverted.
+8. A `decision` kind is never bundled, whatever the knobs say.
+9. Rules cannot write anything but `knobs.json` and descriptor cadence; attempts on `entourage/*.json`, `models.json`, consent → refused (O5).
+10. Ledger holds no message text (schema test).
+11. `shadow`: proposed changes recorded, no knob moves, outputs identical to `off`.
+12. Chat erasure removes ledger entries whose evidence turn was erased.
+
+## Rollout
+
+Part A `on` as soon as it passes tests (it changes nothing George sees). Two-week baseline. Part B `shadow` for two weeks: read the proposed changes once. Then `on`. Rollback: flag off freezes knobs at current values; `knobs.json` can be deleted to restore defaults.
+
+## Mac acceptance
+
+Baseline numbers recorded. One real slow-down after three ignored messages, one real restore, one `wanted_sooner` that takes effect the same day, one pin from his words. "What have you changed about how you interrupt me?" answered from `lastChange` entries. Receipt per `AGENTS.md`.
