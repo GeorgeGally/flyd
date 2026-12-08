@@ -143,19 +143,24 @@ function passage(paragraphs: string[], index: number, match: RegExpExecArray): {
   return { text: part, quoted: attribution || /[“"]/.test(part) };
 }
 
-const SIGNOFF = /^(?:yours )?(?:sincerely|faithfully|regards|kind regards|best regards)\b.*/im;
+const SIGNOFF = /^(?:yours )?(?:sincerely|faithfully|regards|kind regards|best regards)(?: yours)?[ ,.!]*$/gim;
 const SALUTATION = /^(?:dear\b|to whom it may concern)/gim;
 
-/** The letter they signed, from its greeting, and where their signature ends in it. */
+/** The letter they signed, from its greeting to their signature, and where their name ends in it. */
 function signedLetter(whole: string, pattern: RegExp): { text: string; named: number } | null {
-  const signoff = SIGNOFF.exec(whole);
-  if (!signoff) return null;
-  const from = signoff.index + signoff[0].length;
-  const below = /^(?:\n+[^\n]+){0,7}/.exec(whole.slice(from))![0];
-  const signature = [...below.matchAll(/[^\n]+/g)].find((row) => row[0].length < 80 && pattern.test(row[0]));
-  if (!signature) return null;
-  const start = [...whole.slice(0, signoff.index).matchAll(SALUTATION)].pop()?.index ?? 0;
-  return { text: whole.slice(start), named: from + signature.index + signature[0].length - start };
+  const signature = new RegExp(`^[*_ ]*(?:${pattern.source})[*_ ]*(?:$|[,|(—–-])`, "iu");
+  let previous = 0;
+  for (const signoff of whole.matchAll(SIGNOFF)) {
+    const from = signoff.index + signoff[0].length;
+    const [below, gap, line] = /^(\n*)([^\n]*)/.exec(whole.slice(from))!;
+    if (line!.length < 80 && signature.test(line!)) {
+      const start = previous + ([...whole.slice(previous, signoff.index).matchAll(SALUTATION)].pop()?.index ?? 0);
+      const blank = whole.indexOf("\n\n", from + gap!.length);
+      return { text: whole.slice(start, blank < 0 ? whole.length : blank).trim(), named: from + below.length - start };
+    }
+    previous = from;
+  }
+  return null;
 }
 
 /** What a file says of them: the letter they signed, a short file named for them, or the passage naming them. */

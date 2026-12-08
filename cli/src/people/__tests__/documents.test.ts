@@ -51,6 +51,14 @@ describe("what George's documents say about a person", () => {
     expect(mention!.excerpt).toContain("Casey Specimen praised the delivery.");
   });
 
+  it("calls a letter theirs only when their name signs it, even after someone else's", async () => {
+    writeFileSync(join(root, "thread.txt"), "Dear Alex,\n\nMy own words.\n\nRegards,\nGeorge\n\nOn Tue, Taylor Fixture wrote:\n\nRegards,\n\nTaylor Fixture wrote:\n");
+    writeFileSync(join(root, "two.txt"), "Dear all,\n\nFirst letter.\n\nSincerely,\n\nAlex Other\n\nDear team,\n\nSecond letter.\n\nSincerely,\n\nTaylor Fixture, Director\n\nAppendix.\n");
+    const found = (await searchPersonDocuments({ name: "Taylor Fixture", aliases: [] })).documents;
+    expect(found.map((document) => [document.source, document.kind])).toEqual([["two.txt", "signed"], ["thread.txt", "mention"]]);
+    expect(found[0]!.excerpt).toBe("Dear team,\n\nSecond letter.\n\nSincerely,\n\nTaylor Fixture, Director");
+  });
+
   it("does not mistake a list bullet for a signed quote", async () => {
     writeFileSync(join(root, "bullets.md"), `Skills\n\n- Worked with Morgan Placeholder on the\n  launch.\n\n"Never missed a date."\n- Morgan Placeholder\n`);
     const [found] = (await searchPersonDocuments({ name: "Morgan Placeholder", aliases: [] })).documents;
