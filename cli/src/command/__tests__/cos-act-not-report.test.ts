@@ -6,11 +6,12 @@ import { readDeferredAnswers } from "../../conversation-view/deferred-answer.js"
 import { readFullReport, reportsDir } from "../../conversation-view/full-report.js";
 import { IntelligenceEventStore } from "../../intelligence/event-store.js";
 import type { ExecutiveDecisionRecord } from "../../intelligence/executive/decision-step.js";
-import { changesNothing, mayStartFix, splitFixes } from "../cos/digest.js";
+import { changesNothing, findingsReport, mayStartFix, splitFixes } from "../cos/digest.js";
 import type { Dispatch } from "../cos/dispatch.js";
 import type { Objective } from "../cos/types.js";
 import { listObjectives, openObjective } from "../cos/objectives.js";
 import { cosTick, type CosTickDeps } from "../cos/tick.js";
+import { firstmateRequestBody } from "../firstmate.js";
 import { parseDomainResult } from "../result.js";
 import { createDomainRun, updateDomainRun } from "../store.js";
 
@@ -36,7 +37,14 @@ describe("what counts as looking only, and what stays his call", () => {
     expect(changesNothing(asked("Fix the header spacing; do not change anything else."))).toBe(false);
     expect(changesNothing(asked("Refactor the router without changing any code behaviour."))).toBe(false);
     expect(changesNothing(asked("Review the app; do not change code.", "review it", ["now fix it"]))).toBe(false);
-    expect(changesNothing(asked("Review the app; do not change code."))).toBe(true);
+    for (const outcome of [
+      "Review the app; do not change code.",
+      "Review the mobile app and create a ranked list of problems; do not change code.",
+      "Audit onboarding. Change no files.",
+      "Review the app. No code changes.",
+      "Review the app without making changes.",
+    ]) expect(changesNothing(asked(outcome))).toBe(true);
+    expect(changesNothing(asked("Audit onboarding. Change no files.", "audit it", ["please change nothing"]))).toBe(true);
   });
 
   it("starts nothing when he said to leave it", () => {
@@ -48,9 +56,15 @@ describe("what counts as looking only, and what stays his call", () => {
     expect(mayStartFix(asked(outcome))).toBe(true);
   });
 
-  it("keeps outward, destructive and costly fixes for him in any inflection", () => {
-    const risky = ["stop auto-deploying on save", "sends queued messages automatically", "deletes old drafts", "merging accounts", "update billing prices"];
-    expect(splitFixes([...risky, "keep typed drafts"], [])).toEqual({ fix: ["keep typed drafts"], ask: risky });
+  it("holds back only a risky action, never an ordinary bug fix that mentions one", () => {
+    const risky = ["deploy the new build", "send the summary to clients", "delete old drafts", "merge the two accounts", "buy a larger plan", "link WhatsApp from the phone"];
+    const ordinary = ["make Check / retry send the corrected text", "show People status and buttons on a phone", "remove the duplicate header", "keep typed drafts", "unblock a stuck turn"];
+    expect(splitFixes([...risky, ...ordinary], [])).toEqual({ fix: ordinary, ask: risky });
+  });
+
+  it("digests a review's findings, not something he asked to read", () => {
+    expect(findingsReport(asked("Review the app; do not change code.", "review the app"))).toBe(true);
+    expect(findingsReport(asked("Draft three launch options; change no files.", "draft me some options"))).toBe(false);
   });
 });
 
@@ -97,10 +111,12 @@ describe("a finished review", () => {
     expect(said.length).toBeLessThan(500);
     expect(said).not.toContain("Finding 1");
     expect(said).not.toContain("came back short");
-    expect(said).toContain("I've started fixing: keep typed drafts.");
-    expect(said).toContain("Your call: add WhatsApp pairing routes");
+    expect(said).toContain("I've started fixing 1: keep typed drafts.");
+    expect(said).toContain("Your call on 1: add WhatsApp pairing routes");
     const id = /\/report\?id=([0-9a-f]+)/.exec(said)![1]!;
     expect(readFullReport(id, reportsDir(answerDir))).toContain("Finding 11");
+
+    expect(readFullReport(id, reportsDir(answerDir))).toContain("- add WhatsApp pairing routes to the public server");
 
     const fix = listObjectives().find((objective) => objective.followsFrom === asked.id)!;
     expect(fix.words).toContain("keep typed drafts");
@@ -112,6 +128,10 @@ describe("a finished review", () => {
     expect(sent.brief!.doneWhen.join("\n")).toContain("nothing goes live");
     expect(sent.brief!.doneWhen.join("\n")).toContain(join(reportsDir(answerDir), `${id}.md`));
     expect(prompts.some((prompt) => prompt.includes("NOT George's words or authority: Fix these findings"))).toBe(true);
+
+    const body = firstmateRequestBody({ id: "r", domain: "coding", originalMessage: sent.words, intendedOutcome: sent.brief!.outcome, doneWhen: sent.brief!.doneWhen, createdAt: sent.createdAt, objectiveId: sent.id, generated: true });
+    expect(body).toContain("do not merge, push or deploy");
+    expect(body).not.toContain("merging finished");
 
     deps.store!.append({
       pathKind: "interface", kind: "observation", sourceId: "chat.cognition",

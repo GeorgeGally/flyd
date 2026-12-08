@@ -1,23 +1,46 @@
 import type { Objective } from "./types.js";
-import { UNSAFE_EFFECT } from "./recovery.js";
 
 // A long result is for Flyd and the Chief of Staff to act on, not for George to read: he gets what was decided and what
 // is being done, with the whole report one link away.
 
-/** A result longer than this is not put in his chat. */
+/** A findings report longer than this is not put in his chat. */
 export const LONG_RESULT = 700;
 
-const READ_ONLY = /\b(?:do not|don['’]t|without) (?:chang(?:e|ing)|modify(?:ing)?|edit(?:ing)?)(?: any)? (?:code|files|anything)\b(?!\s+(?:else|behaviou?r|outside|other than|beyond|unrelated))|\bchange no files\b|\breview only\b|\bno files(?: or app behaviou?r)?(?: have been| were| are)? (?:changed|modified)\b/i;
-const ASKS_CHANGE = /(?:^|[.;:,]\s*|\b(?:and|then|now|please)\s+)(?:fix|build|add|implement|refactor|update|create|change|redesign|rewrite|improve|remove|rename|replace)\b/i;
+const SCOPED = String.raw`(?!\s+(?:else|behaviou?r|outside|other than|beyond|unrelated|to|in)\b)`;
+const READ_ONLY = new RegExp([
+  String.raw`\b(?:do not|don['’]t|without) (?:chang(?:e|ing)|modify(?:ing)?|edit(?:ing)?)(?: any)? (?:code|files|anything)\b${SCOPED}`,
+  String.raw`\bwithout making(?: any)?(?: code)? changes\b${SCOPED}`,
+  String.raw`\bno (?:code |file )?changes\b${SCOPED}`,
+  String.raw`\bchange (?:nothing|no files)\b${SCOPED}`,
+  String.raw`\breview only\b`,
+  String.raw`\bno (?:files(?: or app behaviou?r)?|code)(?: have been| has been| were| was| are| is)? (?:changed|modified)\b`,
+].join("|"), "i");
+const ASKS_CHANGE = /(?:^\W*(?:(?:please|now|then) )?(?:fix|build|add|implement|refactor|update|change|redesign|rewrite|improve|remove|rename|replace)|\b(?:and|then|now) (?:fix|implement))\b(?!\s+(?:no|nothing)\b)/i;
+const REVIEW = /\b(?:review|audit|assess|inspect|evaluate|critique)\b/i;
+const DELIVERABLE = /\b(?:draft|write|plan|options|proposal|propose)\b/i;
 const NO_FIXING = /\b(?:don['’]?t|do not) (?:fix|change|touch)\b|\bwithout (?:chang|modify|edit|fix|touch)ing\b(?!\s+(?:\w+ )?(?:else|behaviou?r))|\bnothing (?:is |needs )?(?:to be )?chang(?:e|ed)\b|\bchange nothing\b|\bno (?:code )?changes\b|\bleave (?:it|them|everything) (?:alone|as)\b|\b(?:just|only) (?:review|report|look|tell)\b|\breview only\b/i;
-/** What stays George's call: destructive, security-sensitive, costly or going live. */
-const HIS_CALL = /\b(?:secur\w*|auth\w*|credentials?|tokens?|passwords?|permissions?|pairing|internet-facing|cost\w*|paid|spend\w*|subscri\w*|go(?:es|ing)? live|release|production|remov\w*|drop(?:ping)? data|data loss|send\w*|sent|email\w*|publish\w*|push(?:es|ed|ing)?|merg(?:e|es|ed|ing)|deploy\w*|delet\w*|eras(?:e|es|ed|ing|ure)|destr(?:oy|uct)\w*|wip(?:e|es|ed|ing)|overwrit\w*|migrat\w*|book(?:s|ed|ing)|reserv(?:e|es|ed|ing)|buy\w*|bought|purchas\w*|pay\w*|transfer\w*|charg(?:e|es|ed|ing)|bill(?:s|ed|ing)?|pric(?:e|es|ed|ing))\b/i;
+/** What stays George's call, read from the action a fix proposes, not from the words describing the problem. */
+const HIS_CALL = new RegExp([
+  String.raw`(?:^|\b(?:and|then) )(?:delete|erase|wipe|destroy|purge|reset|overwrite|drop|remove|clear|migrate)\b[^;.]*\b(?:data|drafts|messages|history|accounts?|files|records|memory|users|database|chats)\b`,
+  String.raw`(?:^|\b(?:and|then) )(?:deploy|publish|release|ship|push|merge|launch|email|whatsapp|message|notify|invite|buy|purchase|pay|subscribe|charge)\b`,
+  String.raw`(?:^|\b(?:and|then) )(?:send|post|text|reply)\b[^;.]*\b(?:clients?|customers?|contacts?|users|people|subscribers|everyone|them|queued messages)\b`,
+  String.raw`\b(?:go(?:es|ing)? live|to production|internet-facing|public server|pairing|credentials?|passwords?|(?:access|auth|api) tokens?|permissions?|authentication)\b`,
+  String.raw`\b(?:link|connect)(?:ing)? (?:\w+ )?(?:accounts?|whatsapp)\b|\baccount linking\b`,
+  String.raw`\bpaid (?:plan|tier|service|api|model)\b`,
+].join("|"), "i");
 
 /** Whether this work was asked to look and not touch, so no change anywhere is its own. Pure. */
 export function changesNothing(objective: Pick<Objective, "brief" | "corrections">): boolean {
   const outcome = objective.brief?.outcome ?? "";
   return READ_ONLY.test([outcome, ...(objective.brief?.doneWhen ?? [])].join("\n"))
     && ![outcome, ...(objective.corrections ?? []).map((item) => item.text)].some((text) => ASKS_CHANGE.test(text));
+}
+
+/** Whether the result is a review's findings, for Flyd to act on, rather than something he asked to read. Pure. */
+export function findingsReport(objective: Pick<Objective, "words" | "brief">): boolean {
+  const outcome = objective.brief?.outcome ?? "";
+  const asked = `${objective.words}\n${outcome}`;
+  return REVIEW.test(asked) && !DELIVERABLE.test(asked) && !ASKS_CHANGE.test(outcome);
 }
 
 /** Findings Flyd may fix on its own: from looking-only work he asked for, once, and never when he said to leave it. Pure. */
@@ -29,6 +52,6 @@ export function mayStartFix(objective: Objective): boolean {
 
 /** The model's proposed fixes, with any that need his authority moved to the ones he is asked about. Pure. */
 export function splitFixes(fix: string[], ask: string[]): { fix: string[]; ask: string[] } {
-  const risky = (item: string): boolean => HIS_CALL.test(item) || UNSAFE_EFFECT.test(item);
+  const risky = (item: string): boolean => HIS_CALL.test(item);
   return { fix: fix.filter((item) => !risky(item)), ask: [...ask, ...fix.filter(risky)] };
 }

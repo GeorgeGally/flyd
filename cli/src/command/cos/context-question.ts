@@ -36,10 +36,10 @@ export function contextConsultationEligible(objective: Pick<Objective, "origin" 
 }
 
 /** George's own words on this task and his corrections; Flyd's handoff notes are its judgment, not his words. */
-export function contextEvidence(objective: Pick<Objective, "id" | "origin" | "words" | "corrections">): ContextEvidence[] {
+export function contextEvidence(objective: Pick<Objective, "id" | "origin" | "words" | "corrections" | "followsFrom">): ContextEvidence[] {
   if (!USER_SURFACES.includes(objective.origin.surface)) return [];
   const all: ContextEvidence[] = [];
-  if (objective.words.trim()) all.push({
+  if (!objective.followsFrom && objective.words.trim()) all.push({
     ref: "objective:" + objective.id + ":original",
     value: safe(objective.words),
   });

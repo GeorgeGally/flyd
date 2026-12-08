@@ -28,7 +28,7 @@ import { intakeObjective, readRun, type Complete } from "./intake.js";
 import { askedAboutFlyd, routeWork } from "./routing.js";
 import { cosEnabled, listObjectives, mutateObjective, openObjective, readObjective } from "./objectives.js";
 import { dropFullReport, keepFullReport, reportsDir } from "../../conversation-view/full-report.js";
-import { changesNothing, LONG_RESULT, mayStartFix, splitFixes } from "./digest.js";
+import { changesNothing, findingsReport, LONG_RESULT, mayStartFix, splitFixes } from "./digest.js";
 import { pullProof, type PullProof } from "../../intelligence/executive/finished-check.js";
 import { noteTold, pullRequestOf, toldKindOf, toldWith } from "./told.js";
 import { decisionSourceVersion, flushPendingCorrections, flushPendingDecision } from "./steer.js";
@@ -367,7 +367,7 @@ function answerText(text: string): string {
 interface Worded { text: string; long: boolean; whole: string; fix: string[]; ask: string[] }
 
 const items = (value: unknown): string[] => Array.isArray(value)
-  ? value.filter((item): item is string => typeof item === "string").map((item) => answerText(item).replace(/\s+/g, " ").replace(/[.;\s]+$/, "")).filter(Boolean).slice(0, 12)
+  ? value.filter((item): item is string => typeof item === "string").map((item) => answerText(item).replace(/\s+/g, " ").replace(/[.;\s]+$/, "")).filter(Boolean)
   : [];
 
 /**
@@ -378,9 +378,9 @@ async function answerFrom(objective: Objective, raw: string, deps: CosTickDeps, 
   const whole = answerText(raw) || raw.trim();
   const none = { whole, fix: [], ask: [] };
   if (!whole) return { ...none, text: "", long: false };
-  const long = whole.length > LONG_RESULT;
+  const long = whole.length > LONG_RESULT && findingsReport(objective);
   const date = deps.now?.() ?? new Date();
-  const prompt = `Answer George's question in one to three short sentences. Lead with the outcome, then say what is true now and what happens next when known. Use only facts supported by the result. Never mention screenshots, paths, internal briefs, start times, retries, status labels, or team process. Do not present dated figures as current: keep their dates and call figures older than a week historical, not current. ${long ? "He will not read the full result: say what he needs from it." : "The full result is shown to him below your answer."}${fixable ? ' Also decide what to do about its findings. "fix": each finding that can be fixed now by a code change left for review, in a few words. "ask": only what needs his say because it is destructive, security-sensitive, costs money or goes live, in a few words.' : ""} Current date: ${date.toISOString().slice(0, 10)}. Reply as JSON: {"answer": "..."${fixable ? ', "fix": ["..."], "ask": ["..."]' : ""}}.\n\nHis question: ${objective.words}\n\nResult:\n${whole}`;
+  const prompt = `Answer George's question in one to three short sentences. Lead with the outcome, then say what is true now and what happens next when known. Use only facts supported by the result. Never mention screenshots, paths, internal briefs, start times, retries, status labels, or team process. Do not present dated figures as current: keep their dates and call figures older than a week historical, not current. ${long ? "He will not read the full result: say what he needs from it." : "The full result is shown to him below your answer."}${fixable ? ' Also decide what to do about its findings. "fix": each finding that can be fixed now by a code change left for review. "ask": only what needs his say because the action is destructive, touches security or account linking, spends money, goes live or messages other people. Word every item in both as the action to take, a few words starting with a verb.' : ""} Current date: ${date.toISOString().slice(0, 10)}. Reply as JSON: {"answer": "..."${fixable ? ', "fix": ["..."], "ask": ["..."]' : ""}}.\n\nHis question: ${objective.words}\n\nResult:\n${whole}`;
   let lead = "";
   let split: { fix: string[]; ask: string[] } = none;
   try {
@@ -394,7 +394,8 @@ async function answerFrom(objective: Objective, raw: string, deps: CosTickDeps, 
 
 /** Starts the fixes that need no new authority and says, in a few lines, what was decided; the report is linked. */
 function decided(objective: Objective, worded: Worded, deps: CosTickDeps): string {
-  const kept = keepFullReport(objective.id, worded.whole, reportsDir(deps.answerDir));
+  const section = (title: string, found: string[]): string => found.length ? `## ${title}\n\n${found.map((item) => `- ${item}`).join("\n")}` : "";
+  const kept = keepFullReport(objective.id, [section("Started fixing", worded.fix), section("Your call (not to be done without George)", worded.ask), worded.whole].filter(Boolean).join("\n\n"), reportsDir(deps.answerDir));
   if (worded.fix.length) {
     openObjective({
       words: `Fix these findings from “${shortWords(objective.words)}”:\n${worded.fix.map((item) => `- ${item}`).join("\n")}`,
@@ -407,8 +408,8 @@ function decided(objective: Objective, worded: Worded, deps: CosTickDeps): strin
   const listed = (found: string[]): string => `${found.slice(0, 3).join("; ")}${found.length > 3 ? `; and ${found.length - 3} more` : ""}`;
   return [
     worded.text,
-    worded.fix.length ? `I've started fixing: ${listed(worded.fix)}.` : "",
-    worded.ask.length ? `Your call: ${listed(worded.ask)}.` : "",
+    worded.fix.length ? `I've started fixing ${worded.fix.length}: ${listed(worded.fix)}.` : "",
+    worded.ask.length ? `Your call on ${worded.ask.length}: ${listed(worded.ask)}.` : "",
     kept.link,
   ].filter(Boolean).join("\n\n");
 }
@@ -416,7 +417,7 @@ function decided(objective: Objective, worded: Worded, deps: CosTickDeps): strin
 /** A report line that carries a result: a long one is linked, not pasted. */
 function withResult(objective: Objective, said: string, note: string, deps: CosTickDeps, store: IntelligenceEventStore): string {
   if (!said || !originalBriefSourcesAuthorized(objective, store)) return note;
-  if (said.length <= LONG_RESULT) return `${said}\n\n${note}`;
+  if (said.length <= LONG_RESULT || !findingsReport(objective)) return `${said}\n\n${note}`;
   return `${note} ${keepFullReport(objective.id, said, reportsDir(deps.answerDir)).link}`;
 }
 

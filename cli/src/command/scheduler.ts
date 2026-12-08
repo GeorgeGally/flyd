@@ -75,6 +75,7 @@ export async function deliverBossNote(
 /** His own words for a run he asked for, or empty when its outcome was written by Flyd (a tool's brief, a follow-up, a stand-in). */
 function hisWords(request: DomainRun["request"]): string {
   // The window's addressing lines ("About the artefact …", "Answer to pending decision …") are plumbing he never typed.
+  if (request.generated) return "";
   const typed = plainNote(request.originalMessage);
   const first = typed.words.split("\n").find((line) => line.trim())?.trim() ?? "";
   if (request.source === "view") return deskWords(request) && (typed.words !== request.originalMessage ? first : deskWords(request));

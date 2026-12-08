@@ -75,7 +75,7 @@ export function sentBack(run: DomainRun): boolean {
  * a notice answering "how does Flyd work" may name the machinery.
  */
 function outgoing(run: DomainRun, text: string): Said & { source: string } {
-  return { surface: "notification", source: `domain:${run.id}`, text, ...(run.request?.originalMessage ? { asked: run.request.originalMessage } : {}) };
+  return { surface: "notification", source: `domain:${run.id}`, text, ...(run.request?.originalMessage && !run.request.generated ? { asked: run.request.originalMessage } : {}) };
 }
 
 /** A reviewed run's notice as the outgoing review leaves it: its text, or none; `flydsCall` when it was held as an implementation call Flyd makes. */
