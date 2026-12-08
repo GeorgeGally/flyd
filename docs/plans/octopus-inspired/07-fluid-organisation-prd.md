@@ -1,46 +1,52 @@
-# PRD 7: Fluid specialist organisation
+# PRD O7 — Roles as cards, teams by need
 
-**Status:** Proposal — documentation only, not implemented or tested
-**Date:** 2026-12-08
-**Reviewed baseline:** `4baa0cd29bc067a6f1b5d39a4dea8601ed2bd7c2`
-**Authority:** `docs/product/flyd-personal-intelligence-prd.md` and `AGENTS.md`
-**Reference:** https://github.com/miuuyy/Octopus-SI-OS (experimental research preview; no production claims)
+**Status:** Plan only. Not built or tested. Rewritten after review of the first draft.
+**Reviewed against:** `main` at `6dd14e0`. **System map:** [00-system.md](00-system.md).
+**Authority:** `AGENTS.md`, `docs/product/flyd-personal-intelligence-prd.md`, `docs/product/flyd-entourage.md`.
 
-## Job to be done
-CoS creates the smallest effective temporary team and makes their evidence usable without exposing staffing noise.
+## Verdict on the first draft
 
-## Problem
-A fixed entourage roster can generate busywork and duplicate delegation for changing problems.
+Its problem statement does not match the code, and its contract already exists.
 
-## User value
-More effective work on complex goals with fewer active agents and no additional management burden.
+- "A fixed entourage roster can generate busywork." The five leads are accountability roles, not resident agents (`command/entourage/leads.ts`: "not five resident agents and not execution grants"). They do no work unless an objective is routed to them. There is no roster generating anything.
+- `ObjectiveTeamPlan {taskEdges, dependencyIds…}` is `Objective.plan: PlannedRun[]` plus `Objective.after`, which shipped with orchestration v8: multi-team plans, dependencies, parallel joins, per-run re-brief, a cap on active runs (`cos/plan.ts`, `FLYD_COS_MAX_ACTIVE`).
+- "Independent integration critique" is the existing checker from a different model family.
 
-## End-to-end stories
-1. A product concept receives design, technical, commercial and independent critique only when those skills are necessary.
-2. CoS reuses an existing team lead rather than instantiating duplicate workers for the same responsibility.
-3. When the Objective ends, temporary roles release resources, but their verified artifacts remain traceable.
+So the draft's stories 2 and 3 already work, and story 1 works for the four teams that exist.
 
-## Product requirements
-- **R1:** Use existing CoS dispatch and team/domain definitions; ephemeral team compositions are Objective-scoped descriptors, not new permanent agents.
-- **R2:** CoS evaluates expected incremental value before fan-out; default to one capable worker for simple tasks.
-- **R3:** Team handoffs use typed, source-fenced artifact references, explicit acceptance criteria and bounded spend/time.
-- **R4:** Pele graph reflects actual runs; UI never renders invented agents or falsely reports completed steps.
+## What is actually limiting
 
-## Measurement
-Verified outcome per run, fan-out rate, cost per successful Objective, graph truthfulness.. Pre-register baselines, negative cases and meaningful user value. A run or click alone is not proof of benefit.
+Two things.
 
-## Out of scope
-No permanent fake staff, user-visible agent chat threads, second roster, or recursive unconstrained swarm.
+1. **A new kind of specialist needs code.** Teams are a fixed list (`DOMAIN_IDS`: coding, knowledge, creative, life) with a `switch` in `cos/dispatch.ts`. If a piece of work needs a commercial read, a contract read, a copy edit or a pricing sanity check, CoS either stuffs it into a Knowledge brief written from scratch each time or does without. In Octopus a worker is a description and a ceiling in a folder; a new one is a copied file.
+2. **Nothing checks that fan-out earns its cost.** Intake can plan several runs; nobody measures whether multi-run objectives end up verified more often than single-run ones, or just cost more.
 
-## Product acceptance
-- The initial end-to-end story works in actual Flyd, not merely synthetic mocks; show an independent verified receipt.
-- The user sees only meaningful outcome or necessary decision in chat; backstage agent activity does not interrupt.
-- Revocation, retention and erasure gates work across derived data; permissions cannot grow through delegation.
-- Exact failed/partial outcome is preserved and projected; do not call storage a client render.
-- The change is reversible without losing user-authored state; actual running Core and relevant client surfaces are validated.
+## What George gets
 
-## Dependencies and sequencing
-Entourage R5 leadership-first, durable completion and Pele read-only trace.
+When something needs a specialist eye Flyd has not used before, it gets one without anyone writing code, and the second time that specialist is already there, briefed the way that worked. He never sees a roster. He sees better results on mixed work and no increase in noise or spend on simple work.
 
-## Main risks
-Excess model spend, coordination latency, superficial verifier consensus.
+## Requirements
+
+- **R1 Role cards.** A role is a file under `~/.flyd/roles/`: name, the existing executor that runs it (knowledge job, crew, or design), its ceiling (`look` or `prepare`), its standards, its default done-when, and a brief body. No code per role. A run in a plan may name a role card.
+- **R2 Roles never add power.** A role's ceiling is intersected in `formAuthority` (O5). A role cannot name an executor or domain the objective's lead may not use, cannot land, and cannot act outward.
+- **R3 CoS may write a card** when it has written substantially the same specialist brief three times (O1 tier 1: undo receipt, expectation, window). Cards unused for 60 days are retired by the remit review (O3 R3). A small starter set ships in the repo.
+- **R4 Each run must earn its place.** In a multi-run plan every run names the done-when item it uniquely serves. Preflight removes runs that serve none. The default remains one run.
+- **R5 Measure fan-out.** From existing records: verified rate, time and metered cost for single-run versus multi-run objectives, and per role card. Reported only when George asks; used by O10 rules to raise or lower the bar for adding runs.
+- **R6 The graph stays truthful.** A role-carded run appears under its real team with the role's name as a label, drawn from actual run records only (R6-7 rule, kept).
+
+## Not doing
+
+No new `DomainId`, no new executor, no resident agents, no agent-to-agent chat, no roster view (all R5/R6 out-of-scope items, kept). No recursive spawning: a role-carded run cannot plan further runs.
+
+## Success measures (on the Mac)
+
+- A new specialist used on real work with zero code changes: at least two distinct cards in the first 30 days.
+- Cards reused three or more times: at least half of those created. The rest retire.
+- Multi-run objectives: verified rate at least 10 points above comparable single-run ones, or R4's bar is raised until fan-out is rare.
+- Simple requests that fan out: 0.
+
+**Kill criterion:** if after 60 days role-carded runs are verified no more often than plain Knowledge runs on similar work, remove cards and keep R4/R5.
+
+## Depends on
+
+O5 (ceiling intersection), O1 (writer for cards), O8 (verified outcomes to measure by), O3 (retirement). Low risk, low urgency: build after O1.
