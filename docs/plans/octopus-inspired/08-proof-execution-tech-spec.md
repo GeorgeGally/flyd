@@ -1,6 +1,6 @@
 # Technical specification O8 — Checked means an effect was checked
 
-**Status:** Plan only. **Reviewed against:** `main` at `6dd14e0`. **PRD:** [08-proof-execution-prd.md](08-proof-execution-prd.md). **System map:** [00-system.md](00-system.md).
+**Status:** Plan only. **Code references read at:** `main` at `6dd14e0`. **PRD:** [08-proof-execution-prd.md](08-proof-execution-prd.md). **System map:** [00-system.md](00-system.md).
 
 ## Shape
 
@@ -24,7 +24,7 @@ A small probe library called from the existing acceptance step in `cos/tick.ts`;
 ```ts
 type ProbeType =
   // outcome probes (test the result)
-  | "same_job_passes"        // claim: "CI failure resolved: job <name>, which failed at <A>, passes at <B> with tests and workflow unchanged"
+  | "same_job_passes"        // claim: "CI failure resolved: step <step> of job <name>, which failed at <A>, passes at <B>; tests, workflow and build scripts unchanged"
   | "ci_green"               // claim: "every GitHub Actions run for <sha> concluded success" (weaker; never used alone for a repair)
   | "pr_merged" | "commit_on_default" | "running_build_contains"
   | "url_ok"                 // public web only (runtime/url-guard.ts)

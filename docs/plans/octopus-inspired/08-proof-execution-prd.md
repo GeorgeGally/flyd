@@ -1,7 +1,7 @@
 # PRD O8 — Checked means an effect was checked, and Flyd says only what the check proved
 
 **Status:** Plan only. Not built or tested.
-**Reviewed against:** `main` at `6dd14e0`. **System map:** [00-system.md](00-system.md). **Sequence:** [00-sequence.md](00-sequence.md).
+**Code references read at:** `main` at `6dd14e0`. **System map:** [00-system.md](00-system.md). **Sequence:** [00-sequence.md](00-sequence.md).
 **Authority:** `AGENTS.md`, `docs/product/flyd-personal-intelligence-prd.md`.
 
 **This facet is the foundation.** Everything that learns or acts on its own depends on it.
@@ -22,7 +22,7 @@ Two facts about today's code shape this facet. Final acceptance falls back to a 
 
 ## What George gets
 
-> "Grafix CI broke in the `build` job, at the `restore cache` step, on this morning's commit. I have a change ready. Checked: that step and the job pass on that exact change, with the tests, workflow and build scripts untouched. It changes one file: `scripts/cache-key.sh`. That resolves the CI failure; I can't tell from this whether anything behind it is also wrong. Land it?"
+> "Grafix CI broke in the `build` job, at the `typecheck` step, on this morning's commit. I have a change ready. Checked: that step and the job pass on that exact change, with the tests, workflow and build scripts untouched. It changes one file: `src/export/palette.ts`. That resolves the CI failure; I can't tell from this whether anything behind it is also wrong. Land it?"
 
 > "…`build` passes now, but the change also edits two test files, so this isn't a like-for-like check. Reviewed, not verified. Here's what changed in the tests. Land it?"
 
