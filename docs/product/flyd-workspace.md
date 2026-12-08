@@ -5,7 +5,7 @@ Excalidraw canvas. Its one job nothing else does is **pointing**: select things 
 the message box as pictures, with a note saying what they are for, so Flyd and the design team see exactly
 what he means. Plan: `docs/plans/2026-12-08-flyd-user-invoked-creative-workspace.md` (R6).
 
-**Off unless `FLYD_WORKSPACE_ENABLED=1`.** Off, the page behaves as before (its markup and policy are
+**On by default; `FLYD_WORKSPACE_ENABLED=0` turns it off.** Off, the page behaves as before (its markup and policy are
 unchanged; its script gains one inert comment and one check in `flydOpen`), the Workspace's addresses answer
 404, and nothing is read or written. Turning it off again leaves the board's files where they are.
 
@@ -14,7 +14,7 @@ unchanged; its script gains one inert comment and one check in `flydOpen`), the 
 - **Where:** a Team / Workspace switch above the right side of the main screen (`/`). Team is the existing
   four tabs. The Workspace shows only when he picks it; his choice is remembered across page loads.
 - **The board:** Excalidraw 0.18.1 in a sandboxed frame (`cli/vendor/workspace-ui`, built into
-  `dist/workspace` by `npm run build`). Paste or drop pictures, draw, write, arrange.
+  `dist/workspace-ui` by `npm run build`). Paste or drop pictures, draw, write, arrange.
 - **Cards:** `+ Document` (Markdown, with preview and download), `+ Table` (CSV in and out), `+ Calculator`
   (named values and a formula). Each is a box on the board; **Open** edits it in the page, and the box shows
   its name and a glimpse of what is in it.
@@ -65,7 +65,7 @@ guarded against each other. Not offered on a narrow window or the phone.
 ## Not yet proven
 
 Everything above was run on Linux in Chrome. **Nothing has been run in the Mac app's WKWebView**, and
-`mac-adapter` was not changed. Before turning it on for real, check on the Mac:
+`mac-adapter` was not changed. Still to check on the Mac:
 
 1. Pinch-zoom over the board. The window sets `allowsMagnification = true`, which may zoom the page instead.
 2. Cmd+Z and Cmd+Shift+Z on the board. The Edit menu binds them to the native undo.
