@@ -62,7 +62,7 @@ George says "Tomas Vale is the studio's fabrication partner" in chat.
 - The matching activity card for the same commitment is not written as well, unless the chat line cannot be shown.
 - Something put off on its due day shows once more the next day, marked overdue.
 - The lines are drawn in the desktop conversation view only; the phone and terminal chats are not told about them.
-- In chat George can drop it, put it off until tomorrow, or ask to hear only what is due that day (`remember` with a `reminder_` action). Only those choices are kept, in `~/.flyd/people-care.json`.
+- In chat George can drop it, put it off until tomorrow, or ask to hear only what is due that day (`remember` with a `reminder_` action). He can name the person or use words from the note; if more than one line matches, nothing changes and Flyd asks which. Only those choices are kept, in `~/.flyd/people-care.json`.
 - Nothing is sent to anyone. `FLYD_PROACTIVE_CARE=0` turns it off.
 
 ## Not verified, not built

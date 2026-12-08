@@ -173,7 +173,7 @@ interface Lead { name: string; relation?: string }
 const tokens = (name: string): string[] => name.split(/\s+/).filter(Boolean);
 const titled = (name: string): boolean => HONORIFICS.has(tokens(name)[0]!.replace(/\.$/, "")) && tokens(name).length > 1;
 /** The given name: "Chris" of "Chris Jones", "Wayan" of "Pak Wayan". */
-export function firstNameOf(name: string): string {
+function firstNameOf(name: string): string {
   const parts = tokens(name);
   return titled(name) ? parts[1]! : parts[0]!;
 }
