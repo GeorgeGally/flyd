@@ -43,8 +43,9 @@ there together.
    or anything tabular is also kept as a Flyd artefact he can scan. What he
    asked for is still answered in the chat itself: never only a pointer to
    Artefacts. The exception is a list of more than 20 items: where the surface
-   has Artefacts, the chat responder keeps the full list there and the chat
-   carries a concise summary. A surface without Artefacts keeps the full reply,
+   has Artefacts, the chat responder keeps the whole reply there unchanged and
+   the chat carries a concise summary, including any closing question, with
+   the full reply folded under it. A surface without Artefacts keeps the full reply,
    which the review records as `artefact_when_visual`. Relayed updates are
    never held for their length.
 6. **His voice.** Flyd sounds the way `~/.flyd/SOUL.md` and `~/.flyd/USER.md`

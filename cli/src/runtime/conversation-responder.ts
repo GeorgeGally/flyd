@@ -1161,7 +1161,7 @@ function gatherProjectEvidence(projectRoot: string): string {
 function withinChatLimit(text: string, onArtefact: ConversationInput["onArtefact"]): string {
   const items = onArtefact ? oversizedListItems(text) : undefined;
   if (!items) return text;
-  onArtefact!((authorSummary(text)?.rest ?? text).trim());
+  onArtefact!(text.trim());
   return oversizedListSummary(text, items);
 }
 

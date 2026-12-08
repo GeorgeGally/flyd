@@ -338,9 +338,7 @@ function railReplies(messages: ConversationMessage[], judge?: ArtefactJudge): Ma
     if (kept.size >= MAX_REPLY_ARTEFACTS) break;
     if (message.role !== "assistant" || kept.has(message.id)) continue;
     if (message.artefact) {
-      const oversized = oversizedListItems(message.artefact) !== undefined;
-      const numbered = oversized ? undefined : replyArtefact(message.artefact)?.artefact;
-      kept.set(message.id, numbered ?? { title: "Full breakdown", steps: artefactLines(message.artefact, oversized) });
+      kept.set(message.id, replyArtefact(message.artefact)?.artefact ?? { title: "Full breakdown", steps: artefactLines(message.artefact) });
       continue;
     }
     const call = replyArtefact(message.text);
@@ -351,8 +349,8 @@ function railReplies(messages: ConversationMessage[], judge?: ArtefactJudge): Ma
   return kept;
 }
 
-/** An answer's top-level list items (nested ones too when `nested`) and table body rows, without their markers, the table's header or its divider. */
-function artefactLines(body: string, nested: boolean): string[] {
+/** An answer's top-level list items and table body rows, without their markers, the table's header or its divider. */
+function artefactLines(body: string): string[] {
   const out: string[] = [];
   let fenced = false;
   let header = true;
@@ -367,7 +365,7 @@ function artefactLines(body: string, nested: boolean): string[] {
       continue;
     }
     header = true;
-    const item = /^(?:[-*+•]|\d+[.)])\s+(.*)$/.exec(nested ? line.trimStart() : line);
+    const item = /^(?:[-*+•]|\d+[.)])\s+(.*)$/.exec(line);
     if (item?.[1]?.trim()) out.push(item[1].trim());
   }
   return out;
@@ -667,8 +665,11 @@ export class SnapshotDiffer {
       if (!toHim && !canonicalWork && relay && relay.kind !== "absorbed" && relay.kind !== "decision" && this.heldRelay(relay.line, asked)) continue;
       // An answer to his own question is never muted as routine: firstmate's is told by Flyd, Flyd's own
       // shows whole when it fits a glance and else leads with its first few lines.
-      // A long answer to his own question reads whole in the chat, even when Artefacts keeps a copy.
+      // A long answer to his own question reads whole in the chat, even when Artefacts keeps a copy; one whose list
+      // is over the chat's limit shows its summary, with the whole reply folded under it.
+      const folded = message.artefact && oversizedListItems(message.artefact) && !oversizedListItems(message.text) ? message.artefact : undefined;
       const parts: (Pick<RenderedMessage, "summary" | "compare" | "routine" | "expanded"> & { body: string; whole?: true }) | null = canonicalWork ? { body: message.text } : message.form ? { body: message.text } : message.role !== "assistant" ? { body: plainNote(message.text).thread ? plainNote(message.text).words : message.text }
+        : folded ? { body: wholeAnswer({ text: folded }), summary: { html: renderMarkdown(message.text), source: "flyd" } }
         : message.whole || ((artifact || message.artefact) && !message.aside && (toHim || message.answers?.startsWith("ask:"))) ? { body: wholeAnswer(message), whole: true }
         : artifact ? { body: authorSummary(message.text)?.rest ?? message.text, summary: { html: renderMarkdown(`**${artifact.title}**: ${artifact.steps.length} ${artifact.options ? "options" : "steps"}, kept in Artefacts.`), source: "flyd" } }
           : relay && relay.kind !== "absorbed" ? { body: message.text, summary: { html: renderMarkdown(georgeMarkdown(relay)), source: "flyd" } }

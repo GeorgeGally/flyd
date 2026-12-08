@@ -7,7 +7,7 @@ import { readSoul } from "../lib/soul.js";
 import { userProfilePath } from "../lib/user-profile.js";
 import type { InteractionClass } from "../runtime/conversation-presence.js";
 export type { InteractionClass } from "../runtime/conversation-presence.js";
-import { authorSummary, digestReply, isAcknowledgement } from "../conversation-view/summaries.js";
+import { authorSummary, digestReply, inline, isAcknowledgement } from "../conversation-view/summaries.js";
 
 // The standard Flyd holds its own words to: what a chief of staff puts in
 // front of George. Written down in docs/product/flyd-chief-of-staff-standard.md;
@@ -193,11 +193,14 @@ export function oversizedListItems(text: string): number | undefined {
   return items > MAX_CHAT_LIST_ITEMS ? items : undefined;
 }
 
-/** What the chat says when the full list went to an artefact: its own summary or lead sentence, and where the items are. Pure. */
+/** What the chat says when the full list went to an artefact: its own summary or lead sentence, where the items are, and its closing question. Pure. */
 export function oversizedListSummary(text: string, items: number): string {
-  const prose = linesOutsideCode(text).filter((line) => !/^\s/.test(line) && !LIST_ITEM.test(line) && !TABLE_ROW.test(line)).join("\n");
+  const lines = linesOutsideCode(text);
+  const after = lines.slice(lines.map((line) => LIST_ITEM.test(line)).lastIndexOf(true) + 1).filter((line) => !/^\s/.test(line) && !TABLE_ROW.test(line));
+  const ask = sentencesOf(after.join("\n")).map(inline).filter((sentence) => /\?["”')]*$/.test(sentence)).at(-1) ?? "";
+  const prose = lines.filter((line) => !/^\s/.test(line) && !LIST_ITEM.test(line) && !TABLE_ROW.test(line)).join("\n");
   const lead = authorSummary(text)?.summary ?? digestReply(prose).lead.replace(/:$/, ".");
-  return [lead, `All ${items} items are in Artefacts.`].filter(Boolean).join(" ");
+  return [lead.includes(ask) ? lead.replace(ask, "").trim() : lead, `All ${items} items are in Artefacts.`, ask].filter(Boolean).join(" ");
 }
 
 function oversizedList(said: Said): string | undefined {

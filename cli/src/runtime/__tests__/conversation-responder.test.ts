@@ -737,7 +737,8 @@ describe("buildConversationPrompt", () => {
   it("keeps a list over 20 items in Artefacts and says only a summary in chat", async () => {
     const streamed: string[] = [];
     const kept: string[] = [];
-    const items = Array.from({ length: 54 }, (_, index) => `${index + 1}. Part ${index + 1} is moving.`).join("\n");
+    const items = Array.from({ length: 54 }, (_, index) => `${index + 1}. Part ${index + 1} is moving.\n   still in review.`).join("\n");
+    const full = `Here is where the parts stand:\n${items}\n\nWhich should I do first?`;
     const answer = await respondToConversation({
       message: "Give me every part",
       history: [],
@@ -746,11 +747,11 @@ describe("buildConversationPrompt", () => {
       onToken: (token) => streamed.push(token),
       onArtefact: (body) => kept.push(body),
     }, {
-      runAgentLoop: async () => `<final>Here is where the parts stand:\n${items}</final>`,
+      runAgentLoop: async () => `<final>${full}</final>`,
       persistReceipt: async (input) => input as never,
     });
-    expect(kept).toEqual([`Here is where the parts stand:\n${items}`]);
-    expect(answer).toBe("Here is where the parts stand. All 54 items are in Artefacts.");
+    expect(kept).toEqual([full]);
+    expect(answer).toBe("Here is where the parts stand. All 54 items are in Artefacts. Which should I do first?");
     expect(streamed.join("")).not.toContain("Part 54");
   });
 

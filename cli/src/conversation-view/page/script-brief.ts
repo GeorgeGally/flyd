@@ -700,17 +700,7 @@ export const BRIEF_SCRIPT = `
     if (steps.length) {
       var list = el(card.choice ? "ul" : "ol", "art-steps");
       steps.slice(0, 3).forEach(function (step) { list.appendChild(el("li", "", String(step))); });
-      if (steps.length > 3) {
-        var rest = el("li", "art-steps-more");
-        var unfold = el("button", "brief-more", (steps.length - 3) + " more");
-        unfold.type = "button";
-        unfold.addEventListener("click", function () {
-          steps.slice(3).forEach(function (step) { list.appendChild(el("li", "", String(step))); });
-          rest.remove();
-        });
-        rest.appendChild(unfold);
-        list.appendChild(rest);
-      }
+      if (steps.length > 3) list.appendChild(el("li", "art-steps-more", (steps.length - 3) + " more"));
       li.appendChild(list);
     }
     var foot = el("p", "brief-meta");
