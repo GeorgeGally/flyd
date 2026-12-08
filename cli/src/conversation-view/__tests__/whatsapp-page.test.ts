@@ -116,4 +116,16 @@ describe("People artefact", () => {
     expect(document.querySelector(".qr")).toBe(null);
     expect(urls).toEqual(["/api/whatsapp"]);
   });
+  it.each([
+    ["Offline.", async () => { throw new TypeError("Load failed"); }],
+    ["Flyd is not answering.", async () => new Response("<html></html>", { status: 502 })],
+  ])("shows \"%s\" in plain words when People cannot reach Flyd", async (text, fetch) => {
+    vi.stubGlobal("setInterval", vi.fn());
+    vi.stubGlobal("fetch", vi.fn(fetch));
+    const html = renderWhatsAppPage("test-token", { host: "your PC" });
+    document.body.innerHTML = /<body[^>]*>([\s\S]*)<\/body>/.exec(html)![1].replace(/<script>[\s\S]*<\/script>/, "");
+    new Function(/<script>([\s\S]*)<\/script>/.exec(html)![1])();
+    await settle();
+    expect(document.getElementById("chats")!.textContent).toBe(text);
+  });
 });

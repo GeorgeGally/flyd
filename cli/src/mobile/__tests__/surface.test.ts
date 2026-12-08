@@ -278,3 +278,11 @@ it("keeps the ticking elapsed time out of screen reader announcements", async ()
   label.querySelectorAll('[aria-hidden="true"]').forEach(node => node.remove());
   expect(label.textContent).toBe("Thinking…");
 });
+it("says it cannot reach Flyd for a proxy error page, and clears it on recovery", async () => {
+  let down = true;
+  vi.stubGlobal("fetch", vi.fn(async () => down ? new Response("<html>Bad gateway</html>", { status: 502 }) : json(state)));
+  new Function(MOBILE_SCRIPT)(); await flush();
+  expect(document.getElementById("notice")!.textContent).toBe("Can’t reach Flyd right now. Trying again.");
+  down = false; refreshTick?.(); await flush();
+  expect(document.getElementById("notice")!.textContent).toBe("");
+});

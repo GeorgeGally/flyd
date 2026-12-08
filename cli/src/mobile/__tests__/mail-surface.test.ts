@@ -57,3 +57,12 @@ it('opens a kept draft under its own account, with that inbox and the save histo
   expect((document.getElementById('body') as HTMLTextAreaElement).value).toBe('Kept');
   expect(document.getElementById('draft-saves')!.textContent).toContain('Check your account before saving again');
 });
+
+it.each([
+  ['Offline.',async()=>{throw new TypeError('Failed to fetch')}],
+  ['Flyd is not answering.',async()=>new Response('',{status:502})],
+])('shows "%s" in plain words when Mail cannot reach Flyd',async(text,fetch)=>{
+  vi.stubGlobal('fetch',vi.fn(fetch));
+  document.body.innerHTML=MAIL_PAGE.match(/<body[^>]*>([\s\S]*)<\/body>/)![1];new Function(MAIL_SCRIPT)();await flush();
+  expect(document.getElementById('notice')!.textContent).toBe(text);
+});
