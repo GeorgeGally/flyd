@@ -1,10 +1,10 @@
 # PRD O7 — Roles as cards, teams by need
 
-**Status:** Plan only. Not built or tested. Third revision: George's decisions of 2026-12-08, then an independent review.
-**Reviewed against:** `main` at `6dd14e0`. **System map:** [00-system.md](00-system.md).
+**Status:** Planning only; not implemented, merged, tested on Mac, or authorized to start. **Readiness:** Role cards depend on validated R6 rounds and O1's declarative writer; no permanent roster or independent new authority. See [00-sequence.md](00-sequence.md).
+**Code references read at:** `main` at `6dd14e0`. **System map:** [00-system.md](00-system.md).
 **Authority:** `AGENTS.md`, `docs/product/flyd-personal-intelligence-prd.md`, `docs/product/flyd-entourage.md`.
 
-## Verdict on the first draft
+## Why this shape, and what was rejected
 
 Its problem statement does not match the code, and its contract already exists.
 
@@ -40,8 +40,7 @@ No new `DomainId`, no new executor, no resident agents, no agent-to-agent chat, 
 
 ## Success measures (on the Mac)
 
-- A new specialist used on real work with zero code changes: at least two distinct cards in the first 30 days.
-- Cards reused three or more times: at least half of those created. The rest retire.
+- A new specialist used on real work with zero code changes. Cards that are not reused retire. There is no target for how many are made.
 - Fan-out stats exist and can be read on request.
 - Simple requests that fan out: 0.
 
