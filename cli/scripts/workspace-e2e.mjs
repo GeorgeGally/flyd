@@ -62,7 +62,9 @@ try {
   await page.goto(origin + "/");
   const token = async () => (await (await fetch(origin + "/api/token")).json()).token;
   const api = async (path, init = {}) => fetch(origin + path, { ...init, headers: { ...(init.headers || {}), "x-flyd-view-token": await token() } });
-  const board = async () => (await (await api("/api/workspace/board?window=e2ereader0001")).json());
+  // Read as the page's own tab, so looking at what is on disk never takes the board away from the page.
+  const tab = () => page.evaluate(() => sessionStorage.getItem("flyd.workspace.window") || "e2ereader0001");
+  const board = async () => (await (await api(`/api/workspace/board?window=${await tab()}`)).json());
   const state = () => page.locator("#ws-state").textContent();
   const saved = async (what) => { await page.waitForFunction(() => document.getElementById("ws-state").textContent === "Saved", null, { timeout: 15000 }).catch(() => undefined); check(`${what}: the page says Saved`, (await state()) === "Saved", await state()); };
 
@@ -271,19 +273,120 @@ try {
   // 10. Out and back in.
   const archive = Buffer.from(await (await api("/api/workspace/export")).arrayBuffer());
   writeFileSync(join(shots, "flyd-workspace.zip"), archive);
-  const windowId = await page.evaluate(() => "e2eimport0001");
-  const claimed = await (await api(`/api/workspace/board?window=${windowId}&take=1`)).json();
+  const windowId = await tab();
+  const claimed = await (await api(`/api/workspace/board?window=${windowId}`)).json();
   const wiped = await api("/api/workspace/board", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ window: windowId, baseRevision: claimed.revision, elements: [], view: {} }) });
   check("the board can be emptied (to prove import restores it)", wiped.ok && (await board()).elements.length === 0);
   const back = await (await api(`/api/workspace/import?window=${windowId}`, { method: "POST", headers: { "content-type": "application/zip" }, body: archive })).json();
   const restored = await board();
   check("importing the exported .zip restores every element, picture, document and widget", back.images === 2 && back.documents === 1 && back.widgets === 2 && JSON.stringify(restored.elements) === JSON.stringify(before.elements) && restored.files.length === 2, JSON.stringify(back));
 
+  // 11. The frame cannot aim this page's token at other addresses, or fill the message box unasked.
+  await page.reload();
+  await page.waitForSelector("#ws-stage iframe");
+  let live = await boardFrame(page);
+  await live.waitForSelector(".excalidraw canvas.interactive", { timeout: 30000 });
+  await page.waitForFunction(() => /Saved|another window/.test(document.getElementById("ws-state").textContent), null, { timeout: 15000 });
+  check("reloading the page keeps it the editing window (it is the same tab)", (await state()) === "Saved", await state());
+  const asked = [];
+  const watch = (request) => { if (request.url().includes("/api/")) asked.push(`${request.method()} ${request.url().replace(origin, "")}`); };
+  page.on("request", watch);
+  await page.evaluate(() => { document.getElementById("input").value = ""; document.getElementById("input").focus(); });
+  const composerBefore = await page.evaluate(() => document.getElementById("attachments").children.length);
+  await live.evaluate(() => {
+    const nonce = new URLSearchParams(location.search).get("n");
+    const say = (message) => window.parent.postMessage({ flyd: "workspace", nonce, ...message }, "*");
+    for (const id of ["../board?window=attacker0001&take=1#", "../../token", "doc-abcdef12/../../clear", "x?y=1"]) say({ t: "open-card", kind: "doc", id });
+    say({ t: "open-card", kind: "table", id: "doc-abcdef123" });
+    say({ t: "selection", role: "current", pictures: 1, images: [{ name: "x", mimeType: "image/png", buffer: new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]).buffer }] });
+  });
+  await page.waitForTimeout(800);
+  const forged = await page.evaluate(() => ({ text: document.getElementById("input").value, attached: document.getElementById("attachments").children.length, focusOpen: !document.getElementById("ws-focus").hidden }));
+  check("a card name the frame makes up never becomes a request from this page", !asked.some((line) => /take=1|\/api\/token|\/api\/clear|docs\/|widgets\//.test(line)) && !forged.focusOpen, asked.join(", "));
+  check("the frame cannot put pictures or a note in the message box unless he has just clicked in the board", forged.text === "" && forged.attached === composerBefore, JSON.stringify(forged));
+  page.off("request", watch);
+
+  // 12. A picture of a kind Flyd cannot keep: said plainly, no storm of retries, and saving resumes once it is gone.
+  const box12 = await live.locator(".excalidraw canvas.interactive").boundingBox();
+  const puts = [];
+  const countPuts = (request) => { if (request.method() === "PUT" && request.url().includes("/api/workspace/board")) puts.push(Date.now()); };
+  page.on("request", countPuts);
+  await live.evaluate(() => {
+    const file = new File(['<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><rect width="40" height="40" fill="green"/></svg>'], "shape.svg", { type: "image/svg+xml" });
+    const transfer = new DataTransfer(); transfer.items.add(file);
+    const target = document.querySelector(".excalidraw canvas.interactive"); const box = target.getBoundingClientRect();
+    const at = { clientX: box.left + box.width * 0.5, clientY: box.top + box.height * 0.5, dataTransfer: transfer, bubbles: true, cancelable: true };
+    target.dispatchEvent(new DragEvent("dragenter", at)); target.dispatchEvent(new DragEvent("dragover", at)); target.dispatchEvent(new DragEvent("drop", at));
+  });
+  await page.waitForFunction(() => /cannot keep/.test(document.getElementById("ws-state").textContent), null, { timeout: 10000 }).catch(() => undefined);
+  const sinceRefusal = puts.length;
+  await page.waitForTimeout(4000);
+  check("an SVG dropped on the board is refused in plain words", /cannot keep \(only PNG, JPEG, GIF and WebP\)/.test(await state()), await state());
+  check("…and the refused save is not repeated while nothing changes", puts.length === sinceRefusal && puts.length <= 3, `${puts.length} saves tried`);
+  await page.mouse.click(box12.x + box12.width * 0.5, box12.y + box12.height * 0.5);
+  await page.keyboard.press("Delete");
+  await page.waitForTimeout(1500);
+  await saved("after removing the picture that could not be kept");
+
+  // 13. Another window takes the board while this one has a change it has not saved.
+  const revisionBefore = (await board()).revision;
+  await page.evaluate(() => { window.__realFetch = window.fetch; window.fetch = (url, init) => (String(url).includes("/api/workspace/board") && init && init.method === "PUT" && window.__holdSaves ? new Promise(() => undefined) : window.__realFetch(url, init)); window.__holdSaves = true; });
+  await api("/api/workspace/board?window=otherwindow01&take=1");
+  await page.evaluate(() => { window.__holdSaves = false; });
+  await page.keyboard.press("r");
+  await page.mouse.move(box12.x + box12.width * 0.62, box12.y + box12.height * 0.78); await page.mouse.down(); await page.mouse.move(box12.x + box12.width * 0.70, box12.y + box12.height * 0.86, { steps: 5 }); await page.mouse.up();
+  await page.waitForFunction(() => /another window/.test(document.getElementById("ws-state").textContent), null, { timeout: 10000 }).catch(() => undefined);
+  await page.screenshot({ path: join(shots, "workspace-6-lost-board.png") });
+  check("a window that lost the board says its change is not saved, and offers to take the board back", /Not saved: the board is open for editing in another window/.test(await state()) && await page.locator("#ws-take").isVisible(), await state());
+  const drawn = await live.evaluate(() => document.querySelectorAll(".excalidraw canvas").length > 0);
+  await page.click("#ws-take");
+  await saved("after taking the board back with an unsaved change");
+  const afterTake = await board();
+  check("taking the board back keeps what he drew and saves it, without reloading the board", drawn && afterTake.revision > revisionBefore && afterTake.elements.filter((element) => element.type === "rectangle" && !element.customData).length >= 1 && page.frames().includes(live), `revision ${revisionBefore} → ${afterTake.revision}`);
+
+  // 14. A second window that may only look can still open and read a card.
+  const reader = await context.newPage();
+  await reader.goto(origin + "/");
+  await reader.waitForSelector("#ws-stage iframe");
+  const readerFrame = await boardFrame(reader);
+  await readerFrame.waitForSelector(".excalidraw canvas.interactive", { timeout: 30000 });
+  await reader.waitForFunction(() => /another window/.test(document.getElementById("ws-state").textContent), null, { timeout: 15000 }).catch(() => undefined);
+  await readerFrame.getByRole("button", { name: "Open document 1" }).click().catch(() => undefined);
+  await reader.waitForSelector("#ws-focus textarea.ws-doc", { timeout: 8000 }).catch(() => undefined);
+  const read = await reader.evaluate(() => { const area = document.querySelector("#ws-focus textarea.ws-doc"); return area ? { text: area.value.slice(0, 22), readOnly: area.readOnly } : null; });
+  check("a read-only window can open a document and read it, not change it", Boolean(read) && read.text === "# Studio poster brief\n" && read.readOnly === true, JSON.stringify(read));
+  await reader.close();
+
+  // 15. A narrow window has no Workspace: Team comes back, and widening returns to what he chose.
+  await page.setViewportSize({ width: 700, height: 900 });
+  await page.waitForTimeout(400);
+  const narrow = await page.evaluate(() => ({ work: document.getElementById("org").classList.contains("side-work"), hidden: document.getElementById("workspace").hidden, held: window.flydWorkspaceHolds(() => undefined) }));
+  check("narrowed below the breakpoint, the Workspace steps aside and a deep link is not swallowed", !narrow.work && narrow.hidden && narrow.held === false, JSON.stringify(narrow));
+  await page.setViewportSize({ width: 1500, height: 950 });
+  await page.waitForTimeout(400);
+  check("widened again, the Workspace he had chosen is back", await page.evaluate(() => document.getElementById("org").classList.contains("side-work") && !document.getElementById("workspace").hidden));
+
+  // 16. The server goes away: a change waits, and is tried again at a growing pause, not in a storm.
+  puts.length = 0;
+  await page.mouse.click(box12.x + box12.width * 0.9, box12.y + box12.height * 0.6);
+  await page.waitForTimeout(1200);
+  puts.length = 0;
+  await stopServer();
+  await page.keyboard.press("r");
+  await page.mouse.move(box12.x + box12.width * 0.76, box12.y + box12.height * 0.78); await page.mouse.down(); await page.mouse.move(box12.x + box12.width * 0.84, box12.y + box12.height * 0.86, { steps: 5 }); await page.mouse.up();
+  await page.waitForTimeout(7000);
+  check("with the server gone, the page says the change is not saved yet", /Not saved yet/.test(await state()), await state());
+  check("…and tries again a few times, not thousands", puts.length >= 1 && puts.length <= 4, `${puts.length} saves tried in 7 seconds`);
+  await startServer();
+  await page.waitForFunction(() => document.getElementById("ws-state").textContent === "Saved", null, { timeout: 45000 }).catch(() => undefined);
+  check("when the server is back the waiting change is saved", (await state()) === "Saved" && (await board()).elements.filter((element) => element.type === "rectangle" && !element.customData).length >= 2, await state());
+  page.off("request", countPuts);
+
   // Expected and not the Workspace's: the page has no favicon; this script's own probes from inside the frame are
   // refused by the frame's policy; this script stops the server mid-run; Excalidraw registers an unload listener,
   // which a sandboxed frame is not allowed and does not need; and Excalidraw lists a public CDN as a second source
   // for each font, which the frame's policy refuses before any request is made (checked just below).
-  const expected = /favicon\.ico|\/api\/token|\/api\/workspace\/board\?window=frameframe01|ERR_CONNECTION_REFUSED|ERR_INCOMPLETE_CHUNKED_ENCODING|ERR_EMPTY_RESPONSE|unload is not allowed|Loading the font 'https:\/\/esm\.sh\/[^']+' violates the following Content Security Policy|^40[34] \/api\/stream|^\d{3} \/favicon/;
+  const expected = /favicon\.ico|^403 \/api\/workspace\/|40[39] \/api\/workspace\/alive|\(Forbidden\) @ \/api\/|42[23] \/api\/workspace\/board|\((?:Unprocessable Entity|Locked)\) @ \/api\/workspace\/board|\/api\/token|\/api\/workspace\/board\?window=frameframe01|ERR_CONNECTION_REFUSED|ERR_INCOMPLETE_CHUNKED_ENCODING|ERR_EMPTY_RESPONSE|unload is not allowed|Loading the font 'https:\/\/esm\.sh\/[^']+' violates the following Content Security Policy|^40[34] \/api\/stream|^\d{3} \/favicon/;
   const unexpected = [...new Set(consoleErrors)].filter((line) => !expected.test(line));
   check("nothing unexpected in the browser console", unexpected.length === 0, unexpected.slice(0, 6).join(" | "));
   check("no request was answered by anything but this machine", answeredElsewhere.length === 0, answeredElsewhere.slice(0, 3).join(", "));

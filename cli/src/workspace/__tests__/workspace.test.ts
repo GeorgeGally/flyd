@@ -10,7 +10,7 @@ import { FirstmateInbox } from "../../conversation-view/firstmate-inbox.js";
 import { renderPage } from "../../conversation-view/page.js";
 import { ConversationViewServer } from "../../conversation-view/server.js";
 import { dispatchDesignMate, readContext } from "../../command/design-mate.js";
-import { parseCsv, toCsv } from "../csv.js";
+import { csvExceeds, parseCsv, toCsv } from "../csv.js";
 import { evaluateFormula } from "../formula.js";
 import { EDITOR_STALE_MS, framePage, WorkspaceRoutes } from "../routes.js";
 import { docLabel, widgetLabel, widgetOf, WorkspaceError, WorkspaceStore } from "../store.js";
@@ -70,8 +70,14 @@ describe("tables as comma-separated text", () => {
     expect(parseCsv(Array.from({ length: 30 }, (_, column) => `c${column}`).join(","))[0]).toHaveLength(12);
   });
   it("writes what a spreadsheet reads back, with a cell that looks like a formula made plain text", () => {
-    const rows = [["Item", "Cost"], ['A2, "matte"', "=1+1"], ["@x", "-3"], ["plain", "3"]];
-    expect(toCsv(rows)).toBe('Item,Cost\r\n"A2, ""matte""",\'=1+1\r\n\'@x,\'-3\r\nplain,3\r\n');
+    const rows = [["Item", "Cost"], ['A2, "matte"', "=1+1"], ["@x", "-3+cmd"], ["plain", "3"]];
+    expect(toCsv(rows)).toBe('Item,Cost\r\n"A2, ""matte""",\'=1+1\r\n\'@x,\'-3+cmd\r\nplain,3\r\n');
+    // A number with a sign is a number, and comes back exactly as it went out.
+    const signed = [["n"], ["-5"], ["+2.5"], ["-1e3"], ["-.5"]];
+    expect(toCsv(signed)).toBe("n\r\n-5\r\n+2.5\r\n-1e3\r\n-.5\r\n");
+    expect(parseCsv(toCsv(signed))).toEqual(signed);
+    expect(csvExceeds(Array.from({ length: 300 }, (_, row) => `r${row}`).join("\n"))).toBe(true);
+    expect(csvExceeds("a,b\n1,2\n")).toBe(false);
   });
 });
 
@@ -90,7 +96,12 @@ describe("a board as one .zip", () => {
     expect(() => zip([{ name: "/abs", data: Buffer.from("x") }])).toThrow(/Not a name/);
     const good = zip([{ name: "a.txt", data: Buffer.from("x".repeat(100_000)) }]);
     expect(() => unzip(good, { entries: 10, bytes: 1000 })).toThrow(/too large/);
-    const hostile = Buffer.from(good); hostile.write("../b.txt".slice(0, 5), hostile.indexOf("a.txt", 30 + 5 + 10), "latin1");
+    // Entries other tools add, and any name that points elsewhere, are passed over on reading, never written.
+    const other = zip([{ name: "keep.txt", data: Buffer.from("k") }, { name: "__MACOSX/x", data: Buffer.from("m") }]);
+    const renamed = Buffer.from(other.toString("latin1").replace(/__MACOSX\/x/g, "../escapes").replace(/keep\.txt/g, ".DS_Stor"), "latin1");
+    expect(unzip(other).map((entry) => entry.name)).toEqual(["keep.txt", "__MACOSX/x"]);
+    expect(unzip(renamed)).toEqual([]);
+    expect(unzip(zip([{ name: "files/_leading-underscore.png", data: Buffer.from("x") }]))[0]!.name).toBe("files/_leading-underscore.png");
     expect(() => unzip(Buffer.from("not a zip at all"))).toThrow(/not a zip/);
     const broken = Buffer.from(good); broken[40] ^= 0xff;
     expect(() => unzip(broken)).toThrow(/damaged/);
@@ -127,6 +138,16 @@ describe("the Workspace store", () => {
     store.saveBoard({ baseRevision: 1, elements: [box("a"), box("b")], view: {} });
     writeFileSync(join(home, "ws", "scene.excalidraw"), '{"type":"excalidraw","elem');
     expect(store.readBoard()).toMatchObject({ revision: 1, elements: [box("a")] });
+    // Saving from there does not copy the damaged file over the only good one.
+    store.saveBoard({ baseRevision: 1, elements: [box("a"), box("c")], view: {} });
+    expect(JSON.parse(readFileSync(join(home, "ws", "scene.previous"), "utf8")).elements).toEqual([box("a")]);
+    expect(store.readBoard()).toMatchObject({ revision: 2, elements: [box("a"), box("c")] });
+    // With neither copy readable it says so, and changes nothing, instead of showing an empty board to save over them.
+    writeFileSync(join(home, "ws", "scene.excalidraw"), "{");
+    writeFileSync(join(home, "ws", "scene.previous"), "{");
+    expect(() => store.readBoard()).toThrow(/cannot be read/);
+    expect(() => store.saveBoard({ baseRevision: 0, elements: [], view: {} })).toThrow(/cannot be read/);
+    expect(readFileSync(join(home, "ws", "scene.previous"), "utf8")).toBe("{");
   });
 
   it("keeps only real images, under ids that cannot name another place", () => {
@@ -195,9 +216,13 @@ describe("the Workspace store", () => {
   it("exports the whole board and brings it back, keeping the board that was there", () => {
     const store = new WorkspaceStore(join(home, "ws"));
     store.putFile(FILE, RED);
-    store.saveBoard({ baseRevision: 0, elements: [box(), image()], view: { scrollX: 5, scrollY: 6, zoom: { value: 2 } } });
+    const card = (id: string, cardId: string, kind: string) => ({ ...box(id), customData: { flyd: { kind, id: cardId } } });
+    const cards = [card("c1", "doc-abc12345", "doc"), card("c2", "calc-abc12345", "calc")];
+    store.saveBoard({ baseRevision: 0, elements: [box(), image(), ...cards], view: { scrollX: 5, scrollY: 6, zoom: { value: 2 } } });
     store.saveDoc("doc-abc12345", { base: store.readDoc("doc-abc12345").revision, content: "# Brief\n\nwords" });
     store.saveWidget("calc-abc12345", { base: store.readWidget("calc-abc12345").revision, value: { kind: "calc", title: "T", formula: "1+1", variables: [] } });
+    // A card he deleted from the board stays on disk but is not exported.
+    store.saveDoc("doc-deleted99", { base: store.readDoc("doc-deleted99").revision, content: "gone from the board" });
     const archive = store.exportArchive();
     const names = unzip(archive).map((entry) => entry.name).sort();
     expect(names).toEqual(["docs/doc-abc12345.md", `files/${FILE}.png`, "manifest.json", "scene.excalidraw", "widgets/calc-abc12345.json"]);
@@ -208,7 +233,7 @@ describe("the Workspace store", () => {
     const elsewhere = new WorkspaceStore(join(home, "other"));
     elsewhere.saveBoard({ baseRevision: 0, elements: [box("old")], view: {} });
     expect(elsewhere.importArchive(archive)).toEqual({ revision: 2, images: 1, documents: 1, widgets: 1 });
-    expect(elsewhere.readBoard()).toMatchObject({ revision: 2, elements: [box(), image()], view: { scrollX: 5, scrollY: 6, zoom: { value: 2 } }, files: [{ id: FILE, mimeType: "image/png" }] });
+    expect(elsewhere.readBoard()).toMatchObject({ revision: 2, elements: [box(), image(), ...cards], view: { scrollX: 5, scrollY: 6, zoom: { value: 2 } }, files: [{ id: FILE, mimeType: "image/png" }] });
     expect(elsewhere.fileBytes(FILE)!.bytes.equals(RED)).toBe(true);
     expect(elsewhere.readDoc("doc-abc12345").content).toBe("# Brief\n\nwords");
     expect(elsewhere.readWidget("calc-abc12345").value).toMatchObject({ kind: "calc", formula: "1+1" });
@@ -232,7 +257,24 @@ describe("the Workspace store", () => {
     refused([manifest, scene([]), { name: "widgets/table-abc12345.json", data: Buffer.from('{"kind":"calc"}') }], /not what its name says/);
     expect(() => store.importArchive(Buffer.from("junk"))).toThrow(/not a zip/);
     expect(existsSync(join(home, "ws", "scene.excalidraw"))).toBe(true);
-    expect(readdirSync(home).filter((name) => name.includes("before-import"))).toEqual([]);
+    expect(readdirSync(home).filter((name) => name.includes("before-import") || name.includes("importing"))).toEqual([]);
+    // An archive zipped again by Finder carries extra entries; they are passed over and the board comes in.
+    expect(store.importArchive(Buffer.from(zip([manifest, scene([box("in")]), { name: "__MACOSX/junk", data: Buffer.from("x") }, { name: "XDS_Store", data: Buffer.from("x") }]).toString("latin1").replace(/XDS_Store/g, ".DS_Store"), "latin1"))).toMatchObject({ revision: 2 });
+    expect(store.readBoard().elements).toEqual([box("in")]);
+  });
+});
+
+describe("the page's one script", () => {
+  it("still parses with the Workspace spliced in, and is untouched by it when the Workspace is off", () => {
+    // The script is kept as text inside a template string, where one wrong backslash breaks the whole page.
+    for (const workspace of [true, false]) {
+      const html = renderPage({ assistantLabel: "flyd", workspace });
+      const script = html.slice(html.lastIndexOf("<script>") + 8, html.lastIndexOf("</script>"));
+      const file = join(home, `page-${workspace}.js`);
+      writeFileSync(file, script);
+      expect(() => execFileSync(process.execPath, ["--check", file], { stdio: "pipe" })).not.toThrow();
+      expect(script.includes("/api/workspace/board")).toBe(workspace);
+    }
   });
 });
 
@@ -324,7 +366,8 @@ describe("the Workspace on the view server", () => {
       expect(notices.headers["access-control-allow-origin"]).toBe("*");
       expect(notices.body.toString()).toContain("@excalidraw/excalidraw@0.18.1 — MIT");
     } else expect(notices.status).toBe(404);
-    for (const path of ["/workspace/assets/../../package.json", "/workspace/assets/%2e%2e/%2e%2e/package.json", "/workspace/assets/board.js.map", "/workspace/assets/", "/workspace/other"]) expect((await call(path)).status).toBe(404);
+    // Nothing of the compiled server sits in the folder this address serves.
+    for (const path of ["/workspace/assets/../../package.json", "/workspace/assets/%2e%2e/%2e%2e/package.json", "/workspace/assets/board.js.map", "/workspace/assets/", "/workspace/other", "/workspace/assets/routes.js", "/workspace/assets/store.js", "/workspace/assets/../workspace/store.js"]) expect((await call(path)).status).toBe(404);
   });
 
   it("gives George's board only to this server's own page", async () => {
@@ -385,6 +428,12 @@ describe("the Workspace on the view server", () => {
     expect((await authed("/api/workspace/widgets/table-abc12345?format=csv")).body.toString()).toBe("Item,Cost\r\nPoster,12\r\n");
     expect(json(await authed("/api/workspace/csv", { method: "POST", body: "A,B\n1,2\n" }))).toEqual({ columns: ["A", "B"], rows: [["1", "2"]] });
     expect((await authed("/api/workspace/docs/doc-..%2F..%2Fx")).status).toBe(404);
+    expect((await authed("/api/workspace/files/%E0%A4%A")).status).toBe(404);
+    const cut = json(await authed("/api/workspace/csv", { method: "POST", body: Array.from({ length: 300 }, (_, row) => `r${row}`).join("\n") }));
+    expect([cut.rows.length, cut.cut]).toEqual([200, true]);
+    // Too much is refused with an answer, not a dropped connection.
+    const huge = await authed(`/api/workspace/files/${FILE}?window=windowaaaa01`, { method: "PUT", body: Buffer.concat([RED, Buffer.alloc(12 * 1024 * 1024 + 10)]) });
+    expect([huge.status, json(huge).error]).toEqual([413, "That is too large"]);
   });
 });
 
@@ -401,6 +450,8 @@ describe("pictures sent from the board to the design team", () => {
       expect(roleOf("[From my board: 2 images and a sketch, as inspiration]\nmake a poster like these")).toEqual([{ path: picture, role: "inspiration" }]);
       expect(roleOf("[From my board: 1 image, as the current design]\ntidy this up")).toEqual([{ path: picture, role: "current" }]);
       expect(roleOf("make a poster like this, as inspiration")).toEqual([{ path: picture, role: "unspecified" }]);
+      // Only as the message's own first line: the same words quoted later are his text, not the board's note.
+      expect(roleOf("he wrote \"[From my board: 1 image, as the current design]\" last week")).toEqual([{ path: picture, role: "unspecified" }]);
     } finally { delete process.env.FLYD_COMMAND_DIR; delete process.env.FLYD_ASKS_DIR; }
   });
 });

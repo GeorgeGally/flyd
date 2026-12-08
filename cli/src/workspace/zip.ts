@@ -5,7 +5,7 @@ import { crc32, deflateRawSync, inflateRawSync } from "node:zlib";
 
 export interface ZipEntry { name: string; data: Buffer }
 
-const safeName = (name: string) => /^[A-Za-z0-9][A-Za-z0-9._ -]*(?:\/[A-Za-z0-9][A-Za-z0-9._ -]*)*$/.test(name) && !name.split("/").includes("..") && name.length <= 200;
+const safeName = (name: string) => /^[A-Za-z0-9_-][A-Za-z0-9._ -]*(?:\/[A-Za-z0-9_-][A-Za-z0-9._ -]*)*$/.test(name) && !name.split("/").includes("..") && name.length <= 200;
 
 export function zip(entries: ZipEntry[]): Buffer {
   const parts: Buffer[] = [];
@@ -35,7 +35,7 @@ export function zip(entries: ZipEntry[]): Buffer {
   return Buffer.concat([...parts, directoryBytes, end]);
 }
 
-/** Reads an archive, refusing anything that could write outside its folder or swell past the limits. */
+/** Reads an archive's plainly named files, passing over any other entry, and refusing one that is damaged or swells past the limits. */
 export function unzip(archive: Buffer, limits = { entries: 2000, bytes: 400 * 1024 * 1024 }): ZipEntry[] {
   let end = -1;
   for (let at = archive.length - 22; at >= Math.max(0, archive.length - 22 - 65_535); at--) if (archive.readUInt32LE(at) === 0x06054b50) { end = at; break; }
@@ -59,7 +59,9 @@ export function unzip(archive: Buffer, limits = { entries: 2000, bytes: 400 * 10
     at += 46 + nameLength + skip;
     if (name.endsWith("/")) continue;
     if (flags & 1) throw new Error("That archive is encrypted");
-    if (!safeName(name)) throw new Error(`That archive holds a file with an unsafe name: ${name.slice(0, 80)}`);
+    // A name that could point anywhere else is never read, let alone written. Finder and others add such
+    // entries of their own (.DS_Store, __MACOSX/), so they are passed over, not refused.
+    if (!safeName(name)) continue;
     if ((total += size) > limits.bytes) throw new Error("That archive is too large");
     if (local + 30 > archive.length || archive.readUInt32LE(local) !== 0x04034b50) throw new Error("That archive is damaged");
     const start = local + 30 + archive.readUInt16LE(local + 26) + archive.readUInt16LE(local + 28);

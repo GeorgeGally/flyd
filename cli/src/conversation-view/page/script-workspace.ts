@@ -21,7 +21,11 @@ export const WORKSPACE_SCRIPT = `
     var reloadBtn = document.getElementById("ws-reload");
     var importFile = document.getElementById("ws-import-file");
     function rand() { var a = new Uint8Array(12); crypto.getRandomValues(a); return Array.prototype.map.call(a, function (b) { return (b % 36).toString(36); }).join(""); }
-    var WINDOW = rand();
+    // This tab's own name for holding the board. Kept for the tab, so reloading the page or coming back from
+    // News or Week is still the same window and not a second one locked out by the first.
+    var WINDOW = "";
+    try { WINDOW = sessionStorage.getItem("flyd.workspace.window") || ""; } catch (error) {}
+    if (!/^[a-z0-9]{8,40}$/.test(WINDOW)) { WINDOW = rand(); try { sessionStorage.setItem("flyd.workspace.window", WINDOW); } catch (error) {} }
     var nonce = "";
     var frame = null;
     var revision = 0;
@@ -30,8 +34,14 @@ export const WORKSPACE_SCRIPT = `
     var saving = false;
     var queued = null;
     var stuck = false;
+    var lost = false;
+    var bootedReadOnly = false;
+    var retryTimer = 0;
+    var retryMs = 4000;
     var pendingOpen = null;
     var leaving = null;
+    var cardFlush = null;
+    var wide = window.matchMedia("(min-width: 761px)");
     var SIDE_KEY = "flyd.side";
 
     function say(text, problem) { stateEl.textContent = text; stateEl.dataset.state = problem ? "problem" : ""; }
@@ -40,14 +50,15 @@ export const WORKSPACE_SCRIPT = `
     function send(message, transfer) { if (frame && frame.contentWindow) frame.contentWindow.postMessage(Object.assign({ flyd: "workspace", nonce: nonce }, message), "*", transfer || []); }
 
     // ---- Which side shows: his choice only, remembered across the page loads the dock links cause.
-    function showing() { return orgEl.classList.contains("side-work"); }
-    function show(side) {
-      var work = side === "work";
+    // On a narrow window the switch is not offered, so the Workspace is never showing there.
+    function showing() { return wide.matches && orgEl.classList.contains("side-work"); }
+    function show(side, keep) {
+      var work = side === "work" && wide.matches;
       orgEl.classList.toggle("side-work", work);
       ws.hidden = !work;
       teamBtn.setAttribute("aria-pressed", String(!work));
       workBtn.setAttribute("aria-pressed", String(work));
-      try { localStorage.setItem(SIDE_KEY, work ? "work" : "team"); } catch (error) {}
+      if (!keep) { try { localStorage.setItem(SIDE_KEY, work ? "work" : "team"); } catch (error) {} }
       if (work && !frame) boot();
       if (!work) orgDraw();
     }
@@ -69,11 +80,12 @@ export const WORKSPACE_SCRIPT = `
       takeBtn.hidden = true; reloadBtn.hidden = true;
       if (frame) { frame.remove(); frame = null; }
       nonce = rand();
-      dirty = false; queued = null; stuck = false;
+      dirty = false; queued = null; stuck = false; lost = false; saving = false;
+      clearTimeout(retryTimer); retryTimer = 0; retryMs = 4000;
       api("/api/workspace/board?window=" + WINDOW + (take ? "&take=1" : "")).then(jsonOf).then(function (answer) {
         if (!answer.ok) throw new Error(answer.data.error || "the board could not be read");
         var board = answer.data;
-        revision = board.revision; readOnly = board.readOnly;
+        revision = board.revision; readOnly = board.readOnly; bootedReadOnly = board.readOnly;
         return Promise.all(board.files.map(function (file) {
           return api("/api/workspace/files/" + encodeURIComponent(file.id)).then(function (response) { if (!response.ok) throw new Error("a picture could not be read"); return response.blob(); })
             .then(dataUrl).then(function (url) { return { id: file.id, mimeType: file.mimeType, dataURL: url }; });
@@ -91,7 +103,7 @@ export const WORKSPACE_SCRIPT = `
       }).catch(function (error) { say("The board did not open: " + (error.message || "try again"), true); reloadBtn.hidden = false; });
     }
     reloadBtn.addEventListener("click", function () { boot(); });
-    takeBtn.addEventListener("click", function () { boot(true); });
+    takeBtn.addEventListener("click", takeBack);
 
     function bytesOf(url) {
       var comma = url.indexOf(",");
@@ -100,11 +112,22 @@ export const WORKSPACE_SCRIPT = `
       for (var i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
       return out;
     }
+    // One save at a time. A save that could not reach the server is tried again after a pause that grows; a save
+    // the server refused for what is on the board is not repeated until the board changes; a save refused because
+    // the board moved on or another window holds it stops here until he chooses what to do.
+    var KEPT_KINDS = /^data:image\\/(png|jpeg|gif|webp);base64,/;
+    function retryLater() {
+      clearTimeout(retryTimer);
+      retryTimer = setTimeout(function () { retryTimer = 0; save(); }, retryMs);
+      retryMs = Math.min(retryMs * 2, 30000);
+    }
+    function leaveIfClean() { if (!dirty && !saving && !queued && leaving) { var go = leaving; leaving = null; location.href = go; } }
     function save() {
-      if (saving || !queued || readOnly || stuck) return;
+      if (saving || retryTimer || !queued || readOnly || stuck) return;
       var change = queued; queued = null; saving = true;
       say("Saving…");
-      var uploads = (change.newFiles || []).filter(function (file) { return /^data:image\\/(png|jpeg|gif|webp);base64,/.test(file.dataURL || ""); }).map(function (file) {
+      var unkept = (change.newFiles || []).filter(function (file) { return !KEPT_KINDS.test(file.dataURL || ""); });
+      var uploads = (change.newFiles || []).filter(function (file) { return KEPT_KINDS.test(file.dataURL || ""); }).map(function (file) {
         return api("/api/workspace/files/" + encodeURIComponent(file.id) + "?window=" + WINDOW, { method: "PUT", headers: { "content-type": "application/octet-stream" }, body: bytesOf(file.dataURL) })
           .then(jsonOf).then(function (answer) { if (!answer.ok) throw Object.assign(new Error(answer.data.error || "a picture could not be saved"), { status: answer.status }); return file.id; });
       });
@@ -112,17 +135,49 @@ export const WORKSPACE_SCRIPT = `
         if (ids.length) send({ t: "stored", ids: ids });
         return api("/api/workspace/board", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ window: WINDOW, baseRevision: revision, elements: change.elements, view: change.view }) }).then(jsonOf);
       }).then(function (answer) {
-        if (answer.ok) { revision = answer.data.revision; if (!queued) { dirty = false; say("Saved"); } return; }
-        throw Object.assign(new Error(answer.data.error || "not saved"), { status: answer.status });
+        if (!answer.ok) throw Object.assign(new Error(answer.data.error || "not saved"), { status: answer.status });
+        revision = answer.data.revision; retryMs = 4000;
+        if (!queued) { dirty = false; say("Saved"); }
       }).catch(function (error) {
-        if (error.status === 409) { stuck = true; say("Not saved: the board was changed in another window. Reload to see it; what is on screen here stays until you do.", true); reloadBtn.hidden = false; }
-        else if (error.status === 423) { stuck = true; readOnly = true; say("Not saved: the board is open for editing in another window.", true); takeBtn.hidden = false; }
-        else { if (!queued) queued = change; say("Not saved yet: " + (error.message || "no answer") + ". Trying again.", true); setTimeout(save, 4000); }
+        var status = error.status || 0;
+        if (status === 409) { stuck = true; say("Not saved: the board was changed in another window. Reload to see it; what is on screen here stays until you do.", true); reloadBtn.hidden = false; }
+        else if (status === 423) { lostBoard(); }
+        else if (status >= 400 && status < 500 && status !== 403 && status !== 408 && status !== 429) {
+          // Refused for what is on the board. Trying the same board again cannot work; his next change is tried afresh.
+          say(unkept.length ? "Not saved: a picture on the board is of a kind Flyd cannot keep (only PNG, JPEG, GIF and WebP). Remove it and the rest saves." : "Not saved: " + (error.message || "the board was refused") + ". Change or remove that and it saves.", true);
+        } else {
+          if (!queued) queued = change;
+          say("Not saved yet: " + (error.message || "no answer") + ". Trying again.", true);
+          saving = false;
+          retryLater();
+          return;
+        }
       }).then(function () {
-        saving = false;
-        if (queued && !stuck) save();
-        else if (!dirty && leaving) { var go = leaving; leaving = null; location.href = go; }
+        if (saving) { saving = false; if (queued && !stuck && !retryTimer) save(); }
+        leaveIfClean();
       });
+    }
+    // Another window holds the board now. What is on screen stays; nothing more is saved until he takes it back.
+    function lostBoard() {
+      if (stuck && lost) return;
+      stuck = true; lost = true;
+      say((dirty || queued ? "Not saved: " : "") + "the board is open for editing in another window.", true);
+      takeBtn.hidden = false;
+    }
+    function takeBack() {
+      // Booted read-only, or nothing unsaved here: simply open the board afresh as the editing window.
+      if (!lost || !frame || bootedReadOnly || (!dirty && !queued)) { boot(true); return; }
+      api("/api/workspace/board?window=" + WINDOW + "&take=1").then(jsonOf).then(function (answer) {
+        if (!answer.ok) throw new Error(answer.data.error || "the board could not be read");
+        if (answer.data.revision === revision) {
+          // Nothing was saved from the other window meanwhile, so what is on screen here can still be saved.
+          stuck = false; lost = false; readOnly = false; takeBtn.hidden = true; retryMs = 4000;
+          say("Saving…");
+          if (queued) save(); else send({ t: "flush", force: true });
+          return;
+        }
+        if (confirm("The board was changed in the other window. Load that version here? What you changed in this window since then is not saved and will be gone.")) boot(true);
+      }).catch(function (error) { say("Could not take the board back: " + (error.message || "try again"), true); });
     }
 
     function selectionToChat(message) {
@@ -151,27 +206,40 @@ export const WORKSPACE_SCRIPT = `
       else if (message.t === "dirty") { if (!readOnly) dirty = true; }
       else if (message.t === "clean") { if (!queued && !saving) { dirty = false; if (leaving) { var next = leaving; leaving = null; location.href = next; } } }
       else if (message.t === "change") { if (readOnly) return; dirty = true; queued = { elements: message.elements, view: message.view, newFiles: (queued && queued.newFiles ? queued.newFiles : []).concat(message.newFiles || []) }; save(); }
-      else if (message.t === "selection") selectionToChat(message);
+      // Only straight after he clicked in the board: the frame cannot fill the message box on its own.
+      else if (message.t === "selection") { if (document.activeElement === frame) selectionToChat(message); }
       else if (message.t === "open-card" || message.t === "new-card") { if (message.t === "open-card") openCard(String(message.kind), String(message.id)); }
     });
 
     // Holding the board: a window that stops checking in gives it up, so another can edit.
     function alive() {
       if (!frame || readOnly || document.hidden) return;
-      api("/api/workspace/alive", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ window: WINDOW }) }).catch(function () {});
+      if (lost) return;
+      api("/api/workspace/alive", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ window: WINDOW }) }).then(jsonOf)
+        .then(function (answer) { if (answer.ok && answer.data.editing === false) lostBoard(); }).catch(function () {});
     }
     setInterval(alive, 20000);
     document.addEventListener("visibilitychange", function () { if (document.hidden) send({ t: "flush" }); else alive(); });
     // The dock's links load another page. An edit still on its way is saved first, then the link is followed.
+    // A click that opens somewhere else (a modifier key, the middle button) is left alone.
     Array.prototype.forEach.call(document.querySelectorAll(".dock a"), function (link) {
       link.addEventListener("click", function (event) {
+        if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        if (cardFlush) cardFlush();
         if (!frame || readOnly || stuck || (!dirty && !saving && !queued)) return;
         event.preventDefault();
         leaving = link.href;
         send({ t: "flush" });
-        setTimeout(function () { if (leaving) { var go = leaving; leaving = null; location.href = go; } }, 3000);
+        setTimeout(function () {
+          if (!leaving) return;
+          var go = leaving; leaving = null;
+          if (confirm("The board has a change that is not saved yet. Leave anyway?")) location.href = go;
+        }, 3000);
       });
     });
+    // Closing or reloading cannot wait for an answer. An open card is sent on its way; the board's last half
+    // second of drawing may not be.
+    window.addEventListener("pagehide", function () { if (cardFlush) cardFlush(true); send({ t: "flush" }); });
 
     // ---- Out and in: the whole board as one .zip.
     function download(path, name) {
@@ -202,6 +270,9 @@ export const WORKSPACE_SCRIPT = `
     // ---- A card opened: a document, a table or a calculator, edited here in the page and saved as he types.
     function make(tag, cls, text) { var node = document.createElement(tag); if (cls) node.className = cls; if (text !== undefined) node.textContent = text; return node; }
     function openCard(kind, id) {
+      // The frame names the card; this page makes the request with the token. So the name is checked here to be
+      // a card and nothing else, or the frame could aim this page's requests at any address on this server.
+      if (!/^(doc|table|calc)-[a-z0-9]{6,40}$/.test(id) || id.slice(0, id.indexOf("-")) !== kind) return;
       var path = kind === "doc" ? "/api/workspace/docs/" + id : "/api/workspace/widgets/" + id;
       api(path).then(jsonOf).then(function (answer) {
         if (!answer.ok) throw new Error(answer.data.error || "it could not be read");
@@ -211,12 +282,12 @@ export const WORKSPACE_SCRIPT = `
         var body = make("div", "ws-focus-body");
         var base = answer.data.revision;
         var timer = 0, busy = false, again = false, current = null;
-        function push() {
+        function push(leavingPage) {
           if (readOnly || !current) return;
           if (busy) { again = true; return; }
           busy = true; savedEl.textContent = "Saving…";
           var sent = current();
-          api(path, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(Object.assign({ window: WINDOW, base: base }, sent)) }).then(jsonOf).then(function (saved) {
+          api(path, { method: "PUT", keepalive: leavingPage === true, headers: { "content-type": "application/json" }, body: JSON.stringify(Object.assign({ window: WINDOW, base: base }, sent)) }).then(jsonOf).then(function (saved) {
             busy = false;
             if (!saved.ok) { savedEl.textContent = saved.status === 409 ? "Not saved: changed in another window. Close and open it again." : "Not saved: " + (saved.data.error || "try again"); return; }
             base = saved.data.revision; savedEl.textContent = "Saved";
@@ -226,10 +297,12 @@ export const WORKSPACE_SCRIPT = `
           }).catch(function () { busy = false; savedEl.textContent = "Not saved yet. Trying again."; setTimeout(push, 4000); });
         }
         function changed() { savedEl.textContent = "…"; clearTimeout(timer); timer = setTimeout(push, 600); }
+        // Leaving the page with a change still waiting on its timer: send it now.
+        cardFlush = function (leavingPage) { if (savedEl.textContent === "…") { clearTimeout(timer); push(leavingPage); } };
         var onSaved = null;
         var close = make("button", "", "Back to the board");
         close.type = "button";
-        close.addEventListener("click", function () { clearTimeout(timer); if (savedEl.textContent !== "Saved" && savedEl.textContent !== "Read only") push(); focus.hidden = true; focus.replaceChildren(); if (frame) frame.focus(); });
+        close.addEventListener("click", function () { clearTimeout(timer); if (savedEl.textContent !== "Saved" && savedEl.textContent !== "Read only") push(); cardFlush = null; focus.hidden = true; focus.replaceChildren(); if (frame) frame.focus(); });
         head.append(title, savedEl);
 
         if (kind === "doc") {
@@ -281,7 +354,7 @@ export const WORKSPACE_SCRIPT = `
             value.rows.forEach(function (row, r) {
               var line = make("tr", "");
               value.columns.forEach(function (column, c) {
-                var cell = make("td", ""); var field = make("input", "ws-field"); field.value = row[c] || ""; field.readOnly = readOnly; field.setAttribute("aria-label", (column || "Column " + (c + 1)) + ", row " + (r + 1)); field.dataset.column = String(c);
+                var cell = make("td", ""); var field = make("input", "ws-field"); field.value = row[c] || ""; field.readOnly = readOnly; field.maxLength = 500; field.setAttribute("aria-label", (column || "Column " + (c + 1)) + ", row " + (r + 1)); field.dataset.column = String(c);
                 field.addEventListener("input", function () { row[c] = field.value; changed(); });
                 cell.append(field); line.append(cell);
               });
@@ -298,6 +371,7 @@ export const WORKSPACE_SCRIPT = `
             api("/api/workspace/csv", { method: "POST", headers: { "content-type": "text/csv" }, body: file }).then(jsonOf).then(function (read) {
               if (!read.ok || !read.data.columns.length) { savedEl.textContent = "That file had no rows"; return; }
               value.columns = read.data.columns; value.rows = read.data.rows; draw(); changed();
+              if (read.data.cut) alert("That file is bigger than a table here holds. The first 200 rows, 12 columns and 500 characters of each cell were brought in; the rest was left out.");
             });
           });
           var bring = make("button", "", "Import CSV"); bring.type = "button"; bring.disabled = readOnly; bring.addEventListener("click", function () { csvFile.click(); });
@@ -360,8 +434,10 @@ export const WORKSPACE_SCRIPT = `
       }).catch(function (error) { say("That did not open: " + (error.message || "try again"), true); });
     }
 
-    var remembered = "";
-    try { remembered = localStorage.getItem(SIDE_KEY) || ""; } catch (error) {}
-    if (remembered === "work") show("work");
+    function remembered() { try { return localStorage.getItem(SIDE_KEY) || ""; } catch (error) { return ""; } }
+    // He narrowed the window: Team comes back, since the Workspace has no place there. Widening it again shows
+    // what he last chose. Neither changes his remembered choice.
+    wide.addEventListener("change", function () { show(wide.matches && remembered() === "work" ? "work" : "team", true); });
+    if (remembered() === "work" && wide.matches) show("work", true);
   })();
 `;
