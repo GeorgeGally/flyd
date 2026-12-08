@@ -1,6 +1,6 @@
 # PRD O8 — Checked means an effect was checked, and Flyd says only what the check proved
 
-**Status:** Plan only. Not built or tested.
+**Status:** Planning only; not implemented, merged, tested on Mac, or authorized to start. **Readiness:** Existing effect checks are limited. An unchanged job passing on an exact commit proves 'CI failure resolved' at most; flaky failures and real defect causality remain unknown. See [00-sequence.md](00-sequence.md).
 **Code references read at:** `main` at `6dd14e0`. **System map:** [00-system.md](00-system.md). **Sequence:** [00-sequence.md](00-sequence.md).
 **Authority:** `AGENTS.md`, `docs/product/flyd-personal-intelligence-prd.md`.
 
