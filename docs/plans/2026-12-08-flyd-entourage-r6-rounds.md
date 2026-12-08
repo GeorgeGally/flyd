@@ -1,9 +1,11 @@
 # Flyd — Entourage R6: rounds, signals, notebooks
 
 **Date:** 2026-12-08
-**Status:** Plan of record for fixing R5. Not built. Revised 2026-12-08 with George's decisions (§4); built together with PRs #461–#470 on one sequence (`docs/plans/octopus-inspired/00-sequence.md`).
+**Status:** Planning-only proposal for R5 corrections; not authorized to begin, not built or merged. Stage 1 noticing and prepared-fix modes are not activation-ready; Mac isolation and final tell()/ownership corrections remain unverified. Revised 2026-12-08 with George's decisions (§4); built together with PRs #461–#470 on one sequence (`docs/plans/octopus-inspired/00-sequence.md`).
 **Code basis:** `main` at `6dd14e0` (unchanged in the files this plan touches since `4baa0cd`). On Linux: `tsc` clean; `entourage.test.ts` + the four CoS suites pass (110/110). Not run on the Mac.
 **Builds on:** [R5](2026-12-05-flyd-entourage-r5-leadership-first-implementation.md), [product contract](../product/flyd-entourage.md). Not to be confused with the R6 *workspace* plan.
+
+**Readiness synchronized with the Octopus sequence (2026-12-08):** Only five bounded independent leaves are specified as buildable on paper: dead ledger/registry cleanup, feedback recording at existing code points, failover parity tests, capability-gap recording, and Mac inspection of the external FirstMate harness. None has been started by this revision. Stage 1A's tell-path fix was corrected after the last independent pass and has not been re-reviewed; candidate quality may produce noise, and `initiative.curated` consent remains off without George's separate action. Stage 1B may ultimately run notice-and-ask without a worker, but unattended code-writing remains blocked pending OS-level isolation proof (including worker sign-in, clipboard/screen access, local services and job-directory ownership). A GitHub Actions token and third-party branch-deploy constraints must be established for repo CI evidence. The same unmodified check passing on an exact commit proves only a CI symptom resolved, not underlying root cause. The proposed restriction on Flyd's own executable self-landing is an explicit open George decision; this documentation does not enact it. No user setup, implementation, test run or merge is authorized here.
 
 ## 0. The problem with R5
 
