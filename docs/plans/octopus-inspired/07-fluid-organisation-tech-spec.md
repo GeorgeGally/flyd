@@ -4,7 +4,7 @@
 
 ## Shape
 
-A role card is to a run what a skill is to a chat turn: a file that shapes the brief. One optional field on `RunBrief`, one loader, one preflight rule, one projection. No change to executors. Flag: `FLYD_ROLE_CARDS=off|on` (ships `off`).
+A role card is to a run what a skill is to a chat turn: a file that shapes the brief. One optional field on `RunBrief`, one loader, one preflight rule, one projection. No change to executors. Flag: `FLYD_ROLE_CARDS` (on at the Stage 6 gate in [00-sequence.md](00-sequence.md)).
 
 ## Code touched
 
@@ -37,7 +37,7 @@ done_when:
 You read the proposal as someone who has to sell it. …(≤ 2,000 chars)
 ```
 
-Validation (code): `team ∈ DOMAIN_IDS`; `ceiling ∈ {look, prepare}`; body ≤ 2,000 chars; passes `runtime/code-audit.ts`; contains no tool, permission or "ignore" instructions (same check as skills in O1); name unique. A malformed card is skipped and listed in `flyd doctor`.
+Validation (code): `team ∈ DOMAIN_IDS`; `ceiling ∈ {look, prepare}`; body ≤ 2,000 chars; passes `runtime/code-audit.ts`; name unique. (As in O1, the validator is defence in depth; a card cannot confer authority because its ceiling is intersected in code.) A malformed card is skipped and listed in `flyd doctor`.
 
 Starter set (five, chosen from briefs CoS already writes by hand): `commercial-critic`, `copy-editor`, `fact-checker` (wraps the existing Fact Checker job), `technical-reviewer`, `devils-advocate`.
 
@@ -51,14 +51,14 @@ dispatch: card rendered into the brief (standards + default done_when merged, ob
 run settles → existing review, leader review, independent checker, probes (O8)
 ```
 
-**CoS writing a card (R3):** in the self-remit round, a deterministic check finds ≥3 Knowledge/Creative briefs in 60 days whose specialist preamble is near-identical (normalised shingle overlap ≥ 0.6, computed in code). One quick-model call drafts a card from those three briefs; `applySelfChange` (O1) validates and writes it with expectation "role-carded runs on this kind of work are verified at least as often as the three source runs", window 60 days or 5 uses.
+**CoS saving a card (R3):** in the self-remit round, a prefilter in code finds ≥3 dispatched briefs in 60 days to the same team whose text overlaps heavily (token-set overlap ≥ 0.6 on the brief preamble; a crude measure, used only to decide whether to spend one model call). One quick-model call then answers "is this the same specialist each time?" and drafts the card from those briefs. `applySelfChange` (O1) writes it with `basis: "reuse"`: listed as in use, never held, retired when unused for 60 days. No evidence whitelist applies because nothing is being claimed.
 
 ## Fan-out stats (R5)
 
 ```text
 for objectives closed in the trailing 90 d, grouped by (runs == 1 | runs > 1) and by role:
    n, verified share (outcomeOf), median wall time, metered cost (lib/metered-budget.ts receipts by source)
-exposed to: work_status when George asks; O10 rule table (knob `plan.fanoutBar`: raise one step when multi-run verified share ≤ single-run over ≥10 objectives)
+exposed to: work_status when George asks. Informational only; no knob, no automatic rule
 ```
 
 ## Failure handling
@@ -78,7 +78,7 @@ exposed to: work_status when George asks; O10 rule table (knob `plan.fanoutBar`:
 6. Role-carded run cannot add runs to the plan.
 7. Crash and restart mid-dispatch → same request id, same rendered brief (`sent`).
 8. Graph label equals the run record's role; a run without a record is never drawn.
-9. Three similar hand-written briefs → one card proposed via `applySelfChange`; a fourth similar brief uses it.
+9. Three similar briefs → one card saved with basis `reuse`; a fourth similar brief uses it; it never appears as an improvement.
 10. Unused 60 days → retired; undo restores it exactly.
 
 Plus the four CoS suites per `AGENTS.md`.
