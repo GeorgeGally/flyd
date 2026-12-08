@@ -369,7 +369,7 @@ function artefactLines(body: string): string[] {
       continue;
     }
     header = true;
-    const item = /^(?:[-*+•]|\d+[.)])\s+(.*)$/.exec(line);
+    const item = /^(?:[-*+]|\d+[.)])\s+(.*)$/.exec(line);
     if (item?.[1]?.trim()) out.push(item[1].trim());
   }
   return out;
