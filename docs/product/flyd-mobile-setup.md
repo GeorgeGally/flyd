@@ -73,12 +73,26 @@ No Hetzner deployment, real account transfer, live provider test or iPhone hardw
 
 ### Phone interface
 
-The home screen reads like the desktop chat: the newest message sits at the
-bottom, just above a framed message box that stays in place while the thread
-scrolls. Older answers can be expanded, copied, or used to start a follow-up.
-Mail, People, Drive and News stay in the header; today's news sits above the
-oldest message. The box grows with your text and stays above the phone keyboard.
-Voice has a separate Cancel control; transcription stays editable before sending.
+The home screen is one calm chat. One row on top holds the name, a connection
+dot (amber only after two failed polls in a row) and a menu button. The menu is a
+bottom sheet with Mail, People, Drive, today's news, which machine Flyd runs on,
+how to add it to the Home Screen (in Safari only) and Sign out. When the host has
+a news edition, one quiet "Today's news · N" line sits above the chat and opens
+the stories, with their "More like this" / "Less like this" ratings, in a sheet.
+
+Your words show in a soft bubble on the right and Flyd's answers as plain text;
+only unfinished states show words ("Thinking…", or "Check before retrying").
+The newest message sits at the bottom, just above a pill message box that stays
+in place while the thread scrolls and above the phone keyboard; the newest answer
+has one Copy button. A sent message shows at once in its final place. Voice
+(where the host has transcription) has a separate Cancel control and stays
+editable before sending.
+
+Answers, your words, the message box and menu rows are 19 px at the iPhone's
+default Text Size, everything else at least 15 px, and both follow the iPhone's
+Text Size setting. The page follows the iPhone's light or dark look and paints
+its colours before the stylesheet loads. Nothing fades or animates, and a poll
+whose state is unchanged leaves the page untouched, so a still chat never blinks.
 
 Mail opens a dedicated account inbox, search and plain-text reader. New drafts
 and replies have an explicit review step showing the account, recipient, subject

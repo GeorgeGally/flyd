@@ -7,15 +7,17 @@ let calls: Array<{ url: string; body?: Record<string, unknown> }>;
 let sendResult: Promise<Response>, resumeAudio: Promise<void>, stopped: ReturnType<typeof vi.fn>;
 const closed = vi.fn(async () => {});
 let refreshTick: (() => void) | undefined;
+let stateFails = false;
 function json(data: unknown): Response { return new Response(JSON.stringify(data)); }
 async function flush(): Promise<void> { for (let i=0;i<15;i++) await Promise.resolve(); }
 beforeEach(() => {
-  calls = []; state.requests = []; state.confirm = undefined; refreshTick = undefined;
+  calls = []; state.requests = []; state.confirm = undefined; refreshTick = undefined; stateFails = false;
   sendResult = Promise.resolve(json({ status: "accepted" })); resumeAudio = Promise.resolve(); stopped = vi.fn(); closed.mockClear();
   document.body.innerHTML = MOBILE_PAGE.match(/<body>([\s\S]*)<\/body>/)![1];
   vi.stubGlobal("fetch", vi.fn(async (url: string, options?: { body?: string }) => {
     calls.push({ url, ...(options?.body ? { body: JSON.parse(options.body) } : {}) });
     if (url === "/api/send") return sendResult;
+    if (stateFails) throw new TypeError("Load failed");
     return json(state);
   }));
   vi.stubGlobal("setInterval", vi.fn((fn: () => void) => { refreshTick = fn; return 1; }));
@@ -89,8 +91,9 @@ describe("phone reconnect and microphone lifecycle", () => {
   });
 });
 
-// Intent: the approved phone-parity ask, newest message at the bottom as on the desktop.
-it("puts the newest message last, collapses older answers and prepares follow-up without sending", async () => {
+// Intent: the approved phone-parity ask (newest message at the bottom) and the approved
+// calmer design: every answer stays open, with one Copy under the newest answer only.
+it("puts the newest message last, keeps every answer open and offers one Copy for the newest", async () => {
   // A meeting card is appended after the requests by /api/state, whatever its time.
   state.requests = [
     {id:'1',at:'2026-12-07T01:00:00.000Z',text:'Question 1',status:'succeeded',html:'<p>Answer 1</p>'},
@@ -98,16 +101,15 @@ it("puts the newest message last, collapses older answers and prepares follow-up
     {id:'4',at:'2026-12-07T04:00:00.000Z',text:'Question 4',status:'succeeded',html:'<p>Answer 4</p>'},
     {id:'2',at:'2026-12-07T02:00:00.000Z',text:'Design review',status:'ready',kind:'meeting',html:'<p>Briefing</p>'},
   ];
+  const copied = vi.fn(async () => {});
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: copied } });
   new Function(MOBILE_SCRIPT)(); await flush();
   expect([...document.getElementById('results')!.children].map(n=>n.id)).toEqual(['request-1','request-2','request-3','request-4']);
-  const hidden=(id:string)=>(document.querySelector('#request-'+id+' .answer') as HTMLElement).hidden;
-  expect([hidden('1'),hidden('3'),hidden('4')]).toEqual([true,false,false]);
-  const oldest=document.getElementById('request-1')!;
-  (oldest.querySelector('.result-actions button') as HTMLButtonElement).click();
-  expect(hidden('1')).toBe(false);
-  (oldest.querySelector('.result-actions button:last-child') as HTMLButtonElement).click();
-  expect((document.getElementById('message') as HTMLTextAreaElement).value).toContain('Question 1');
-  expect(calls.some(call=>call.url==='/api/send')).toBe(false);
+  expect([...document.querySelectorAll<HTMLElement>('#results .answer')].map(answer=>answer.hidden)).toEqual([false,false,false,false]);
+  expect([...document.querySelectorAll('#results button')].map(button=>button.textContent)).toEqual(['Ask Flyd ↗']);
+  expect(document.getElementById('copy')!.hidden).toBe(false);
+  document.getElementById('copy')!.click(); await flush();
+  expect(copied).toHaveBeenCalledWith('Answer 4');
 });
 
 it("follows a new message only while the reader is at the bottom", async () => {
@@ -120,9 +122,11 @@ it("follows a new message only while the reader is at the bottom", async () => {
   new Function(MOBILE_SCRIPT)(); await flush();
   expect(thread.scrollTop).toBe(2000);
   thread.scrollTop = 300; thread.dispatchEvent(new Event("scroll"));
+  state.requests = [...state.requests, { id: "2", text: "Question 2", status: "running" }];
   height = 2400; refreshTick?.(); await flush();
   expect(thread.scrollTop).toBe(300);
   thread.scrollTop = 1800; thread.dispatchEvent(new Event("scroll"));
+  state.requests = [...state.requests, { id: "3", text: "Question 3", status: "running" }];
   height = 2800; refreshTick?.(); await flush();
   expect(thread.scrollTop).toBe(2800);
 });
@@ -142,6 +146,8 @@ it("sizes the app to what the keyboard leaves visible, and ignores pinch zoom", 
 it("lists today's news with more/less buttons that rate the story", async () => {
   (state as Record<string, unknown>).news = { date: "2026-10-24", items: [{ n: 2, title: "<b>DOOM</b> on a clamp meter", url: "https://hackaday.test/doom", source: "Hackaday", why: "any screen becomes a console", kind: "relevant" }] };
   new Function(MOBILE_SCRIPT)(); await flush();
+  expect(document.getElementById("news-open")!.textContent).toContain("Today’s news · 1");
+  document.getElementById("news-open")!.click();
   const section = document.getElementById("news")!;
   expect(section.hidden).toBe(false);
   const link = section.querySelector("a")!;
@@ -151,4 +157,59 @@ it("lists today's news with more/less buttons that rate the story", async () => 
   expect(calls.find(call => call.url === "/api/news/feedback")?.body).toEqual({ n: 2, url: "https://hackaday.test/doom", verdict: "less" });
   expect(section.querySelector('button[data-verdict="less"]')!.getAttribute("aria-pressed")).toBe("true");
   delete (state as Record<string, unknown>).news;
+});
+
+// Intent: the captain's report that the phone app flashes. A poll whose state is
+// unchanged must leave the page untouched, so nothing can blink or jump.
+it("makes no DOM changes when two polls bring an unchanged state", async () => {
+  state.requests = [
+    { id: "a", at: "2026-12-08T01:00:00.000Z", text: "Find my recent Google Drive files.", status: "succeeded", html: "<p>Three recent files.</p>" },
+    { id: "b", at: "2026-12-08T02:00:00.000Z", text: "What time is the dentist on Thursday?", status: "running" },
+  ];
+  state.confirm = { id: "approval-id", prompt: "Allow Flyd to save this draft?" };
+  (state as Record<string, unknown>).news = { date: "2026-12-08", items: [{ n: 1, title: "New e-ink panels reach 60 Hz", url: "https://news.test/1", source: "Hackaday" }] };
+  try {
+    new Function(MOBILE_SCRIPT)(); await flush();
+    const changes: MutationRecord[] = [];
+    const observer = new MutationObserver(records => changes.push(...records));
+    observer.observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true });
+    refreshTick?.(); await flush();
+    refreshTick?.(); await flush();
+    changes.push(...observer.takeRecords()); observer.disconnect();
+    expect(changes.map(change => `${change.type} ${(change.target as Element).id || change.target.nodeName}`)).toEqual([]);
+  } finally { delete (state as Record<string, unknown>).news; }
+});
+
+// Intent: approved flash fix: your message shows at once, and the host's copy of it
+// takes the same element instead of making the chat jump.
+it("shows a sent message at once and keeps its element when the host lists it", async () => {
+  let complete!: (value: Response) => void;
+  sendResult = new Promise(resolve => { complete = resolve; });
+  new Function(MOBILE_SCRIPT)(); await flush();
+  const message = document.getElementById("message") as HTMLTextAreaElement;
+  message.value = "Move the dentist to Friday";
+  document.getElementById("composer")!.dispatchEvent(new Event("submit", { cancelable: true })); await flush();
+  const shown = document.querySelector("#results article")!;
+  expect(shown.querySelector(".me")!.textContent).toBe("Move the dentist to Friday");
+  expect(shown.querySelector(".state")!.textContent).toBe("Thinking…");
+  expect(message.value).toBe("");
+  const sent = calls.find(call => call.url === "/api/send")!.body!;
+  state.requests = [{ id: sent.id, at: "2026-12-08T03:00:00.000Z", text: sent.text, status: "running" }];
+  complete(json({ id: sent.id })); await flush();
+  expect([...document.querySelectorAll("#results article")]).toEqual([shown]);
+});
+
+// Intent: approved flash fix: no status words swapping on a slow poll. One failed
+// poll changes nothing; two turn the dot amber with one line, cleared on success.
+it("shows trouble only after two failed polls and clears it when a poll works", async () => {
+  new Function(MOBILE_SCRIPT)(); await flush();
+  const dot = document.getElementById("dot")!, line = document.getElementById("notice")!;
+  stateFails = true;
+  refreshTick?.(); await flush();
+  expect([dot.classList.contains("away"), line.textContent]).toEqual([false, ""]);
+  refreshTick?.(); await flush();
+  expect([dot.classList.contains("away"), line.textContent]).toEqual([true, "Can’t reach Flyd right now. Trying again."]);
+  stateFails = false;
+  refreshTick?.(); await flush();
+  expect([dot.classList.contains("away"), line.textContent]).toEqual([false, ""]);
 });
