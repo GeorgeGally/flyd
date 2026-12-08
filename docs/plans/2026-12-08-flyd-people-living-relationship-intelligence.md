@@ -288,3 +288,133 @@ A strong ordinary implementation shows a person's contact info and recent WhatsA
 A **10x implementation** makes it possible to ask "Who am I meeting, what should I remember, what do I owe them, what are we building together, and what should I do?" and receive a correct, source-backed, calm answer across Flyd's world — with the confidence that an erased fact disappears, a homonym cannot inherit someone's private history, and Flyd will not send a message on its own.
 
 **The one thing to do next:** deliver P0 + P1 as a real, offline, zero-WhatsApp person directory with sourced identity and reversible corrections. If that foundation is weak, stop; do not advance the graph.
+
+---
+
+## R2 — adversarial interrogation and binding corrections (2026-12-08)
+
+This revision is binding wherever it conflicts with the earlier proposal. It is based on code review, not a live device test. Do not interpret the earlier P0–P6 headings as approval for seven new subsystems.
+
+### A. Architecture challenge: does a new People database violate "one memory"?
+
+**Finding:** The initial plan describes person identity, assertions, moments, relationships and provenance but does not define an atomic handshake between those records and the canonical event/effective-knowledge spine. Without one, two memories will silently diverge. The current `memory-store.ts` People section is budgeted, partly text-shaped, and source-correction aware; `memory-write-gate.ts` explicitly restricts People writes to human-gated paths. The event store has transactions, idempotency keys and erasure semantics. A standalone People model must not bypass these.
+
+**Correction — two layers, not two truths:**
+1. **Canonical evidence and authorization** remain with Flyd's existing event/claim and consent machinery. A person's durable ID, user-authorized identity links and explicit corrections may be canonical *new objects* registered with the existing spine; do not pretend the old prose section supplies stable IDs.
+2. **Materialized People views** (directory search, profile summaries, graph adjacency, timelines) are rebuildable projections keyed by source event/claim identifiers, projection schema version, and current authorization generation. They are *never* independent assertion authorities.
+3. An index update and source event append must be replay-safe. For cross-DB storage, persist a monotonic event cursor + idempotent projection replay; never claim cross-DB atomicity. Prefer a single DB/transaction if consistent with the current spine.
+4. A claim's display eligibility is computed from canonical effective knowledge **and** source grants at read time. Stale derived copies must not be exposed while rebuilding. Search, recommendation ranking and LLM context use the same filtered read path.
+5. Explicit user edits are first-class canonical correction/identity events, not silent mutable projection updates. The existing guarded People write policy remains in force until an audited new policy explicitly replaces its use case.
+6. `MEMORY.md` is a compact summary / backwards-compatibility consumer, **not** the storage destination for every extracted person detail; no broad auto-promotion into pinned memory.
+
+**Stop condition:** if engineers cannot show one fact being corrected/erased and disappearing across chat retrieval, profile, graph, pre-meeting card and search in a deterministic test, no connector extraction ships.
+
+### B. Identity challenge: a phone/email is not a person
+
+**Finding:** Initial "verified provider ID + corroboration" still underspecifies shared devices, reassigned numbers, recycled emails, aliases, group members, spouses, and profile provenance. The true harm is not duplicate contacts; it is *cross-person disclosure*.
+
+**Binding rules:**
+- Distinguish `Person`, `ContactPoint`, `AccountIdentity`, `Conversation`, `Organization` and `Group` as distinct entities. A group conversation must never become a person. A contact point can be shared/reassigned and carries `validFrom/validTo`.
+- Treat account identifiers as observations linked to persons, not identity. A verified email/phone alone is insufficient for irreversible cross-source merge. User-confirmed match or independently corroborated strong signals required. Strongness criteria defined/tested before auto-link enabled.
+- Every entity link is versioned and reversible, with provenance and merge decision explanation. Split reattributes **only** edges and claims supported by each original source; ambiguous edges quarantine pending resolution rather than copying to both.
+- Create an explicit `unknown or multiple candidates` result; retrieval may show a *non-sensitive* disambiguation choice but MUST NOT choose a person for reading private context or sending messages.
+- No name-only auto-link from event-title regex. Existing `proactive-care.ts` matching is a legacy candidate generator only, never authority to resolve new person IDs.
+- Identity edits undergo adversarial tests (same name, family members, email aliases, reassigned phones, WA JID vs LID, forwarded mail, group messages, attendee aliases, merges undone after a source disappears).
+- Do not surface confidence as fake percentages. Show `Confirmed by you`, `Linked from source`, or `Unresolved` with evidence.
+
+**Stop condition:** any wrong-person private fact or wrong-recipient send path in an adversarial fixture is release-blocking, even if percentage accuracy is high.
+
+### C. The permissions trap: connected does not mean consented to learn
+
+**Finding:** The source contract system already separates grants, sensitivity, retention, allowed egress and revocation generations. The previous plan mentions a source matrix, but a blanket "read Gmail threads" phase could still violate the trust model.
+
+**Correction — each workflow carries a purpose-limited capability envelope**:
+`{ source, subjectIds, dataKinds, purpose, grantGeneration, allowedEgress, expiresAt, requester }` (illustrative shape). It is checked on *source read*, extraction, graph join, LLM retrieval, card render and outbound action. No child/COS task inherits broader authority than the parent grant. A calendar attendee's contact ID cannot authorize private Gmail history; a public-research grant cannot disclose private relationship notes to search.
+- **Google Calendar** is the primary meeting platform; current `GOOGLE_MEETING_PREP_CONTRACT` provides titles/times, not blanket attendee profiling. New attendee extraction needs distinct user-enabled authority, distinct tests and clear UX.
+- **Gmail**: opt-in selected accounts and thread ranges, header-only by default if granted; message body learning is separate. Never sweep whole archives as a prerequisite for a useful product.
+- **WhatsApp**: preserve `whatsapp_send` exact reviewed-draft policy, unknown-send non-retry, partial history disclosure, and disabled/unlinked resilience.
+- **Public research**: search the company/person only when authorized, with minimal public identity; no private names, contextual notes or account metadata transmitted except scope explicitly permitted.
+- **Third parties**: minimize collection, reject sensitive inference, distinguish "George told Flyd" from "a third party wrote this". Never turn a quoted third-party message into authority over memory rules.
+- **Model routing**: if extraction needs remote LLM processing, require a separately permitted egress route; local deterministic extraction of dates/names is safer but still requires permission to learn.
+
+**Stop condition:** if cross-source joins use union-of-grants, if retrieval can bypass source status, or if a revoked generation continues a worker's side effects, do not ship.
+
+### D. Erasure challenge: source revocation versus a user-authored fact
+
+**Finding:** Source purge and event erasure exist, but graph assertions may have multiple sources, some user-authored. The initial plan's blanket "derived facts disappear" is directionally correct but semantically incomplete.
+
+**Correction — explicit lifecycle**:
+1. Each derived claim records dependency refs for all evidence inputs and its distinct *authoritative support* refs.
+2. When source A is revoked, raw A and A-only derived claims are unavailable immediately. For claims also independently supported by still-authorized source B, recompute from B alone and remove A-specific phrasing and metadata. Do not use B as a pretext to preserve A-only details.
+3. A user-authored correction/statement is not erased merely because an unrelated connector is revoked. User-requested **person deletion**, however, suppresses all person-linked presentation, including independent cache projections, until explicit reinstatement.
+4. Delete/suppress semantics must be documented: hide, revoke-source, forget-claim, forget-person, and legal data removal are different operations. The UI tells the user which actually occurred.
+5. Immediate read barriers precede asynchronous sweeps; include all previously generated meeting briefs, suggestions, embeddings, summaries, full-text indexes, search caches, task context snapshots, queued runs, exports and backup limitations. Keep no resurrectable source content in error logs.
+6. A deletion or split invalidates future work and cancels/masks already queued personal context deliveries. Verify after restart and reimport, including concurrent indexing.
+
+**Stop condition:** one erased private claim resurfacing from a cache, agent objective or delayed connector run blocks launch.
+
+### E. Product contradiction: what is People *for* on an ordinary Tuesday?
+
+**Finding:** The first plan could yield rich profiles but no useful behavior, inviting manual CRM maintenance. It also suggests a potentially busy relationship map despite the new Workspace doctrine of one anchored chat plus user-invoked spaces.
+
+**Correction — ship four valuable jobs before graph visualizations:**
+1. **Know** — "Who is X to me, and how do I know?" Short summary with provenance and notable uncertainty.
+2. **Remember** — "What did I promise X?" Only genuine promises, with dates/source/Objective links. Never auto-create commitments from speculative phrasing.
+3. **Prepare** — A real upcoming Google meeting triggers one concise source-linked prep (or an explicit attempted/failed result if research was requested); no invented meetings.
+4. **Care** — user-explicit life moments or promises can generate a *quiet* timely suggestion or reviewed draft. A partial channel history never proves lack of contact.
+5. **Connect** — only after the above work, show grounded multi-hop introductions, permission-screened, with an explanation of every edge.
+
+**Interaction contract:** Chat is where Flyd speaks; People is a deliberate reference/work surface. Person selection can seed a chat query through a stable person ID, but does not silently change active workspace board, model context or graph. No redundant activity feed/inbox. Single, deduped existing Objective card for a decision. Pre-meeting card updates in place, respecting user's "don't bother me unless important" policy. No daily "relationship health" score, synthetic contacts or empty prompt loops.
+
+### F. Sequencing challenge: avoid building seven phases before demonstrating value
+
+**Finding:** P0–P6 still reads like seven individually expensive platforms. Reframe as **three proof-driven releases** that keep each other honest:
+
+**Release A — Real People (P0 + tightly constrained P1/P2)**
+- Confirm failing route in deployed desktop/phone; document screenshot/network failure and reproduce in automated test. Current source shows a real `/whatsapp` handler, so do not presume 404.
+- Build `/people` route, offline/WA-unlinked landing, search, user-authored person, display name, source linked facts, and correction. Preserve `/whatsapp` as separately accessible transport. No new broad extractor and no visual relationship graph.
+- Integrate the minimal stable Person ID + replayable projection with canonical event/claim gates.
+- Prove: create -> correct -> restart -> revoke -> no leaked old fact; homonyms stay separate. This is the launch's decisive test.
+
+**Release B — Useful Intelligence (remaining P2/P3/P4)**
+- User-requested "who/what did I promise" answers on real memories and existing Objectives.
+- Real Google Calendar consented meeting prep, then one narrowly scoped account source; exact provenance + attempt/failure cards, not just happy-path mock.
+- Profile open loops reuse existing Objectives; no duplicate reminder database. Preserve old proactive-care outputs until replacement meets compatibility tests.
+- Prove: 3 meaningful real-world user questions solved without manually maintaining a CRM, and permissions revocation works during active work.
+
+**Release C — Stewardship and connections (P5/P6)**
+- Sparse, deduped, event-based care; vetted introductions; real graph view only if it offers faster answers than search/chat. No auto-outreach.
+- Prove: suggestions remain useful and nonintrusive over longitudinal tests; graph edges have precise explanations; corrective feedback changes future behavior without corrupting provenance.
+
+Require slice-level rollback switches and data migration fallback; no all-or-nothing big-bang enablement. Feature-flag at projection, connector learning, proactive card, and cross-person inference boundaries. Can disable advanced behavior while preserving user-authored profiles and old WhatsApp path.
+
+### G. Measurement challenge: proving "10x" without vanity metrics
+
+Use an end-to-end golden dataset including a deliberately messy synthetic life: 30+ people, repeated names, aliases, group chats, divorces/changed relations, date changes, duplicate calendar events, a deleted thread, conflicting people statements and stale/sensitive notes. **30+ is fixture design guidance, not a production benchmark.**
+
+On each build evaluate:
+- **Grounded answer quality:** correct person and source, abstention when uncertain; explicitly unknown isn't counted as wrong recall.
+- **Action safety:** zero wrong-recipient or unauthorized-send cases in the adversarial suite.
+- **Erasure:** zero resurfaced details after claim/person/source deletion, including delayed jobs/restarts. Demonstrate mixed-source survival semantics.
+- **Noise:** no duplicate nudge after dismissal, no repeated need-for-approval card, no silent repeated notifications.
+- **Real usefulness:** scenario demonstrations for Know, Remember, Prepare, Care without manual longform profile entry.
+- **Cost and reliability:** measured storage, incremental sync duration, retrieval time and token spend per successful task, against a recorded baseline; no invented ROI figures.
+- **Operability:** log only non-sensitive metrics (counts and source IDs, never private snippets), inspectability via a small source/authorization ledger, versioned projection migrations and backup/restore proof.
+
+**Before merge and after pull/release** run repository checks and the adversarial fixtures; review resulting behavior on actual Mac and mobile. Do not describe simulated integration tests as real WhatsApp or Google-provider checks.
+
+### H. Implementation contracts that must be resolved before code is written
+
+Produce a compact architecture decision record documenting:
+- Concrete canonical event/claim ID and person-link storage approach (one DB or replay cursor), with transaction boundaries.
+- Source-consent/purpose capability enforcement at reads and model egress.
+- Identity merge/split event semantics and a source-linked edge reattribution example.
+- One erasure dependency graph, including Objective context and existing activity cards.
+- Current chat/People/Workspace navigation ownership and mobile routes, with exactly who may change active workspaces.
+- Backward compatibility for `MEMORY.md` People lines, project `people: string[]` and existing `/whatsapp` clients.
+- UI/integration smoke matrix with honest "verified on device / code inspected / not tested" evidence.
+- Feature flags, rollback and corruption recovery.
+
+**Binding design verdict:** the differentiator is not quantity of remembered facts, nor a busy social graph. It is **reliable recognition and useful preparation, at the moment a relationship matters, without user maintenance or surveillance**.
+
+**THE ONE THING TO DO NEXT:** implement Release A's minimal people directory with canonical identity/correction/revocation proof; do not advance to autonomous extraction or P6 graph until it passes the adversarial identity and erasure tests.
