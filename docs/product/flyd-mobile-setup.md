@@ -15,7 +15,7 @@ Implemented 2026-10-18. This is a server-native web adapter to the existing Type
 
 ## What remains unavailable
 
-There is no paired Mac execution bridge in this release. Until the thread has its first message, the page says which machine it runs on (`FLYD_MOBILE_HOST_LABEL`), that memories made from the phone stay on that machine, and that it cannot control your Mac or iPhone; mobile cannot control Mac/iPhone apps, run FirstMate jobs or queue desktop operations. No LIVE/background voice, push notifications, offline submission, uploaded-file analysis, account OAuth setup in the phone, or generated executable HTML artefacts are exposed. Static assets may load online; no service worker caches private data.
+There is no paired Mac execution bridge in this release. The page's menu says which machine it runs on (`FLYD_MOBILE_HOST_LABEL`), that memories made from the phone stay on that machine, and that it cannot control your Mac or iPhone; mobile cannot control Mac/iPhone apps, run FirstMate jobs or queue desktop operations. No LIVE/background voice, push notifications, offline submission, uploaded-file analysis, account OAuth setup in the phone, or generated executable HTML artefacts are exposed. Static assets may load online; no service worker caches private data.
 
 The broader [implementation plan](flyd-mobile-hetzner-implementation-plan.md) still has outstanding companion, automatic migration tooling, scheduler ownership/cutover and full operational acceptance work. This release does not start the desktop Core's schedulers. Do not claim it implements all plan phases or is live just because it builds.
 

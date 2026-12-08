@@ -242,6 +242,33 @@ it("keeps typed words across a reload and adds shortcuts to them", async () => {
   expect(box().value).toBe("A long thought\n\nFind my recent Google Drive files.");
 });
 
+it("does not bring back a removed message after leaving the page", async () => {
+  new Function(MOBILE_SCRIPT)(); await flush();
+  sendResult = Promise.reject(new TypeError("Failed to fetch")); sendResult.catch(() => {});
+  type("OLD words"); await submit();
+  sendResult = Promise.resolve(json({ status: "accepted" }));
+  type("NEW words"); await submit();
+  const old = calls.find(call => call.url === "/api/send")!.body!;
+  state.requests = [{ id: old.id, text: old.text, status: "accepted" }]; refreshTick?.(); await flush();
+  state.requests = []; refreshTick?.(); await flush();
+  document.body.innerHTML = MOBILE_PAGE.match(/<body>([\s\S]*)<\/body>/)![1];
+  new Function(MOBILE_SCRIPT)(); await flush();
+  expect(document.getElementById("results")!.textContent).not.toContain("OLD words");
+});
+
+it("does not offer to retry a removed message the host listed while it was sending", async () => {
+  let fail!: (error: Error) => void;
+  sendResult = new Promise((_, reject) => { fail = reject; });
+  new Function(MOBILE_SCRIPT)(); await flush();
+  type("LOST reply"); await submit();
+  const sent = calls.find(call => call.url === "/api/send")!.body!;
+  state.requests = [{ id: sent.id, text: sent.text, status: "accepted" }]; refreshTick?.(); await flush();
+  fail(new TypeError("Failed to fetch")); await flush();
+  refreshTick?.(); await flush();
+  state.requests = []; refreshTick?.(); await flush();
+  expect(document.getElementById("results")!.textContent).not.toContain("LOST reply");
+});
+
 it("offers removal of a queued message and resending of an unconfirmed turn", async () => {
   state.requests = [
     { id: "u", at: "2026-12-07T01:00:00.000Z", text: "Did it work", status: "unknown" },
