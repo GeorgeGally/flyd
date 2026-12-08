@@ -1,6 +1,6 @@
 # Technical specification O4 — The capability ladder
 
-**Status:** Plan only. **Code references read at:** `main` at `6dd14e0`. **PRD:** [04-capability-acquisition-prd.md](04-capability-acquisition-prd.md). **System map:** [00-system.md](00-system.md).
+**Status:** Specification only; not implemented or authorized to begin. Activation depends on the source-verified readiness, open decisions and Mac gates in [00-sequence.md](00-sequence.md). **Code references read at:** `main` at `6dd14e0`. **PRD:** [04-capability-acquisition-prd.md](04-capability-acquisition-prd.md). **System map:** [00-system.md](00-system.md).
 
 ## Shape
 
