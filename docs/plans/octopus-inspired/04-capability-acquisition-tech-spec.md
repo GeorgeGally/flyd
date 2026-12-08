@@ -1,6 +1,6 @@
 # Technical specification O4 — The capability ladder
 
-**Status:** Plan only. **Reviewed against:** `main` at `6dd14e0`. **PRD:** [04-capability-acquisition-prd.md](04-capability-acquisition-prd.md). **System map:** [00-system.md](00-system.md).
+**Status:** Plan only. **Code references read at:** `main` at `6dd14e0`. **PRD:** [04-capability-acquisition-prd.md](04-capability-acquisition-prd.md). **System map:** [00-system.md](00-system.md).
 
 ## Shape
 
@@ -73,7 +73,7 @@ Rung 1 uses O1's correction-lesson path and is available only once George has co
 
 ## MCP client rules
 
-- Servers start only from an `mcp` account whose digest matches. A stdio server is third-party code, so it runs as `flydworker` through the O5 wrapper's `mcp` verb, with an empty environment and an empty working directory; its one service credential is read from a mode-600 file in the worker's home that setup for that server writes, never passed by the caller. It never runs as George.
+- Servers start only from an `mcp` account whose digest matches. A stdio server is third-party code, so it runs as the separate unprivileged user `flydmcp` through the O5 wrapper's `mcp` verb, with an empty environment and an empty working directory; its one service credential is read from a mode-600 file in that user's home that setup for that server writes, never passed by the caller. It never runs as George.
 - Tool descriptions and results are untrusted: they mark the turn untrusted and cannot create gaps, watches, remits or approvals.
 - A server that later advertises a tool not in `tools` → that tool is invisible until George approves it.
 - Non-read MCP tools are T4 (always ask, chat only). There is no way to mark one `read` except at approval.
