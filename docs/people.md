@@ -36,7 +36,7 @@ George says "Tomas Vale is the studio's fabrication partner" in chat.
 - **Before a meeting**:
   - Apple Calendar (`proactive-care.ts`): the same card as before, matched through the shared resolver.
   - Google Calendar (`meeting-prep.ts`): a meeting whose title names one known person, with something recent to show, gets status `known`. It is never sent for outside research, whatever the title looks like: no Objective, no outside request. The record keeps title, time and revision only; the note text is read from memory when the chat line is drawn. With nothing recent to show, the meeting is handled exactly as before this change, including public research when the title has a full name and research is permitted.
-- **His documents** (`cli/src/people/documents.ts`): the person page, and a chat turn George types that asks about them (never an agenda or job turn), read `~/Documents` live for their full name or a full-name alias, never a first name. A letter they signed comes first, then files named for them, then lines that name them, each quoted verbatim with its path. Dependency and build folders are skipped. A chat turn that carries file text is treated as having read outside content, like mail or the web. Types: md, txt, html, rtf, docx, pdf (PDF needs `pdftotext`). Extracted text stays in process memory only; nothing is written to memory. The first read of a large folder takes about 15 seconds; chat waits at most 12 and says when the search was incomplete. Not on the phone surface. Mail and Drive are not read by the page; the chat block asks the model to check them if connected.
+- **His documents** (`cli/src/people/documents.ts`): the person page, and a chat turn George types that asks about them (never an agenda or job turn), read `~/Documents` live for their full name or a full-name alias, never a first name. A letter they signed comes first, then files named for them, then lines that name them, each quoted verbatim with its path. Skipped: hidden files and folders, dependency and build folders, `Library`, `firstmate`, and files over 3 MB. At most four excerpts per person. A chat turn that carries file text is treated as having read outside content, like mail or the web. Types: md, txt, html, rtf, docx, pdf (PDF needs `pdftotext`). Extracted text stays in process memory only; nothing is written to memory. The first read of a large folder takes about 15 seconds; chat waits at most 12 and says when the search was incomplete. Not on the phone surface. Mail and Drive are not read by the page; the chat block asks the model to check them if connected.
 - **CLI**: `flyd people` counts what is on record; `flyd people <name>` shows one person.
 
 ## Rules that are deliberate
@@ -50,7 +50,7 @@ George says "Tomas Vale is the studio's fabrication partner" in chat.
 - Hiding someone does not free their first name for anyone else, and does not let a bare-first-name line bring them back.
 - Unasked, before a meeting, only notes from the last 30 days and commitments still in their window are offered. This is the existing `freshForProactiveMention` rule. Asked directly, everything on record is shown, with stale commitments marked.
 - The tab corrects identity only. A wrong fact is corrected in chat, through memory's own gate.
-- `FLYD_PEOPLE=0` turns off the chat block and the Google known-person note.
+- `FLYD_PEOPLE=0` turns off the chat blocks, the document search and the Google known-person note.
 
 ## Not verified, not built
 
