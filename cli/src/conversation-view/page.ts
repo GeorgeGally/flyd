@@ -3,6 +3,7 @@ import { CHAT_SCRIPT } from "./page/chat-script.js";
 import { CHAT_STYLE } from "./page/chat-style.js";
 import { DOCK_STYLE } from "./page/dock.js";
 import { pageMarkup, type PageOptions } from "./page/markup.js";
+import { PEOPLE_STYLE } from "./page/script-people.js";
 
 // The whole screen is two things: the conversation with Flyd and its message box, and the live
 // organisation beside it. Everything is inline (see the CSP in server.ts); the page fetches nothing
@@ -11,5 +12,5 @@ import { pageMarkup, type PageOptions } from "./page/markup.js";
 export { BASE_STYLE };
 
 export function renderPage(options: PageOptions): string {
-  return pageMarkup(options, BASE_STYLE + CHAT_STYLE + DOCK_STYLE, CHAT_SCRIPT);
+  return pageMarkup(options, BASE_STYLE + CHAT_STYLE + DOCK_STYLE + PEOPLE_STYLE, CHAT_SCRIPT);
 }

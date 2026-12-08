@@ -430,7 +430,7 @@ describe("the Switchboard tab", () => {
     Object.defineProperty(box, "clientWidth", { configurable: true, value: 1000 });
     Object.defineProperty(box, "clientHeight", { configurable: true, value: 520 });
     // The team picture stays the first view; the Switchboard is one tab over.
-    expect(texts(".tabs .tab")).toEqual(["Team", "Switchboard", "Chief of Staff", "Teams"]);
+    expect(texts(".tabs .tab")).toEqual(["Team", "Switchboard", "Chief of Staff", "Teams", "People"]);
     expect(mounted("panel-graph").hidden).toBe(false);
     expect(mounted("panel-board").hidden).toBe(true);
     expect(document.querySelector("#org-diagram svg")).not.toBeNull();
@@ -964,12 +964,12 @@ describe("the organisation", () => {
     expect(texts("#org-detail p")).toContain("Sent: Everyone");
   });
 
-  it("opens News, System, Week and Settings from a slim left rail beside Chat, which is where it is", async () => {
+  it("opens News, System, Week, People and Settings from a slim left rail beside Chat, which is where it is", async () => {
     load();
     await settle();
     const links = Array.from(document.querySelectorAll(".screen > nav.dock a"));
-    expect(links.map((a) => a.textContent)).toEqual(["Chat", "News", "System", "Week", "Settings"]);
-    expect(links.map((a) => a.getAttribute("href"))).toEqual(["/", "/more?place=news", "/more?place=machines", "/more?place=week", "/settings"]);
+    expect(links.map((a) => a.textContent)).toEqual(["Chat", "News", "System", "Week", "People", "Settings"]);
+    expect(links.map((a) => a.getAttribute("href"))).toEqual(["/", "/more?place=news", "/more?place=machines", "/more?place=week", "/?open=people", "/settings"]);
     expect(links[0]!.getAttribute("aria-current")).toBe("page");
     expect(links.slice(1).every((a) => a.querySelector("svg") && !a.hasAttribute("aria-current"))).toBe(true);
   });

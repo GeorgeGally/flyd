@@ -1227,6 +1227,22 @@ export class ConversationViewServer {
       res.end(renderRoutinesPage(this.token));
       return;
     }
+    if (url.pathname === "/api/people") {
+      // George's people: only this window, with its token; a change also only from this origin.
+      const origin = req.headers.origin;
+      if ((origin !== undefined && !isLoopbackHost(origin.replace(/^http:\/\//, ""), this.port)) || !sameToken(req.headers["x-flyd-view-token"], this.token)) { sendJson(res, 403, { error: "forbidden" }); return; }
+      const people = await import("../people/people.js");
+      if (req.method === "GET") { sendJson(res, 200, people.derivePeople()); return; }
+      if (req.method !== "POST") { sendJson(res, 405, { error: "method not allowed" }); return; }
+      let change: Record<string, unknown>;
+      try { change = JSON.parse(await readBody(req, 4 * 1024)) as Record<string, unknown>; } catch { sendJson(res, 400, { error: "invalid request" }); return; }
+      const action = String(change.action ?? "");
+      if (!["alias", "unalias", "rename", "hide", "unhide"].includes(action) || typeof change.id !== "string" || !/^[A-Za-z0-9-]{3,64}$/.test(change.id)) { sendJson(res, 400, { error: "invalid correction" }); return; }
+      const outcome = people.correctPerson({ action, id: change.id, value: typeof change.value === "string" ? change.value : "" } as import("../people/people.js").PeopleCorrection);
+      if (!outcome.ok) { sendJson(res, 409, { error: outcome.error }); return; }
+      sendJson(res, 200, people.derivePeople());
+      return;
+    }
     if (req.method === "POST" && url.pathname === "/api/whatsapp") {
       const origin = req.headers.origin;
       if ((origin !== undefined && !isLoopbackHost(origin.replace(/^http:\/\//, ""), this.port)) || !sameToken(req.headers["x-flyd-view-token"], this.token)) { sendJson(res, 403, { error: "forbidden" }); return; }
