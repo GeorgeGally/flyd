@@ -1,10 +1,10 @@
 # PRD O9 — Live widgets Flyd makes for George
 
-**Status:** Plan only. Not built or tested. Third revision: George's decisions of 2026-12-08, then an independent review (no structural change to this facet).
+**Status:** Plan only. Not built or tested.
 **Reviewed against:** `main` at `6dd14e0`. **System map:** [00-system.md](00-system.md).
 **Authority:** `AGENTS.md`, `docs/product/flyd-personal-intelligence-prd.md`, `docs/plans/2026-12-08-flyd-user-invoked-creative-workspace.md` (Workspace R6).
 
-## Verdict on the first draft
+## Why this shape, and what was rejected
 
 Rejected as a separate proposal. It is a summary of the Workspace R6 plan that merged the same day.
 
