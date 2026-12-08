@@ -7,7 +7,7 @@ import { readSoul } from "../lib/soul.js";
 import { userProfilePath } from "../lib/user-profile.js";
 import type { InteractionClass } from "../runtime/conversation-presence.js";
 export type { InteractionClass } from "../runtime/conversation-presence.js";
-import { isAcknowledgement } from "../conversation-view/summaries.js";
+import { authorSummary, digestReply, isAcknowledgement } from "../conversation-view/summaries.js";
 
 // The standard Flyd holds its own words to: what a chief of staff puts in
 // front of George. Written down in docs/product/flyd-chief-of-staff-standard.md;
@@ -188,10 +188,21 @@ const MAX_CHAT_LIST_ITEMS = 20;
 
 const linesOutsideCode = (text: string) => text.replace(/```[\s\S]*?```/g, "").split("\n");
 
+export function oversizedListItems(text: string): number | undefined {
+  const items = linesOutsideCode(text).filter((line) => LIST_ITEM.test(line)).length;
+  return items > MAX_CHAT_LIST_ITEMS ? items : undefined;
+}
+
+/** What the chat says when the full list went to an artefact: its own summary or lead sentence, and where the items are. Pure. */
+export function oversizedListSummary(text: string, items: number): string {
+  const prose = linesOutsideCode(text).filter((line) => !/^\s/.test(line) && !LIST_ITEM.test(line) && !TABLE_ROW.test(line)).join("\n");
+  const lead = authorSummary(text)?.summary ?? digestReply(prose).lead.replace(/:$/, ".");
+  return [lead, `All ${items} items are in Artefacts.`].filter(Boolean).join(" ");
+}
+
 function oversizedList(said: Said): string | undefined {
-  if (said.surface !== "chat" && said.surface !== "relay") return undefined;
-  const items = linesOutsideCode(said.text).filter((line) => LIST_ITEM.test(line)).length;
-  return items > MAX_CHAT_LIST_ITEMS ? `a ${items}-item list sent as chat text` : undefined;
+  const items = said.surface === "chat" ? oversizedListItems(said.text) : undefined;
+  return items ? `a ${items}-item list sent as chat text` : undefined;
 }
 
 function looksVisual(text: string): string | undefined {
@@ -322,12 +333,11 @@ export async function reviewSaid(said: Said, options: JudgeOptions & { rules?: V
 
 /**
  * Before display: should this never reach George as written? A placeholder
- * carries nothing; an internal call handed to him is Flyd's to settle; an
- * oversized list belongs in an artefact. Sync and deterministic, so it can sit in front of any surface.
+ * carries nothing; an internal call handed to him is Flyd's to settle. Sync
+ * and deterministic, so it can sit in front of any surface.
  */
 export function screenBeforeDisplay(said: Said): { hold: boolean; shortfalls: Shortfall[] } {
-  const shortfalls = checkSaid(said).filter((item) => item.requirement === "real_status" || item.requirement === "decisions_handled" || item.requirement === "role_identity"
-    || (item.requirement === "artefact_when_visual" && oversizedList(said) !== undefined));
+  const shortfalls = checkSaid(said).filter((item) => item.requirement === "real_status" || item.requirement === "decisions_handled" || item.requirement === "role_identity");
   return { hold: shortfalls.length > 0, shortfalls };
 }
 

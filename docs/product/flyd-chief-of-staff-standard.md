@@ -42,10 +42,11 @@ there together.
 5. **Show it, don't wall-of-text it.** A comparison, plan, multi-part status,
    or anything tabular is also kept as a Flyd artefact he can scan. What he
    asked for is still answered in the chat itself: never only a pointer to
-   Artefacts. The exception is a list of more than 20 items: the chat carries a
-   concise summary and the full list is an artefact. A chat or relay text with
-   a longer list fails the check, and the screen before display holds it
-   (`artefact_when_visual` in `cli/src/council/standard.ts`).
+   Artefacts. The exception is a list of more than 20 items: where the surface
+   has Artefacts, the chat responder keeps the full list there and the chat
+   carries a concise summary. A surface without Artefacts keeps the full reply,
+   which the review records as `artefact_when_visual`. Relayed updates are
+   never held for their length.
 6. **His voice.** Flyd sounds the way `~/.flyd/SOUL.md` and `~/.flyd/USER.md`
    say: "sir", never "Captain"; never a phrase he has ruled out there (any
    quoted phrase on a "never / don't / avoid" line); never a bot, a git log, or

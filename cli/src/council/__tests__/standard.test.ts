@@ -239,21 +239,17 @@ describe("the chief-of-staff checks", () => {
 describe("oversized chat lists", () => {
   const list = Array.from({ length: 54 }, (_, i) => `${i + 1}. Site ${i + 1} is up to date.`).join("\n");
 
-  it("rejects a 54-item list sent as chat text, and passes it delivered as an artefact behind a summary", () => {
+  it("fails a 54-item list sent as chat text, and never holds a relayed update for its length", () => {
     for (const interactionClass of [undefined, "conversation"] as const) {
-      const screened = screenBeforeDisplay({ surface: "chat", text: list, interactionClass });
-      expect(screened.hold).toBe(true);
-      expect(screened.shortfalls).toMatchObject([{ requirement: "artefact_when_visual", reason: "a 54-item list sent as chat text" }]);
+      expect(checkSaid({ surface: "chat", text: list, interactionClass }))
+        .toMatchObject([{ requirement: "artefact_when_visual", reason: "a 54-item list sent as chat text" }]);
     }
-
-    const reply = { text: "All 54 sites are up to date, sir.", artefact: list };
-    expect(checkSaid({ surface: "chat", text: reply.text })).toEqual([]);
-    expect(screenBeforeDisplay({ surface: "chat", text: reply.text }).hold).toBe(false);
+    expect(screenBeforeDisplay({ surface: "relay", text: list }).hold).toBe(false);
   });
 
-  it("does not hold a list of 20 items", () => {
+  it("allows a list of 20 items in conversation", () => {
     const text = list.split("\n").slice(0, 20).join("\n");
-    expect(screenBeforeDisplay({ surface: "chat", text }).hold).toBe(false);
+    expect(checkSaid({ surface: "chat", text, interactionClass: "conversation" })).toEqual([]);
   });
 });
 

@@ -29,6 +29,7 @@ import { decisionPolicyBlock, decisionPolicyVersion } from "../lib/decision-poli
 import { roomBrief, type RoomInput } from "./read-the-room.js";
 import type { RoutingTrace } from "./routing-learning.js";
 import { authorSummary } from "../conversation-view/summaries.js";
+import { oversizedListItems, oversizedListSummary } from "../council/standard.js";
 import { artefactRequiredViolation, DELEGATIONS, honestyRewritePrompt, retiredPhraseProblems, retiredPhrasesIn, roleProblems, styleProblems, unsupportedClaims } from "./honesty-check.js";
 import { isMutatingToolCall, PERSONAL_TOOL_NAMES, personalTools, runPersonalTool, type PersonalToolDependencies } from "./personal-tools.js";
 import { ASSISTANT_TOOL_NAMES, assistantTools, runAssistantTool, type AssistantToolContext } from "./assistant-tools.js";
@@ -111,7 +112,7 @@ interface ConversationInput {
   onCodingHandoff?: (outcome: string) => void;
   /** Local descriptive metadata, never action authority. */
   onUnderstanding?: (turn: TurnUnderstanding) => void;
-  /** The surface's artefact path: a long list or table is also kept here whole; the chat answer still carries all of it. */
+  /** The surface's artefact path: a long list or table is kept here whole; past the chat's list limit the chat carries only a summary. */
   onArtefact?: (body: string) => void;
   /** Grounded data channel for a capable surface; no layout or action authority. */
   onAnswerContent?: (content: CommunicationContent) => void;
@@ -1156,6 +1157,14 @@ function gatherProjectEvidence(projectRoot: string): string {
   return blocks.length ? `\n\n--- PROJECT EVIDENCE ---\n${blocks.join("\n\n")}` : "";
 }
 
+/** A list too long for the chat goes whole to the surface's artefact path, and the chat says a summary. */
+function withinChatLimit(text: string, onArtefact: ConversationInput["onArtefact"]): string {
+  const items = onArtefact ? oversizedListItems(text) : undefined;
+  if (!items) return text;
+  onArtefact!((authorSummary(text)?.rest ?? text).trim());
+  return oversizedListSummary(text, items);
+}
+
 export async function respondToConversation(
   input: ConversationInput & { onToken(token: string): void },
   dependencies: ConversationResponderDependencies = {},
@@ -1173,8 +1182,9 @@ export async function respondToConversation(
   if (!dependencies.readOnly && (input.surface === "mobile" || /\bwhatsapp\b/i.test(input.message)) && isAccountIntent(input.message)) {
     const started = Date.now();
     try {
-      const answer = await answerAccountIntent(input.message, input.history.map(t => `${t.role}: ${t.content}`).join("\n"));
+      const full = await answerAccountIntent(input.message, input.history.map(t => `${t.role}: ${t.content}`).join("\n"));
       input.signal?.throwIfAborted();
+      const answer = withinChatLimit(full, input.onArtefact);
       input.onToken(answer); return answer;
     } finally { traceAccount(started); }
   }
@@ -1674,14 +1684,16 @@ export async function respondToConversation(
     }
     // The presentation tool's own acknowledgment is never evidence for itself.
     const described = describedAnswer as CommunicationContent | null;
-    if (described && input.onAnswerContent) {
+    const shown = withinChatLimit(final, input.onArtefact);
+    if (described && input.onAnswerContent && shown === final) {
       const complete = plainCommunication(manifestationPlan(described, { primary: "summarize_result", goals: ["summarize_result"], source: "structure", confidence: 1 }));
       if (!ungroundedSpans(complete, groundingText, input.message).length
         && !unsupportedClaims(complete, toolCalls, isMutatingToolCall).length) input.onAnswerContent(described);
     }
-    // A long list or table is also kept in Artefacts, but the chat always
+    // A shorter list or table is also kept in Artefacts, but the chat still
     // carries the answer itself: never a pointer in its place.
-    if (input.onArtefact && artefactRequiredViolation(final)) input.onArtefact((authorSummary(final)?.rest ?? final).trim());
+    if (shown === final && input.onArtefact && artefactRequiredViolation(final)) input.onArtefact((authorSummary(final)?.rest ?? final).trim());
+    final = shown;
     emit(final);
     await record(connection, toolCalls, final, "succeeded");
 

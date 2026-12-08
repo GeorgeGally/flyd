@@ -1,4 +1,5 @@
 import { markWindowClosed, markWindowOpen } from "./window-presence.js";
+import { oversizedListItems } from "../council/standard.js";
 import { recommendationText } from "../intelligence/executive/decision-step.js";
 import { PreparationStore } from "../runtime/preparation-store.js";
 import { renderPreparationPage } from "./preparation-page.js";
@@ -337,7 +338,9 @@ function railReplies(messages: ConversationMessage[], judge?: ArtefactJudge): Ma
     if (kept.size >= MAX_REPLY_ARTEFACTS) break;
     if (message.role !== "assistant" || kept.has(message.id)) continue;
     if (message.artefact) {
-      kept.set(message.id, replyArtefact(message.artefact)?.artefact ?? { title: "Full breakdown", steps: artefactLines(message.artefact) });
+      const oversized = oversizedListItems(message.artefact) !== undefined;
+      const numbered = oversized ? undefined : replyArtefact(message.artefact)?.artefact;
+      kept.set(message.id, numbered ?? { title: "Full breakdown", steps: artefactLines(message.artefact, oversized) });
       continue;
     }
     const call = replyArtefact(message.text);
@@ -348,8 +351,8 @@ function railReplies(messages: ConversationMessage[], judge?: ArtefactJudge): Ma
   return kept;
 }
 
-/** An answer's top-level list items and table body rows, without their markers, the table's header or its divider. */
-function artefactLines(body: string): string[] {
+/** An answer's top-level list items (nested ones too when `nested`) and table body rows, without their markers, the table's header or its divider. */
+function artefactLines(body: string, nested: boolean): string[] {
   const out: string[] = [];
   let fenced = false;
   let header = true;
@@ -364,7 +367,7 @@ function artefactLines(body: string): string[] {
       continue;
     }
     header = true;
-    const item = /^(?:[-*+]|\d+[.)])\s+(.*)$/.exec(line);
+    const item = /^(?:[-*+•]|\d+[.)])\s+(.*)$/.exec(nested ? line.trimStart() : line);
     if (item?.[1]?.trim()) out.push(item[1].trim());
   }
   return out;
