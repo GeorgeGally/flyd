@@ -297,6 +297,9 @@ function createResearchObjective(record: MeetingPrepRecord, at: Date, dir: strin
   return id;
 }
 
+const holdsBriefing = (record: MeetingPrepRecord): boolean =>
+  ["preparing", "ready", "partial"].includes(record.status) || !!record.result;
+
 function updateFromObjective(record: MeetingPrepRecord, at: Date, dir: string): MeetingPrepRecord {
   if (!record.objectiveId || record.status !== "preparing") return record;
   const objective = readObjective(record.objectiveId, dir);
@@ -397,7 +400,7 @@ export async function runGoogleMeetingPrep(deps: MeetingPrepDeps = {}): Promise<
     // a failure stays visible. Only the title, time and revision are kept, as for any meeting.
     // A briefing already researched for this same event is left alone, not erased.
     const researched = readMeetingPrep(meetingKey(event), dir);
-    const hasResearch = !!researched?.objectiveId && researched.eventRevision === event.revision;
+    const hasResearch = !!researched?.objectiveId && researched.eventRevision === event.revision && holdsBriefing(researched);
     let known = false;
     // If who he knows cannot be read, no new name goes out: it might be one of theirs.
     let unreadable = false;
@@ -560,7 +563,7 @@ export async function retryGoogleMeetingPrep(key: string, deps: MeetingPrepDeps 
   catch (error) { return "Cannot retry: Google Calendar could not be checked (" + (error instanceof Error ? error.message : "unknown error") + ")."; }
   const event = events.find(item => meetingKey(item) === key && publicMeetingTarget(item.title) === old.target);
   if (!event) return "That meeting is no longer confirmed in the upcoming Google Calendar window; nothing was retried.";
-  if (process.env.FLYD_PEOPLE !== "0" && !old.result) {
+  if (process.env.FLYD_PEOPLE !== "0" && !(holdsBriefing(old) && old.eventRevision === event.revision)) {
     let known: boolean;
     try { known = knownPersonPrep(event.title, (deps.people ?? (() => derivePeople({ now: at })))(), at) !== null; }
     catch { return "Your People records could not be read, so nothing was sent to outside research."; }
