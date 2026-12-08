@@ -71,6 +71,18 @@ describe("what George's documents say about a person", () => {
     });
   });
 
+  it("attributes nothing above a name unless a greeting opens a letter nobody else signed", async () => {
+    writeFileSync(join(root, "page.txt"), `Alex Other\n\n"Alex's praise."\n\nSam Dummy, Head of Testing\n`);
+    writeFileSync(join(root, "deck.txt"), "My own slides.\n\nThank you\nSam Dummy, for the introduction\n");
+    writeFileSync(join(root, "note.txt"), "Dear Alex,\n\nPrivate words.\n\nRegards,\nGeorge\n\nSam Dummy, Director\n");
+    const found = (await searchPersonDocuments({ name: "Sam Dummy", aliases: [] })).documents;
+    expect(found.map((document) => [document.source, document.kind, document.excerpt]).sort()).toEqual([
+      ["deck.txt", "mention", "Thank you\nSam Dummy, for the introduction"],
+      ["note.txt", "mention", "Sam Dummy, Director"],
+      ["page.txt", "mention", "Sam Dummy, Head of Testing"],
+    ]);
+  });
+
   it("does not mistake a list bullet for a signed quote", async () => {
     writeFileSync(join(root, "bullets.md"), `Skills\n\n- Worked with Morgan Placeholder on the\n  launch.\n\n"Never missed a date."\n- Morgan Placeholder\n`);
     const [found] = (await searchPersonDocuments({ name: "Morgan Placeholder", aliases: [] })).documents;

@@ -132,10 +132,12 @@ const signatureLine = (pattern: RegExp): RegExp =>
 /** The whole passage that names them: its paragraph, or the quote they are signed under. */
 function passage(paragraphs: string[], index: number, match: RegExpExecArray, pattern: RegExp): { text: string; quoted: boolean } {
   const rows = paragraphs[index]!.split("\n");
-  if (signatureLine(pattern).test(rows[0]!) && rows.every((row) => row.length < 80 && !/[!?:"”]$/.test(row))) {
-    const greeting = paragraphs.slice(0, index).map((paragraph) => paragraph.search(SALUTATION) === 0).lastIndexOf(true);
-    const text = paragraphs.slice(greeting < 0 ? Math.max(0, index - 3) : greeting, index + 1).join("\n\n");
-    return { text, quoted: /[“"]/.test(text) };
+  const greets = (paragraph: string): boolean => paragraph.search(SALUTATION) === 0;
+  const greeting = paragraphs.slice(0, index).map(greets).lastIndexOf(true);
+  const trails = index === paragraphs.length - 1 || greets(paragraphs[index + 1]!);
+  if (greeting >= 0 && trails && signatureLine(pattern).test(rows[0]!) && rows.every((row) => row.length < 80 && !/[!?:"”]$/.test(row))) {
+    const text = paragraphs.slice(greeting, index + 1).join("\n\n");
+    if (text.search(SIGNOFF) < 0) return { text, quoted: /[“"]/.test(text) };
   }
   const at = paragraphs[index]!.slice(0, match.index).split("\n").length - 1;
   const attribution = signs(rows[at]!, rows[at - 1] ?? paragraphs[index - 1]);
@@ -161,8 +163,9 @@ function signedLetter(whole: string, pattern: RegExp): { text: string; named: nu
   for (const signoff of whole.matchAll(SIGNOFF)) {
     const from = signoff.index + signoff[0].length;
     const [below, gap, line] = /^(\n*)([^\n]*)/.exec(whole.slice(from))!;
-    if (line!.length < 80 && signature.test(line!)) {
-      const start = previous + ([...whole.slice(previous, signoff.index).matchAll(SALUTATION)].pop()?.index ?? 0);
+    const greeting = [...whole.slice(previous, signoff.index).matchAll(SALUTATION)].pop();
+    if (greeting && line!.length < 80 && signature.test(line!)) {
+      const start = previous + greeting.index;
       const blank = whole.indexOf("\n\n", from + gap!.length);
       return { text: whole.slice(start, blank < 0 ? whole.length : blank).trim(), named: from + below.length - start };
     }
