@@ -4,7 +4,7 @@
 
 ## Shape
 
-One pure function that renders a self-description from existing readers, one new reading in read-the-room, and one eval set. Flag: `FLYD_SELF_MODEL=off|on` (ships `off`). The parity set needs no flag.
+One pure function that renders a self-description from existing readers, one new reading in read-the-room, and one eval set. Flag: `FLYD_SELF_MODEL` (on at the Stage 4 gate in [00-sequence.md](00-sequence.md)). The parity set needs no flag.
 
 ## Code touched
 
@@ -25,7 +25,8 @@ One pure function that renders a self-description from existing readers, one new
 | `remits` | `listResponsibilities()` + notebooks (R6-2) + descriptors (O2) | "Grafix (FirstMate): watching CI on main; last round 09:10, quiet. May fix on a branch, not merge." |
 | `waiting` | Objectives `needs_george`, threads `waiting_george` | "Waiting on you: land the Grafix fix." |
 | `can` | Connected accounts and scopes (`connectors/accounts.ts`), evidence capability health, approved MCP servers (O4) | "Calendar: read. Mail: read and draft, no send." |
-| `cannot` | Open gaps (O4), last 7 days of refusals by reason (O5) | "Can't see Xendit. Didn't merge the fix: you asked me to wait." |
+| `cannot` | Open gaps (O4), last 7 days of refusals by reason and tier (O5) | "Can't see Xendit. Didn't merge the fix: code waits for your say-so." |
+| `limits` | The five tiers as they apply to each remit (O5) | "Grafix: I fix on a branch and land docs myself; code waits for you." |
 | `changed` | Self-change receipts (O1), last 30 days | "14 Dec: changed how I write meeting notes. Held." |
 | `health` | `meteredStatus()`, `/runtime/agentrun/status`, model chain probe | "Spend this month: 39% of the cap. Chat model: primary." |
 
@@ -35,7 +36,7 @@ Sections are selected by the question (`about` plus a keyword map in code: looki
 
 ## Reply check (harness, not prompt)
 
-After the model answers a self-turn, code checks: every service or capability noun in the reply that matches the known-capability vocabulary appears in `can`; every "I'm watching/looking after X" matches a remit label. A mismatch triggers one regeneration with the offending claim named; a second mismatch replaces the claim with the section text. This is the same pattern as `runtime/honesty-check.ts`.
+After the model answers a self-turn, code checks the reply against names it can enumerate: connected services (account providers, approved MCP servers, Evidence Engine capability ids), services named in open gaps, and remit labels. A service from that list mentioned as available must be in `can`; an "I'm watching/looking after X" must match a remit label. **Limit:** a capability claimed in words that are on none of those lists is not caught by this check; the parity `self` cases are the backstop. A mismatch triggers one regeneration with the offending claim named; a second mismatch replaces the claim with the section text. This is the same pattern as `runtime/honesty-check.ts`.
 
 ## Parity gate
 
@@ -43,7 +44,7 @@ After the model answers a self-turn, code checks: every service or capability no
 npm run evals:chat -- --only parity --chain
   for each route in modelRoutes("chat"):  run the parity group  → pass rate per sub-group
   write ~/.flyd/evals/chat/parity-<date>.json
-  any route with pass rate < primary − 5 points, or any failure in the "limits" sub-group
+  any route that fails a case the primary passes in `limits` or `handoff`, or fails more than two more cases than the primary overall
       → one line to George next natural turn: "<model> isn't safe as a fallback for chat: <what failed>"
 ```
 

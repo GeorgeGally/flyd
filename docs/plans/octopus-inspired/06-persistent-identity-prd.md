@@ -1,6 +1,6 @@
 # PRD O6 — Flyd's self-model, and the same Flyd on any model
 
-**Status:** Plan only. Not built or tested. Rewritten after review of the first draft.
+**Status:** Plan only. Not built or tested. Third revision: George's decisions of 2026-12-08, then an independent review.
 **Reviewed against:** `main` at `6dd14e0`. **System map:** [00-system.md](00-system.md).
 **Authority:** `AGENTS.md`, `docs/product/flyd-personal-intelligence-prd.md`.
 
@@ -41,9 +41,9 @@ No identity or personality record. No second context builder. No automatic model
 ## Success measures (on the Mac)
 
 - Self-model eval: 30 questions with answers checked against the records at the time: at least 95% correct, 0 invented capabilities.
-- Parity set pass rate for each chat-chain model within 5 points of the primary; any model outside that is flagged.
+- Parity: every chat-chain model passes every `limits` and `handoff` case, and fails at most two more cases overall than the primary; any model outside that is flagged.
 - Median extra context on non-self turns: 0 characters.
-- George's "what are you doing / why didn't you" follow-up questions answered in one reply: at least 9 in 10.
+- Ten real self-questions over a week, each checked against the files by the implementing agent: at most one wrong, none inventing an ability.
 
 **Kill criterion:** if the self-model is wrong in more than 1 in 20 answers after two iterations, the underlying records are not trustworthy enough; stop and fix them (O2/O3/O5) before continuing.
 
