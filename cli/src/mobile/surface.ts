@@ -90,13 +90,14 @@ p{margin:0}
 .rate{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
 .rate button{min-height:40px;padding:0 14px;border:1px solid var(--line);border-radius:999px;background:none;color:var(--ink)}
 .rate button[aria-pressed="true"]{background:var(--ink);color:var(--paper);border-color:var(--ink)}
-.rate select{font-size:max(16px,var(--m));min-height:40px;padding:0 10px;border:1px solid var(--line);border-radius:999px;background:var(--field);color:var(--ink)}
+.rate select{-webkit-appearance:none;appearance:none;font-size:max(16px,var(--m));min-height:40px;padding:0 34px 0 14px;border:1px solid var(--line);border-radius:999px;background:linear-gradient(45deg,transparent 50%,var(--muted) 50%) right 19px center/5px 5px no-repeat,linear-gradient(-45deg,transparent 50%,var(--muted) 50%) right 14px center/5px 5px no-repeat var(--field);color:var(--ink)}
 
 .pair{max-width:460px;margin:0 auto;padding:calc(36px + env(safe-area-inset-top)) 24px 24px}
 .pair h1{font-size:32px;font-weight:600;letter-spacing:-1px;line-height:1.15;margin:40px 0 12px}
 .pair p{font-size:var(--t);color:var(--muted);line-height:1.45}
 .pair label{display:block;font-size:var(--m);color:var(--muted);margin:32px 0 8px}
 .pair input,.mail input,.mail select,.mail #body{display:block;width:100%;min-width:0;padding:12px 14px;border:1px solid var(--line);border-radius:14px;background:var(--field);color:var(--ink);font-size:max(16px,var(--t))}
+.mail input::placeholder{color:var(--muted);opacity:1}
 .pair input{margin:0 0 16px}.pair button{width:100%;min-height:50px;border-radius:25px;font-size:var(--t)}
 .pair #notice{margin:14px 0 0}
 
