@@ -1,59 +1,62 @@
-# PRD O8 — Verified outcomes: done-when becomes checks
+# PRD O8 — Verified means an effect was checked
 
-**Status:** Plan only. Not built or tested. Rewritten after review of the first draft.
-**Reviewed against:** `main` at `6dd14e0`. **System map:** [00-system.md](00-system.md).
+**Status:** Plan only. Not built or tested. Third revision: George's decisions of 2026-12-08, then an independent review.
+**Reviewed against:** `main` at `6dd14e0`. **System map:** [00-system.md](00-system.md). **Sequence:** [00-sequence.md](00-sequence.md).
 **Authority:** `AGENTS.md`, `docs/product/flyd-personal-intelligence-prd.md`.
+
+**This facet is the foundation.** Everything that learns or acts on its own depends on it.
 
 ## Verdict on the first draft
 
-Mostly already built. `Objective.finalOutcome` records `verified | short | unverified | accepted_as_is`; `outcomeOf()` reads it; an independent checker from a different model family reviews every final result; `runtime/delivered.ts` tracks whether George was shown it. The draft's `VerificationReceipt` and `DeliveryReceipt` would have duplicated all of that.
+Mostly already built (`Objective.finalOutcome`, `outcomeOf()`, a checker step, delivery states). Its new receipts would have duplicated that. The real weakness: "verified" today mostly means a second model read the worker's report and agreed. Only code has a real look (`intelligence/executive/finished-check.ts` reads the pull request or commit).
 
-The real weakness is narrower. **"Verified" today means a second model read the worker's report and agreed.** Only code work has a real check (`intelligence/executive/finished-check.ts` reads the pull request or commit from GitHub). For everything else the checker judges prose. Octopus's rule is that a mark comes from a verifier that looked at the thing, and that the contract written before the work *is* the plan.
+## What the independent review changed
+
+- The second revision said "at least one probe passes ⇒ verified". That lets a trivial probe (a report file exists) promote a model-judged result. **Verification is now per done-when item**, and what is shown as checked is the probe's own claim, not the free text.
+- It claimed the final checker is always from a different model family. It is not: final acceptance falls back to the quick models when no other family is configured (`command/cos/tick.ts` `defaultCheck`, `lib/config.ts` `checkerModelChain`). Only preflight refuses. Closing that is new work here.
+- It set a target for the share of work reaching "verified". A target invites trivial probes. Removed.
+
+## The rule
+
+> Each done-when item is either a **probe claim** (a deterministic, read-only look at the effect, such as "CI is green on branch X") or a **judged item** (a checker's reading).
+> An objective is **`verified` only when every done-when item is an outcome probe claim and every one passed.** A probe that only shows something exists never makes work verified.
+> If the items passed but some were only judged, it is **`reviewed`**, and Flyd says which parts it actually looked at.
+> Only probe results are ever used as learning evidence or as licence to act alone.
 
 ## What George gets
 
-When Flyd says something is done, it has looked at the thing itself wherever a look is possible: the build is green, the file is on disk, the draft exists, the page loads. When no look is possible, Flyd says "not independently checked" in plain words. He never has to ask "but did it actually work?".
+> "Grafix fix is on `fix/ci-cache`. Checked: CI green on that branch, default branch untouched, 3 files changed. Land it?"
 
-> Flyd: "Grafix fix is on `fix/ci-cache`, CI green on that branch, 3 files changed. Land it?"
-> not: "FirstMate reports the fix is complete."
+> "The market research brief is done. I checked the file is there and the six sources load; the conclusions are reviewed, not something I can check by looking."
 
-## What exists (verified in source)
-
-- `cli/src/command/cos/types.ts` — `finalOutcome`, `pendingReport.verifiedState`, `verificationRetry`, `leaderReview`.
-- `cli/src/command/cos/tick.ts` — final acceptance prompt (~line 1028), independent checker chain (`checkerModelChain`, `modelFamily`, ~line 1458), refusal when no independent family is configured (~line 463).
-- `cli/src/intelligence/executive/finished-check.ts`, `verify-outcome.ts` — reads PR merged / commit on default branch.
-- `cli/src/runtime/delivery-evidence.ts` — whether the running build contains a commit.
-- `cli/src/runtime/delivered.ts` — `held | sending | owed | shown | screened | gave_up | withdrawn`.
-
-## What is missing
-
-1. `doneWhen` is free text. Nothing turns "CI green on the fix branch" into a check that reads CI.
-2. Outside code, there are no deterministic checks at all (labs, documents, calendar, drafts, research).
-3. Nothing ties the checked artefact to the delivered artefact; a file edited after the check is still reported as verified.
-4. The checker may accept a claim whose cited evidence does not exist.
+He never has to ask "but did it actually work?", and Flyd never says "verified" about something only a model agreed with.
 
 ## Requirements
 
-- **R1 Probes.** At intake, each `doneWhen` item is compiled into a check: a deterministic read-only **probe** when one fits, otherwise a **judge** item for the existing checker. The probe list is closed and small (see spec).
-- **R2 Verified means probed.** `verified` requires every probe to pass and every judge item to pass. A probe that cannot be read is `unknown`, and any `unknown` makes the outcome `unverified` with the reason in plain words. `unknown` never counts as pass.
-- **R3 Evidence must exist.** A judge item passes only if each evidence reference it cites resolves (file exists, URL in the run's record, event in the store).
-- **R4 What was checked is what is delivered.** File artefacts carry a content hash taken at check time. Delivery re-reads the hash; a mismatch re-runs the probes once before anything is said.
-- **R5 Rounds use it.** A round objective (R6-5) takes its `doneWhen` from the thread, so a fix is verified by `ci_green` on the fix branch, not by a report.
-- **R6 No new record.** Probe results are stored on `finalOutcome`. No marks store, no receipts table.
+- **R1 Probes from a closed list.** Intake writes each done-when item either as a structured probe item or as free text. A probe never stands in for a free-text item: no step decides that a probe "covers" a sentence. Each probe has a fixed claim sentence, and that sentence is what appears as checked.
+- **R2 Five states.** `verified` (all items are probe claims, all passed), `reviewed` (no item failed; at least one was only judged), `short` (an item failed), `unverified` (a probe could not be read, or no independent checker was available for a judged item), `accepted_as_is` (unchanged).
+- **R3 Independent or nothing.** A judged item counts only if the checker is from a different model family than every builder. No such model available ⇒ `unverified`. No falling back to the same family.
+- **R4 Evidence must exist.** A judged item passes only if every reference it cites resolves.
+- **R5 What was checked is what is delivered.** File artefacts carry a content hash from check time; delivery re-reads it; a mismatch re-runs the probes once.
+- **R6 Autonomous action needs a probe that tests the outcome.** A round objective (R6-5) must have at least one outcome probe or it may not act alone. Automatic landing (T2) needs `verified`. An offer to George ("land it?") may be made on `verified` or `reviewed`, with the wording saying which parts were looked at.
+- **R7 A limit probe.** "None of this run's commits reached the default branch except through Flyd" is a probe, run on every piece of work Flyd started. George pushing his own work does not trip it. It is how limits are checked on workers Flyd cannot sandbox (O5).
+- **R7a Probes are read-only and run nothing.** No probe executes project code on the Mac. Tests are checked by reading CI for the pushed branch. A local test-run probe would need per-project commands and a sandbox that do not exist, and is not part of this plan.
+- **R8 Learning evidence is item-level.** O1, O4 and O10 may use a probe's result. They may not use `reviewed`, and may not use `verified` on historical records that have no probe results.
+- **R9 No new record.** Results live on `finalOutcome`.
 
 ## Not doing
 
-No new task ledger. No "read" acknowledgements invented for surfaces that cannot report them. No probe that writes, sends or logs in. No probe types authored by a model.
+No marks store. No "read" acknowledgements invented for surfaces that cannot report them. No probe that writes, sends or logs in. No probe types written by a model. No target for how much work is "verified".
 
 ## Success measures (on the Mac, real work)
 
-- Share of `done` objectives with at least one probe: ≥ 70% for coding, ≥ 40% overall within 30 days.
-- Objectives marked `verified` that George later corrects as not done: **0 of the next 20** (read from the attention ledger, O10).
-- Every `unverified` outcome is said as unverified in chat: 100%.
-- Shadow period: probe/judge disagreement rate recorded; each disagreement read by hand before switching on.
+- Of the next 20 objectives closed as `verified`: **none** later corrected by George as not done.
+- Every `reviewed` or `unverified` delivery says in plain words what was and was not looked at.
+- Autonomous round actions without an outcome probe: 0.
+- Reported for information only, with no target: how many done-when items were probe claims.
 
-**Kill criterion:** if after 30 days fewer than 25% of objectives get any probe, the probe list is wrong; stop and rethink before adding types.
+**Kill rule:** if a `verified` result is found not done twice in the first 20, a probe is lying; stop and fix the probe before anything else is built on it.
 
 ## Depends on
 
-Nothing new. Builds on the Dec 6 durable-completion and Dec 7 objective-ticket plans already on `main`. Needed by O1, O4, O5, O10 and R6-5.
+Nothing new. **Everything else depends on this.** A minimal subset (`ci_green`, `branch_exists`, `diff_only_touches`, `run_commits_not_on_default`) ships with the Stage 1 slice; the rest in Stage 2. Before Stage 2 switches on, check the Mac has models from at least two families configured; with one, every judged item is `unverified`, and Flyd tells George once that a checker model is missing.
