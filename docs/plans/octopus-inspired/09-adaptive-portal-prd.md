@@ -1,10 +1,10 @@
 # PRD O9 — Live widgets Flyd makes for George
 
-**Status:** Plan only. Not built or tested. Third revision: George's decisions of 2026-12-08, then an independent review (no structural change to this facet).
-**Reviewed against:** `main` at `6dd14e0`. **System map:** [00-system.md](00-system.md).
+**Status:** Planning only; not implemented, merged, tested on Mac, or authorized to start. **Readiness:** Widgets depend on the separate Creative Workspace acceptance on an installed Mac; this PR is not permission to activate a new surface. See [00-sequence.md](00-sequence.md).
+**Code references read at:** `main` at `6dd14e0`. **System map:** [00-system.md](00-system.md).
 **Authority:** `AGENTS.md`, `docs/product/flyd-personal-intelligence-prd.md`, `docs/plans/2026-12-08-flyd-user-invoked-creative-workspace.md` (Workspace R6).
 
-## Verdict on the first draft
+## Why this shape, and what was rejected
 
 Rejected as a separate proposal. It is a summary of the Workspace R6 plan that merged the same day.
 
@@ -45,7 +45,7 @@ No plugin system. No model-written UI. No auto-opening. No widgets on mobile in 
 
 ## Success measures (on the Mac)
 
-- At 30 days: at least two widgets George asked for still on his board.
+- A widget George asked for is still on his board a month later. No target for how many.
 - Repeat asks for a figure that is on a widget: 0.
 - Focus or view changes caused by widgets: 0.
 - Model calls attributable to widget refresh: 0.
