@@ -172,6 +172,8 @@ export interface RenderedMessage {
   summary?: { html: string; source: SummarySource | "flyd" | "brief"; pending?: boolean };
   /** The model's summary of a reply that carries its own, when FLYD_SUMMARY_ALWAYS asks for both. */
   compare?: { html: string; pending?: boolean };
+  /** The reply's list is over the chat's limit: `html` is the whole reply, kept folded under its summary. */
+  folded?: true;
   /** The reply hands the captain something to act on: the page never folds it behind its summary. */
   expanded?: boolean;
   artifact?: ReplyArtefact;
@@ -736,6 +738,7 @@ export class SnapshotDiffer {
         ...(shots.length ? { shots } : {}),
         ...(message.page ? { page: message.page } : {}),
         ...(parts.summary ? { summary: parts.summary } : {}),
+        ...(folded ? { folded: true as const } : {}),
         ...(parts.compare ? { compare: parts.compare } : {}),
         ...(routine ? { routine: true } : {}),
         ...(expanded ? { expanded: true } : {}),
