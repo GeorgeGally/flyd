@@ -1,6 +1,6 @@
 # PRD O7 — Roles as cards, teams by need
 
-**Status:** Plan only. Not built or tested.
+**Status:** Planning only; not implemented, merged, tested on Mac, or authorized to start. **Readiness:** Role cards depend on validated R6 rounds and O1's declarative writer; no permanent roster or independent new authority. See [00-sequence.md](00-sequence.md).
 **Code references read at:** `main` at `6dd14e0`. **System map:** [00-system.md](00-system.md).
 **Authority:** `AGENTS.md`, `docs/product/flyd-personal-intelligence-prd.md`, `docs/product/flyd-entourage.md`.
 
