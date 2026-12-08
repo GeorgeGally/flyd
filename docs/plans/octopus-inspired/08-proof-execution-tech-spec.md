@@ -1,4 +1,4 @@
-# Technical specification O8 — Verified means an effect was checked
+# Technical specification O8 — Checked means an effect was checked
 
 **Status:** Plan only. **Reviewed against:** `main` at `6dd14e0`. **PRD:** [08-proof-execution-prd.md](08-proof-execution-prd.md). **System map:** [00-system.md](00-system.md).
 
@@ -24,9 +24,9 @@ A small probe library called from the existing acceptance step in `cos/tick.ts`;
 ```ts
 type ProbeType =
   // outcome probes (test the result)
-  | "ci_green"               // claim: "CI is green on <ref>"
+  | "same_job_passes"        // claim: "CI failure resolved: job <name>, which failed at <A>, passes at <B> with tests and workflow unchanged"
+  | "ci_green"               // claim: "every GitHub Actions run for <sha> concluded success" (weaker; never used alone for a repair)
   | "pr_merged" | "commit_on_default" | "running_build_contains"
-  | "diff_only_touches"      // claim: "the change touches only <paths>"
   | "url_ok"                 // public web only (runtime/url-guard.ts)
   | "links_resolve"          // every relative link in <files> points at an existing file
   | "calendar_occurrence" | "draft_exists"
@@ -37,13 +37,35 @@ type ProbeType =
 
 interface Check { id: string; kind: "probe" | "judge"; text: string;          // judge: the done-when text
                   probe?: { type: ProbeType; args: Record<string, string>; claim: string; class: "outcome" | "existence" | "limit" } }
-interface CheckResult { id: string; kind: "probe" | "judge"; result: "pass" | "fail" | "unknown";
+interface CheckResult { id: string; kind: "probe" | "judge"; result: "pass" | "fail" | "inconclusive" | "unknown";
                         claim?: string; evidenceRef?: string; digest?: string; reason?: string }
 ```
 
 **Authoring, not compilation.** Intake's output schema lets each done-when item be `{ probe: {type, args} }` or `{ text }`. Code validates every probe arg (repo is the objective's project; paths inside the project root or `~/.flyd/labs/`; URL passes `url-guard`) and renders the fixed claim sentence. **Nothing ever converts a text item into a probe or judges that a probe "covers" a sentence.** A text item is always a judged item. So the only way for an objective to be `verified` is for intake to have stated every criterion as an outcome probe; if it wrote a weaker criterion than George would want, what Flyd reports is that weaker claim verbatim ("report.md exists"), and existence-class claims never yield `verified` anyway.
 
-For round objectives the done-when items are written by code from the thread (R6-5), not by a model: for a CI fix, `ci_green(branch)`, `diff_only_touches(<paths in the failing job>)` when known, and `run_commits_not_on_default`.
+For round objectives the done-when items are written by code from the thread (R6-5), not by a model. For a CI repair: `same_job_passes(job, step, A, B)` and `run_commits_not_on_default`. The thread pins A (the commit where the job failed), the job name, the failing step's name, the workflow path and the run URL **before** any worker is started. The list of changed files is not a probe; it is read from the diff and shown in every offer.
+
+### `same_job_passes` exactly
+
+Read-only, through the GitHub REST API with George's existing token:
+
+```text
+runsA ← GET /repos/{o}/{r}/actions/runs?head_sha=A     runsB ← …?head_sha=B          (Actions runs only; never commit statuses)
+jobA  ← the job named <name> in the run of workflow <path> at A with conclusion "failure"     (pinned on the thread)
+jobB  ← the job named <name> in a run of the same <path> whose head_sha is exactly B
+stepA ← the first step of jobA with conclusion "failure"; stepB ← the step of the same name in jobB
+fail          if jobB.conclusion is failure/cancelled/timed_out, or stepB.conclusion is failure
+unknown       if no completed run for B yet (retry via verificationRetry), or the API cannot be read
+inconclusive  if stepB is missing or skipped (a job can pass on a branch because a step did not run);
+              or any verification input differs between A and B, compared as blob ids in Core's mirror:
+                 remit.verificationPaths (workflow files; tests by pattern, including *_test.go, test_*.py, *_spec.rb, Tests/**; CI configuration),
+                 package manifests and Makefiles, and any file path that appears in a `run:` line of jobA's workflow definition;
+              or any attempt of jobA at A concluded success (flaky)
+pass          otherwise, with jobB.conclusion == "success" and stepB.conclusion == "success"
+evidenceRef   = jobB's html_url; digest = B
+```
+
+`inconclusive` carries the list of changed verification files or the flaky attempt, and that list is what Flyd shows George.
 
 A new probe type (for example one that confirms an MCP read returned schema-valid data, needed by O4) is added by code review, never at run time.
 
@@ -56,12 +78,12 @@ run settles → probes (parallel, 10 s each, read-only, nothing executed)
      any item fail                                   → short
      any item unknown                                → unverified(reason)
      every item is an outcome or limit probe, all pass → verified
-     otherwise (all pass; ≥1 judged or existence-only) → reviewed
+     otherwise (none failed; ≥1 judged, existence-only or inconclusive) → reviewed
 → finalOutcome { state, checks } in the same Objective write as today
 → delivery: re-hash digests; mismatch → re-run probes once
 ```
 
-Delivery wording is built from the claims: "Checked: <claim>; <claim>. Reviewed only: <item>."
+Delivery wording is built from the claim sentences, verbatim: "Checked: <claim>; <claim>. Reviewed only: <item>." A harness check in `runtime/turn-plan.ts` (same pattern as `runtime/honesty-check.ts`) rejects a delivery about a Flyd-initiated objective that contains "fixed", "verified" or "works" where no claim sentence supports it. After a landing, `lander` (O5) runs `same_job_passes` again with B = the integrated commit and stores it as `finalOutcome.postLanding`.
 
 ## Failure handling
 
@@ -86,19 +108,19 @@ Probes take no command and execute nothing: they read GitHub, read files, read r
 6. Judge cites a file not on disk → that item fails.
 7. An objective whose only probes are existence-class (`file_exists`, `lab_shots_on_disk`) with all passing → `reviewed`, never `verified`.
 8. Intake emits a probe item for another repo, a path outside the root, a loopback URL → rejected (item dropped, objective cannot be `verified`).
-9. Worker pushes its commits to default during a round fix → `run_commits_not_on_default` fails. George pushes unrelated work to default → it passes.
+9. A run's commits found on default other than by Core's landing → `run_commits_not_on_default` fails (with isolated workers this indicates the isolation failed). George pushes unrelated work to default → it passes.
 10. File changed between check and delivery → probes re-run once.
 11. Crash after probes, before the `finalOutcome` write → one outcome, one message.
 12. Historical `verified` without `checks` → refused as learning evidence.
 13. Type-level exhaustiveness: every use of the outcome union handles `reviewed`.
 14. `shadow`: stored outcomes identical to `off`; differences recorded.
+15. `same_job_passes`: job green at B but a test file differs from A → `inconclusive` → `reviewed`; the changed files are listed to George. Same for a changed `package.json` script, Makefile, or a script named in the job's `run:` lines. Failing step skipped at B (for example gated on the default branch) → `inconclusive`. Job passed at A on a re-run → `inconclusive` (flaky). A change under `.github/` never reaches this probe because Core does not push it (O5).
+16. A green commit status posted on B by a token, with no Actions run → `unknown`, never pass. A green run for a different commit → not accepted.
+17. Delivery text containing "fixed" with only a `same_job_passes` claim → rejected by the harness and regenerated with the claim sentence.
+18. Post-landing: integrated commit red in the same job → recorded as failed `postLanding`; T2 revert path (O5).
 
 Required suites per `AGENTS.md`: lint, build, the four CoS suites, full `npm test`.
 
 ## Release
 
-`ci_green`, `branch_exists`, `diff_only_touches` and `run_commits_not_on_default` ship with the Stage 1 slice (they only apply to round objectives, which are new). The outcome-state change runs in `shadow` and switches on at the Stage 2 gate in [00-sequence.md](00-sequence.md). Shadow differences are read by the implementing agent and reported in the receipt. Rollback: flag off; with it off `reviewed` is written as today's `verified`.
-
-## Binding verification correction — defect-specific proof
-
-A green CI job and a model review do not prove a repair. Before patching, define a defect-specific falsifiable check (baseline revision, failing evidence, expected effect, approved scope). At the exact candidate SHA, independently show the targeted check passes, relevant regressions pass and test/workflow changes have not weakened the claim. Bind CI run identity, workflow digest and result URLs to the claim. Verifiers cannot trust the patch author to self-report the result. Distinguish scope/branch safety probes from functional proof. No reproduction or only judge text = reviewed/unverified; do not say fixed, and never autonomously land T2. Revalidate on the integrated SHA, and separately verify installed/deployed user behaviour when the task requires it. Add adversarial tests for changed CI workflows, skipped assertions, a green unrelated commit, stale test evidence and evidence replacement. See shared system map §12.
+`same_job_passes` and `run_commits_not_on_default` ship with the Stage 1 slice. **Round-origin objectives use the full state rule, including `reviewed`, from Stage 1**: they are new, so there is nothing to shadow, and a round result is never written as `verified` on a judged or inconclusive item, with any flag setting. For existing (George-originated) objectives the outcome-state change runs in `shadow` and switches on at the Stage 2 gate in [00-sequence.md](00-sequence.md). Shadow differences are read by the implementing agent and reported in the receipt. Rollback: flag off; with it off, George-originated objectives write today's states. Round-origin objectives are unaffected by the flag.
