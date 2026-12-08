@@ -128,4 +128,23 @@ describe("People artefact", () => {
     await settle();
     expect(document.getElementById("chats")!.textContent).toBe(text);
   });
+  it.each([
+    ["desktop", undefined, false],
+    ["phone", { host: "your PC" }, true],
+  ] as const)("dates an older message on the %s view only when it is the phone", async (_view, mobile, dated) => {
+    vi.stubGlobal("setInterval", vi.fn());
+    const at = new Date(2023, 10, 14, 12, 0).getTime();
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, options: { body: string }) => {
+      const { name } = JSON.parse(options.body);
+      const result = name === "whatsapp_status" ? { paired: true, state: "connected" } : name === "whatsapp_search" ? { chats: [{ id: "123@s.whatsapp.net", name: "Erica", latest: at }] } : { messages: [{ sender: "123@s.whatsapp.net", text: "See you soon", timestamp: at }] };
+      return new Response(JSON.stringify({ result }), { status: 200 });
+    }));
+    const html = renderWhatsAppPage("test-token", mobile);
+    document.body.innerHTML = /<body[^>]*>([\s\S]*)<\/body>/.exec(html)![1].replace(/<script>[\s\S]*<\/script>/, "");
+    new Function(/<script>([\s\S]*)<\/script>/.exec(html)![1])();
+    await settle();
+    (document.querySelector(".chat") as HTMLButtonElement).click(); await settle();
+    const day = new Date(at).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+    expect(document.querySelector(".message .meta")!.textContent!.includes(day)).toBe(dated);
+  });
 });

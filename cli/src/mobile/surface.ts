@@ -122,7 +122,7 @@ const $=id=>document.getElementById(id);let csrf='',pending=null,unconfirmed=[],
 function notice(text){if($('notice').textContent!==text)$('notice').textContent=text}
 const OFFLINE='Offline. Your message is still here.',SILENT='Flyd is not answering.';
 function body(response){return response.json().catch(()=>{throw Error(SILENT)})}
-async function call(path,data){let response;try{response=await fetch(path,{method:data===undefined?'GET':'POST',headers:data===undefined?{}:{'Content-Type':'application/json','x-flyd-view-token':csrf},body:data===undefined?undefined:JSON.stringify(data)})}catch{throw Object.assign(Error(OFFLINE),{offline:true})}const result=await body(response);if(response.status===401&&!$('login'))location.replace('/');if(!response.ok)throw Error(result.error||'Could not complete this request');return result}
+async function call(path,data){let response;try{response=await fetch(path,{method:data===undefined?'GET':'POST',headers:data===undefined?{}:{'Content-Type':'application/json','x-flyd-view-token':csrf},body:data===undefined?undefined:JSON.stringify(data)})}catch{throw Object.assign(Error($('message')?.value.trim()?OFFLINE:'Offline.'),{offline:true})}const result=await body(response);if(response.status===401&&!$('login'))location.replace('/');if(!response.ok)throw Error(result.error||'Could not complete this request');return result}
 if($('login')){$('login').onsubmit=async e=>{e.preventDefault();const button=e.currentTarget.querySelector('button');button.disabled=true;try{await call('/auth/login',{code:$('code').value.trim()});$('code').value='';location.replace('/')}catch(e){notice(e.message)}finally{button.disabled=false}}}
 else{
 // Follow the newest message only while the reader is already near it.

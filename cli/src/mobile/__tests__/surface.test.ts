@@ -286,3 +286,9 @@ it("says it cannot reach Flyd for a proxy error page, and clears it on recovery"
   down = false; refreshTick?.(); await flush();
   expect(document.getElementById("notice")!.textContent).toBe("");
 });
+it("does not claim a message is kept when an offline action had none", async () => {
+  new Function(MOBILE_SCRIPT)(); await flush();
+  vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("Failed to fetch"); }));
+  document.getElementById("logout")!.click(); await flush();
+  expect(document.getElementById("notice")!.textContent).toBe("Offline.");
+});
