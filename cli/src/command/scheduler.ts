@@ -13,6 +13,7 @@ import { commandDir, listDomainRuns, mutateDomainRun, readDomainRun, updateDomai
 import { cameBack, isOpen, isSettled, staleRequest } from "./run-state.js";
 import type { DomainRun } from "./types.js";
 import { readObjective } from "./cos/objectives.js";
+import { cosBridgeEnabled } from "./cos/enabled.js";
 import { followsRun } from "./cos/plan.js";
 import { deliver, reportFromRun } from "../runtime/delivery.js";
 import type { IntelligenceEventStore } from "../intelligence/event-store.js";
@@ -556,7 +557,7 @@ export function startCommandScheduler(options: { intervalMs?: number; onError?: 
   timer = setInterval(tick, options.intervalMs ?? 15_000);
   timer.unref?.();
   // Rollback leaves the existing interval and durable Objective reconciliation intact.
-  if (process.env.FLYD_COS_BRIDGE === "1" && process.env.FLYD_COS_WAKE !== "0") {
+  if (cosBridgeEnabled() && process.env.FLYD_COS_WAKE !== "0") {
     stopWorkListener = onWorkChange(() => requestCommandWake());
     // Independent workers commit via atomic JSON renames. They cannot
     // emit into this process's EventEmitter; watch canonical state as a hint.

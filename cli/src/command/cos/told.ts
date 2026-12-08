@@ -15,9 +15,9 @@ export function addTold(told: readonly Told[] | undefined, entry: Told): Told[] 
 }
 
 /** For a run's change callback: records the line on the objective being changed, unless it was told. */
-export function toldWith(objective: Objective, id: string, kind: ToldKind, line: string, at = new Date()): Partial<Objective> {
+export function toldWith(objective: Objective, id: string, kind: ToldKind, line: string, at = new Date(), text?: string): Partial<Objective> {
   if (objective.told?.some((seen) => seen.id === id)) return {};
-  return { told: addTold(objective.told, { id, at: at.toISOString(), kind, line }) };
+  return { told: addTold(objective.told, { id, at: at.toISOString(), kind, line, ...(text && text !== line ? { text } : {}) }) };
 }
 
 /** Records one milestone on its own; false when it was told before or the objective is gone. */

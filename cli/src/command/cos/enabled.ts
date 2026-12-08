@@ -9,3 +9,11 @@ const ROLLBACK = new Set(["0", "off", "false", "no"]);
 export function cosEnabled(value = process.env.FLYD_COS): boolean {
   return !ROLLBACK.has((value ?? "").trim().toLowerCase());
 }
+
+/**
+ * The shared Chief of Staff read projection in chat (cos-objective-chat.ts), its wake hints and the private CoS↔Flyd
+ * exchange in work status. On by default; `FLYD_COS_BRIDGE=0` rolls them back to the 15-second objective sweep.
+ */
+export function cosBridgeEnabled(value = process.env.FLYD_COS_BRIDGE): boolean {
+  return !ROLLBACK.has((value ?? "").trim().toLowerCase());
+}

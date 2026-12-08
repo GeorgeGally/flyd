@@ -1,5 +1,6 @@
 import { readDeferredAnswers, type DeferredAnswer } from "./deferred-answer.js";
 import { readEntourageChat } from "./entourage-chat.js";
+import { readCosObjectiveChat } from "./cos-objective-chat.js";
 import { listObjectives } from "../command/cos/objectives.js";
 import { PreparationStore } from "../runtime/preparation-store.js";
 import type { ConversationTurnSource } from "../runtime/conversation-turn.js";
@@ -241,6 +242,7 @@ interface ReadDocument { name: string; path: string; text: string | null; cut?: 
 const MAX_READ_CHARS = 40_000;
 /** Room a follow-up's history gives the words of each document an earlier question attached. */
 const HISTORY_READ_CHARS = 2_000;
+const WORK_RESULT_HISTORY_CHARS = 4_000;
 
 /** What a question's screenshots show and its documents say, in words, apart from his own. */
 function attachedWords(record: AskRecord, documentRoom: number): string {
@@ -310,8 +312,25 @@ export { defaultAsksDir } from "./desk-paths.js";
 /** The conversation a record belongs to: its own session, or for the old single thread, the calendar day it was asked on. */
 function conversationOf(record: AskRecord): string {
   if (record.sessionId && record.sessionId !== "conversation") return record.sessionId;
-  const at = new Date(record.at);
+  return generalChatDay(record.at);
+}
+
+/** The general chat is shown a day at a time; the day's session that something said at this time belongs to. */
+export function generalChatDay(iso: string): string {
+  const at = new Date(iso);
   return `${DAY_PREFIX}${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, "0")}-${String(at.getDate()).padStart(2, "0")}`;
+}
+
+/**
+ * The Chief of Staff work a session shows (standing results, and general and agenda results and offers), oldest first.
+ * Work for the general chat is kept under "conversation"; in a day of the general chat, what was said that day belongs
+ * to it too.
+ */
+export function workResultsIn(sessionId: string, project?: string): ConversationMessage[] {
+  const read = (id: string) => [...readEntourageChat(id, undefined, project), ...readCosObjectiveChat(id, undefined, project)];
+  const general = sessionId.startsWith(DAY_PREFIX)
+    ? read("conversation").filter((message) => message.timestamp && generalChatDay(message.timestamp) === sessionId) : [];
+  return [...read(sessionId), ...general].sort((a, b) => (a.timestamp ?? "").localeCompare(b.timestamp ?? ""));
 }
 
 function dayLabel(at: string): string {
@@ -541,7 +560,9 @@ export class FlydDesk {
         { role: "assistant" as const, content: earlier.artefact && !earlier.answer!.includes(earlier.artefact) ? `${earlier.answer!}\n\n${earlier.artefact}` : earlier.answer! },
       ]),
       // Genuine CoS outcomes are part of this conversation, not an unseen notification stream.
-      ...readEntourageChat(conversation, undefined, this.project(conversation)).slice(-4).map((event) => ({ role: "assistant" as const, content: event.text })),
+      // Whole on screen; the model reads each to WORK_RESULT_HISTORY_CHARS.
+      ...workResultsIn(conversation, this.project(conversation)).slice(-4)
+        .map((event) => ({ role: "assistant" as const, content: clipKeepingLinks(event.text, WORK_RESULT_HISTORY_CHARS, 40) })),
     ];
     // Each attempt is its own: a first attempt's late steps never touch the one asking again.
     const attempt = {};

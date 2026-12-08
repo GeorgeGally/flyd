@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { commandDir } from "../command/store.js";
 import { listObjectives } from "../command/cos/objectives.js";
+import { cosBridgeEnabled } from "../command/cos/enabled.js";
 import { originalBriefSourcesAuthorized } from "../command/cos/project-attempts.js";
 import { IntelligenceEventStore, defaultIntelligenceDbPath } from "../intelligence/event-store.js";
 import type { Objective } from "../command/cos/types.js";
@@ -40,7 +41,7 @@ function ownsSession(objective: Objective, sessionId: string, activeProject?: st
  */
 export function readCosObjectiveChat(sessionId: string, dir = commandDir(),
   activeProject?: string): ConversationMessage[] {
-  if (process.env.FLYD_COS_BRIDGE !== "1" || !SAFE_SESSION.test(sessionId)) return [];
+  if (!cosBridgeEnabled() || !SAFE_SESSION.test(sessionId)) return [];
   // No canonical source store means authorization is unknown, not granted.
   // Never reproject old Objective/entourage content from JSON alone.
   if (!existsSync(defaultIntelligenceDbPath())) return [];
@@ -80,11 +81,11 @@ export function readCosObjectiveChat(sessionId: string, dir = commandDir(),
           (objective.briefRevision ?? 0) === objective.finalOutcome.briefRevision &&
           objective.reportIds.includes(objective.finalOutcome.reportId)) {
         const said = objective.told?.find(item => item.id === "report:" + objective.finalOutcome!.reportId);
-        const description = said?.line?.trim() ||
+        const description = said?.text?.trim() || said?.line?.trim() ||
           "Work finished, but I could not recover the result text. Ask me to inspect it.";
         messages.push({
           id: "cos:outcome:" + objective.id, role: "assistant", aside: true,
-          text: description.slice(0, 4000), timestamp: objective.finalOutcome.at,
+          text: description, timestamp: objective.finalOutcome.at,
         });
       } else if (objective.status === "cancelled" && objective.intakeFailed) {
         messages.push({
