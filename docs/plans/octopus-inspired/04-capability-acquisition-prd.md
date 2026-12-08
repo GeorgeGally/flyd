@@ -1,6 +1,6 @@
 # PRD O4 — The capability ladder
 
-**Status:** Plan only. Not built or tested.
+**Status:** Planning only; not implemented, merged, tested on Mac, or authorized to start. **Readiness:** Only typed gap recording has an existing independent integration point; MCP and FirstMate ownership need Mac harness inspection. See the live readiness table in [00-sequence.md](00-sequence.md).
 **Code references read at:** `main` at `6dd14e0`. **System map:** [00-system.md](00-system.md). **Sequence:** [00-sequence.md](00-sequence.md).
 **Authority:** `AGENTS.md`, `docs/product/flyd-personal-intelligence-prd.md`.
 
