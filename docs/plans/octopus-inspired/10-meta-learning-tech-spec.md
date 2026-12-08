@@ -1,6 +1,6 @@
 # Technical specification O10 — The interruption and explicit-feedback ledger
 
-**Status:** Plan only. **Reviewed against:** `main` at `6dd14e0`. **PRD:** [10-meta-learning-prd.md](10-meta-learning-prd.md). **System map:** [00-system.md](00-system.md).
+**Status:** Plan only. **Code references read at:** `main` at `6dd14e0`. **PRD:** [10-meta-learning-prd.md](10-meta-learning-prd.md). **System map:** [00-system.md](00-system.md).
 
 ## Shape
 
