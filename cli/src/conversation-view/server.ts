@@ -1346,6 +1346,10 @@ export class ConversationViewServer {
       }
       const key = url.searchParams.get("board") ?? "";
       const outcome = await this.lieselBoards.open(key);
+      // Opening a lab's board through Flyd is what makes Core listen to an old one again, on its next tick.
+      if (outcome.state === "ready") {
+        try { (await import("../command/design-mate.js")).noteBoardOpened(key); } catch { /* The board still opens. */ }
+      }
       sendJson(res, 200, outcome.state === "ready" ? { ...outcome, ...boardUrls(key) } : outcome);
       return;
     }

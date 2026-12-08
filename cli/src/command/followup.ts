@@ -77,7 +77,7 @@ export async function dispatchDomainFollowup(input: {
  * replayed answer the same run, not a second one. `objectiveId` is the objective that adopts the run.
  */
 export async function designFollowup(parent: DomainRun, question: string, options: { pick?: number | null; requestId?: string; project?: { name?: string; root?: string }; objectiveId?: string } = {}): Promise<DomainRun> {
-  const { dispatchDesignMate, labDir, labsDir, readLab, shotPaths, writeLab } = await import("./design-mate.js");
+  const { dispatchDesignMate, labDir, labsDir, readContext, readLab, shotPaths, writeLab } = await import("./design-mate.js");
   const lab = readLab(parent.id);
   const named = options.pick !== undefined ? null
     : question.match(/\bv(?:ersion)?\s*([1-9])\b/i) ?? question.match(/\b(?:build|go with|pick)\s+([1-9])(?=\s*(?:$|[.,!?;:]|\s(?:into|in|to|for|on)\b))/i);
@@ -104,8 +104,12 @@ export async function designFollowup(parent: DomainRun, question: string, option
     if (fromPick) writeLab(parent.id, { ...lab!, picked: undefined }, labsDir());
     return built;
   }
+  // Another round works from what the first was shown: the screenshots of what exists, the images George
+  // supplied and the real content. Each image is checked again as the new lab is made.
+  const shown = readContext(parent.id);
   return dispatchDesignMate({
     ...common,
+    ...(shown.shots?.length || shown.references?.length || shown.unreadable?.length || shown.content ? { context: shown } : {}),
     ...(parent.request.project ? { project: parent.request.project } : {}),
     intendedOutcome: `${parent.request.intendedOutcome} - another round. George said: "${question}"${lab ? `\nLast round's brief: ${lab.brief}\nLast round: ${lab.versions.map((item) => `V${item.n} ${item.name} (${item.score}/10): ${item.idea}`).join("; ")}` : ""}`,
     doneWhen: parent.request.doneWhen,
