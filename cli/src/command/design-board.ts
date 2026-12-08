@@ -321,7 +321,7 @@ export class BoardWatcher {
       if (state.replyFailures >= FEEDBACK_ATTEMPTS) { state.abandoned = true; stamp({ state: "abandoned" }); return true; }
       return false;
     }
-    if (signal.aborted) return false;
+    // Recorded even if listening was stopped meanwhile, or the next listener would post the same line again.
     state.replied = true;
     stamp({ state: "replied" });
     return true;
@@ -333,7 +333,13 @@ export class BoardWatcher {
     this.open.set(watch.runId, controller);
     const poll = this.options.poll ?? pollBoard;
     const retryMs = this.options.retryMs ?? 60_000;
-    const pause = (ms: number) => new Promise<void>((resolve) => { const timer = setTimeout(resolve, ms); timer.unref?.(); });
+    // A wait ends at once when listening is stopped, so a new listener for the same board is not kept behind it.
+    const pause = (ms: number) => new Promise<void>((resolve) => {
+      if (signal.aborted) { resolve(); return; }
+      const timer = setTimeout(done, ms); timer.unref?.();
+      function done() { clearTimeout(timer); signal.removeEventListener("abort", done); resolve(); }
+      signal.addEventListener("abort", done, { once: true });
+    });
     const pending: ReceiptState[] = [];
     const known = new Set<string>();
     // Every unfinished delivery is worked until it is finished. A step that fails is tried again after a
