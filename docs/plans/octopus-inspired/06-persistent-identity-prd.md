@@ -1,6 +1,6 @@
 # PRD O6 — Flyd's self-model, and the same Flyd on any model
 
-**Status:** Plan only. Not built or tested.
+**Status:** Planning only; not implemented, merged, tested on Mac, or authorized to start. **Readiness:** Only model failover parity tests are an independent leaf; self-model behaviour is later-stage and must not be treated as shipped. See [00-sequence.md](00-sequence.md).
 **Code references read at:** `main` at `6dd14e0`. **System map:** [00-system.md](00-system.md).
 **Authority:** `AGENTS.md`, `docs/product/flyd-personal-intelligence-prd.md`.
 
