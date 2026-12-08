@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { personDocumentsBlock, searchPersonDocuments } from "../documents.js";
@@ -29,6 +29,19 @@ describe("what George's documents say about a person", () => {
     expect(found.documents[1]!.excerpt).toBe('*"A rare mix."*\n— Jordan Example, Head of Testing');
   });
 
+  it("quotes a line-wrapped testimonial whole and skips code repositories", async () => {
+    const lines = ["\u201cThey rebuilt our pipeline in a fortnight,", "and nothing has broken since,", "which we did not expect.\u201d"];
+    writeFileSync(join(root, "wrapped.txt"), `Earlier text.\n\n${lines.join("\n")}\n\u2014 Robin\nSample\n`);
+    writeFileSync(join(root, "said.txt"), `"Calm under pressure,\nalways," said Robin\nSample.\n`);
+    mkdirSync(join(root, "clone", ".git"), { recursive: true });
+    writeFileSync(join(root, "clone", "README.md"), "Written by Robin Sample.\n");
+    const found = await searchPersonDocuments({ name: "Robin Sample", aliases: [] });
+    expect(found.documents.map((document) => [document.source, document.excerpt]).sort()).toEqual([
+      ["said.txt", '"Calm under pressure,\nalways," said Robin\nSample.'],
+      ["wrapped.txt", `${lines.join("\n")}\n\u2014 Robin\nSample`],
+    ]);
+  });
+
   it("never searches on a first name alone", async () => {
     expect((await searchPersonDocuments({ name: "Jordan", aliases: [] })).documents).toEqual([]);
   });
@@ -37,8 +50,11 @@ describe("what George's documents say about a person", () => {
     const memory = [{ id: "m1", section: "People", text: "Jordan Example, Head of Testing, wrote George a reference.", date: "2026-01-01" }];
     const deps = { memory: memory as never, sources: {}, profile: null, projects: [], objectives: [], registry: [] };
     const block = await personDocumentsBlock("What was the testimonial from Jordan Example?", deps);
-    expect(block).toContain(quote);
-    expect(block).toContain('source="~/Documents/letter.txt"');
-    expect(await personDocumentsBlock("Lunch with Jordan Example went well.", deps)).toBe("");
+    expect(block.quotes).toBe(true);
+    expect(block.text).toContain(quote);
+    expect(block.text).toContain('source="~/Documents/letter.txt"');
+    expect((await personDocumentsBlock("Lunch with Jordan Example went well.", deps)).text).toBe("");
+    expect((await personDocumentsBlock("Can you send Jordan Example the invoice?", deps)).text).toBe("");
+    expect((await personDocumentsBlock("What should I keep in mind about Jordan Example?", deps)).text).toContain(quote);
   });
 });

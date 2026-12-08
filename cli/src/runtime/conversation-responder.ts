@@ -1433,16 +1433,16 @@ export async function respondToConversation(
     selfSetup ? `He's asking about you, Flyd. This is your setup, looked up from this process now. Answer the question from the relevant facts below, and distinguish the intended chain from the enabled state. For anything it doesn't cover, read your own code at the path it gives, pass the question on, or say what you cannot verify.\n\n${selfSetup}` : "",
     liveWork ? `He may be asking how handed-off work stands. These records were read just now. If he is asking about this work, answer from them, not from earlier messages or screenshots; otherwise ignore them and answer what he asked. Call work_status with an objective id for detail. Never say nothing is being worked on while one is under way. For such a question, say the outcome, where it stands and what happens next in one to three short sentences, with no ids.\n\n${liveWork}` : "",
   ].filter(Boolean).join("\n\n");
-  // What his own documents say about whoever he is asking about. The phone surface has no local files.
-  let documents = "";
-  if (input.surface !== "mobile" && !input.article) {
+  // What his own documents say about whoever he is asking about, on turns he types. The phone surface has no local files.
+  let documents = { text: "", quotes: false };
+  if (owner === "george" && !dependencies.readOnly && input.surface !== "mobile" && !input.article) {
     try { documents = await personDocumentsBlock(input.message); } catch { /* no documents to quote */ }
   }
   const request = buildConversationPrompt(input, compiledContext, {
     projectTurn,
     ...(room ? { room: { core: roomContext.core, facts: roomContext.facts, brief: roomBrief(room, roomContext.knowledge, notes) } } : {}),
     ...(planBlock ? { plan: planBlock } : {}),
-    ...(documents ? { documents } : {}),
+    ...(documents.text ? { documents: documents.text } : {}),
   });
   if (compiledContext.memory.current.length || compiledContext.memory.governedScopeHashes?.length) input.memory = memoryEvidenceFromCompiled(compiledContext.memory, `${request.system}\n${request.prompt}`);
   if (!dependencies.readOnly && compiledContext.interpretation.temporalFrame !== "past" && compiledContext.interpretation.temporalFrame !== "mixed") {
@@ -1490,7 +1490,7 @@ export async function respondToConversation(
     onCodingHandoff: input.onCodingHandoff,
     background: Boolean(personalToolDeps.background),
     ...(input.sessionId ? { sessionId: input.sessionId } : {}),
-  }, input.sessionId?.match(/^job-([0-9a-f]{8})$/)?.[1], input.signal, input.onAction, personalToolDeps, Boolean(input.article), Boolean(input.outside), mobile, followUp);
+  }, input.sessionId?.match(/^job-([0-9a-f]{8})$/)?.[1], input.signal, input.onAction, personalToolDeps, Boolean(input.article), Boolean(input.outside) || documents.quotes, mobile, followUp);
   // A failed attempt may only be replayed on another provider if it changed nothing.
   let attemptMutated = false;
   const repeats = createRepeatGuard();

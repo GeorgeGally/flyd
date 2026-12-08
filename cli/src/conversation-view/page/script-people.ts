@@ -118,10 +118,9 @@ export const PEOPLE_SCRIPT = `
     return section;
   }
   // What their name turns up in George's own documents, read after the page is drawn.
-  var peopleFound = {};
   function peopleDocuments(id, slot) {
     function draw(found) {
-      if (!found.documents.length) { slot.replaceChildren(); return; }
+      if (!found.documents.length && found.complete && !found.pdfsUnread) { slot.replaceChildren(); return; }
       var section = peopleSection("In your documents");
       var list = pNode("ul", "person-lines");
       found.documents.forEach(function (one) {
@@ -132,18 +131,17 @@ export const PEOPLE_SCRIPT = `
       });
       section.append(list);
       if (!found.complete) section.append(pNode("p", "person-none", "Not every document has been read yet. Reopen this to see more."));
+      if (found.pdfsUnread) section.append(pNode("p", "person-none", found.pdfsUnread + " PDFs could not be read on this Mac."));
       slot.replaceChildren(section);
     }
-    if (peopleFound[id]) draw(peopleFound[id]);
     tokenFetch("/api/people?documents=" + encodeURIComponent(id), { method: "GET" }, true)
       .then(function (response) { if (!response.ok) throw new Error("unavailable"); return response.json(); })
       .then(function (found) {
         // A view with no local files answers with the plain list.
         if (!Array.isArray(found.documents)) return;
-        peopleFound[id] = found;
         draw(found);
       })
-      .catch(function () { delete peopleFound[id]; slot.replaceChildren(); });
+      .catch(function () { slot.replaceChildren(); });
   }
   function peopleLines(section, lines) {
     var list = pNode("ul", "person-lines");
