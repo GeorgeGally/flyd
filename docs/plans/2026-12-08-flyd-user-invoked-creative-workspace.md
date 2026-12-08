@@ -1,15 +1,126 @@
 # Flyd Workspace — persistent, user-invoked creative surface
 
 **Date:** 2026-12-08  
-**Status:** Approved product direction; implementation plan, **not implemented**  
+**Status:** R2 architectural audit and revised implementation plan, **not implemented**  
 **Authority:** `AGENTS.md`, `docs/product/flyd-personal-intelligence-prd.md` and security/consent rules prevail.  
 **Related:** `2026-12-03-flyd-living-intelligence-vision-and-roadmap.md`, `2026-12-03-flyd-bare-chat-first-living-organisation.md`, `2026-11-21-rounds-firstmate-work-canvas.md`.
+
+## R2 — adversarial code re-audit and binding corrections (2026-12-08)
+
+**This section supersedes conflicting choices later in this plan.** The first plan over-designed the backend, assumed the right-hand surface was blank, and deferred a useful board too far into delivery. R2 is deliberately a product-cutover contract, not a second roadmap.
+
+### Verified file-level findings
+
+| Observed source | Reality | Required change |
+|---|---|---|
+| `cli/src/conversation-view/page/markup.ts` | The **actual** `/` page already has Team, Switchboard, Chief of Staff and Teams tabs in `#org-tree`; the layout is a three-column grid, with the right side already claiming substantial width. | Do **not** bolt a fifth always-on tab onto this four-tab inspector. Design a single right-hand **surface host** with top-level Graph / Workspace modes, and retain existing debugging views as drill-downs inside Graph until consolidated. |
+| `cli/src/conversation-view/page/chat-style.ts` | Fixed desktop grid `76px 2fr 3fr`; graph and switchboard have height-specific assumptions, and there is motion even for repeated visual redraws. | Make width/resizing/focus/restoration an explicit host concern; isolate editor CSS; pause hidden editors; honor reduced motion; do not let graph redraw disturb a board. |
+| `cli/src/conversation-view/page/script-cos-talk.ts` | Existing four-tab state and graph/board logic includes `TABS`; “board” there means **Switchboard** (a work-routing visual), not a creative board. | Rename internal and visible semantics to avoid collisions: `CoordinationSwitchboard` vs `CreativeBoard`. Keep compact COS/Teams trace inspection as graph inspector, not parallel primary products. |
+| `cli/src/conversation-view/server.ts` | Existing `/api/stream` SSE, `/api/send`, `/api/switchboard`, `/work`, `/api/work/*` and routes for `/whatsapp`. Server is already large and a central owner. | Workspace API handlers move into a dedicated service/router module with minimal route wiring. Never add a second conversation transport. Test auth/capability boundaries independently. |
+| `cli/src/conversation-view/page/front-markup.ts` | **People** rail item is an `/whatsapp` link; old **Work** points to `/work` only with the legacy flag. | User-reported People failure is a WhatsApp/product affordance diagnosis, not “agent roster”. Audit it separately, without declaring a personnel graph broken. Work should no longer mean the old screenshot gallery. |
+| `cli/src/conversation-view/page/script-show.ts` | Existing Artefacts TV can embed preview iframes with `sandbox="allow-scripts allow-same-origin allow-forms allow-popups"`. | **Security hard gate:** no transplant of this preview strategy into workspace. For untrusted content, do not combine same-origin and allow-scripts; serve static safe previews or isolate under a separate opaque origin with strict CSP and zero privileged bridge. Audit existing source/origin trust. |
+| `cli/src/conversation-view/work-canvas.ts` + `workshop.ts` | Former is a gated static/read-only Rounds screenshot projection; latter discovers Lavish review boards and deliverables. | Treat these as *ingest sources* with provenance and safe media extraction, not editors or storage authorities. Explicit imports; legacy paths survive until acceptance. |
+| `cli/src/conversation-view/semantic.ts` and `communication.ts` | Existing semantic objects and communication intent machinery already distinguish work meaning from inline manifestation. | **Extend existing typed object references** for selected board items and result links; avoid inventing a second model-decision or UI-intent router. |
+| `cli/src/work/database.ts` | Work index is its own WAL-enabled SQLite registry for repositories/activity/todos, not a blank universal workspace database. | Prefer a separate workspace store to prevent accidental lifecycle coupling; reuse WAL/test guards and migration discipline, not its task schema. |
+| `cli/src/conversation-view/page/markup.ts` and `server.ts` | Graph is not a generic iframe or external microapp: Pele already renders canonical organisation state and routes exist. | Preserve actual graph paths and data; make graph a first-class user-invoked diagnostic view, test with real delegation/reconnect before optimising visual spectacle. |
+
+**Evidence scope:** these conclusions are based on the GitHub default-branch source read in this pass, not a running Mac, live auth tokens, or user-specific local data. Installed runtime, performance, end-user People failure and production licensing are **unverified** until acceptance.
+
+### Product decision — one shell, two user-owned modes, one work object model
+
+- **Chat stays anchored.** A small button/shortcut opens **Graph** (monitor/debug) or **Workspace** (create/think); close folds the whole right surface. Do not introduce separate “Board”, “Canvas”, “Document”, “Widgets”, “Easel”, “People” and “Graph” chrome as peers. A board is a *document* with different object types and ways to focus, not seven apps.
+- **Graph subviews are diagnostics, not products.** Team/Pele is the primary visual; Switchboard is an optional routing lens; COS/Teams trace accessible in the inspector. No misleading “board” label for Switchboard. Preserve useful debug details, links and trust distinctions. Run a real bug triage for user-reported graph failures before redesigning.
+- **Workspace board is intentional and stable.** Flyd can quietly create a board or prepare outputs in the background, but opening a board, switching modes, selecting an object and framing a viewport always require an explicit user action. A workspace can be pinned to a project; conversation switching cannot silently replace it.
+- **Everything is an addressable object.** Images, bookmarks/references, sketches, groups, document blocks, widgets, and agent deliverables carry object ID + revision + owner + source/provenance. “This sketch” becomes a stable referenced selection in the existing chat message flow; invisible content is never guessed from view state.
+- **Spatial canvas should not imprison writing.** Longform documents need a distraction-free, keyboard-first focus/editor mode *for that document*, without replacing the board, and come back to the same spatial position. Documents should have semantic text operations and selection/range anchors; do not merely put a tiny contenteditable iframe into each object. Workspace layout (geometry) and document content are distinct authorities with linked revisions.
+- **Widgets are typed tools, not miniature unrestricted websites.** Ship useful native chart/table and calculator/timeline widgets in a registry after persistence; each widget declares schema, permissions, data freshness, error states and exports a static fallback. No free-form executable web iframe as the default.
+
+### R2 architectural correction — don't build an infinite-canvas engine beside an infinite-canvas engine
+
+The original plan proposed an entire server-side `WorkspaceOp` geometry ledger, generic `CanvasObject` model, revision stream and custom concurrency scheme before choosing an editor. That is **too much** and can fight an editor SDK's own store, undo stack, migrations and sync. For tldraw, official docs recommend its supported store/snapshot APIs and `@tldraw/sync` for production multi-client collaboration, rather than constructing a second realtime geometry engine. Reference: https://tldraw.dev/docs/persistence and https://tldraw.dev/docs/sync .
+
+**Choose one canonical editor format per board**, persisted by a Flyd-owned, authenticated adapter; **Flyd owns cross-object semantic identity and agent contracts**, not pixel-level redraw operations. The board's domain envelope is:
+```ts
+type WorkspaceDocument = {
+  id: string; ownerId: string; projectRef?: string; title: string;
+  editor: "tldraw" | "approved-alternative";
+  editorSchemaVersion: string; revision: string;
+  sourceScopes: string[]; updatedAt: string;
+};
+type WorkspaceObjectRef = {
+  boardId: string; objectId: string; objectRevision: string;
+  sourceId?: string; objectiveId?: string; runId?: string;
+  assetIds?: string[];
+};
+type WorkspaceAgentOperation =
+  | { opId: string; kind: "add"; boardId: string; expectedBoardRevision?: string; items: TypedWorkspaceItem[] }
+  | { opId: string; kind: "propose_edit"; target: WorkspaceObjectRef; proposedChange: unknown }
+  | { opId: string; kind: "comment"; target: WorkspaceObjectRef; text: string };
+```
+These are **interface examples**, not ready-to-merge TypeScript. The chosen SDK may have its own ids and persistence records; the adapter must preserve mapping, migrations, versions, provenance and exports without pretending generic shapes can round-trip every feature. Keep the actor/permissions layer outside editor shape props. A conflict-sensitive agent update checks exact object revision; no implicit overwrite.
+
+For v1 single-user/single-editor, favor **local-first, durable snapshots+supported change stream**, with write acknowledgment and crash recovery, rather than prematurely adding distributed real-time transport. If concurrent Mac + browser sessions and agent writes require true live collaboration, use the selected editor's supported sync protocol and integrate server-side agent changes through the *same authority*; do not have server SQL updates race against an independent local editor. Offline writes must display `Saved locally / Syncing / Saved / Conflict` truthfully and survive quit/restart. Review if a separate durable local draft journal is needed for browser-process crash before server ack; never claim durable success prematurely.
+
+### Engine choice is a product risk, not a trivial npm install
+
+The official tldraw SDK requires licensing for production; verify the precise hobby/trial/commercial entitlement and permitted deployment before distribution: https://tldraw.dev/community/license and https://tldraw.dev/sdk-features/license-key . **No unlicensed production enablement.** Official tldraw persistence and sync are tested separately from Mac WKWebView, offline behavior, SVG/asset handling, long-form editor embedding and overall footprint.
+
+Compare at least **two viable candidates** on a real spike, not just feature checklists: tldraw, an appropriately licensed OSS engine such as Excalidraw if its embedding model fits, and optionally a thin architecture with a specialised native editor. Require: Mac WKWebView, offline durability, user handwriting, rich text overlay, custom typed objects, asset ingestion, programmatic agent inserts, stable zoom, keyboard accessibility, production licence and ability to export. Write the measured disqualifiers. If neither supports reliably edited embedded documents, use a focused document editor opened from the board, not a half-working text shape.
+
+### Ship a usable vertical slice first — reordered binding milestones
+
+**Milestone A — a real workspace, immediately (no agent system required):**
+1. Audit existing current-screen tab ownership and engine; run short license/SDK spike with a frozen test board. Confirm output bundle loads in WKWebView. Choose the engine.
+2. Build **one durable board** behind `FLYD_WORKSPACE_ENABLED`; manual Open/Close Workspace, simple splitter and last-view restoration. Paste/drop a photo, place a link reference, draw an arrow/pen stroke, write a note, move and group. Save/restore after both browser refresh and actual Core restart. Capture data loss and no-auto-switch probes.
+3. Validate on installed Mac and browser **before adding multiple boards, custom widget framework or agent tools**. Once this works, expand to board picker, export/import, backups and durable assets. "Working editor" means user's hand and keyboard, not a static screenshot.
+
+**Milestone B — make it an actual Flyd collaboration:**
+1. Wire selected object refs as explicit attachments in `/api/send` / semantic objects, with safe excerpts and permissions; never paste the full board into every LLM context.
+2. Add typed, idempotent agent `add` and versioned `propose_edit` actions through existing COS/FirstMate/design boundaries. Agent output goes to a non-overlapping staging frame; no camera moves, view switching, focus theft or silent geometry shifts.
+3. Complete **one real** design review loop in the installed app: 5 images → select 2 → request 3 variants → variants appear → select 1 → comment anchored to exact version → revision appears; checker statuses stay honest. Require screenshots, trace IDs and restart recovery.
+
+**Milestone C — depth, not another navigation system:**
+1. A substantial rich document within a board, opening as distraction-free editor and returning without spatial drift; text-range feedback. Safe PDF/asset import.
+2. Native registered widgets (interactive chart, table, timeline, calculator), permissioned data reads and static/offline/denied fallbacks. No arbitrary scripted widget preview.
+3. Polish drawing, keyboard flows, accessibility, tablet stylus, large-board performance and source revocation. Mobile read/comment first.
+4. Only then rationalise old Rounds `/work`, redundant inspector tabs, Artefacts TV and existing review board sources after verifying nothing valuable is lost.
+
+**Milestone D — release gate and high-trust diagnostics:**
+- For Graph, show real CoS objective → run → team mapping, accepted vs claimed vs unverified completion, blocked reason, retry, last verified source timestamp, links and compact source-aware timeline. Source-state transition tests; no “alive” fiction.
+- Real two-window scenario, interrupted writes, deliberate stale-version edit, running worker completion while user writes, offline→online recovery, source revocation, Mac WKWebView visual test and content-security tests. Validate production license in the actual package.
+- Mandatory receipt on merged/pulled `main`: lint, focused/full tests, build, native smoke, installed Core restart, the exact commands/results/commit, screenshot evidence and rollback. Unavailable installed device means **unverified**, not shipped.
+
+### Anti-complexity budget and ruthless cut list
+
+The intended default picture is **one chat + at most one invoked side surface**; when closed there are no extra idle cards, four simultaneous tabs or agent avatars. All potentially duplicative screens must justify themselves with a user journey that cannot be solved by the existing graph, a workspace object or an inline chat card.
+
+**Cut from MVP:** cross-device real-time cursors, agent-avatar animations, autonomous view switching, miniature Figma feature parity, rich HTML execution, unrestricted widget scripting, new inference model for choosing layout, separate doc/board/canvas navigation apps, rebuilding source provenance, independent agent scheduler, background LLM auto-layout, speculative full “People” roster redesign.
+
+**Experience checks that cannot be replaced by unit tests:**
+- Ten-second glance: user can identify what matters and whether a decision is needed without opening logs.
+- Zero-interruption work: remain in a selected zoom/object while three agent outputs arrive.
+- Creative flow: paste→annotate→write→ask Flyd→receive variants→comment on one, with no wrong-object references.
+- Silence test: on idle, graph stays truthful and workspace stays put; no automatic panels.
+- Resilience: pull/rebuild/restart does not make a board vanish; crash between local edit and server ack reports sync state accurately.
+- Portability: export then import a board with images, strokes, text, comments and provenance; report unsupported objects rather than silently discarding them.
+- Safety: mixed untrusted uploads and source-revoked assets never execute scripts or reveal data through a guessed URL.
+- Reversibility: disable the new workspace flag without deleting stored boards or breaking chat/graph; enable and recover unchanged.
+
+### Two-pass adversarial review of this R2 decision
+
+**Pass 1 — architectural failure modes.** A board that becomes a general-purpose filesystem or agent control plane is unsafe; the same model adding arbitrary HTML and changing files behind the view is a privilege escalation. Fix with typed board objects, separate asset auth and scoped agent APIs. A generic SQL shape schema that mirrors every SDK property is an expensive dual authority. Fix with one editor-native document store and small Flyd semantic/provenance envelope.
+
+**Pass 2 — product failure modes.** An endless collection of tabs makes Flyd feel like work again, while an automatically changing view breaks trust. Fix with explicit view control and a stable, user-owned camera. A plan with ten phases but no usable board is operationally identical to no implementation. Fix with Milestone A release **before** CoS automation, widget system or elaborate sync. The strongest expert objection is tldraw licence/React/WebView weight; if the spike fails, the portable board envelope and test journey permit a different engine without rewriting Flyd's product identity.
+
+**Decision:** Milestones A→D are the controlling delivery order. Original Phases 0–6 below remain a reference checklist, but cannot delay early Milestone A, add extra shell navigation or force a second geometry authority. Source claims do not equal actual installed runtime acceptance.
+
+---
 
 ## Outcome / user intent
 
 George wants **two distinct visual capabilities alongside the simple Flyd conversation**:
 
-1. **Agent graph / diagnostic visualisation**: keep the existing Pele organisation graph (and investigate the second graph and the broken People view), improve the truth and clarity of actual Flyd → CoS → team runs, dependencies, errors, handoffs, verification, provenance and debugging. **Do not remove or replace this with a canvas.**
+1. **Agent graph / diagnostic visualisation**: keep the existing Pele organisation graph (and distinguish the Switchboard visual and the WhatsApp-labelled People destination), improve the truth and clarity of actual Flyd → CoS → team runs, dependencies, errors, handoffs, verification, provenance and debugging. **Do not remove or replace this with a canvas.**
 2. **A real workspace**: manually opened, persistent, freeform and editable. One spatial surface accommodates an easel-like idea board, images, reference links, moodboards, drawing, handwriting, annotations, documents/writing and interactive widgets. Users and authorised Flyd agents can add and iterate on the same objects. This is **not** the graph, the People view, the old read-only Rounds viewer, or an auto-rotating generative UI.
 
 **Non-negotiable correction (2026-12-08):** Flyd never automatically changes the chosen right-hand view when a task, message or agent state changes. User explicitly chooses Graph or Workspace, opens a board/doc or closes the pane; mode, board, viewport and scroll remain stable until explicitly changed. Flyd may offer a quiet, actionable “Open board” link or unobtrusive new-content count; only an explicit user request can switch views. A natural-language “open the board” is an explicit request. Agent writes do **not** pan, zoom, steal focus or reorder the user's layout.
@@ -25,7 +136,7 @@ Examined GitHub default branch on 2026-12-08 (not the installed Mac or uncommitt
 - `cli/src/conversation-view/workshop.ts`: existing read-only work/deliverable presentation; inspect and reuse provenance/media handling where appropriate.
 - `cli/src/conversation-view/page/rail-markup.ts`, chat script and view documentation: current conversation remains home; `/more` retains older rail pages. Do not add another permanent dashboard.
 - `AGENTS.md`: TypeScript Core owns intelligence, Mac Swift adapter hosts UI; Rails retired; merge/pull requires post-integration tests and installed Mac acceptance.
-- The user reports People broken and two graph varieties only “okay-ish”. **No claim of working UI or deploy is made without installed screenshots/traces.**
+- The user reports People broken and two graph-like views only “okay-ish”. **People is the `/whatsapp` rail destination, not an agent/personnel graph** (`cli/src/conversation-view/page/front-markup.ts`, `server.ts`). The two relevant graph-like views are **Team (Pele)** and **Switchboard**; they have different semantics and must not be confused with creative boards. **No claim of working UI or deploy is made without installed screenshots/traces.**
 
 ### Three approaches and selection
 
@@ -69,9 +180,9 @@ chat / voice / explicit workspace commands
 
 Separate **board content state** from **personal presentation state**:
 - Server-authoritative `Workspace` / `Board` (id, owner/tenant, title, projectRef optional, created/updated timestamps, rev, archive, schemaVersion, access scope), `CanvasObject` (id, boardId, type, geometry, contentRef or validated payload, zIndex, parent/frame, createdBy actor, source objective/run, assetRefs, schemaVersion, rev, deletedAt), `Asset` (content hash, MIME, size, dimensions, owner, encrypted/local store locator, derived preview, source/provenance), `WorkspaceOp` (idempotency key, board rev, actor, operation, timestamp, target IDs, before/after audit reference), and `ReviewAnchor` (object id, exact object revision, text range/point, user-authored feedback, linked run). Do not expose filesystem paths in client IDs.
-- One append-only operation / revision log with periodic compacted snapshots and schema migrations. Tombstones retained for history, source revocation and proper undo; bounded storage/retention. Explicit export/import of a portable JSON manifest plus assets; corruption recovery and backup tested. No parallel source-of-truth in browser IndexedDB. Browser cache permitted for optimistic rendering only.
-- Use SQLite via existing `better-sqlite3` and patterns under `cli/src/work/database.ts`, inspect migrations and boundaries before committing schema. No Rails, no new always-on external database, no unapproved cloud sync.
-- Stable namespaced object IDs (opaque server IDs), monotonic board revision, conditional mutations with optimistic concurrency, idempotent op IDs. Enforce owner/project boundary on every operation and media access. Object version conflicts produce a visible conflict/review state, **never last-writer-wins over user-authored changes**.
+- **One authoritative editor document store**, not two competing geometry/operation systems. If tldraw is chosen, persist its schema-versioned store snapshot/incremental changes through a secured server adapter; metadata, asset registry, provenance and review receipts are Flyd-owned sidecars linked by stable IDs. Only add Flyd-level durable, idempotent commands for **meaningful product operations** (insert asset, attach output, user review), not a parallel reimplementation of all pointer/geometry edits. Follow the selected engine's supported sync/conflict model; use its official sync primitives if multi-client collaboration becomes necessary. Require periodic snapshots, schema migrations, source-scoped tombstones/retention, explicit export/import and corruption recovery. Browser caches can speed editing but are never the only durable copy. Browser cache permitted for optimistic rendering only.
+- Use SQLite via existing `better-sqlite3` and inspect patterns under `cli/src/work/database.ts`, but **do not put canvas documents into `work-index.sqlite` without proving this is the correct lifecycle/security boundary**. Prefer a dedicated workspace database and asset root under Flyd's guarded local data directory, with explicit backup, quota, migration, consent and erasure ownership. No Rails, no new always-on external database, no unapproved cloud sync.
+- Stable object IDs, board schema/revisions and source metadata, idempotent **agent commands**. Use SDK-native client document operations and sync where possible; apply conditional version checks for agent changes to *existing* user objects. Enforce owner/project scope on every operation and media access. Conflicts produce a visible review/proposal state; **never last-writer-wins over user-authored changes**.
 - Assets: hash incoming bytes server-side; check MIME by magic/decoder, size and dimensions; reject SVG/HTML/script as direct renderable content unless sanitised and isolated; thumbnail generation bounded, EXIF/GPS metadata stripping policy, quota + duplicate dedupe, path traversal/symlink protection, secure attachment provenance. Reuse safe media patterns in `work-canvas.ts` and `workshop.ts` but do not confuse a discovered screenshot with an editable durable object.
 - Events: board snapshot with cursor/watermark + ordered, authenticated, replayable change feed. Reconnect from durable rev; if gap, fetch snapshot. Optimistic local edits rollback/reconcile on error; never lose an edit silently. Two tabs must agree after reconnect.
 - Editor adapter maps canonical objects to SDK-specific records, preserving unknown object types as read-only portable placeholders; migrations must round-trip. Prefer a static independent frontend bundle to introducing React across Flyd Core if tldraw selected.
