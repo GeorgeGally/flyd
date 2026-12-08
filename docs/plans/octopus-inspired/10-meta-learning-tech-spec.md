@@ -1,98 +1,85 @@
-# Technical specification O10 — The attention ledger
+# Technical specification O10 — The explicit-feedback ledger
 
 **Status:** Plan only. **Reviewed against:** `main` at `6dd14e0`. **PRD:** [10-meta-learning-prd.md](10-meta-learning-prd.md). **System map:** [00-system.md](00-system.md).
 
 ## Shape
 
-Part A is two event kinds in the existing event store, written from the existing delivery path and joined by a model-free projector. Part B is one knobs file and a rule table run by the self-remit's round. Flags: `FLYD_ATTENTION=off|on` (Part A, recording only), `FLYD_ATTENTION_TUNING=off|shadow|on` (Part B). Both ship `off`.
+Part A is one event kind written at the five places where George's explicit feedback already arrives, plus a model-free projector. Part B is a small knobs file and a rule table with four rules. Flag: `FLYD_FEEDBACK=off|record|on` (`record` = Part A; `on` adds Part B).
 
 ## Code touched
 
 | File | Change |
 |---|---|
-| new `cli/src/runtime/attention.ts` | `recordSpoke()`, `recordReaction()`, `attentionProjection()`, knob read/write, rule table (≈300 lines) |
-| `cli/src/runtime/delivered.ts` | On outcome `shown` for an unprompted report → `recordSpoke()` |
-| `cli/src/command/cos/steer.ts`, `tick.ts` | Where a reply resumes a wait, a correction is accepted, a snooze is set → `recordReaction()` |
-| `cli/src/runtime/turn-plan.ts` | Two deterministic phrase classes on George's real message: wanted-sooner, too-much (same style as existing harness checks; no prompt rule) |
-| `cli/src/conversation-view/server.ts` | Artefact/link open on a delivered report → `recordReaction("acted")` |
-| `cli/src/intelligence/sensors/source-contracts.ts` | Register `flyd.attention`; retention 180 days; erased with chat erasure |
-| `cli/src/runtime/initiative/outcomes.ts` | `originScoreBar()` reads its bar from the knobs file (same values today) |
-| `cli/src/command/entourage/review.ts` (O3) | Reads `attentionProjection()` for the scorecard |
-| `cli/src/intelligence/policies/policy-registry.ts` | Delete (George's call) |
+| new `cli/src/runtime/feedback.ts` | `recordFeedback()`, `feedbackProjection()`, knob read, rule table (≈200 lines) |
+| `cli/src/command/cos/steer.ts` | Where a correction is accepted → `recordFeedback("corrected")` |
+| `cli/src/command/cos/tick.ts` | Where George's answer to a wait is applied → `recordFeedback("decided", answer class)` |
+| `cli/src/runtime/read-the-room.ts`, `turn-plan.ts` | The existing per-turn reading gains one optional field: `tellingFeedback?: { type: "wanted_sooner" | "too_much" | "preference"; subject: string }`. Code resolves `subject` to a remit or project; unresolved ⇒ nothing recorded, nothing changed. When it does resolve, the harness requires the reply to contain the one-clause confirmation (same enforcement pattern as other turn-plan checks). No regex phrase lists |
+| `cli/src/command/entourage/responsibilities.ts` | R6-1 confirm/decline → `recordFeedback("accepted" | "declined")` |
+| `cli/src/intelligence/outcomes/outcome-review.ts` | Existing explicit rating → `recordFeedback("rated")` only when `OUTCOME_REVIEW_LEARNING_CONTRACT` is enabled (off by default; unchanged) |
+| `cli/src/intelligence/sensors/source-contracts.ts` | Register `flyd.feedback`; retention 180 days; chat erasure reaches it |
+| `cli/src/runtime/assistant-tools.ts` | "What do you keep about how I react?" and "forget that" in chat. No CLI command |
+
+Not touched: `runtime/delivered.ts` (no "spoke" events are added; the existing delivered records are only *read* to link a complaint to its origin), `conversation-view/server.ts` (no open or click tracking).
 
 ## Data
 
 ```ts
-// event store, source "flyd.attention"
-interface Spoke   { key: string;              // deliveredKey; idempotency key
-                    kind: "result" | "decision" | "finding" | "proposal" | "digest";
-                    origin: { remitId?: string; signalId?: string; surface: Objective["origin"]["surface"] };
-                    objectiveId?: string; at: string }
-interface Reaction { key: string;             // same key; idempotent per (key, type)
-                     type: "acted" | "corrected" | "dismissed" | "ignored" | "wanted_sooner" | "too_much";
-                     at: string; evidenceRef: string }   // turn id or event reference; never message text
+// event store, source "flyd.feedback"; idempotent by (about, type, evidenceRef)
+interface Feedback {
+  type: "corrected" | "decided" | "wanted_sooner" | "too_much" | "preference" | "accepted" | "declined" | "rated";
+  about: { objectiveId?: string; remitId?: string; deliveredKey?: string; origin?: string };
+  detail?: "land" | "retry" | "drop" | "park" | "snooze" | "take_as_is" | "helpful" | "not_helpful";  // closed list; never free text
+  day: string;                       // YYYY-MM-DD only; no time of day is stored
+  evidenceRef: string;               // turn id; the turn holds the words, the ledger does not
+}
 
-// ~/.flyd/knobs.json  (readable, George may edit; a hand edit pins the knob)
+// ~/.flyd/knobs.json  (readable; a hand edit pins the knob)
 interface Knob { id: string; value: number; min: number; max: number; step: number;
-                 pinned?: { by: "george"; at: string; words?: string };   // his exact words when said in chat
-                 lastChange?: { at: string; from: number; rule: string; undoRef: string } }
+                 pinned?: { by: "george"; day: string; evidenceRef: string };   // a turn reference, never his words
+                 lastChange?: { day: string; from: number; rule: string; changeId: string } }  // changeId → O1 history
 ```
 
-Initial knobs: `signal.<id>.cadenceMinutes` (mirrors the descriptor), `origin.<origin>.scoreBar`, `remit.<id>.bundle` (0 = say now, 1 = next natural turn, 2 = end-of-day line), `digest.endOfDay` (0/1), `returned.gapHours`, `rounds.dailyCap`, `plan.fanoutBar` (O7).
+Knobs: `remit.<id>.bundle` (0 now, 1 next natural turn, 2 end-of-day line), `digest.endOfDay`, `returned.gapHours`, `rounds.dailyCap`.
 
-## Projection (model-free)
+There is no field for elapsed time, reply latency, read state or view state, and a schema test fails the build if one is added.
 
-```text
-for each Spoke: first Reaction within 48 h wins in this order:
-  wanted_sooner > too_much > corrected > acted > dismissed; none → ignored (written by the projector at 48 h)
-per origin: counts, current streak, acted share (trailing 30 d)
-global: unprompted messages/week, verified outcomes delivered/week
-```
+## Rules (Part B; three, all triggered by George's explicit words, each confirmed in the reply)
 
-`wanted_sooner` has no Spoke to attach to; it is keyed to the objective or subject George names and matched to the origin that held or bundled it (`heldReports()` in `delivered.ts`).
+| Trigger | Change |
+|---|---|
+| `wanted_sooner` about remit X | `remit.X.bundle` → 0, pinned |
+| `too_much` about remit X | `remit.X.bundle` → 2, pinned |
+| `preference` ("always tell me straight away about Grafix") | set and pin |
 
-## Rules (Part B)
+A later explicit statement replaces an earlier one. There is no automatic rule in either direction and no rule that reads output volume or time.
 
-Run once a day inside the self-remit's round, no model.
-
-| Condition | Change | Bound |
-|---|---|---|
-| 3 `ignored`/`dismissed` in a row from one origin | `bundle` +1, else cadence ×2, else `scoreBar` +1 step | knob max |
-| `acted` after a slow-down | undo one step | previous value |
-| `wanted_sooner` | `bundle` → 0 and `scoreBar` → min for that origin, now | knob min |
-| `too_much` | `bundle` → 2 and cadence → max for that origin, now; pin with his words | knob max |
-| George states a preference in chat | set and pin | — |
-| After any change: next 14 d acted share lower, or verified outcomes/week below trailing baseline | revert that change; do not retry the same rule on that origin for 30 d | — |
-
-Each change goes through O1's descriptor-tier writer (exact-content undo, thread note "slowed X: ignored 3 times"). Pinned knobs are never changed by rules. Decisions that only George can make (`decision` kind) are never bundled or slowed.
+Each change goes through `applySelfChange` (O1a) with `basis: "george"`; its history holds numbers and a turn reference, no text. George-only decisions (`decision` kind reports) are never bundled or slowed by any knob.
 
 ## Failure handling
 
-- Reaction arrives after 48 h: recorded; the projector replaces `ignored` (latest evidence wins) so slow replies are not punished forever.
-- George away (no conversation events at all for the window): windows pause; absence is not `ignored`.
-- Knobs file unreadable or out of bounds: fall back to built-in defaults; `flyd doctor` reports it; no rule runs.
-- Two rules fire for one origin: apply the stronger (immediate rules first), one change per origin per day.
-- Phrase classifier is unsure: record nothing. A missed `wanted_sooner` costs less than a false one.
+- Reading unsure or subject unresolved: nothing recorded, nothing changed. A misread that does resolve is visible in the confirmation clause and undone by "no, not that".
+- Knobs file unreadable or out of bounds: built-in defaults; `flyd doctor` says so; no rule runs.
+- Two explicit signals conflict on one day: the later one wins; both are kept in history.
+- Evidence turn erased: the feedback event is erased with it; a knob pinned from it returns to default and the knob's change history for that pin is purged.
 
 ## Tests (write before enabling)
 
-1. One `shown` → one Spoke across crash and replay.
-2. Reply that resumes the wait → `acted`; snooze → `dismissed`; silence 48 h → `ignored`.
-3. George silent for a week on everything → no `ignored`, no knob moves.
-4. "why didn't you tell me about the Grafix break" → that origin's bar at min the same day.
-5. "stop telling me about scout stuff" → pinned at max with his words; later `acted` does not unpin.
-6. Three ignored → one step, within bounds; never past max.
-7. Tuning that drops verified outcomes/week below baseline → reverted.
-8. A `decision` kind is never bundled, whatever the knobs say.
-9. Rules cannot write anything but `knobs.json` and descriptor cadence; attempts on `entourage/*.json`, `models.json`, consent → refused (O5).
-10. Ledger holds no message text (schema test).
-11. `shadow`: proposed changes recorded, no knob moves, outputs identical to `off`.
-12. Chat erasure removes ledger entries whose evidence turn was erased.
+1. A correction, a "land it", a "drop it", a declined proposal each produce exactly one event across crash and replay.
+2. **No reply for 30 days produces zero events and zero knob changes.**
+3. Opening an artefact or link produces zero events.
+4. "Why didn't you tell me about the Grafix break" → Grafix reports immediate from that turn; reply contains the confirmation clause.
+5. "Stop telling me about scout stuff" → end-of-day line, pinned; reply says so; "no, not that" in the next turn undoes it exactly.
+6. A turn that merely mentions being busy, or a long silence, changes nothing.
+7. Schema test: no time-of-day, latency, read or view field exists in `Feedback` or `Knob`.
+8. Ledger holds no message text.
+9. "Forget that" leaves zero events for it, resets the knob and purges its change history.
+10. Rules cannot write anything but `knobs.json` (O5 refuses `entourage/*.json`, `models.json`, consent).
+11. A `decision` report is never bundled, whatever the knobs say.
 
-## Rollout
+## Rollout and gate
 
-Part A `on` as soon as it passes tests (it changes nothing George sees). Two-week baseline. Part B `shadow` for two weeks: read the proposed changes once. Then `on`. Rollback: flag off freezes knobs at current values; `knobs.json` can be deleted to restore defaults.
+Part A at Stage 2 (it changes nothing he sees). Part B at the Stage 6 gate in [00-sequence.md](00-sequence.md); no shadow period is needed because every change is announced in the reply that causes it. Rollback: flag off freezes knobs; deleting `knobs.json` restores defaults.
 
 ## Mac acceptance
 
-Baseline numbers recorded. One real slow-down after three ignored messages, one real restore, one `wanted_sooner` that takes effect the same day, one pin from his words. "What have you changed about how you interrupt me?" answered from `lastChange` entries. Receipt per `AGENTS.md`.
+One real "tell me sooner" and one real "too much" each take effect in the turn they are said and hold for 30 days. Asked what it keeps, Flyd's list matches the store. Receipt per `AGENTS.md`.
