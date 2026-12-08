@@ -368,7 +368,7 @@ This builds on the split plan (`docs/plans/2026-10-30-flyd-chief-of-staff-split-
 
 **The CoS tick.** `command/cos/tick.ts` runs on every command tick, and `hand_off` also starts it at once.
 
-- **Intake** (`cos/intake.ts`) is one JSON query over his words, Flyd's notes, his recent work, USER.md and the work model. It uses the team guide from `cos/routing.ts`. It returns:
+- **Intake** (`cos/intake.ts`) is one JSON query over his words, Flyd's notes, his recent work, USER.md, the work model and what the team should know (below). It uses the team guide from `cos/routing.ts`. It returns:
   - the team;
   - the outcome and done-when;
   - the project;
@@ -378,6 +378,7 @@ This builds on the split plan (`docs/plans/2026-10-30-flyd-chief-of-staff-split-
 - **Team and lead.** After intake, `routeWork` (`cos/routing.ts`) records on the objective the team, the accountable lead, the rule that decided each and why (`Objective.routing`). A standing owner leads its area's work; otherwise coding work is led by FirstMate, and words such as "research", "understand", "remember" or "source" pick the Librarian only within knowledge work.
 - **Flyd's own work.** For George's own words, when this install has a checkout, intake is told Flyd's repository: work that changes Flyd's screen, messages, behaviour or code is coding work there. That choice beats a project the handoff only inherited from where Flyd was running or working (`inheritedProject`), not one he chose. Recent work resolves a message only when it refers back to it.
 - **The decisions field** reaches each team in its brief: FirstMate's request body, the Creative Director's brief and the Librarian's synthesis. Every run records its `objectiveId`.
+- **What the team should know** (`cos/team-context.ts`) closes each brief: up to three chat turns from the same session in the six hours before the hand-off, up to five MEMORY.md lines and five TASTE.md rules the request touches (this project's durable rules first, then George-wide ones sharing rare words with it), and the project's earlier unfinished tries. Every line names its source (`event:<id>`, `MEMORY.md:<id>`, `TASTE.md:<id>`, `objective:<id>:run:<key>`); the section is capped at 3,000 characters and marked as evidence, not instructions. Intake sees the same chat, memory and taste lines. It is read again at dispatch through the erasure-aware readers (an erased or redacted turn, a revoked chat source, a retracted memory line or a vetoed taste rule is never read) and sealed into the sent brief with its sources (`PlannedRun.known`); a restart replays it only while every source still stands, else the run is held as unconfirmed or re-queued without it. A calendar-triggered public search and a Flyd-generated initiative carry none of it. `FLYD_COS_TEAM_CONTEXT=0` turns it off.
 - **Dispatch** (`cos/dispatch.ts`) sends the brief through each team's existing entry point, with the objective's own request id (`<objective>-r1`):
   - coding goes to FirstMate, with the compatibility crew as fallback;
   - knowledge goes to the Librarian;
