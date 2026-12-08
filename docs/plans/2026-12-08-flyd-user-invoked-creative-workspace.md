@@ -1,145 +1,113 @@
-# Flyd Workspace — R5: create here, collaborate through Flyd
+# Flyd Creative Workspace — R6 implementation contract
 
-**Date:** 2026-12-08  
-**Status:** Replacement implementation contract; **not implemented or installed**  
-**Product constraint:** a manually invoked, persistent creative workspace, separate from a truthful agent graph; completely self-hostable, permissively open-source components, no proprietary licence keys or mandatory vendor service.
+**Updated:** 2026-12-08  
+**Status:** Reviewed against Flyd and Liesel source; **not implemented or Mac-verified**  
+**Previous revisions:** R1–R5 remain in Git history only. **This file alone is the implementation plan.** Product, permission and merge/test rules in `AGENTS.md` and the personal-intelligence PRD prevail.
 
-**This document REPLACES R1–R4.** Prior versions are git history, **not implementation instructions**. Keep one source of truth: this file. Do not resurrect superseded custom geometry ledgers, proposed multi-tenant services, a new review/agent orchestration system, or commercial tldraw. Existing product and security rules in `AGENTS.md` and `docs/product/flyd-personal-intelligence-prd.md` remain authoritative. The earlier 21-Nov Rounds/FirstMate work-canvas plan is **not** the design for this creative workspace.
+## The product — non-negotiable
 
-## 1. Product goal and absolute rules
+**Chat is Flyd's voice; Graph is honest execution visibility; Workspace is a manually invoked, persistent creative studio.** Workspace holds image/reference collections, drawing, annotations, writing documents, and useful interactive widgets. Chat can explicitly refer to selected objects, dispatch existing CoS/Design Mate, and display real results. Pele, the existing Switchboard and CoS trace views remain accessible as diagnostics, without extra always-on dashboards.
 
-Flyd has **three complementary experiences**: **Chat** (only Flyd speaks), **Graph** (actual CoS/teams coordination and debugging; keep Pele and the valuable Switchboard/CoS detail), and **Workspace** (one creative board that can contain images, references, drawings, freeform ideas, writing, agent outcomes and widgets).
+**Flyd owns the work; the user owns the view.** Background changes never automatically switch Graph/Workspace, board, camera, selection, scroll or typing focus. Agent results have quiet arrival indicators and user-clicked navigation. When explicitly requested (“open my board”) Flyd may invoke it. Nothing bypasses authorisation to send/publish/share/read private data.
 
-- **You own the view.** The workspace only opens, closes, switches boards, focuses objects, pans, zooms or changes mode by explicit user action, including a direct spoken/chat instruction to open it. Agent activity never moves the camera, changes selection/typing cursor, swaps modes or opens another board. Quiet “new work” indicators and explicit “open result” links are allowed.
-- **One board, many things.** The Excalidraw spatial plane handles hand drawing, images, arrows and text. A long document is represented by a card that opens a proper focused writing editor; a widget is a typed card with an interactive view on explicit click. Do **not** invent a second Figma or drag DOM-based editable applications around inside Excalidraw as the initial architecture.
-- **Everything can be pointed at.** An image, stroke, document, selected group or output has stable identity. The user can select it and say “Flyd, use these two”. Reference data is passed in an explicit, permission-checked selection envelope, never by guessing the viewport.
-- **Existing Design Mate and Liesel already deliver reviewed HTML concepts.** They remain the authoritative design lab and review flow. The creative workspace is for the broader thinking and references *around* that workflow, not a clone of Liesel.
+The entire canvas and writing/widget runtime must be **permissively open-source, commercially usable, self-hostable, offline-capable**, without proprietary licence keys, mandatory CDNs or paid services. Excalidraw (MIT) is preferred; modern tldraw SDK is excluded. Include notices and verify actual bundled dependencies/fonts.
 
-## 2. Code evidence and adversarial verdicts
+## Verified code, rather than agreement with Claude
 
-Reviewed current GitHub main (not the running Mac or unstaged code) for Flyd and Liesel. All references below are direct file-level evidence. Treat tests and comments as implementation claims, not proof that the installed workflow is functioning.
+Read Flyd default branch after R5, using exact files and line ranges; the following are **source conclusions**, not deployed Mac claims.
 
-| Claude claim | Verdict | Evidence / correction |
+| Claude assertion | Verdict | Source evidence / qualification |
 |---|---|---|
-| **1. “R4 rebuilds the loop that ships.”** | **Substantially correct.** | `cli/src/command/design-board.ts:84–105` `putLabOnBoard` opens a Liesel board and adds versioned frames; `:130–145` parses final picks and anchored notes; `:162–221` `BoardWatcher` polls feedback. `cli/src/command/design-mate.ts:1165–1208` publishes lab results; `:1501–1564` turns feedback into `designFollowup` and CoS adoption. `cli/src/command/followup.ts:79–114` builds the chosen version or starts another round. **Do not implement a parallel ReviewAnchor→agent dispatch loop.** |
-| **But “all feedback/version functionality already ships”** | **Too broad.** | The existing loop is for **Liesel lab HTML frames**, not arbitrary selected Excalidraw images/sketches/documents. `syncDesignBoards` observes only completed Design Mate labs updated within 21 days (`design-mate.ts:1501–1557`). `answerFromBoard` states “It comes back on a new board” (`:1539`). It is not a universal persistent workspace and does not guarantee every user item has an immutable revision anchor. Preserve what works; bridge rather than rebuild. |
-| **2. “R4 is sized for a multi-user app.”** | **Mostly correct, with a safety exception.** | R4 required leases, multi-client sync, generic command receipts, broad data lifecycle and mobile parity before a useful board. **Cut these from v1.** One owner, local Flyd, one foreground editor, atomic save and a tiny version counter; if another window opens, offer read-only/explicit reload. Still enforce bounded assets, local authentication, backup/recovery, idempotent **agent-triggered** actions, confidentiality and basic dependency notices. These protect a solo user too. |
-| **3. “It proves commodity drawing before unique intelligence.”** | **Correct.** | R4 postponed selected-board-object→Flyd→existing Design Mate output until W4. Reverse priority: the **first real vertical slice** starts with an image on a board, explicit selection, a chat request with safe context, and a real output **link/preview to the existing Liesel result**. Only then widen drawing and persistence. |
-| **4. “The plan contradicts itself.”** | **Correct.** | R4 file contained R1–R4 (~68 KB), including overridden tldraw options, geometry op routes, alternate SQLite models and conflicting milestones. **This R5 is a complete replacement.** Previous rationales remain readable in commit `78d22b2` but are not active requirements. |
+| Chat images are written under an incompatible directory | **Confirmed, release-blocking.** | `cli/src/conversation-view/flyd-desk.ts:308–309, 420, 585, 685–699` writes/refs `~/.flyd/view/asks/images`. `cli/src/command/design-mate.ts:482–488` only admits `FLYD_DIR/view/images`. Therefore desk-origin images never enter Design Mate's `context.shots` through that filter. |
+| Paths reach Design Mate; therefore fixing folder is sufficient | **Incomplete.** | `cli/src/command/cos/dispatch.ts:44, 105` and `cli/src/command/design.ts:78–80` forward `contextRefs`; `design-mate.ts:860–865` can send `context.shots` as actual image data to its briefing model. Need to validate original bytes, allowed roots, external refs, file lifecycle and image roles; a string path alone is not a successful vision input. |
+| Current test conceals the mismatch | **Confirmed.** | `cli/src/command/__tests__/design-mate.test.ts:249–257` fabricates a PNG at `FLYD_DIR/view/images`, not one produced by `FlydDesk.keepImages`. Replace/add a **true desk→CoS→Design Mate integration test** using real saved bytes and dispatched request. |
+| Design references are mislabelled | **Confirmed.** | `design-mate.ts:436–439` defines `LabContext.shots/content` as current-state redesign context, and `:651` says screenshots “show what exists today. Redesign it”. A moodboard is different from the existing product. Define explicit `references` (inspiration, visual tone, target, current-state) with separate neutral prompt treatment and origin; keep `shots` for current-state evidence. |
+| Follow-up drops context | **Confirmed in dispatch; exact model inheritance still needs testing.** | `cli/src/command/followup.ts:79–114` passes `contextRefs: [domain:parent]` without `readContext(parent.id)` or its original image refs. `design-mate.ts:516` has `readContext`. Follow-up must reattach safely permissioned originals and `references` explicitly, and tests must prove **actual images reach second round**, not merely persist in a prior-run file. |
+| Liesel feedback duplicates are solved | **Mostly, but no absolute exactly-once claim.** | `design-mate.ts:1523–1527` uses hash of run + feedback IDs for `requestId`; `:445–448` reuses an existing run. This provides meaningful dispatch idempotency. It doesn't prove atomic note acknowledgement + follow-up creation + user-visible reply under crash. |
+| Lost feedback / 21-day cutoff | **Confirmed risk.** | `design-board.ts:203–217`: poll → append `board-feedback.jsonl` best-effort (failure ignored) → handler → reply; no replay in watcher start. `design-mate.ts:1503, 1542–1551` watches only recent completed labs. A crash can leave a consumed but unprocessed note; an open older board can silently have no listener. |
+| “Just replay JSONL entries” guarantees no loss | **Incorrect/incomplete.** | Replay closes **post-journal** crash windows, not the window between a destructive Liesel poll and a successful durable append. If Liesel's poll has destructive acknowledge-on-delivery semantics, true no-loss needs ack/nack or a durable server-side queue contract. Verify Liesel poll source before choosing the remedy. |
+| Selection envelope is pointless | **Partly right, partly wrong.** | `cli/src/conversation-view/page/script-composer.ts:248–279` already has `addFiles(files)`, and `:757` sends base64 image data in the existing payload. Use this to send real pixels, **without inventing new transport**. But selected element IDs/roles/version matter for precise “these two” references and saved continuity. Keep tiny **local selection metadata** only where end-to-end meaning requires it; don't create a new generic server-facing selection service. |
+| Five references can be sent as five images | **Not presently.** | `cli/src/conversation-view/firstmate-inbox.ts:168` caps message images at four; `FlydDesk.keepImages` enforces it. Support board with 5+ images, but send up to **4** chosen images per turn initially with an honest indicator; don't silently truncate or change safety limits to satisfy a demo. |
+| Writing and widgets not specified | **Confirmed.** | R5 postponed concrete editors and named widgets. Choose Markdown-first document card with existing `marked` renderer and a host textarea/editor (no new Tiptap dependency initially), plus **editable table** and **parameterised calculator** widgets as first two typed components. All support saved state and static export. |
+| Mac embedding is proven by Liesel | **False.** | Liesel's editor is browser-proven, not Flyd-WKWebView-proven. `mac-adapter/Sources/Conversation/ConversationWindow.swift:15–22` sends non-local top-frame links externally; `:155` allows magnification, `:507` binds native Undo. `cli/src/conversation-view/server.ts:1361–1381` root CSP lacks `frame-src` and `font-src`; this currently blocks the proposed embedded editor/assets. `script-composer.ts:304–320` has document-level drop capture that must not intercept board drops. |
+| All Mac issues can be decided from code | **No.** | WKWebView gesture/Undo, file-open/paste/drop, frame lifetime and focus semantics require native probes. Do not assert that a native menu always preempts Excalidraw Undo without reproduction. |
 
-### Existing integration map (do not fork orchestration)
+### Key discoveries Claude did not fully resolve
+
+1. **Two product authorities, not competing canvases.** Existing `cli/src/command/design-board.ts:88–105` publishes versions to Liesel, `:162–221` watches review, `cli/src/command/design-mate.ts:1501–1560` routes chosen versions/notes to `designFollowup` and CoS. **Do not rebuild HTML review frames, comment routing, or agent iteration.** Workspace owns references, drawing, writing and widgets; Liesel owns the existing HTML lab review. A result is initially a link/thumbnail, optionally added to Workspace by the user. A new round remains an existing Liesel board.
+2. **Source ambiguity is a product bug.** Distinguish screenshot of today's app from inspiration photo or palette reference in data and briefing. Do not infer “redesign this” from an attached image.
+3. **Image lifetime is essential.** Board selection cannot rely on short-lived chat attachment paths forever. Make a bounded, read-only handoff or durable copy into a lab's scoped evidence folder before dispatch/cleanup; absolute paths are internal evidence handles, never blindly trusted prompt instructions.
+4. **First value is connected intelligence.** Image/select→chat attachment→Design Mate actual pixels→Liesel result is the first vertical slice; generic whiteboard parity cannot precede it by several phases.
+5. **Reliability claims must be granular.** Dedupe != delivery; atomic JSON write != edit conflict resolution; mocked design-call count != installed Mac proof.
+
+## Minimal implementation ownership
 
 ```text
-George selects references on Flyd Workspace
-           |
-   explicit selection envelope + Flyd chat
-           |
-  existing chat/router → CoS → Design Mate
-           |
-     Design Mate lab output
-           |
-  putLabOnBoard → Liesel HTML design-review board
-           |
- existing pinned note / chosen version
-           |
- BoardWatcher → answerFromBoard → designFollowup
-           |
-        CoS outcome
+Workspace (Excalidraw scene, attachments, drawings, doc & widget cards)
+   -> user explicitly selects up to four image references + relevant text
+   -> existing composer addFiles and chat send
+   -> Flyd Desk saves images and carries contextRefs
+   -> existing CoS → Design Mate
+   -> existing Liesel design HTML board, feedback and follow-up
+   -> Flyd chat shows real link/failed state
+   -> optional user-clicked Add result to Workspace
 ```
 
-**Delivery target, phase 1:** **Liesel remains where design versions are reviewed and iterated.** Flyd Workspace holds creative inputs, sketches, writing and **a bounded result reference/preview with explicit “Open design review”** pointing to Liesel. No duplicate lab frame store, no fake embedded editing, no automatic importing private Liesel files, no second comment-delivery pipeline. Phase 2 may explicitly import *copies* of completed result images as independent workspace reference objects; those are not the authoritative review surface. A future *intentional* unification of review into Workspace needs a dedicated migration decision and verified replacement of `BoardWatcher`, follow-up routing, notes and adoption, **not parallel handlers**.
+Keep explicit selected IDs/roles in UI state and a bounded persisted board reference, and include a concise labelled selection manifest in the **existing** chat intake only if necessary to keep semantic identity; image bytes use the existing composer. Do not expose arbitrary client-controlled file paths to Design Mate. Do not add new workspace-triggered automatic CoS dispatch, duplicated BoardWatcher, or second feedback/comment system. A user's freeform text note on the creative canvas stays content; it is not an agent instruction unless submitted through Flyd chat.
 
-**Critical distinction:** a new general workspace object note is not a Liesel frame pin; comments on general objects are stored as local annotations and surfaced to Flyd via an explicit chat action. Do **not** silently feed such comments to `BoardWatcher` or create a second automatic design follow-up. Flyd/CoS remains the single decider of downstream work.
+## Release-blocking work — in strict order
 
-## 3. Actual code entry points and reuse boundary
+### P0: repair the *existing* broken design handoff (before canvas implementation)
 
-- **Flyd UI:** `cli/src/conversation-view/page/markup.ts` and `script-cos-talk.ts` already have a four-mode right-side diagnostic panel (Team/Pele, Switchboard, COS and Teams). `page/chat-script.ts` and `script-session.ts` own chat and stream. `page/front-markup.ts` is another rail-based view with an old “Canvas” label and a People→`/whatsapp` link. `server.ts` routes legacy `/work` (feature-flagged, read-only Rounds captures) and Liesel `/open-board/<key>`. **Confirm on the installed Mac which view is actually served**. Avoid introducing another default dashboard, and preserve graph detail.
-- **Flyd semantics:** `cli/src/conversation-view/semantic.ts` already has `SemanticWorkObject`. Extend the actual chat send path with an optional `workspaceSelection` carrying `boardId`, selected element IDs, version/checksum and safe bounded excerpts or image attachment handles. Server validates IDs/auth/assets at send time and creates evidence references before existing routing; no new model to choose UI modes.
-- **Liesel editor:** `GeorgeGally/liesel` `package.json` uses MIT `@excalidraw/excalidraw@0.18.1` and React. `src/whiteboard-frame.js` runs the editor in an opaque-origin sandbox frame, with local bundled assets and a host bridge; `src/whiteboard-store.js` atomically writes per-diagram JSON sidecars; `src/whiteboard-core.js` has **Mermaid-specific source-conversion/restore logic**. Reuse build/security/scene-save techniques and license notices, **not** the whole Liesel HTML design board, Mermaid conversion authority, session folder layout or private running process.
-- **Mac:** `mac-adapter/Sources/Conversation/ConversationWindow.swift` uses WKWebView with navigation policy and existing paste/drop diagnostics. A real Mac smoke test is necessary to prove clipboard, keyboard, trackpad, drag/drop and frame messaging. **Do not describe it as already tested**.
+- Establish a real desk-written PNG fixture via FlydDesk and actual request routing (not manually fabricating the Design Mate-accepted directory). Trace `attachmentRefs` from desk→CoS→Design Mate to model input with image bytes, under test guard/test directory.
+- Fix directory mismatch using **canonical scoped image validation**, not an unrestricted second string prefix: accept exact expected owner-scoped desk image root (and any needed legacy root) with `realpath` containment, allowed extension and magic bytes, actual size/pixel limits, regular-file enforcement, safe read/permission checks. Reuse `sniffImage` rather than trusting suffix. Copy allowed images into a per-lab evidence directory or provide a scoped immutable reference whose lifetime survives the run.
+- Add typed `LabContext.references` separate from `shots`, including role/label/order and source; update Creative Director and designer prompts for inspiration vs current state; ensure no auto-instructions from content. Do not accidentally treat real “current UI” screenshots as inspiration by default.
+- Propagate permitted `readContext(parent.id)`, reference metadata and actual image evidence into `designFollowup` and eventual build, preserving `requestId` and correct CoS parent adoption; test round 1→round 2 pixel count and correct prompt semantics.
+- Failure behavior: if references fail validation, show a specific incomplete/failed design context outcome rather than silently discarding them and claiming visual grounding.
+- **Exit:** two desk-attached real PNGs reach a Design Mate vision request as **2 actual images** with correct roles; next round still receives them; current-state screenshot continues to be labelled differently; malicious path rejected; real tests target the actual desk folder.
 
-## 4. Three design paths considered
+### P1: repair Liesel feedback recoverability without a second feedback engine
 
-| Approach | Impact | Effort | Main risk | Reversibility |
-|---|---|---|---|---|
-| **A. Extend Liesel itself into Flyd's universal workspace** | Quick access to agent review | High coupling | HTML review product owns all unrelated personal content; Flyd depends on Liesel running | Low |
-| **B. Embed plain Excalidraw and add an independent design review engine** | Attractive initial demo | High duplicated effort | Competing version/comment and follow-up authority | Low |
-| **C. Native Flyd creative board with Excalidraw + a thin adapter to EXISTING Liesel/Design Mate** | **Best whole experience** | Moderate | Bridging selection/provenance requires careful implementation | **High** |
+- Inspect Liesel's actual `/api/poll` implementation to establish *when* a prompt is removed and whether ack/requeue is supported. Prefer an Liesel-owned durable acknowledgement/requeue contract if it is destructive; otherwise rely on existing stable prompt IDs and polling semantics.
+- In Flyd, make `board-feedback.jsonl` write durable **before** attempting follow-up; don't suppress write failure and then proceed as though accepted. Record a typed receipt keyed by board/run/prompt IDs and replay unprocessed entries at watcher startup, checking existing run by deterministic ID to avoid duplication; retry failed handler/reply separately. Do not replay to a different/future lab based on title similarity.
+- Replace silent 21-day expiry with explicit stopped/archived state or user-visible “review no longer monitored” and an explicit **resume review** path that does not recreate historical work. Avoid unbounded watchers for every historical board.
+- Crash-injection tests at poll receipt, journal write, dispatch, CoS adoption and board reply, plus Liesel down/restart. Distinguish recoverable-from-journal from impossible-to-recover pre-journal events honestly.
+- **Exit:** no acknowledged feedback vanishes silently in the tested crash matrix; a stopped/expired board cannot pretend Flyd is listening; duplicate poll/replay produces one domain follow-up.
 
-**Choose C.** No new full review service, multi-user synchronization stack or general-purpose geometry database. A local single-owner persistent board, one authoritative saved scene, optional document/widget sidecars and the existing Flyd↔CoS↔Design Mate↔Liesel handoff are enough.
+### P2: connected Flyd Workspace thin slice, *Mac first*
 
-## 5. Minimal, specific technical contract
+- Verify actual installed conversation uses `/` versus `/more`, and preserve existing Team/Pele and Switchboard diagnostics. Add one explicitly invoked Workspace surface, not a fifth permanent graph tab; do not auto-change user view.
+- Bundle Liesel-derived Excalidraw frontend **locally**, pinned to OSS versions and audited licences, not importing Liesel's running process or Mermaid conversion as board authority.
+- Modify root CSP narrowly to permit **only the required trusted local editor frame and local fonts**; never generic wildcard origin or unsafe untrusted same-origin script execution. Audit child frame isolation and `postMessage` source/nonce/size. Handle native drag/drop target, non-chat drop interception, undo, zoom/pinch, focus and file selection using actual WKWebView probes.
+- User adds two PNGs, draws a stroke, selects them; a deliberate “Ask Flyd about selection” action exports selected native scene images as real Blob/File objects via the frame bridge, and passes them into **existing composer `addFiles`**. Preserve selected IDs and descriptive roles in a small attached selection note. The user composes the prompt and manually sends; do not dispatch from selection alone.
+- The minimal saved scene/asset copy must survive a real design run and process restart. After Design Mate completes, user sees existing Liesel review link and may explicitly place a thumbnail/link in Workspace. Agent completion never switches boards, camera or cursor.
+- **Exit:** genuine installed Mac screenshot+trace showing two selected images → user send → actual Design Mate image-aware brief → working Liesel board (or a grounded failed-result card); no graph regressions, automatic view switching or fabricated completion. Four-image chat limit acknowledged; five-image *board* remains possible.
 
-### Canvas and storage
+### P3: usable creative document (not just a sketch demo)
 
-- Bundle vetted, permissively open-source Excalidraw locally (reuse the Liesel pinned version initially); no modern proprietary tldraw. Audit shipped fonts/assets and keep third-party notices. Bundle optional rich-text editor separately, only if licensed permissively.
-- Start with **one board** stored in a guarded, owner-only Flyd local directory: scene JSON plus actual image binary files, simple `manifest.json` with `schemaVersion`, `boardId`, `revision`, timestamps, human-readable name and safe optional project reference. Write temp file, fsync where appropriate, atomic rename; include a recovery copy of the last acknowledged scene. Concurrency for MVP: single editor window; secondary viewer read-only and explicitly reloadable. **Do not add leases, a CRDT, snapshots/event streams or SQL shape tables.**
-- Scene saves require revision/checksum ACK. On an unexpected revision, return a conflict with exact saved-state recoverability; don't silently overwrite. On application interruption, best-effort flush and a locally saved recovery draft if necessary. Test a kill between writing assets and the scene manifest. Never show “Saved” before actual persistence acknowledgment.
-- Basic secure local asset ingestion: size and pixel caps, decoded MIME validation, hash addressing/dedup where useful, traversal/symlink checks, explicit owner scope, reasonable JPEG/PNG/WebP/GIF handling, no executable SVG/HTML; never follow a reference URL automatically or fetch arbitrary internal/network addresses server-side.
-- Canvas UX initially needs image paste/drop, pen, arrows, shapes, text note, grouping, undo/redo, zoom and pan; last opened board and camera persist per-window. Background run completion cannot change them. A user-initiated “open result” link may navigate explicitly.
-- **Long writing**: document card on canvas that opens a focused local editor; persist content in a separate versioned text file, export Markdown/HTML safely. **Widgets**: typed card + focused interactive view, native offline chart/table/timeline/calculator candidates. Avoid arbitrary JS iframes or fragile interactive DOM overlays over pan/zoom in MVP.
-- `POST /api/workspace/selection-context` is not required as a separate service: attach selection metadata to existing `/api/send` (actual request shape to be checked), server-check IDs/permissions and bound context. If a private reference requires a new consent scope, respect existing policy. No new free-standing chat transport, agent runner, or COs objective store.
-- The background Design Mate output updates **the existing Liesel board**. Workspace shows a result link/preview as a **non-authoritative object** on explicit placement or user-opted “add to board”; never auto-move camera. If Liesel is absent/unreachable, show an honest broken-link/result-status, retain the completed work in Flyd and do not synthesize a successful review.
+- Single local board with image/link cards, drawing, arrows, text, grouping, pan/zoom, undo/redo and atomic save/checksum ACK. No multi-user leases, CRDT, SQL geometry engine, new event transport or universal revision log. Concurrent second window is initially read-only or must intentionally reload; prevent silent overwrite.
+- **Writing**: named “Document” canvas card via Excalidraw element `customData` for a stable document ID, with authoritative Markdown in a separate local UTF-8 file; full keyboard editor in the trusted host focus area, preview using existing `marked` output through a sanitised/escaped pipeline. Don't allow unsafe rendered HTML; test scripts and hostile links. Export actual Markdown. Cursor/focus and camera restored on return. A 500-word document must survive quit/restart.
+- **Widgets**: ship two **named** typed widgets: **editable table** (structured columns/rows with bounded cells, CSV import/export) and **parameterised calculator** (labelled variables, validated arithmetic formula subset, numeric inputs and live result; no arbitrary `eval`, scripts or network). Each is a static canvas preview/object and a real interactive focus editor on click, with JSON schema/data persistence and static fallback. Require browser keyboard tests, offline restart and export.
+- Initial archive = saved `.excalidraw` scene and assets plus Markdown/widget JSON in an ordinary folder/ZIP, with minimal manifest and notices. Do not claim `.excalidraw` alone includes doc/widget data. Basic backup and last-known-good recovery; no cloud dependence.
+- **Exit:** 5 images on board, drawing, URL, 500-word document and both functional widgets persist; exporting/importing restores actual source and static previews; board remains still while graph/COS work updates.
 
-### Trust, quality, open-source invariants
+### P4: existing design review proof, simplify, ship
 
-- Liesel's opaque-origin editor frame is a good security pattern but not a copy/paste guarantee. Validate exact `postMessage` source, a scoped nonce, schema, max payload and authorised file operations in Flyd; never send Flyd's page token into an untrusted frame.
-- All model-generated/pasted board content is data, not instructions. Selection sent to the model is explicit, bounded and labelled as untrusted evidence. Do not permit a board object to autonomously open external links, run scripts, send emails, submit a Liesel note, spend or change agent instructions.
-- Retain `MIT` / permissive OSS license notices and an auditable locked dependency list. A basic release dependency scan suffices for the solo app; don't build a compliance service or ship prohibited proprietary SDK/font/extension.
-- Back up/export the complete scene plus image files and document/widget content. This is a simple directory/zip, **not a bespoke versioned enterprise archive service**. Test round-trip before claiming portability.
-- No specious “every selection has immutable revision history” claim: selected Excalidraw element references use stored element identity and snapshot hash at send time; Liesel versions have their **existing HTML artifact/frame identity** and existing follow-up idempotency. Keep each realm's provenance honest.
+- Real design lab→Liesel pinned comment/final→BoardWatcher→`answerFromBoard`→`designFollowup`→next Liesel board, with images surviving two rounds and visible error states. No parallel review loop in Workspace. A generic canvas annotation is content until explicitly sent to Flyd chat.
+- Keep graph true and debuggable; consolidate redundant Team/Switchboard/COS tabs only after source-by-source equivalence tests. People/WhatsApp remains separate. No extra “Work” dashboard or automatic project/surface switching.
+- Final-tree commands: from `cli`, `npm run lint`, focused desk/design/board tests, `npm test`, `npm run build`; native Swift/mac tests for ConversationWindow changes; actual Mac WKWebView screenshot/gesture evidence, actual Core build/restart, offline and no-Liesel states, crash/replay and duplicate tests, export/import, security/asset/licence checks and rollback `FLYD_WORKSPACE_ENABLED=0`. `AGENTS.md` requires rerunning verification **after merge/pull**; publish concise receipt (SHA, commands, pass/fail, installed version and gaps).
+- **Exit:** no false “ready” from unit-only proof. Full delivery requires an actual end-to-end Mac artifact and reliable existing Liesel loop. If Mac cannot be accessed, say **source-integrated, installed unverified**.
 
-## 6. Milestones — unique Flyd value first
+## Two adversarial objections to this R6 (for the implementing reviewer)
 
-### S0 — prove existing flow and actual surface (no duplicate infrastructure)
+**Objection A — why not simply use the composer and forget selection metadata?** That transports pixels but discards “which object / what role / which version” across rounds, loses grounding between multiple images and can accidentally reclassify a moodboard as an app screenshot. Keep minimum semantic selection provenance, but do not build a new workflow/API merely to store it.
 
-**Changes:** inspect live Mac route/build; trace an existing completed Design Mate lab from `design-board.ts` through board link, selected version/pin, BoardWatcher, `answerFromBoard`, `designFollowup`. Reuse relevant existing tests; record failure/unknown points. Confirm root conversation and old rail path. Freeze one graph screenshot/state.
+**Objection B — why fix feedback durability before embedding a drawing canvas?** Because S1 depends on trusting the existing loop and Claude found a real destructive-poll risk. But don't block a simple drawing spike on perfect historical board recovery: P0 fixes are an immediate correctness gate, P1 can run in parallel with P2 editor spike. **P1 must pass before reporting a fully trustworthy design-review roundtrip.**
 
-**Exit:** real or explicitly marked simulated evidence for Liesel design review; exact app route and external process boundary; no new review code.
+**Strongest remaining unknown:** Liesel's actual poll dequeue/ack semantics and WKWebView's real iframe/gesture behavior. Source alone cannot resolve the installed Mac. The first two investigations should settle these with code evidence and live probes, rather than treating either Claude's or this plan's assumptions as facts.
 
-### S1 — first connected thin slice (must be earlier than generic canvas parity)
+## Definition of done
 
-**Changes:** embed a tiny Excalidraw pane (user-invoked) inside the **real** Mac conversation; add/select an image and a sketch; compose “use these two” with explicit `boardId`, element IDs, safe bounded image refs/checksums; validate server side; reach existing Flyd/CoS/Design Mate dispatch. **Receive a link to the real Liesel result in chat and a user-clickable “Add to workspace” action.** A minimal durable scene and asset save is included only as needed to keep the selected reference alive across the run; no giant storage service.
+The user manually opens Workspace, builds and reopens a reference-rich creative board, draws and writes 500+ words, interacts with an editable table and safe calculator; selects two images and sends them through Flyd's existing composer; actual vision inputs arrive correctly at Design Mate with inspiration/current-state roles and survive the next round; an existing Liesel review board is linked, its feedback reliably dispatches a follow-up, and Graph retains real state. Nothing silently moves the workspace. Offline export works with permissively open-source components. The installed Mac, not a mocked test or an unbuilt plan, demonstrates it.
 
-**Exit (NON-NEGOTIABLE):** one existing real design run using an actual selected workspace image and returning a working Liesel board link in the installed Mac app. If it fails, deliver a visible failure card with trace and source, not an invented successful result. Prove that graph remains functional and no automatic view changes. This is the first meaningful Flyd capability.
-
-### S2 — make the board genuinely usable
-
-**Changes:** image/reference drop, draw, arrange, arrows, notes, grouping, undo/redo, responsive pane/full-workspace expansion, one-board local save/restore, camera, document card with a proper focused writing editor, explicit import of Liesel snapshot/thumbnail where appropriate. No browsing of filesystem outside scoped selected assets.
-
-**Exit:** five images, three strokes, URL/reference, 500-word editable brief survive Core+Mac restart including their bytes; output arrives without viewport shift; export/import round-trip works.
-
-### S3 — safe interactive objects and design-loop polish
-
-**Changes:** two useful typed widgets as focused editors with static canvas previews; anchors and local comments for general workspace objects; explicit “ask Flyd about this” actions; prove Liesel existing review/pin/final/next-round loop end-to-end; test fallback if Liesel server is down, old feedback or expired board (21-day observation bound). Do not add a second feedback watcher.
-
-**Exit:** complete creative flow: selected references → design lab/Liesel → pin revision note → existing follow-up dispatch → link to new review board, while Workspace preserves every original reference and annotation.
-
-### S4 — simplify, harden and release (only after proof)
-
-**Changes:** consolidate redundant Team/Switchboard/CoS panels under a useful diagnostic Graph lens **without losing source detail**; keep the creative Workspace separate. Do not reorganise People/WhatsApp as a dependency. Exercise offline / no-Liesel, duplicate submit, non-acknowledged save, malformed upload, two windows/read-only, clipboard, Mac WKWebView, keyboard/reduced motion, export/import, license review, and graph truth. Optionally expand to mobile viewing **after** desktop acceptance, not as a blocker.
-
-**Exit:** on integrated `main`: `cd cli && npm run lint && npm test && npm run build`; relevant native tests; final integrated Mac rebuild/restart; actual user journey screenshots and a concise receipt including SHA, exact passed/failed checks, and rollback under `FLYD_WORKSPACE_ENABLED=0` preserving data. Missing Mac access = **unverified**, not “shipped”.
-
-## 7. Why this plan can still fail — adversarial challenges
-
-1. **Thin slice is fake:** a selected object only becomes plain text “image 1, image 2” with no real pixels/access, or Design Mate dispatch is mocked. Fail S1. Send bytes/secure asset handles and verify Design Mate actually reads the intended references under permission policy; use fixture only for unit tests.
-2. **Existing Liesel loop is brittle:** `BoardWatcher` polls per board and only observes completed labs under the 21-day window; message send and handler receipt can fail independently. Do not announce “exactly once” based on a hash alone. Test crash between feedback arrival, follow-up start and board reply, and absent/restarted Liesel service. Fix a focused bug in the **existing** loop if demonstrated, not by adding another reviewer.
-3. **A review board is confused with a creative workspace:** Liesel's HTML frames cannot carry freeform personal sketches and documents. Keep them separately addressable and linked; don't silently make Liesel the owner of Workspace files.
-4. **Autosave loses work:** a debounced `.excalidraw` sidecar without ACK/recovery is not durable enough for long design sessions. Test OS/agent crash and multi-tab save collisions; minimal revision check is necessary even for a single owner.
-5. **UI sprawl persists:** two old graph-like tabs, rail Canvas, Work, People, new Workspace and artefact-TV all proliferate. Inventory, then replace/retire only after user-visible equivalence, preserving actual diagnostics. No tabs that only show different slices of the same objective for their own sake.
-6. **Writing/widget gap:** a canvas drawing tab is insufficient. S2 requires usable 500-word rich document; S3 requires interactive widget examples, both persistent and attachable as selected context.
-7. **Openness compromised:** one paid embedded editor or CDN breaks the non-negotiable self-hostable permissive OSS constraint. Fail build/release on prohibited dependency; preserve all required notices.
-8. **Too much rebuilding:** if a proposed module duplicates existing `design-board.ts`, `followup.ts`, CoS, Liesel pin delivery, artefact previews or chat selection transport, **remove that module** and extend the existing boundary.
-
-## 8. Ownership, evidence and operational definition of done
-
-- **Workspace** owns personal canvas objects, sketches, images, documents and widget data. It may **reference**, not mutate, authoritative Liesel lab reviews.
-- **Liesel** owns design HTML review frames, pins, final selection, comment collection and feedback events for existing labs.
-- **Design Mate/CoS** own next rounds, project builds, objective adoption and verified outcome status; no workspace watcher owns agent lifecycles.
-- **Graph** reads canonical run state; not a control console, not a workspace.
-- **Flyd** is the sole user-facing agent; selection goes through its existing chat action and permission gate.
-
-**Complete** means the installed app demonstrates: invoke workspace yourself; select two real references, describe what you want in Flyd chat; the existing Design Mate produces a real, linked Liesel review board; your board and its image bytes survive restart; you draw and write on it; you can interact with a trusted widget; pin feedback and see the existing Liesel next round work; no automatic view switch, no duplicate dispatch, no proprietary runtime; the graph still tells the truth.
-
-**Immediate next engineering action:** trace the exact live Design Mate return path and chat payload, then build S1 (selection → actual Flyd dispatch → Liesel result) with minimum scene persistence and no independent feedback/review engine.
+**Immediate action:** fix desk→Design Mate image routing and follow-up context with production-path integration tests; inspect Liesel poll ack semantics before changing replay; then embed the local Excalidraw frame and prove the Mac selection→real-pixels path.
