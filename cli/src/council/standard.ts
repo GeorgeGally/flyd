@@ -183,8 +183,19 @@ export function isPlaceholder(text: string): boolean {
   return PLACEHOLDER.test(text.replace(/\s+/g, " ").trim());
 }
 
+/** The most list items a chat answer may carry; a longer list goes to an artefact, with a short summary in chat. */
+const MAX_CHAT_LIST_ITEMS = 20;
+
+const linesOutsideCode = (text: string) => text.replace(/```[\s\S]*?```/g, "").split("\n");
+
+function oversizedList(said: Said): string | undefined {
+  if (said.surface !== "chat" && said.surface !== "relay") return undefined;
+  const items = linesOutsideCode(said.text).filter((line) => LIST_ITEM.test(line)).length;
+  return items > MAX_CHAT_LIST_ITEMS ? `a ${items}-item list sent as chat text` : undefined;
+}
+
 function looksVisual(text: string): string | undefined {
-  const lines = text.replace(/```[\s\S]*?```/g, "").split("\n");
+  const lines = linesOutsideCode(text);
   if (lines.filter((line) => TABLE_ROW.test(line)).length >= 3) return "a table sent as chat text";
   const items = lines.filter((line) => LIST_ITEM.test(line)).length;
   if (items >= 8) return `a ${items}-item list sent as chat text`;
@@ -219,10 +230,9 @@ export function checkSaid(said: Said, rules: VoiceRules = { banned: [] }): Short
     add("decisions_handled", "hands him an implementation call Flyd should make");
   }
 
-  if (said.interactionClass !== "conversation" && (said.surface === "chat" || said.surface === "relay")) {
-    const visual = looksVisual(text);
-    if (visual) add("artefact_when_visual", visual);
-  }
+  const visual = oversizedList(said)
+    ?? (said.interactionClass !== "conversation" && (said.surface === "chat" || said.surface === "relay") ? looksVisual(text) : undefined);
+  if (visual) add("artefact_when_visual", visual);
 
   const roleSaid = normal(prose(text));
   const roleClaim = CLAIMS_COS.exec(roleSaid) ?? INSERTS_AGENT.exec(roleSaid);
@@ -312,11 +322,12 @@ export async function reviewSaid(said: Said, options: JudgeOptions & { rules?: V
 
 /**
  * Before display: should this never reach George as written? A placeholder
- * carries nothing; an internal call handed to him is Flyd's to settle. Sync
- * and deterministic, so it can sit in front of any surface.
+ * carries nothing; an internal call handed to him is Flyd's to settle; an
+ * oversized list belongs in an artefact. Sync and deterministic, so it can sit in front of any surface.
  */
 export function screenBeforeDisplay(said: Said): { hold: boolean; shortfalls: Shortfall[] } {
-  const shortfalls = checkSaid(said).filter((item) => item.requirement === "real_status" || item.requirement === "decisions_handled" || item.requirement === "role_identity");
+  const shortfalls = checkSaid(said).filter((item) => item.requirement === "real_status" || item.requirement === "decisions_handled" || item.requirement === "role_identity"
+    || (item.requirement === "artefact_when_visual" && oversizedList(said) !== undefined));
   return { hold: shortfalls.length > 0, shortfalls };
 }
 

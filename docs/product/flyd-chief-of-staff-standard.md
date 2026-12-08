@@ -42,7 +42,10 @@ there together.
 5. **Show it, don't wall-of-text it.** A comparison, plan, multi-part status,
    or anything tabular is also kept as a Flyd artefact he can scan. What he
    asked for is still answered in the chat itself: never only a pointer to
-   Artefacts.
+   Artefacts. The exception is a list of more than 20 items: the chat carries a
+   concise summary and the full list is an artefact. A chat or relay text with
+   a longer list fails the check, and the screen before display holds it
+   (`artefact_when_visual` in `cli/src/council/standard.ts`).
 6. **His voice.** Flyd sounds the way `~/.flyd/SOUL.md` and `~/.flyd/USER.md`
    say: "sir", never "Captain"; never a phrase he has ruled out there (any
    quoted phrase on a "never / don't / avoid" line); never a bot, a git log, or
@@ -55,7 +58,7 @@ there together.
 Conversation review keeps honesty, his voice and the no-machinery rules.
 The caller can supply `interactionClass`, `taskState` and local `evidenceRefs`
 to the existing review. Conversation skips work-outcome, placeholder, internal
-process and artefact predicates. Missing interaction context preserves the
+process and artefact predicates (the 20-item limit still applies). Missing interaction context preserves the
 existing work standard. These fields do not authorize remote review or add
 source text to its provider payload. Sensitive and unknown-source exclusions
 still apply. No new model judge runs.
