@@ -1,5 +1,11 @@
 // Comma-separated text for the Workspace table: read and written by the usual rules (RFC 4180), within the table's own limits.
 
+/** Whether a table read by `parseCsv` had more than the limits keep. */
+export function csvExceeds(text: string, limits = { rows: 201, columns: 12, cell: 500 }): boolean {
+  const all = parseCsv(text, { rows: Infinity, columns: Infinity, cell: Infinity });
+  return all.length > limits.rows || all.some((row) => row.length > limits.columns || row.some((cell) => cell.length > limits.cell));
+}
+
 export function parseCsv(text: string, limits = { rows: 201, columns: 12, cell: 500 }): string[][] {
   const rows: string[][] = [];
   let row: string[] = [];
@@ -24,8 +30,9 @@ export function parseCsv(text: string, limits = { rows: 201, columns: 12, cell: 
 }
 
 export function toCsv(rows: string[][]): string {
-  // A cell that a spreadsheet would run as a formula is written as plain text.
-  const safe = (value: string) => (/^[=+\-@\t\r]/.test(value) ? `'${value}` : value);
+  // A cell that a spreadsheet would run as a formula is written as plain text. A plain number, signed or not, is left alone.
+  const number = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/;
+  const safe = (value: string) => (/^[=+\-@\t\r]/.test(value) && !number.test(value) ? `'${value}` : value);
   const one = (value: string) => { const text = safe(String(value ?? "")); return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text; };
   return rows.map((row) => row.map(one).join(",")).join("\r\n") + "\r\n";
 }

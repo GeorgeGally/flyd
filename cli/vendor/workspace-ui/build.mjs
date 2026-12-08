@@ -7,14 +7,18 @@ import { fileURLToPath } from "node:url";
 import esbuild from "esbuild";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const out = join(here, "..", "..", "dist", "workspace");
+const out = join(here, "..", "..", "dist", "workspace-ui");
 
 const PERMISSIVE = new Set(["MIT", "ISC", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "0BSD", "Unlicense", "CC0-1.0", "Zlib", "OFL-1.1", "BlueOak-1.0.0", "Python-2.0"]);
 /** A licence expression passes when every AND part is permissive, or any OR choice is. */
 export function permissive(expression) {
-  const text = String(expression || "").replace(/[()]/g, " ").trim();
+  const text = String(expression || "").trim();
   if (!text) return false;
-  return text.split(/\s+OR\s+/i).some((choice) => choice.split(/\s+AND\s+/i).every((part) => PERMISSIVE.has(part.trim())));
+  const names = text.replace(/[()]/g, " ").split(/\s+(?:AND|OR|WITH)\s+/i).map((part) => part.trim()).filter(Boolean);
+  // A bracketed expression is not taken apart: every licence it names must be permissive.
+  if (/[()]/.test(text) && /\bAND\b/i.test(text) && /\bOR\b/i.test(text)) return names.every((name) => PERMISSIVE.has(name));
+  if (/\bWITH\b/i.test(text)) return false;
+  return text.replace(/[()]/g, " ").split(/\s+OR\s+/i).some((choice) => choice.split(/\s+AND\s+/i).every((part) => PERMISSIVE.has(part.trim())));
 }
 
 // Packages whose lockfile entry states no licence, checked by hand at this exact version. A new version, or
@@ -58,6 +62,7 @@ for (const family of ["Assistant", "Cascadia", "ComicShanns", "Excalifont", "Lib
 await writeFile(join(out, "THIRD-PARTY-NOTICES.txt"), [
   "Flyd Workspace board: packages built into this bundle, from vendor/workspace-ui/package-lock.json.",
   "The fonts under fonts/ ship with @excalidraw/excalidraw and keep their own licences (see that package).",
+  "Each package's own licence text is in its folder under vendor/workspace-ui/node_modules after `npm ci`.",
   "The frame is derived from Liesel's Excalidraw embedding (MIT, Copyright (c) 2026 George Gally, Kun Chen).",
   "", ...notices.sort(), "",
 ].join("\n"));

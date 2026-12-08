@@ -5,7 +5,7 @@ import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { MAX_IMAGE_BYTES } from "../conversation-view/attachment-limits.js";
 import { renderMarkdown } from "../conversation-view/markdown.js";
-import { parseCsv, toCsv } from "./csv.js";
+import { csvExceeds, parseCsv, toCsv } from "./csv.js";
 import { evaluateFormula } from "./formula.js";
 import { calcResult, isCardId, WorkspaceError, WorkspaceStore, widgetOf } from "./store.js";
 
@@ -31,12 +31,12 @@ function body(req: IncomingMessage, limit: number): Promise<Buffer> {
   return new Promise((done, fail) => {
     let size = 0;
     const chunks: Buffer[] = [];
+    // Too much is read to its end and then refused, so the page gets the refusal and not a dropped connection.
     req.on("data", (chunk: Buffer) => {
       size += chunk.length;
-      if (size > limit) { fail(new WorkspaceError(413, "That is too large")); req.destroy(); return; }
-      chunks.push(chunk);
+      if (size <= limit) chunks.push(chunk); else chunks.length = 0;
     });
-    req.on("end", () => done(Buffer.concat(chunks)));
+    req.on("end", () => (size > limit ? fail(new WorkspaceError(413, "That is too large")) : done(Buffer.concat(chunks))));
     req.on("error", fail);
   });
 }
@@ -56,8 +56,9 @@ async function jsonBody(req: IncomingMessage, limit: number): Promise<Record<str
 /** Where the built board lives: beside the compiled server, or in dist/ when running from source. */
 export function workspaceAssetsDir(): string {
   const compiled = dirname(fileURLToPath(import.meta.url));
-  const built = join(compiled, "..", "workspace");
-  return existsSync(join(built, "board.js")) ? built : join(compiled, "..", "..", "dist", "workspace");
+  // Its own folder, apart from the compiled server modules, so this address serves the bundle and nothing else.
+  const built = join(compiled, "..", "workspace-ui");
+  return existsSync(join(built, "board.js")) ? built : join(compiled, "..", "..", "dist", "workspace-ui");
 }
 
 /**
@@ -174,14 +175,14 @@ export class WorkspaceRoutes {
       json(res, 200, { editing: this.claim(this.editorOf(sent.window)) });
       return;
     }
-    const file = /^\/api\/workspace\/files\/([^/]+)$/.exec(path);
+    const file = /^\/api\/workspace\/files\/([A-Za-z0-9_-]{1,80})$/.exec(path);
     if (file && method === "PUT") {
       this.requireEditor(url.searchParams.get("window"));
-      json(res, 200, this.store.putFile(decodeURIComponent(file[1]!), await body(req, MAX_IMAGE_BYTES + 1024)));
+      json(res, 200, this.store.putFile(file[1]!, await body(req, MAX_IMAGE_BYTES)));
       return;
     }
     if (file && method === "GET") {
-      const kept = this.store.fileBytes(decodeURIComponent(file[1]!));
+      const kept = this.store.fileBytes(file[1]!);
       if (!kept) throw new WorkspaceError(404, "not found");
       res.writeHead(200, { "content-type": kept.mimeType, "cache-control": "no-store", "x-content-type-options": "nosniff", "content-disposition": "inline", "content-security-policy": "default-src 'none'; sandbox" });
       res.end(kept.bytes);
@@ -236,9 +237,11 @@ export class WorkspaceRoutes {
       return;
     }
     if (path === "/api/workspace/csv" && method === "POST") {
-      const rows = parseCsv((await body(req, 2 * 1024 * 1024)).toString("utf8"));
+      const text = (await body(req, 2 * 1024 * 1024)).toString("utf8");
+      const rows = parseCsv(text);
       const table = widgetOf({ kind: "table", columns: rows[0] ?? [], rows: rows.slice(1) });
-      json(res, 200, { columns: table.kind === "table" ? table.columns : [], rows: table.kind === "table" ? table.rows : [] });
+      // Said, not done silently: a table holds 200 rows of 12 columns, 500 characters a cell.
+      json(res, 200, { columns: table.kind === "table" ? table.columns : [], rows: table.kind === "table" ? table.rows : [], ...(csvExceeds(text) ? { cut: true } : {}) });
       return;
     }
     if (path === "/api/workspace/export" && method === "GET") {

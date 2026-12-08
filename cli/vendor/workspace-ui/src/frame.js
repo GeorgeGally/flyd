@@ -152,8 +152,11 @@ function Tools() {
   if (!state.api) return null;
   const any = Object.keys(state.api.getAppState().selectedElementIds || {}).length > 0;
   const card = selectedCard();
+  // A window that may only look cannot select, so its cards are listed here to open and read.
+  const cards = state.readOnly ? state.api.getSceneElements().map(cardOf).filter((found) => found && CARD[found.kind]).slice(0, 12) : [];
   return React.createElement("div", { className: "flyd-tools" }, [
-    card ? button(`Open ${CARD[card.kind] ? CARD[card.kind].title.toLowerCase() : "card"}`, () => post({ t: "open-card", kind: card.kind, id: card.id })) : null,
+    ...cards.map((found, index) => button(`Open ${CARD[found.kind].title.toLowerCase()} ${index + 1}`, () => post({ t: "open-card", kind: found.kind, id: found.id }))),
+    card && !state.readOnly ? button(`Open ${CARD[card.kind] ? CARD[card.kind].title.toLowerCase() : "card"}`, () => post({ t: "open-card", kind: card.kind, id: card.id })) : null,
     any ? button("Ask Flyd: inspiration", () => sendSelection("inspiration"), "Put what is selected in the message box, as inspiration") : null,
     any ? button("Ask Flyd: current design", () => sendSelection("current"), "Put what is selected in the message box, as the current design") : null,
     state.readOnly ? null : button("+ Document", () => addCard("doc")),
@@ -202,7 +205,7 @@ window.addEventListener("message", (event) => {
   if (message.t === "init" && !state.api && !document.getElementById("board").firstChild) start(message);
   else if (message.t === "stored") for (const id of message.ids || []) state.sentFiles.add(id);
   else if (message.t === "card") labelCard(message.id, message.label);
-  else if (message.t === "flush") { clearTimeout(state.timer); sendChange(); }
+  else if (message.t === "flush") { clearTimeout(state.timer); if (message.force) state.lastSent = ""; sendChange(); }
 });
 
 post({ t: "ready" });

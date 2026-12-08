@@ -144,15 +144,22 @@ export class WorkspaceStore {
 
   private scenePath(): string { return join(this.folder(), "scene.excalidraw"); }
 
-  private sceneOnDisk(): { revision: number; elements: Array<Record<string, unknown>>; view: BoardView } {
-    for (const name of ["scene.excalidraw", "scene.previous"]) {
+  private sceneOnDisk(): { revision: number; elements: Array<Record<string, unknown>>; view: BoardView; from: "scene.excalidraw" | "scene.previous" | "nothing" } {
+    let found = false;
+    for (const name of ["scene.excalidraw", "scene.previous"] as const) {
+      const path = join(this.folder(), name);
+      if (!existsSync(path)) continue;
+      found = true;
       try {
-        const saved = JSON.parse(readFileSync(join(this.folder(), name), "utf8")) as { flyd?: { revision?: number }; elements?: unknown; appState?: unknown };
+        const saved = JSON.parse(readFileSync(path, "utf8")) as { flyd?: { revision?: number }; elements?: unknown; appState?: unknown };
         if (!Array.isArray(saved.elements)) continue;
-        return { revision: Number(saved.flyd?.revision) || 0, elements: saved.elements as Array<Record<string, unknown>>, view: viewOf(saved.appState) };
-      } catch { /* No board yet, or the newest save is unreadable: fall back to the one before it. */ }
+        return { revision: Number(saved.flyd?.revision) || 0, elements: saved.elements as Array<Record<string, unknown>>, view: viewOf(saved.appState), from: name };
+      } catch { /* The newest save is unreadable: fall back to the one before it. */ }
     }
-    return { revision: 0, elements: [], view: DEFAULT_VIEW };
+    // A board was saved but neither copy can be read. Saying so beats showing an empty board, which the next
+    // save would then write over both.
+    if (found) throw new WorkspaceError(500, `The saved board cannot be read. Its files are in ${this.dir}; nothing was changed.`);
+    return { revision: 0, elements: [], view: DEFAULT_VIEW, from: "nothing" };
   }
 
   /** Every image file kept, by id. */
@@ -167,7 +174,7 @@ export class WorkspaceStore {
   }
 
   readBoard(): Board {
-    const scene = this.sceneOnDisk();
+    const { from: _from, ...scene } = this.sceneOnDisk();
     const kept = this.fileIndex();
     const used = new Set(scene.elements.filter((element) => element.type === "image" && !element.isDeleted).map((element) => String(element.fileId)));
     return { ...scene, files: [...used].flatMap((id) => (kept.has(id) ? [{ id, mimeType: kept.get(id)!.mimeType }] : [])) };
@@ -185,7 +192,9 @@ export class WorkspaceStore {
     const revision = current.revision + 1;
     const scene = { type: "excalidraw", version: 2, source: "flyd-workspace", flyd: { revision, savedAt: new Date().toISOString() }, elements, appState: viewOf(input.view), files: {} };
     const path = this.scenePath();
-    if (existsSync(path)) writeWhole(join(this.dir, "scene.previous"), readFileSync(path));
+    // Only a scene that could be read becomes "the one before": when the board came from scene.previous because
+    // the newest file is damaged, that good copy is left alone until the new save is safely down.
+    if (current.from === "scene.excalidraw") writeWhole(join(this.dir, "scene.previous"), readFileSync(path));
     writeWhole(path, `${JSON.stringify(scene)}\n`);
     return { revision };
   }
@@ -272,7 +281,10 @@ export class WorkspaceStore {
       embedded[file.id] = { id: file.id, mimeType: file.mimeType, dataURL: `data:${file.mimeType};base64,${bytes.toString("base64")}`, created: 0 };
       entries.push({ name: `files/${kept.get(file.id)!.path.split("/").pop()!}`, data: bytes });
     }
-    const cards = this.cardIds();
+    // Only the cards still on the board: one he deleted stays on disk but does not travel.
+    const onBoard = new Set(board.elements.filter((element) => !element.isDeleted).map((element) => String(((element.customData as { flyd?: { id?: unknown } } | undefined)?.flyd?.id) ?? "")));
+    const every = this.cardIds();
+    const cards = { docs: every.docs.filter((id) => onBoard.has(id)), widgets: every.widgets.filter((id) => onBoard.has(id)) };
     for (const id of cards.docs) entries.push({ name: `docs/${id}.md`, data: readFileSync(this.cardPath(id)) });
     for (const id of cards.widgets) entries.push({ name: `widgets/${id}.json`, data: readFileSync(this.cardPath(id)) });
     const scene = { type: "excalidraw", version: 2, source: "flyd-workspace", elements: board.elements, appState: board.view, files: embedded };
@@ -322,14 +334,26 @@ export class WorkspaceStore {
     const have = new Set(images.map((image) => image.id));
     const lost = elements.filter((element) => element.type === "image" && !element.isDeleted && !have.has(String(element.fileId)));
     if (lost.length) throw new WorkspaceError(400, "That archive's board shows pictures the archive does not hold");
-    const before = this.sceneOnDisk().revision;
-    if (existsSync(this.dir) && readdirSync(this.dir).length) renameSync(this.dir, `${this.dir}.before-import-${new Date().toISOString().replace(/[:.]/g, "-")}`);
-    for (const image of images) writeWhole(join(this.folder("files"), `${image.id}.${image.ext}`), image.bytes);
-    for (const doc of docs) writeWhole(join(this.folder("docs"), `${doc.id}.md`), doc.content);
-    for (const widget of widgets) writeWhole(join(this.folder("widgets"), `${widget.id}.json`), widget.text);
+    let before = 0;
+    try { before = this.sceneOnDisk().revision; } catch { /* A board that cannot be read is still kept beside the new one. */ }
     // Past any revision an open window holds, so a window from before the import cannot save over it.
     const revision = before + 1;
-    writeWhole(this.scenePath(), `${JSON.stringify({ type: "excalidraw", version: 2, source: "flyd-workspace", flyd: { revision, savedAt: new Date().toISOString() }, elements, appState: viewOf(scene.appState), files: {} })}\n`);
+    // The new board is written whole in a folder of its own, then swapped in: a failure part-way leaves the
+    // board that was there untouched.
+    const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+    const fresh = `${this.dir}.importing-${stamp}-${randomBytes(3).toString("hex")}`;
+    try {
+      for (const name of ["files", "docs", "widgets"]) mkdirSync(join(fresh, name), { recursive: true, mode: 0o700 });
+      for (const image of images) writeWhole(join(fresh, "files", `${image.id}.${image.ext}`), image.bytes);
+      for (const doc of docs) writeWhole(join(fresh, "docs", `${doc.id}.md`), doc.content);
+      for (const widget of widgets) writeWhole(join(fresh, "widgets", `${widget.id}.json`), widget.text);
+      writeWhole(join(fresh, "scene.excalidraw"), `${JSON.stringify({ type: "excalidraw", version: 2, source: "flyd-workspace", flyd: { revision, savedAt: new Date().toISOString() }, elements, appState: viewOf(scene.appState), files: {} })}\n`);
+    } catch (error) {
+      rmSync(fresh, { recursive: true, force: true });
+      throw error;
+    }
+    if (existsSync(this.dir)) renameSync(this.dir, `${this.dir}.before-import-${stamp}`);
+    renameSync(fresh, this.dir);
     return { revision, images: images.length, documents: docs.length, widgets: widgets.length };
   }
 
