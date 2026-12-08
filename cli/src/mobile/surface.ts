@@ -145,7 +145,7 @@ function setHidden(node,hidden){if(node.hidden!==hidden)node.hidden=hidden}
 const KEEP='flyd.chat';
 function save(){try{sessionStorage.setItem(KEEP,JSON.stringify({text:$('message').value,pending,unconfirmed}))}catch{}}
 // A shortcut adds to what is written; it never replaces it.
-function add(text){const input=$('message'),written=input.value.trimEnd();if(!written.includes(text.trim()))input.value=written?written+'\n\n'+text:text;edited();input.focus()}
+function add(text){const input=$('message'),written=input.value.trimEnd();const block=text.trim();if(written!==block&&!written.endsWith('\n\n'+block))input.value=written?written+'\n\n'+text:text;edited();input.focus()}
 function edited(){resize();retry(!!pending&&!!pending.failed&&!changed());save()}
 function elapsed(row){if(row.status!=='running'&&row.status!=='accepted')return '';const seconds=Math.max(0,Math.round((Date.now()-Date.parse(row.startedAt||row.at))/1000));return !Number.isFinite(seconds)?'':seconds<60?' · '+seconds+'s':' · '+Math.floor(seconds/60)+' min'}
 function action(actions,label,onclick){const button=document.createElement('button');button.type='button';button.className='quiet';button.textContent=label;button.onclick=onclick;actions.append(button)}

@@ -42,3 +42,18 @@ it('keeps an unsaved draft across a reload and cannot clear it with New draft',a
   expect((document.getElementById('body') as HTMLTextAreaElement).value).toBe('A long letter');
   expect(document.getElementById('draft')!.hidden).toBe(false);
 });
+
+it('opens a kept draft under its own account, with that inbox and the save history',async()=>{
+  sessionStorage.setItem('flyd.mail-draft',JSON.stringify({account:'second',to:'a@example.com',subject:'S',body:'Kept',thread:''}));
+  const calls:Array<{action:string;input:{account?:string}}>=[];
+  vi.stubGlobal('fetch',vi.fn(async(url:string,options?:{body:string})=>{
+    if(url==='/api/state')return new Response(JSON.stringify({csrf:'csrf'}));
+    const data=JSON.parse(options!.body);calls.push(data);
+    return new Response(JSON.stringify({result:data.action==='accounts'?{accounts:[{id:'first',email:'one@example.com',provider:'google'},{id:'second',email:'two@example.com',provider:'imap'}]}:data.action==='inbox'?{items:[{id:'m',subject:'From '+data.input.account}]}:{drafts:[{status:'unknown',to:'a@example.com',subject:'S'}]}}));
+  }));
+  document.body.innerHTML=MAIL_PAGE.match(/<body[^>]*>([\s\S]*)<\/body>/)![1];new Function(MAIL_SCRIPT)();await flush();
+  expect(calls.filter(c=>c.action==='inbox').map(c=>c.input.account)).toEqual(['second']);
+  expect((document.getElementById('account') as HTMLSelectElement).value).toBe('second');
+  expect((document.getElementById('body') as HTMLTextAreaElement).value).toBe('Kept');
+  expect(document.getElementById('draft-saves')!.textContent).toContain('Check your account before saving again');
+});

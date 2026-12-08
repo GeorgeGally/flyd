@@ -254,3 +254,27 @@ it("offers removal of a queued message and resending of an unconfirmed turn", as
   expect(box().value).toBe("Did it work");
   expect(calls.some(call => call.url === "/api/send")).toBe(false);
 });
+it("offers a new send, not a retry, once a shortcut changes a failed message", async () => {
+  sendResult = Promise.resolve(new Response(JSON.stringify({ error: "Busy." }), { status: 503 }));
+  state.requests = [{ id: "stuck", text: "send it to Bob", status: "unknown" }];
+  new Function(MOBILE_SCRIPT)(); await flush();
+  const message = document.getElementById("message") as HTMLTextAreaElement;
+  message.value = "do not send it to Bob yet";
+  document.getElementById("composer")!.dispatchEvent(new Event("submit", { cancelable: true })); await flush();
+  const send = document.getElementById("send")!;
+  expect(send.getAttribute("aria-label")).toBe("Retry sending this message");
+  // The failed words now live in the chat, so the box is free for a correction.
+  message.value = "do not send it to Bob yet";
+  const resend = [...document.querySelectorAll<HTMLButtonElement>("#request-stuck button")].find(button => button.textContent === "Edit and resend")!;
+  resend.click(); resend.click();
+  expect(message.value).toBe("do not send it to Bob yet\n\nsend it to Bob");
+  expect(send.getAttribute("aria-label")).toBe("Send message");
+});
+it("keeps the ticking elapsed time out of screen reader announcements", async () => {
+  state.requests = [{ id: "busy", text: "Long job", status: "running", at: new Date(Date.now() - 5000).toISOString() }];
+  new Function(MOBILE_SCRIPT)(); await flush();
+  const label = document.querySelector("#request-busy .state")!.cloneNode(true) as Element;
+  expect(label.textContent).toMatch(/Thinking… · \d+s/);
+  label.querySelectorAll('[aria-hidden="true"]').forEach(node => node.remove());
+  expect(label.textContent).toBe("Thinking…");
+});
