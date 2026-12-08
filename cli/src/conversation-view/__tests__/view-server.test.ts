@@ -436,6 +436,14 @@ describe("SnapshotDiffer summaries", () => {
     ]);
   });
 
+  it("keeps every item of an oversized list on its card, bulleted, numbered and nested", () => {
+    const groups = Array.from({ length: 4 }, (_, group) => [`- Group ${group + 1}`, ...Array.from({ length: 6 }, (_, index) => `  • Site ${group + 1}.${index + 1}`)].join("\n"));
+    const artefact = `${groups.join("\n")}\n\n1. Renew\n2. Audit`;
+    const [card] = replyCards([{ id: "a1", role: "assistant", text: "All 30 items are in Artefacts.", artefact }]);
+    expect(card!.steps).toHaveLength(30);
+    expect(card!.steps).toEqual(expect.arrayContaining(["Group 4", "Site 4.6", "Renew", "Audit"]));
+  });
+
   it("folds an oversized reply whole under its summary, even after newer artefacts take the column", () => {
     const full = "## Sites\n" + Array.from({ length: 25 }, (_, index) => `- Site ${index + 1}\n  renews in May`).join("\n") + "\n\nWhich first?";
     const summary = "All 25 items are in Artefacts. Which first?";

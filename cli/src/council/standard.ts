@@ -188,8 +188,10 @@ const MAX_CHAT_LIST_ITEMS = 20;
 
 const linesOutsideCode = (text: string) => text.replace(/```[\s\S]*?```/g, "").split("\n");
 
+export const listItems = (text: string) => linesOutsideCode(text).filter((line) => LIST_ITEM.test(line)).map((line) => line.replace(LIST_ITEM, "").trim());
+
 export function oversizedListItems(text: string): number | undefined {
-  const items = linesOutsideCode(text).filter((line) => LIST_ITEM.test(line)).length;
+  const items = listItems(text).length;
   return items > MAX_CHAT_LIST_ITEMS ? items : undefined;
 }
 
@@ -198,9 +200,10 @@ export function oversizedListSummary(text: string, items: number): string {
   const lines = linesOutsideCode(text);
   const after = lines.slice(lines.map((line) => LIST_ITEM.test(line)).lastIndexOf(true) + 1).filter((line) => !/^\s/.test(line) && !TABLE_ROW.test(line));
   const ask = sentencesOf(after.join("\n")).map(inline).filter((sentence) => /\?["”')]*$/.test(sentence)).at(-1) ?? "";
-  const prose = lines.filter((line) => !/^\s/.test(line) && !LIST_ITEM.test(line) && !TABLE_ROW.test(line)).join("\n");
-  const lead = authorSummary(text)?.summary ?? digestReply(prose).lead.replace(/:$/, ".");
-  return [lead.includes(ask) ? lead.replace(ask, "").trim() : lead, `All ${items} items are in Artefacts.`, ask].filter(Boolean).join(" ");
+  const prose = lines.filter((line) => !/^\s/.test(line) && !/^#{1,6}\s/.test(line) && !LIST_ITEM.test(line) && !TABLE_ROW.test(line)).join("\n");
+  const lead = authorSummary(text)?.summary ?? digestReply(prose).lead;
+  const said = (lead.includes(ask) ? lead.replace(ask, "").trim() : lead).replace(/:$/, "");
+  return [/[.!?…]["”')]*$/.test(said) || !said ? said : `${said}.`, `All ${items} items are in Artefacts.`, ask].filter(Boolean).join(" ");
 }
 
 function oversizedList(said: Said): string | undefined {

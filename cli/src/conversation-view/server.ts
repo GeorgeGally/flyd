@@ -1,5 +1,5 @@
 import { markWindowClosed, markWindowOpen } from "./window-presence.js";
-import { oversizedListItems } from "../council/standard.js";
+import { listItems, oversizedListItems } from "../council/standard.js";
 import { recommendationText } from "../intelligence/executive/decision-step.js";
 import { PreparationStore } from "../runtime/preparation-store.js";
 import { renderPreparationPage } from "./preparation-page.js";
@@ -338,7 +338,9 @@ function railReplies(messages: ConversationMessage[], judge?: ArtefactJudge): Ma
     if (kept.size >= MAX_REPLY_ARTEFACTS) break;
     if (message.role !== "assistant" || kept.has(message.id)) continue;
     if (message.artefact) {
-      kept.set(message.id, replyArtefact(message.artefact)?.artefact ?? { title: "Full breakdown", steps: artefactLines(message.artefact) });
+      const own = replyArtefact(message.artefact)?.artefact;
+      kept.set(message.id, oversizedListItems(message.artefact) ? { title: own?.title ?? "Full breakdown", steps: listItems(message.artefact) }
+        : own ?? { title: "Full breakdown", steps: artefactLines(message.artefact) });
       continue;
     }
     const call = replyArtefact(message.text);

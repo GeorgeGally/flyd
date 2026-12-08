@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { checkSaid, isIdleNotice, isPlaceholder, judgeSaid, NOTIFICATION_CHARS, notificationLine, reviewSaid, screenBeforeDisplay, voiceRules } from "../standard.js";
+import { checkSaid, isIdleNotice, isPlaceholder, judgeSaid, NOTIFICATION_CHARS, notificationLine, oversizedListSummary, reviewSaid, screenBeforeDisplay, voiceRules } from "../standard.js";
 import { collectSaid, noteSaid, readVerdicts, reviewEvidence, runReplyReview, scorecard, screenOutgoing } from "../reply-review.js";
 import { gatherEvidence } from "../../crew/self-improve.js";
 import { deliverNotification } from "../../runtime/agenda.js";
@@ -245,6 +245,11 @@ describe("oversized chat lists", () => {
         .toMatchObject([{ requirement: "artefact_when_visual", reason: "a 54-item list sent as chat text" }]);
     }
     expect(screenBeforeDisplay({ surface: "relay", text: list }).hold).toBe(false);
+  });
+
+  it("leaves headings out of the summary and ends its lead as a sentence", () => {
+    expect(oversizedListSummary(`## Sites\n${list}`, 54)).toBe("All 54 items are in Artefacts.");
+    expect(oversizedListSummary(`## Sites\nHere is every site\n\n${list}`, 54)).toBe("Here is every site. All 54 items are in Artefacts.");
   });
 
   it("allows a list of 20 items in conversation", () => {

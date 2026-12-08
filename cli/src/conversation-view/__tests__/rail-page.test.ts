@@ -2923,6 +2923,23 @@ describe("what Flyd shows of its staff, at a glance", () => {
     expect([...cards[1]!.querySelectorAll(".art-steps li")].map((li) => li.textContent)).toEqual(["Open the page", "Pick a photo", "Save", "1 more"]);
   });
 
+  it("unfolds a card's whole list, and keeps it unfolded when the column redraws", async () => {
+    load("");
+    await settle();
+    const stream = open("latest", []);
+    const card = { id: "reply:r1", title: "Sites", steps: ["One", "Two", "Three", "Four", "Five"] };
+    const update = (title: string) => stream.emit("update", { order: [], messages: [], working: false, boxes: [], rail: { conversations: [], artefacts: [{ ...card, title }] } });
+    const items = () => [...document.querySelectorAll("#artefacts .art-steps li")].map((li) => li.textContent);
+    update("Sites");
+    await settle();
+    document.querySelector<HTMLButtonElement>("#artefacts .art-steps button")!.click();
+    expect(items()).toEqual(card.steps);
+    update("Sites to renew");
+    await settle();
+    expect(document.querySelector("#artefacts .art-title")!.textContent).toBe("Sites to renew");
+    expect(items()).toEqual(card.steps);
+  });
+
   it("leads the column with pictured artefacts, shows a few and the rest behind Show all, and never draws a merged change twice", async () => {
     load("");
     await settle();
