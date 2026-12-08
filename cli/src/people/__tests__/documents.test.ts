@@ -42,6 +42,21 @@ describe("what George's documents say about a person", () => {
     ]);
   });
 
+  it("keeps the name and their own letter in a long file's excerpt", async () => {
+    const filler = "Built several things for several clients.\n".repeat(150);
+    writeFileSync(join(root, "long.txt"), `${filler}Casey Specimen praised the delivery.\n`);
+    writeFileSync(join(root, "pack.txt"), `${filler}\nDear all,\n\nHire them.\n\nSincerely,\n\nCasey Specimen\n`);
+    const [signed, mention] = (await searchPersonDocuments({ name: "Casey Specimen", aliases: [] })).documents;
+    expect(signed!.excerpt).toBe("Dear all,\n\nHire them.\n\nSincerely,\n\nCasey Specimen");
+    expect(mention!.excerpt).toContain("Casey Specimen praised the delivery.");
+  });
+
+  it("does not mistake a list bullet for a signed quote", async () => {
+    writeFileSync(join(root, "bullets.md"), `Skills\n\n- Worked with Morgan Placeholder on the\n  launch.\n\n"Never missed a date."\n- Morgan Placeholder\n`);
+    const [found] = (await searchPersonDocuments({ name: "Morgan Placeholder", aliases: [] })).documents;
+    expect(found!.excerpt).toBe('"Never missed a date."\n- Morgan Placeholder');
+  });
+
   it("never searches on a first name alone", async () => {
     expect((await searchPersonDocuments({ name: "Jordan", aliases: [] })).documents).toEqual([]);
   });
@@ -55,6 +70,11 @@ describe("what George's documents say about a person", () => {
     expect(block.text).toContain('source="~/Documents/letter.txt"');
     expect((await personDocumentsBlock("Lunch with Jordan Example went well.", deps)).text).toBe("");
     expect((await personDocumentsBlock("Can you send Jordan Example the invoice?", deps)).text).toBe("");
-    expect((await personDocumentsBlock("What should I keep in mind about Jordan Example?", deps)).text).toContain(quote);
+    for (const work of ["Remind me to follow up with Jordan Example tomorrow", "Can you prepare an invoice for Jordan Example?", "Let me know a good time for lunch with Jordan Example"]) {
+      expect((await personDocumentsBlock(work, deps)).text).toBe("");
+    }
+    for (const ask of ["What should I keep in mind about Jordan Example?", "Prep me for my meeting with Jordan Example"]) {
+      expect((await personDocumentsBlock(ask, deps)).text).toContain(quote);
+    }
   });
 });

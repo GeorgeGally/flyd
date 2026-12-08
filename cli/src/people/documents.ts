@@ -104,9 +104,20 @@ const escape = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/g, "
 const namePattern = (names: string[]): RegExp =>
   new RegExp(`(?<![\\p{L}\\p{N}])(?:${names.map((name) => name.split(/\s+/).map(escape).join("[\\s_.\\-]+")).join("|")})(?![\\p{L}\\p{N}])`, "iu");
 
-const clip = (value: string, max: number): string => value.length > max ? value.slice(0, max).trimEnd() + " […]" : value;
+/** At most `max` characters, always reaching the name that ends at `named`. */
+function clip(value: string, named: number, max: number): string {
+  if (value.length <= max) return value;
+  const end = Math.min(value.length, Math.max(max, named + 200));
+  return `${end > max ? "[…] " : ""}${value.slice(end - max, end).trim()}${end < value.length ? " […]" : ""}`;
+}
+const nameEnd = (value: string, pattern: RegExp): number => {
+  const match = pattern.exec(value);
+  return match ? match.index + match[0].length : 0;
+};
 
-const ATTRIBUTION = /^[*_\s]*[—–-]/;
+/** A hyphen is a list bullet unless the line above closes a quote. */
+const signs = (row: string, above = ""): boolean =>
+  /^[*_\s]*[—–]/.test(row) || (/^[*_\s]*-/.test(row) && /["”][*_]*$/.test(above));
 /** A dash and a capital closes someone's quote, so the next one starts after it. */
 const SIGNER = /^[*_\s]*[—–-]\s*\p{Lu}/u;
 const unopened = (value: string): boolean =>
@@ -116,11 +127,11 @@ const unopened = (value: string): boolean =>
 function passage(paragraphs: string[], index: number, match: RegExpExecArray): { text: string; quoted: boolean } {
   const rows = paragraphs[index]!.split("\n");
   const at = paragraphs[index]!.slice(0, match.index).split("\n").length - 1;
-  const attribution = ATTRIBUTION.test(rows[at]!);
+  const attribution = signs(rows[at]!, rows[at - 1] ?? paragraphs[index - 1]);
   let part = paragraphs[index]!;
   let first = index;
   if (attribution) {
-    const from = rows.slice(0, at).reduce((after, row, i) => SIGNER.test(row) ? i + 1 : after, 0);
+    const from = rows.slice(0, at).reduce((after, row, i) => signs(row, rows[i - 1]) && SIGNER.test(row) ? i + 1 : after, 0);
     part = rows.slice(from, at + match[0].split("\n").length).join("\n");
     if (at === 0 && index > 0) part = `${paragraphs[--first]}\n${part}`;
   }
@@ -132,25 +143,36 @@ function passage(paragraphs: string[], index: number, match: RegExpExecArray): {
   return { text: part, quoted: attribution || /[“"]/.test(part) };
 }
 
-/** The words to show: a whole letter of theirs, or the passage where they are named. */
-function excerptOf(text: string, pattern: RegExp, theirs: boolean): string {
+const SIGNOFF = /^(?:yours )?(?:sincerely|faithfully|regards|kind regards|best regards)\b.*/im;
+const SALUTATION = /^(?:dear\b|to whom it may concern)/gim;
+
+/** The letter they signed, from its greeting, and where their signature ends in it. */
+function signedLetter(whole: string, pattern: RegExp): { text: string; named: number } | null {
+  const signoff = SIGNOFF.exec(whole);
+  if (!signoff) return null;
+  const from = signoff.index + signoff[0].length;
+  const below = /^(?:\n+[^\n]+){0,7}/.exec(whole.slice(from))![0];
+  const signature = [...below.matchAll(/[^\n]+/g)].find((row) => row[0].length < 80 && pattern.test(row[0]));
+  if (!signature) return null;
+  const start = [...whole.slice(0, signoff.index).matchAll(SALUTATION)].pop()?.index ?? 0;
+  return { text: whole.slice(start), named: from + signature.index + signature[0].length - start };
+}
+
+/** What a file says of them: the letter they signed, a short file named for them, or the passage naming them. */
+function read(path: string, text: string, pattern: RegExp): Pick<PersonDocument, "kind" | "excerpt"> | null {
   const whole = text.split(/\r?\n/).map((line) => line.replace(/[ \t\f]+/g, " ").trim()).join("\n").replace(/\n{3,}/g, "\n\n").trim();
-  if (theirs) return clip(whole, 4500);
+  const letter = signedLetter(whole, pattern);
+  if (letter) return { kind: "signed", excerpt: clip(letter.text, letter.named, 4500) };
+  if (!pattern.test(whole)) return null;
+  const kind = pattern.test(basename(path)) ? "named" : "mention";
+  if (kind === "named" && whole.length < 8000) return { kind, excerpt: clip(whole, nameEnd(whole, pattern), 4500) };
   const paragraphs = whole.split("\n\n");
   const passages = paragraphs.flatMap((paragraph, index) => {
     const match = pattern.exec(paragraph);
     return match ? [passage(paragraphs, index, match)] : [];
   });
   const best = passages.sort((a, b) => Number(b.quoted) - Number(a.quoted))[0];
-  return best ? clip(best.text, 1200) : "";
-}
-
-function classify(path: string, text: string, pattern: RegExp): PersonDocument["kind"] | null {
-  const lines = text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
-  const signoff = lines.findIndex((line) => /^(?:yours )?(?:sincerely|faithfully|regards|kind regards|best regards)\b/i.test(line));
-  if (signoff >= 0 && lines.slice(signoff + 1, signoff + 8).some((line) => pattern.test(line) && line.length < 80)) return "signed";
-  if (!pattern.test(text)) return null;
-  return pattern.test(basename(path)) ? "named" : "mention";
+  return best ? { kind, excerpt: clip(best.text, nameEnd(best.text, pattern), 1200) } : null;
 }
 
 const RANK: Record<PersonDocument["kind"], number> = { signed: 0, named: 1, mention: 2 };
@@ -167,10 +189,8 @@ async function scan(root: string, names: string[], found: Map<string, PersonDocu
       try {
         const text = await textOf(path, pdftotext);
         if (text === null) { tally.pdfsUnread++; continue; }
-        const kind = classify(path, text, pattern);
-        if (!kind) continue;
-        const excerpt = excerptOf(text, pattern, kind === "signed" || (kind === "named" && text.length < 8000));
-        if (excerpt) found.set(path, { source: relative(root, path), kind, excerpt });
+        const said = read(path, text, pattern);
+        if (said) found.set(path, { source: relative(root, path), ...said });
       } catch { /* moved or locked while reading */ }
     }
   }));
@@ -220,7 +240,9 @@ export async function searchPersonDocuments(person: Pick<PersonView, "name" | "a
 
 /** Asks about the person standing where § is, not merely a message that mentions them. */
 const ABOUT = [
-  /\b(?:keep in mind|know|tell me|remind me|anything|something|brief me|prep\w*)\b[^.?!]{0,30}?\b(?:about|on|for|with) §/i,
+  /\b(?:keep in mind|know|tell me|remind me|anything|something|brief me|prep\w*)\b[^.?!]{0,30}?\b(?:about|on) §/i,
+  /\b(?:keep in mind|brief me|prep(?:are)? me)\b[^.?!]{0,30}?\b(?:for|with) §/i,
+  /\bprep(?:are|ping)?\b[^.?!]{0,15}?\b(?:meeting|call|lunch|coffee) with §/i,
   /\bwho(?: is|['’]s) §/i,
   /\bwhat about §/i,
   /\b(?:testimonial|quote|reference|recommendation|letter)\b[^.?!]{0,30}?\b(?:from|by|of) §/i,
