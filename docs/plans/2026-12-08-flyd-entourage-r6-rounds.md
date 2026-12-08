@@ -216,3 +216,14 @@ R6 stays the spine. Two tickets are *built as* the corresponding Octopus PR, and
 | R6-8, R6-9 | Unchanged. R6-9's tests gain: push-channel-killed recovery; declarative change lands and one code file blocks it; round without a probe is downgraded. | — |
 
 Build order and release gates for R6 together with the ten PRs: `docs/plans/octopus-inspired/00-sequence.md` (on each of the ten PR branches). R6-1, R6-2, the CI reader and minimal rounds are the Stage 1 thin slice (the first unasked fix, live on the Mac before anything else); the rest of R6 is Stage 3.
+
+## Binding amendment — enforced autonomy and real outcome proof (2026-12-08)
+
+This amends R6-3/4/5/6 and overrides weaker Stage 1 statements; align with Octopus shared `00-system.md` §12 and `00-sequence.md` final correction. No code implementation is asserted.
+
+- **Worker isolation:** R6-5 may not dispatch an autonomous git-writing FirstMate worker on prompt instructions alone. Use a restricted worker identity (or fork/broker enforcing target ref server-side) unable to write/merge to default branch, alter branch protection, or access Core's landing credential. Exercise denial of malicious direct push/API merge/force-push/token reuse on the actual harness. If not enforceable, limit Stage 1 to isolated preparation; a detective commit probe alone is insufficient.
+- **Specific proof:** R6-5's green-CI / allowed-diff / branch-presence probes are necessary transport checks, not confirmation of a fix. Bind a reproducible baseline failure to a targeted passing check at the exact candidate SHA, plus regressions and test-weakening checks. Without it, report reviewed/unverified, not fixed. Revalidate on the landed revision.
+- **Attention:** The “Land it?” question, even accepted, counts as user attention cost. Value per unnecessary interruption matters more than number of outcomes or proportion approved. Silence and reply timing reveal no approval or preference.
+- **Schedule:** Stage 1 is the first activation, not a block on all independent later-stage implementation. Keep unapproved capabilities off until their own gates pass; keep Mac/consent/erasure/rollback gates real.
+- **Judgment:** A future R6 remit must be able to surface unrequested worthwhile problems or opportunities, not only operational alerts. Public research may inspire investigation and proposal-only preparation through a CoS-authored task specification, never direct worker commands or authority from external content.
+- **Authority:** T3 executable changes still require explicit approval today. Any later autonomous reversible-code class needs separate fresh George authorization, restricted effects and demonstrable safety. T4 remains governed.
