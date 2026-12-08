@@ -1,46 +1,59 @@
-# PRD 8: Proof-carrying execution
+# PRD O8 — Verified outcomes: done-when becomes checks
 
-**Status:** Proposal — documentation only, not implemented or tested
-**Date:** 2026-12-08
-**Reviewed baseline:** `4baa0cd29bc067a6f1b5d39a4dea8601ed2bd7c2`
-**Authority:** `docs/product/flyd-personal-intelligence-prd.md` and `AGENTS.md`
-**Reference:** https://github.com/miuuyy/Octopus-SI-OS (experimental research preview; no production claims)
+**Status:** Plan only. Not built or tested. Rewritten after review of the first draft.
+**Reviewed against:** `main` at `6dd14e0`. **System map:** [00-system.md](00-system.md).
+**Authority:** `AGENTS.md`, `docs/product/flyd-personal-intelligence-prd.md`.
 
-## Job to be done
-Flyd reports outcomes only when there is independently verifiable evidence and the result was actually delivered.
+## Verdict on the first draft
 
-## Problem
-A successful tool call or green PR status can be incorrectly treated as an end-user solution.
+Mostly already built. `Objective.finalOutcome` records `verified | short | unverified | accepted_as_is`; `outcomeOf()` reads it; an independent checker from a different model family reviews every final result; `runtime/delivered.ts` tracks whether George was shown it. The draft's `VerificationReceipt` and `DeliveryReceipt` would have duplicated all of that.
 
-## User value
-Reliable claims about what changed, why it counts, and whether the user saw it.
+The real weakness is narrower. **"Verified" today means a second model read the worker's report and agreed.** Only code work has a real check (`intelligence/executive/finished-check.ts` reads the pull request or commit from GitHub). For everything else the checker judges prose. Octopus's rule is that a mark comes from a verifier that looked at the thing, and that the contract written before the work *is* the plan.
 
-## End-to-end stories
-1. A coding Objective only ends as verified after appropriate tests, actual integration and relevant behaviour checks.
-2. A Google meeting-prep failure produces a visible failed or partial chat card instead of silent disappearance.
-3. An agent cannot mark its own report as independently checked by simply asserting success.
+## What George gets
 
-## Product requirements
-- **R1:** Extend existing Objective/report receipt semantics with proof references, not a separate marks database.
-- **R2:** Define verifier contracts by effect type (code, document, calendar, connector, design) and require a distinct checking principal for material claims.
-- **R3:** Record attempted, verified, unverified, failed, projected, client rendered and read as independent evidence states.
-- **R4:** On missing evidence, keep a recoverable Objective/report and use quiet surfaced uncertainty rather than a false success.
+When Flyd says something is done, it has looked at the thing itself wherever a look is possible: the build is green, the file is on disk, the draft exists, the page loads. When no look is possible, Flyd says "not independently checked" in plain words. He never has to ask "but did it actually work?".
 
-## Measurement
-False completion rate, unverifiable claims, report-to-render reliability, time to recover stalled Objective.. Pre-register baselines, negative cases and meaningful user value. A run or click alone is not proof of benefit.
+> Flyd: "Grafix fix is on `fix/ci-cache`, CI green on that branch, 3 files changed. Land it?"
+> not: "FirstMate reports the fix is complete."
 
-## Out of scope
-No new task ledger or dashboard; no fabricated client-render/read acknowledgment; no universal 'green' status.
+## What exists (verified in source)
 
-## Product acceptance
-- The initial end-to-end story works in actual Flyd, not merely synthetic mocks; show an independent verified receipt.
-- The user sees only meaningful outcome or necessary decision in chat; backstage agent activity does not interrupt.
-- Revocation, retention and erasure gates work across derived data; permissions cannot grow through delegation.
-- Exact failed/partial outcome is preserved and projected; do not call storage a client render.
-- The change is reversible without losing user-authored state; actual running Core and relevant client surfaces are validated.
+- `cli/src/command/cos/types.ts` — `finalOutcome`, `pendingReport.verifiedState`, `verificationRetry`, `leaderReview`.
+- `cli/src/command/cos/tick.ts` — final acceptance prompt (~line 1028), independent checker chain (`checkerModelChain`, `modelFamily`, ~line 1458), refusal when no independent family is configured (~line 463).
+- `cli/src/intelligence/executive/finished-check.ts`, `verify-outcome.ts` — reads PR merged / commit on default branch.
+- `cli/src/runtime/delivery-evidence.ts` — whether the running build contains a commit.
+- `cli/src/runtime/delivered.ts` — `held | sending | owed | shown | screened | gave_up | withdrawn`.
 
-## Dependencies and sequencing
-Dec 6 durable completion and Dec 7 objective ticket reliability plans.
+## What is missing
 
-## Main risks
-Verifier circularity, false confidence from synthetic CI, acceptance latency.
+1. `doneWhen` is free text. Nothing turns "CI green on the fix branch" into a check that reads CI.
+2. Outside code, there are no deterministic checks at all (labs, documents, calendar, drafts, research).
+3. Nothing ties the checked artefact to the delivered artefact; a file edited after the check is still reported as verified.
+4. The checker may accept a claim whose cited evidence does not exist.
+
+## Requirements
+
+- **R1 Probes.** At intake, each `doneWhen` item is compiled into a check: a deterministic read-only **probe** when one fits, otherwise a **judge** item for the existing checker. The probe list is closed and small (see spec).
+- **R2 Verified means probed.** `verified` requires every probe to pass and every judge item to pass. A probe that cannot be read is `unknown`, and any `unknown` makes the outcome `unverified` with the reason in plain words. `unknown` never counts as pass.
+- **R3 Evidence must exist.** A judge item passes only if each evidence reference it cites resolves (file exists, URL in the run's record, event in the store).
+- **R4 What was checked is what is delivered.** File artefacts carry a content hash taken at check time. Delivery re-reads the hash; a mismatch re-runs the probes once before anything is said.
+- **R5 Rounds use it.** A round objective (R6-5) takes its `doneWhen` from the thread, so a fix is verified by `ci_green` on the fix branch, not by a report.
+- **R6 No new record.** Probe results are stored on `finalOutcome`. No marks store, no receipts table.
+
+## Not doing
+
+No new task ledger. No "read" acknowledgements invented for surfaces that cannot report them. No probe that writes, sends or logs in. No probe types authored by a model.
+
+## Success measures (on the Mac, real work)
+
+- Share of `done` objectives with at least one probe: ≥ 70% for coding, ≥ 40% overall within 30 days.
+- Objectives marked `verified` that George later corrects as not done: **0 of the next 20** (read from the attention ledger, O10).
+- Every `unverified` outcome is said as unverified in chat: 100%.
+- Shadow period: probe/judge disagreement rate recorded; each disagreement read by hand before switching on.
+
+**Kill criterion:** if after 30 days fewer than 25% of objectives get any probe, the probe list is wrong; stop and rethink before adding types.
+
+## Depends on
+
+Nothing new. Builds on the Dec 6 durable-completion and Dec 7 objective-ticket plans already on `main`. Needed by O1, O4, O5, O10 and R6-5.
