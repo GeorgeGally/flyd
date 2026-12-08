@@ -662,7 +662,7 @@ export function correctPerson(change: PeopleCorrection, deps: PeopleDeps = {}): 
     if (isBare(value)) {
       record.namesakes = {
         ...record.namesakes,
-        [value.toLowerCase()]: [...view.people, ...view.hidden].filter((other) => other.id !== record!.id && !isBare(other.name) && firstNameOf(other.name).toLowerCase() === value.toLowerCase()).map((other) => other.id),
+        [value.toLowerCase()]: [...registry, ...view.people].filter((other) => other.id !== record!.id && !isBare(other.name) && firstNameOf(other.name).toLowerCase() === value.toLowerCase()).map((other) => other.id),
       };
     }
   } else if (change.action === "unalias") {

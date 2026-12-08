@@ -32,6 +32,15 @@ describe("a different name is a different person", () => {
     const view = derivePeople(deps([entry("a", "People", "Dr Smith is the physio."), entry("c", "Commitments", "Send Dr. Smith the file.")]));
     expect(view.people[0]!.openLoops).toHaveLength(1);
   });
+  it("keeps a confirmed first name when a corrected namesake no longer has notes", () => {
+    const vale = entry("a", "People", "Tomas Vale is the fabricator.");
+    const both = deps([vale, entry("b", "People", "Tomas Reed is the caterer.")]);
+    const idOf = (name: string) => derivePeople(both).people.find((person) => person.name === name)!.id;
+    expect(correctPerson({ action: "alias", id: idOf("Tomas Reed"), value: "Tommy" }, both)).toEqual({ ok: true });
+    const withdrawn = { ...both, memory: [vale] };
+    expect(correctPerson({ action: "alias", id: idOf("Tomas Vale"), value: "Tomas" }, withdrawn)).toEqual({ ok: true });
+    expect(derivePeople(withdrawn).people[0]!.aliases).toEqual(["Tomas"]);
+  });
   it("reopens a confirmed first name when a new namesake appears", () => {
     const first = [entry("a", "People", "Tomas Vale is the fabricator.")];
     const given = deps(first);

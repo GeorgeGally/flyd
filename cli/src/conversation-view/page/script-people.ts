@@ -54,8 +54,13 @@ export const PEOPLE_SCRIPT = `
   }
   function peopleLoad() {
     var seq = ++peopleSeq;
+    var why = "Couldn't read People just now. It will try again when you reopen this.";
     return peopleFetch({ method: "GET" })
-      .then(function (response) { if (!response.ok) throw new Error("unavailable"); return response.json(); })
+      .then(function (response) {
+        if (response.ok) return response.json();
+        if (response.status !== 500) throw new Error("unavailable");
+        return response.json().then(function (data) { why = data.error || why; throw new Error("unavailable"); });
+      })
       .then(function (data) { if (seq !== peopleSeq) return; peopleData = data; peopleDraw(); })
       .catch(function () {
         if (seq !== peopleSeq) return;
@@ -63,7 +68,7 @@ export const PEOPLE_SCRIPT = `
         peopleData = null; peopleSelected = null;
         personEl.hidden = true; peopleHome.hidden = false;
         peopleList.replaceChildren(); peopleUnsure.replaceChildren(); peopleFoot.replaceChildren();
-        peopleSay("Couldn't read People just now. It will try again when you reopen this.");
+        peopleSay(why);
       });
   }
   function peopleCorrect(change) {
