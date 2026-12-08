@@ -1,7 +1,7 @@
 # Flyd — Entourage R6: rounds, signals, notebooks
 
 **Date:** 2026-12-08
-**Status:** Plan of record for fixing R5. Not built.
+**Status:** Plan of record for fixing R5. Not built. **Amended 2026-12-08** with George's decisions (§4) and the Octopus review (PRs #461–#470; see §5).
 **Code basis:** `main` at `4baa0cd`. On Linux: `tsc` clean; `entourage.test.ts` + the four CoS suites pass (110/110). Not run on the Mac.
 **Builds on:** [R5](2026-12-05-flyd-entourage-r5-leadership-first-implementation.md), [product contract](../product/flyd-entourage.md). Not to be confused with the R6 *workspace* plan.
 
@@ -94,7 +94,6 @@ Each signal is a pure, deterministic reader that returns `{ revision, facts }` o
 | Creative Director | Lab outcomes and send-backs on owned subjects | Design Mate lab records, `leaderReview` | Exists |
 | Librarian | New material on an owned topic | Evidence Engine bounded search, only under existing `initiative.public-research` consent | Exists, consent-gated |
 | Guru | Commitments due or overdue; upcoming events tied to an owned area | Agenda items + the existing Google Calendar adapter (`connectors/google-calendar.ts`) under its existing grant | Exists, consent-gated |
-| Mentor | Outcomes across the venture's objectives; public research on the venture's market | Linked objectives + Evidence Engine (consent-gated) | Weak; say so in Mentor's proposal |
 
 `revision` is a hash of the relevant state (e.g. latest default-branch run id and conclusion). A missing token, 403, revoked consent or offline source gives `unknown`, which never counts as "all clear" and never triggers action.
 
@@ -141,7 +140,7 @@ Each responsibility carries `mayDo`, fixed at acceptance and shown in the propos
 |---|---|---|---|
 | `look` | Read signals, read repo/files, research | on | on |
 | `prepare` | Local, reversible work: reproduce, draft, branch, build, test | on | on (drafts, labs, research notes) |
-| `land` | Merge/push George's own repo under the existing `FLYD_AUTONOMY` policy | **George decides at acceptance** (see §4) | n/a |
+| `landDeclarative` | Land safe declarative changes (prose and content files in the remit's path class) automatically; code always waits for "land it" | stated in the proposal sentence (see §4.1) | same rule |
 | outward | Send, contact, publish, deploy, spend, delete, credentials | **never**, by locked decision | never |
 
 - Checked at **dispatch** (extend `standingAcceptanceCurrent` to cover `mayDo`) and at the **effect boundary** (FirstMate/crew before commit/push; Design Mate before committing to George's project copy).
@@ -193,8 +192,27 @@ Replace the keyword test in `cos/dispatch.ts` with the accepted remit. If the ob
 
 Unchanged from R5: no outward actions, no agent-to-agent front door, no new `DomainId`, no roster UI, no per-member memory store.
 
-## 4. Decisions George needs to make before R6-6 is built
+## 4. Decisions George made (2026-12-08)
 
-1. **Landing.** Should FirstMate be able to land verified fixes on George's own repos without asking (allowed by current `FLYD_AUTONOMY=trusted` for George's own work), or should every round fix wait for "land it"? Proposed: ask at acceptance, defaulting to wait.
-2. **Cadence.** Are the defaults right (FirstMate CI every 15 min with the model only on change; Librarian and Guru daily; Mentor weekly)?
-3. **Mentor.** Its signals are thin. Should it ship in R6 with research and objective outcomes only, or wait until there's a real business source?
+1. **Landing.** Safe declarative changes land automatically. Executable code does not: a round's code fix is prepared on a branch, verified, and waits for "land it". "Safe declarative" is decided in code from what the change touches (prose and content files inside the path class named in the remit's proposal sentence; nothing executed or that changes execution; under the size cap; every effect probe passing; one revertible commit). One file outside the class makes the whole change wait. Detail: PR #465.
+2. **Cadence.** Event-driven operation with bounded periodic recovery. Signals that have a channel Flyd already holds are push (Flyd's own work and outcomes, local files, mail over IMAP IDLE, conversation events). The rest use cheap conditional reads (GitHub with ETags, calendar with a sync token). Every signal also has a recovery interval, so a dropped event or a sleeping Mac is caught within a stated bound. Wake-on-change becomes default-on. Detail: PR #462.
+3. **Mentor.** Judgment and challenge, not another management layer. Mentor holds no signals and runs no rounds. It is called to challenge a remit proposal or retirement, a plan that touches a venture's direction, and unasked work before it is shown. The Mentor row in the R6-3 signal table is dropped. Detail: PR #463.
+
+Also decided: Flyd may change its own methods without asking (skills, watches, role cards, bounded settings) with independent verification, history, undo and automatic rollback (PR #461); the self-remit is on by default and cannot raise its own authority (PR #463).
+
+## 5. How the Octopus review changes these tickets
+
+R6 stays the spine. Two tickets are *built as* the corresponding Octopus PR, and three get one added rule. Nothing below adds a store, a tick or an orchestrator.
+
+| Ticket | Change | Source |
+|---|---|---|
+| R6-1 | Unchanged. Additionally exports `confirmFromGeorge()` so later proposals (remits, service connections, widgets) use one confirmation rule. | system map §7 |
+| R6-2 | Unchanged. | — |
+| R6-3 | **Built as PR #462.** A signal is a descriptor file naming one of a closed set of reader kinds, not per-lead TypeScript. Each kind is push or conditional-poll, with a recovery interval. `unknown` is still never "all clear". Mentor row removed. | #462 |
+| R6-4 | Rounds are selected by a push event, a due poll or the recovery sweep. Same claim key, same zero-model idle. Fixed 15-minute and daily cadences become per-kind minimums. | #462 |
+| R6-5 | A round objective must carry at least one effect probe in its `doneWhen`, or the round's decision is downgraded to `note` or `ask` in code. `verified` means a probe looked at the effect; a checker's agreement alone is `reviewed`. | #468 |
+| R6-6 | **Built as PR #465.** `mayDo` becomes `{ look, prepare, landDeclarative }`; there is no "land code" permission. All checks go through one `formAuthority()` at dispatch, after any wait, and at the effect. Outward stays never. | #465 |
+| R6-7 | Unchanged. Delivery timing may later be adjusted only by George's explicit words ("tell me sooner", "too much"), never by his silence. | #470 |
+| R6-8, R6-9 | Unchanged. R6-9's tests gain: push-channel-killed recovery; declarative change lands and one code file blocks it; round without a probe is downgraded. | — |
+
+Build order and release gates for R6 together with the ten PRs: `docs/plans/octopus-inspired/00-sequence.md` (on each of the ten PR branches). R6-1 and R6-2 are Stage 0; R6-3 to R6-9 are Stage 3.
