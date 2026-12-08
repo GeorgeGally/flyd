@@ -1,10 +1,10 @@
 # PRD O7 — Roles as cards, teams by need
 
-**Status:** Plan only. Not built or tested. Third revision: George's decisions of 2026-12-08, then an independent review.
+**Status:** Plan only. Not built or tested.
 **Reviewed against:** `main` at `6dd14e0`. **System map:** [00-system.md](00-system.md).
 **Authority:** `AGENTS.md`, `docs/product/flyd-personal-intelligence-prd.md`, `docs/product/flyd-entourage.md`.
 
-## Verdict on the first draft
+## Why this shape, and what was rejected
 
 Its problem statement does not match the code, and its contract already exists.
 
