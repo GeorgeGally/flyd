@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { MemoryEntry } from "../../council/memory-store.js";
-import { careItems, readCareChat, settleCare, visibleCare, type CareOptions } from "../care.js";
+import { careItems, carePromptBlock, readCareChat, settleCare, visibleCare, type CareOptions } from "../care.js";
 import { derivePeople } from "../people.js";
 
 // Invented people only.
@@ -87,6 +87,15 @@ describe("one line, his to wave away", () => {
     settleCare("important_only", "", given);
     expect(visibleCare(given)).toEqual([]);
     expect(visibleCare({ ...given, now: new Date(2026, 11, 9, 9, 0) }).map((item) => item.kind)).toEqual(["promise"]);
+    settleCare("all", "", given);
+    expect(visibleCare(given)).toHaveLength(2);
+  });
+  it("keeps the way back in view while only important is on and nothing is due", () => {
+    const given = options();
+    expect(carePromptBlock(options([people[0]!]))).toBe("");
+    settleCare("important_only", "", given);
+    expect(visibleCare(given)).toEqual([]);
+    expect(carePromptBlock(given)).toContain("reminder_all");
     settleCare("all", "", given);
     expect(visibleCare(given)).toHaveLength(2);
   });

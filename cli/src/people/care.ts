@@ -206,10 +206,14 @@ export function readCareChat(sessionId: string, options: CareOptions = {}): Conv
   } catch { return []; }
 }
 
-/** So "drop that" in chat can be understood: what is showing, and how to wave it away. */
+/** So "drop that" in chat can be understood: what is showing, and how to wave it away. Kept while only important is on, or he could not ask for the rest back. */
 export function carePromptBlock(options: CareOptions = {}): string {
+  if (!enabled()) return "";
   const lines = readCareChat("conversation", options);
-  if (!lines.length) return "";
-  return ["\n<reminders>", "Dated reminders George can see in this chat. If he asks to drop or put off one, call remember with action reminder_drop or reminder_later and match set to the person's name, or to a word or phrase from that reminder's note when they have more than one; reminder_important_only or reminder_all change how many he gets. Do not bring them up yourself.",
-    ...lines.map((line) => line.text.replace(/\n+/g, " ")), "</reminders>\n"].join("\n");
+  let importantOnly = false;
+  try { importantOnly = !!readCareState(options.statePath).importantOnly; } catch { /* unreadable: nothing to settle */ }
+  if (!lines.length && !importantOnly) return "";
+  return ["\n<reminders>", "Dated reminders about people in George's chat. If he asks to drop or put off one, call remember with action reminder_drop or reminder_later and match set to the person's name, or to a word or phrase from that reminder's note when they have more than one; reminder_important_only or reminder_all change how many he gets. Do not bring them up yourself.",
+    ...(importantOnly ? ["He asked to get only what is due that day; reminder_all undoes that."] : []),
+    ...(lines.length ? lines.map((line) => line.text.replace(/\n+/g, " ")) : ["None is showing now."]), "</reminders>\n"].join("\n");
 }
