@@ -8,7 +8,7 @@
 
 Stages are **vertical slices**: each one ends in something George can feel. The first felt change is Stage 1, not Stage 3. This follows his own principle (project decisions): governance built before useful behaviour produces an unusable system. Each layer of governance below arrives with the behaviour that needs it.
 
-Every stage has a **release gate** measured on the installed Mac with real work. Gates are stated as counts and single observed events, because there is one user and only a few events a week; percentages over that would be noise. A stage that passes its tests but not its gate is *merged but not released*, and the next stage does not start.
+Every stage has a **release gate** measured on the installed Mac with real work. Gates are stated as counts and single observed events, because there is one user and only a few events a week; percentages over that would be noise. A stage that passes its tests but not its gate is *merged but not released*, and unrelated future-stage development can proceed behind disabled flags; only autonomous activation waits on its prerequisites.
 
 **What George does at a gate: nothing.** The implementing agent runs the checks, reads any shadow output and writes the verification receipt `AGENTS.md` already requires. George's only part is living with Flyd and answering the questions it asks.
 
@@ -17,7 +17,7 @@ Two things are watched from Stage 1 onward:
 - **Unasked value:** probe-checked outcomes **on George's own projects** that he did not ask for (a fix prepared, a declarative change landed, a piece of unasked work he kept, a service connected when he needed it). Flyd's changes to itself are never counted here.
 - **Wasted asks:** questions Flyd put to him that he answered "no / drop / bin". (Explicit. Nothing is inferred from silence or timing.)
 
-**Standing rule:** a "land it?" on a fix he did not ask for is the system working, and is not a cost. In every stage, of the questions Flyd raised on its own and George answered, more must be yes than no; if not, that stage's initiative is turned down before the next stage starts.
+**Standing rule:** every "Land it?" is an attention cost, even if accepted. Assess benefit per necessary interruption; approval counts are diagnostics, not targets. See the binding gate correction below.
 
 ## Stage 0 — Clear the ground (parallel with Stage 1)
 
@@ -179,3 +179,22 @@ The first row and the fifth decide it. If Flyd did not do unasked useful work, o
 | #466 O6 | 4 (parity gate may ship any time after Stage 2) |
 | #467 O7 | 6 |
 | #469 O9 | 7 |
+
+
+## Binding review correction: Stage 1, stage gates and product outcome (2026-12-08)
+
+This section overrides any contradictory earlier release gate or numeric target. Align with `00-system.md` §12.
+
+**Enforce worker isolation before the first autonomous repository run.** Worker identity must be unable to push/merge/deploy to protected default branches, change protection or borrow Core's landing credentials. FirstMate's external harness and GUI-launched Core must be inspected and tested with deliberately attempted bypasses. A prompt to “push only the work branch” and an after-the-fact commit probe do not enforce this. Where branch-scoped write credentials are unavailable, use a restricted fork/repository or a broker that enforces the ref server-side; separately protect the default branch. No proven boundary means Stage 1 remains an isolated prepare-only demonstration, not an activated background worker.
+
+**The fix must fix the original defect.** The red CI signal, allowed diff and green branch CI are only transport/scope evidence. Freeze a specific reproducer or targeted failure at the original SHA before editing; prove it passes at the exact candidate SHA while related regression tests still pass, and inspect any test/workflow weakening. Verification must be independent of the patch author and attached item-by-item to each done-when claim. Cannot reproduce or only model-reviewed → label *reviewed/unverified*, not *fixed*. Recheck integrated revision after landing when possible.
+
+**Every ask counts.** Every Flyd-initiated decision, “Land it?”, remit proposal, escalation and request for approval costs George attention, irrespective of acceptance. Record minimal explicit decision refs and outcomes, not presence, reply timing, silence or private message content. Assess usefulness/benefit per attention interruption. Fixed targets such as 6 outcomes/30 days and “more yes than no” are contextual diagnostics, **not optimizing goals or hard release pass/fail quotas**. A quiet period does not justify inventing work.
+
+**Development ≠ activation.** Stage 1 is the first user-facing pilot. Stages 2–7 can be developed, independently verified and merged behind off-by-default flags in parallel where interfaces allow. Each autonomous feature activates only after its own security, egress/consent, owner, fault-injection, installed-Mac and rollback prerequisites pass. A failed or slow natural-usage observation blocks only that facet's activation; it never freezes unrelated engineering.
+
+**Graduated autonomy is a future track.** T3 code changes still need George's explicit “Land it?”. Explore a future narrow, reversible, independently verified, isolated code-landing class without enabling it: require a separate explicit authority decision before graduation. T4 outward action remains separately governed.
+
+**Independent judgment beyond incident handling.** Add a product-level experience in which Flyd notices a genuinely relevant opportunity or problem not pre-defined as a known CI fault, investigates source-backed alternatives and prepares useful evidence without George having to orchestrate it. Public information can generate hypotheses and prepare-only suggestions after trusted CoS task formation; external text cannot become worker instructions, consent or effect authorization. Engineering/design can prove the first slice; consented business and life sources must follow without changing the one-loop model.
+
+**Final holistic gate:** ask George whether value, surprise, correct judgment and reduced management burden improved. Audit all unnecessary asks, unverified claims, permissions breaches, independent evidence and rollback receipts. Do not call aggregate event counts proof of intelligence.
