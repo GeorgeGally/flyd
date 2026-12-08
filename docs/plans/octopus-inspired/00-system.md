@@ -154,7 +154,7 @@ Four confirmations and two things to look at. None blocks Stage 1.
 2. **Flyd's own code stops landing itself.** Today a self-improvement fix to Flyd's code lands on a model's review. The review found that this lets the self-remit reach the code that limits it. O5 restricts self-landing to declarative files, which means more `/land` requests for Flyd's own code than today. Recommended, and it follows "executable code remains governed", but it removes a convenience. (Stage 2)
 3. **May public-research findings start prepare work?** Today initiative-origin work is read-only. Unasked work in O3 does not need this. Lifting it would let Flyd surprise him from a wider field, at the cost of a path from the web into a coding worker. Not assumed either way. (After Stage 4)
 4. **Path class for T2**, per remit, in the proposal sentence. Default: prose and content files only. (Stage 3)
-5. **A separate credential for workers** (optional hardening). Workers push with George's own credentials, so Flyd can detect a worker landing on a default branch but cannot prevent it. A token without push rights to default branches would prevent it, at the cost of one setup. Not assumed.
+5. **Restricted worker credentials and branch protection are mandatory before Stage 1 activation.** See §12A. A run-commit probe is detective only; default-branch protection and separate identities must prevent bypass.
 6. **FirstMate and MCP.** The harness at `~/Documents/firstmate` is outside this repository and was not inspected. O4's first ticket is to look. If it already owns MCP, Flyd reads through it and most of O4 rung 3 is not built. (Stage 5)
 
 ## 11. Independent review (2026-12-08)
@@ -182,3 +182,55 @@ A reviewer with no part in writing these documents checked about sixty claims ag
 | A weekly-output guard and a "returned" signal read George's presence; his words were stored | Guard removed; gap computed on the spot and never stored; turn references only (O2, O10) |
 | Classifiers were hand-waved | Each now states its mechanism, what it cannot see, and what happens on a miss |
 | Too much for George to manage; first felt change months away | Ten flags he never sets; no new commands; first unasked fix is Stage 1 |
+
+
+## 12. Binding architecture corrections — 8 December, post-review
+
+These decisions supersede contradictory earlier wording in this file, the ten facet specifications, and the R6 amendment. They are **design obligations**, not assertions of tested implementation.
+
+### A. Enforceable execution isolation is a Stage 1 prerequisite (O5 / O8 / R6)
+
+A worker instruction saying "do not merge" is **not a security boundary**. Workers currently use credentials that may write to a default branch. The first autonomous repository slice MUST NOT activate until an adversarial test establishes a non-bypassable boundary using restricted worker identities and effective host-side branch protection.
+
+- Worker credentials may create/update only a designated work branch, and must not bypass protection or push, merge, deploy, or alter protections on default branches. For providers without branch-scoped token permissions, use a separate restricted repository/fork or broker that enforces target ref server-side, plus default-branch protection. Validate actual provider permissions, not just intent in a brief.
+- Core's landing identity must be separate from worker identity. Core may land only after the appropriate tier-specific human confirmation, policy check and fresh effect probes; use ref-bound compare-and-swap/fast-forward semantics. This is not permission for background code landing.
+- Never pass Core's landing token, inherited ambient Git credentials, signing material or remote push secrets to the worker subprocess/harness. If isolation is impossible with the existing FirstMate harness, Stage 1 remains prepare-and-report only; do not claim safe autonomy. Reinspect the external harness and GUI-launched Core before implementation.
+- Probe negative cases: malicious worker attempts default-branch push, force-push, direct API merge, altered branch protection, token discovery, subprocess inherited credentials, and a competing human push. Any unauthorized write blocks release. An *after-the-fact* `run_commits_not_on_default` probe is an alarm, not prevention.
+- T1 declarative self-change writer must validate *effective behaviour*, not extension alone: a YAML/JSON/Markdown file used as an executable policy, permission configuration, prompt-injection surface or build input may be T3/T4. Permit by explicit path + semantic schema + consumer contract, not a broad file-extension allowlist.
+
+### B. Verification of a repair must prove the defect is corrected (O8)
+
+The Stage 1 read-only CI, branch, diff-scope and default-branch probes are **necessary but insufficient**. They do not establish a fix. Each offered repair must bind a machine-checkable *failure-specific acceptance contract* to the original signal before the worker edits anything:
+
+1. Pin the failing original revision, observed failure, expected outcome, affected scope and evidence.
+2. Demonstrate the specific fault at baseline (failed targeted check or unambiguous externally observable reproduction), not merely a failed generic CI workflow.
+3. On the candidate branch, run/read a targeted check proving the failure no longer occurs **and** relevant regression checks. Record trustworthy CI run identity, exact commit SHA, workflow configuration provenance and test result URLs. A green check on another revision is not evidence.
+4. Check that only approved paths/effects changed; warn about modified CI tests/workflows and a suspiciously narrowed assertion. The checker cannot be the same untrusted worker that created the patch.
+5. If the fault cannot be reproduced, the test was weakened, or only model judgment supports the claim: say *reviewed* / *unverified* with explicit evidence gaps. Never say "fixed" or "verified"; do not offer automatic landing at T2. A reversible, clearly labelled speculative branch may still be shown.
+6. After landing, where safe and authorized, verify the targeted behaviour on the actual integrated revision. Pre-merge CI is not deployment/installation proof.
+
+A deterministic check is evidence for **the property it actually checked**, not an all-purpose pass. Support benign and malicious test-mutation counterexamples.
+
+### C. Count George's attention, including every "Land it?" (O3 / O10 / sequence)
+
+Every human-facing interruption is a cost: approvals, "Land it?", remit proposals, corrective asks, status requests and repeated questions. Count an interruption when Flyd initiates it, **even if accepted**; track its relevance, whether it was needed, whether it repeated a known decision and whether the eventual outcome was useful. Never infer value from silence or timing, and never record message body or presence cadence to calculate this.
+
+Use explicit replies and objectively demonstrated work outcomes, rather than a target number of activities, as evidence. Counts such as "six outcomes in 30 days" and "more yes than no" are **diagnostic sample goals, not incentives or hard ship gates**. Do not create marginal work to hit a quota. The minimum product demonstration is one genuine unasked outcome with causal proof, accompanied by zero avoidable interruption for routine reversible preparation. The goal is **material value per interruption**, not maximum interventions.
+
+### D. Decouple implementation dependencies from activation dependencies
+
+Stage 1 remains the first *release experiment*, not a global development mutex. Safe independent implementation and test work on later facets may proceed in parallel behind disabled feature flags, provided interfaces are fixed and dependencies do not create competing sources of truth. Autonomous activation is sequential by the specific prerequired authority, source, verifier, owner and device gates for that feature. Waiting 30–60 days for natural usage must not freeze unrelated engineering. Real-world gates cannot be replaced by synthetic fixtures, and a failed gate blocks that feature's autonomous operation, not unrelated proposals or isolated tests.
+
+### E. Progressive future autonomy without premature permission widening
+
+Current rule remains: T3 executable code needs George's explicit landing approval; T4 outward effects require the applicable explicit human authority. Add a **future research track**, not a hidden enabled capability: after substantial independently confirmed evidence, evaluate narrowly scoped, reversible T3 classes in isolated environments with repository protection, commit-bound proof, strict blast-radius/spend limits, rollback and expiry. An explicit new decision from George is required before changing T3 authority. No self-remit, role card or self-authored config may grant that graduation.
+
+### F. Independent judgment, not only incident response
+
+Remits and rounds must eventually identify opportunities whose value was not predefined as a failing CI check. The architecture must support source-grounded *problem discovery* across engineering, design, business and consented life domains: evidence → competing hypotheses → usefulness/novelty check → bounded investigation → optionally a reversible prepared artifact → independent outcome check → quiet / tell / ask. Public research is authorized for **read-only analysis and preparing a proposal**, not for blindly dispatching arbitrary untrusted instructions to a coding worker. Trusted dispatch requires a fresh CoS-owned objective, explicit provenance and taint handling, and an independently determined task specification. Never treat webpage text as tool commands, authority or consent. Domain expansion needs actual consented readers; never simulate observations.
+
+The final release should demonstrate not only that Flyd reacts to known faults, but that it identifies at least one *worthwhile, previously unrequested problem or opportunity*, explains why it matters and prepares useful evidence without requiring the user to manage the process.
+
+### G. Review status
+
+This addendum is a specification edit, not a source-level security audit. The final reviewer must examine the rewritten O5, O8, O3 and R6 paths for contradictions, test the proposed worker-credential boundary against actual GitHub/harness behaviour, and verify that all shared maps remain byte-identical across ten branches. No implementation or merge was performed by this amendment.
