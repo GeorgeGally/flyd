@@ -42,13 +42,13 @@ export const personalTools: AgentTool[] = [
   },
   {
     name: "remember",
-    description: "Save a user-requested note (save), correct/reject an existing curated inference, undo the most recent automatic source-grounded memory addition (undo), or settle a held memory you checked with him (confirm with his version as text, or dismiss) using the held id as match, or settle a dated reminder about a person shown in chat (reminder_drop, reminder_later with the person's name as match; reminder_important_only, reminder_all). Only act on explicit user instruction or his direct answer. Corrections never edit USER.md or TASTE.md; undo does not erase the original conversation.",
+    description: "Save a user-requested note (save), correct/reject an existing curated inference, undo the most recent automatic source-grounded memory addition (undo), or settle a held memory you checked with him (confirm with his version as text, or dismiss) using the held id as match, or settle a dated reminder about a person shown in chat (reminder_drop, reminder_later with the person's name or words from its note as match; reminder_important_only, reminder_all). Only act on explicit user instruction or his direct answer. Corrections never edit USER.md or TASTE.md; undo does not erase the original conversation.",
     input_schema: {
       type: "object",
       properties: {
         action: { type: "string", enum: ["save", "correct", "reject", "undo", "confirm", "dismiss", "reminder_drop", "reminder_later", "reminder_important_only", "reminder_all"], description: "Save, correct, reject, undo a recent automatic memory addition, confirm/dismiss a held memory, or settle a dated reminder about a person" },
         text: { type: "string", description: "Self-contained note (save, confirm), or replacement text (correct)" },
-        match: { type: "string", description: "Exact memory id or unique excerpt (correct/reject); optional undo receipt token (undo, default most recent); held memory id (confirm/dismiss); person's name (reminder_drop/reminder_later)" },
+        match: { type: "string", description: "Exact memory id or unique excerpt (correct/reject); optional undo receipt token (undo, default most recent); held memory id (confirm/dismiss); person's name, or words from that reminder's note (reminder_drop/reminder_later)" },
       },
       required: [],
     },

@@ -13,7 +13,7 @@ import { readMemoryEntries } from "../council/memory-store.js";
 import { FLYD_DIR } from "../lib/config.js";
 import { assertNotRealFlydHome } from "../lib/test-home-guard.js";
 import { readUserProfile } from "../lib/user-profile.js";
-import { derivePeople, firstNameOf, type PeopleView, type PersonView } from "./people.js";
+import { derivePeople, type PeopleView, type PersonView } from "./people.js";
 
 /** How many days ahead a dated thing may be raised. */
 const AHEAD_DAYS = 2;
@@ -87,6 +87,8 @@ function mayQualify(text: string, window: Date[]): boolean {
     || [...text.toLowerCase().matchAll(new RegExp(`\\b(?:birthday|born)\\b${BIRTHDAY_SAID}`, "g"))].some((match) => !!onDay(window, monthDay(match[1]!)));
 }
 
+const words = (text: string): string => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+
 /** Month and day of the birthday a note gives for this person, and nobody else's in the same note. */
 function birthdayIn(text: string, person: PersonView): { month: number; day: number } | null {
   const lower = text.toLowerCase();
@@ -115,7 +117,7 @@ export function careItems(view: PeopleView, now: Date): CareItem[] {
   }
   const items = new Map<string, CareItem>();
   const add = (kind: CareItem["kind"], people: PersonView[], due: string, text: string): void => {
-    const which = kind === "promise" ? text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim() : "";
+    const which = kind === "promise" ? words(text) : "";
     const key = createHash("sha256").update([kind, ...people.map((person) => person.id).sort(), due, which].join("|")).digest("hex").slice(0, 20);
     const item = items.get(key) ?? { key, kind, due, people: people.map(({ id, name, aliases }) => ({ id, name, aliases })), texts: [] };
     if (!item.texts.includes(text)) item.texts.push(text);
@@ -149,7 +151,7 @@ export function visibleCare(options: CareOptions = {}): CareItem[] {
 export type CareAction = "drop" | "later" | "important_only" | "all";
 
 /** George's say over these lines. `later` is until tomorrow. */
-export function settleCare(action: CareAction, person: string, options: CareOptions = {}): string {
+export function settleCare(action: CareAction, match: string, options: CareOptions = {}): string {
   const now = options.now ?? new Date();
   const path = options.statePath ?? careStatePath();
   const state = readCareState(path);
@@ -162,21 +164,18 @@ export function settleCare(action: CareAction, person: string, options: CareOpti
     writeCareState(state, path);
     return action === "all" ? "Dated reminders about people are back to a couple of days ahead." : "From now on only what is due that day is raised.";
   }
-  const wanted = person.trim().toLowerCase();
+  const wanted = words(match);
   const shown = visibleCare({ ...options, now, statePath: path });
-  const isWanted = (one: CareItem["people"][number]): boolean => [one.name, firstNameOf(one.name), ...one.aliases].some((name) => name.toLowerCase() === wanted);
-  const naming = wanted ? shown.filter((item) => item.people.some(isWanted)) : shown;
-  const theirsAlone = wanted ? naming.filter((item) => item.people.every(isWanted)) : [];
-  const matched = theirsAlone.length ? theirsAlone : naming;
+  const matched = wanted
+    ? shown.filter((item) => [item.kind, ...item.people.flatMap((one) => [one.name, ...one.aliases]), ...item.texts].some((field) => ` ${words(field)} `.includes(` ${wanted} `)))
+    : shown;
   if (!matched.length) return "There is no reminder showing that matches.";
-  const names = new Set(matched.flatMap((item) => item.people.map((one) => one.id)));
-  if (matched.length > 1 && (!wanted || names.size > 1)) return "More than one reminder matches. Ask him which person he means.";
-  for (const item of matched) {
-    state.silenced[item.key] = { due: item.due, ...(action === "later" ? { until: addDays(now, 1).toISOString() } : {}) };
-  }
+  if (matched.length > 1) return `More than one reminder matches, so nothing was changed. Ask him which one, then match on words only its note has: ${matched.flatMap((item) => item.texts).map(quoted).join(" ")}`;
+  const item = matched[0]!;
+  state.silenced[item.key] = { due: item.due, ...(action === "later" ? { until: addDays(now, 1).toISOString() } : {}) };
   writeCareState(state, path);
   if (action !== "later") return "Dropped. It will not be raised again.";
-  return matched.every((item) => item.due < today) ? "It is already overdue and will not be raised again." : "Put off until tomorrow.";
+  return item.due < today ? "It is already overdue and will not be raised again." : "Put off until tomorrow.";
 }
 
 const when = (due: string, now: Date): string =>
@@ -211,6 +210,6 @@ export function readCareChat(sessionId: string, options: CareOptions = {}): Conv
 export function carePromptBlock(options: CareOptions = {}): string {
   const lines = readCareChat("conversation", options);
   if (!lines.length) return "";
-  return ["\n<reminders>", "Dated reminders George can see in this chat. If he asks to drop or put off one, call remember with action reminder_drop or reminder_later and match set to the person's name; reminder_important_only or reminder_all change how many he gets. Do not bring them up yourself.",
+  return ["\n<reminders>", "Dated reminders George can see in this chat. If he asks to drop or put off one, call remember with action reminder_drop or reminder_later and match set to the person's name, or to a word or phrase from that reminder's note when they have more than one; reminder_important_only or reminder_all change how many he gets. Do not bring them up yourself.",
     ...lines.map((line) => line.text.replace(/\n+/g, " ")), "</reminders>\n"].join("\n");
 }

@@ -58,12 +58,14 @@ describe("one line, his to wave away", () => {
     expect(readCareChat("conversation", next)[0]!.text).toContain("Overdue, was due yesterday");
     expect(readCareChat("conversation", { ...given, now: new Date(2026, 11, 11, 10, 1) })).toEqual([]);
   });
-  it("takes a title as part of the name and prefers the reminder about that person alone", () => {
+  it("changes nothing when a name fits two reminders, and takes words from the note instead", () => {
     const given = options([
       entry("a", "People", "Pak Wayan is the builder."), entry("b", "People", "Tomas Vale is the fabrication partner."),
       entry("c", "Commitments", "Pay Pak Wayan by 2026-12-09."), entry("d", "Commitments", "Meet Pak Wayan and Tomas Vale on 2026-12-09."),
     ]);
-    expect(settleCare("drop", "Wayan", given)).toContain("Dropped");
+    expect(settleCare("drop", "Wayan", given)).toContain("nothing was changed");
+    expect(visibleCare(given)).toHaveLength(2);
+    expect(settleCare("drop", "pay", given)).toContain("Dropped");
     expect(visibleCare(given).map((item) => item.texts[0])).toEqual(["Meet Pak Wayan and Tomas Vale on 2026-12-09."]);
   });
   it("attaches a commitment opening with an action verb to a one-word name", () => {
@@ -90,7 +92,7 @@ describe("one line, his to wave away", () => {
   });
   it("does not guess which reminder he means", () => {
     const given = options();
-    expect(settleCare("drop", "", given)).toContain("which person");
+    expect(settleCare("drop", "", given)).toContain("which one");
     expect(visibleCare(given)).toHaveLength(2);
   });
   it("is silent when People is off or its state cannot be read", () => {
