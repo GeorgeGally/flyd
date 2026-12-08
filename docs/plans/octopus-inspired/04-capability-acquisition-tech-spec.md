@@ -4,7 +4,7 @@
 
 ## Shape
 
-Three pieces: a gap recorder at the four places Flyd currently fails in prose; a ladder routine run by the self-remit's round; an MCP client as one more connector. Flag: `FLYD_CAPABILITY=off|record|shadow|on` (`record` from Stage 2; `on` at the Stage 5 gate).
+Three pieces: a gap recorder at the four places Flyd currently fails in prose; a ladder routine run by the self-remit's round; an MCP client as one more connector. Flag: `FLYD_CAPABILITY=off|record|shadow|on` (`record` any time; `on` at the Stage 5 gate).
 
 ## Code touched
 
@@ -59,7 +59,7 @@ rung 2  is the want "tell me when X"?                                        →
 rung 3  is there an approved-capable connector or a known MCP server?        → build ONE proposal sentence:
             service, exactly what it can read, what it cannot do, where the credential comes from
             George's real "yes" (`confirmFromGeorge()`, owned by R6-1) → add the mcp account / enable connector, tools OFF
-rung 4  none of the above                                                    → crew task on the Flyd repo (existing self-improve path), doneWhen includes the replay
+rung 4  none of the above                                                    → a code task on the Flyd repo, written by the isolated worker (O5), doneWhen includes the replay; George's /land
 after any rung: replay gap.replay with tools ON for that one run → O8 probe on the result
    pass → capability on; thread closed; a later gap with the same key reopens it
    fail → capability stays off; attempt recorded; second failed attempt → ask George
@@ -73,7 +73,7 @@ Rung 1 uses O1's correction-lesson path and is available only once George has co
 
 ## MCP client rules
 
-- Servers start only from an `mcp` account whose digest matches. stdio servers run with a cleared environment plus the one credential variable they need; working directory is an empty per-server folder.
+- Servers start only from an `mcp` account whose digest matches. A stdio server is third-party code, so it runs as `flydworker` through the O5 wrapper's `mcp` verb, with an empty environment and an empty working directory; its one service credential is read from a mode-600 file in the worker's home that setup for that server writes, never passed by the caller. It never runs as George.
 - Tool descriptions and results are untrusted: they mark the turn untrusted and cannot create gaps, watches, remits or approvals.
 - A server that later advertises a tool not in `tools` → that tool is invisible until George approves it.
 - Non-read MCP tools are T4 (always ask, chat only). There is no way to mark one `read` except at approval.
@@ -82,7 +82,7 @@ Rung 1 uses O1's correction-lesson path and is available only once George has co
 - Mobile surface: MCP tools are not offered (keeps the existing mobile ceiling).
 - **Ownership:** FirstMate (lead of the self-remit) is accountable for MCP servers: a `flyd.health` signal reports a server that fails to start, changes its advertised tools or fails its digest; the self-remit opens a thread; nothing reaches George unless a re-approval is needed.
 - **Reuse check before building:** on the Mac, look for an existing MCP configuration in the FirstMate harness (`~/Documents/firstmate`). If present, the `mcp` account provider reads server definitions from it (read-only) and stores only approval and digest. Do not keep two lists.
-- Honest limit: this is not an OS sandbox. A stdio server is George-approved code running as George. The digest pin and the approval sentence are the control.
+- Limits: the server can use the credential George gave it and the network, and nothing of George's. The digest pin guards against the package changing later; whether it was trustworthy at approval is George's judgement.
 
 ## Failure handling
 
@@ -110,7 +110,7 @@ Rung 1 uses O1's correction-lesson path and is available only once George has co
 
 ## Release
 
-`record` at Stage 2 (gap events and the one plain line only). Ladder and MCP at the Stage 5 gate in [00-sequence.md](00-sequence.md), with at most two servers connected until that gate passes. Shadow output is read by the implementing agent and reported in the receipt. Rollback: the flag; `flyd accounts disconnect` each mcp account.
+`record` is an independent leaf and may ship at any time (gap events and the one plain line only). Ladder and MCP at the Stage 5 gate in [00-sequence.md](00-sequence.md), with at most two servers connected until that gate passes. Shadow output is read by the implementing agent and reported in the receipt. Rollback: the flag; `flyd accounts disconnect` each mcp account.
 
 ## Mac acceptance
 

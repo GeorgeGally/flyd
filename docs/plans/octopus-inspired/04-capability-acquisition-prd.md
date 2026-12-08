@@ -1,10 +1,10 @@
 # PRD O4 — The capability ladder
 
-**Status:** Plan only. Not built or tested. Third revision: George's decisions of 2026-12-08, then an independent review.
+**Status:** Plan only. Not built or tested.
 **Reviewed against:** `main` at `6dd14e0`. **System map:** [00-system.md](00-system.md). **Sequence:** [00-sequence.md](00-sequence.md).
 **Authority:** `AGENTS.md`, `docs/product/flyd-personal-intelligence-prd.md`.
 
-## Verdict on the first draft
+## Why this shape, and what was rejected
 
 The outcome was right ("an integration gap becomes an owned, verified fix, not a repeated apology"). The design was written against a codebase that does not exist.
 
@@ -38,7 +38,7 @@ After that it just works. He is asked exactly once, about access, in plain words
 | 1 Know-how | How to do a kind of job well | A skill file in `~/.flyd/skills/` | Flyd (tier T1, O1 writer) |
 | 2 Notice | Something new to watch | A signal descriptor (O2) | Flyd, within a remit; George for personal sources |
 | 3 Connect | Reach into a service that already has a connector | An MCP server or an existing Flyd connector, configured | **George, once per service** (tier T4: external permission), shown exactly what it can read and do |
-| 4 Build | A new kind of reader, tool or connector | Crew writes it on a Flyd-repo branch with tests | Existing landing rules (tier T3) |
+| 4 Build | A new kind of reader, tool or connector | The isolated worker writes it (O5); Core pushes the branch | George's `/land` (tier T3) |
 
 ## Requirements
 
@@ -53,16 +53,15 @@ After that it just works. He is asked exactly once, about access, in plain words
 
 ## Not doing
 
-No plugin marketplace. No package install chosen by a model without George's approval of that exact server and version. No generated code running outside the crew worktree before it is landed. No credentials created, requested or stored by a model. No rung-4 work for a gap seen once.
+No plugin marketplace. No package install chosen by a model without George's approval of that exact server and version. No generated code running as George, ever; it runs as the isolated worker user until he lands it. No credentials created, requested or stored by a model. No rung-4 work for a gap seen once.
 
 ## Success measures (on the Mac)
 
 - The same capability gap recurring after it was closed: 0.
-- Of the first three gaps seen twice, at least two closed within a week.
 - Closures by rung are reported. If most need rung 4, the reader kinds or connector set are too thin.
 - Cost to George per connected service: one yes, and creating and entering one scoped key, the same way he connects an account today. Privilege incidents: 0.
 
-**Kill criterion:** if in 60 days fewer than three real gaps are closed at any rung, the gap seam is not catching real failures; fix R1 before anything else.
+**Kill rule:** if the gap list, read after a month of real use, does not match the things Flyd actually could not do, the seam is wrong; fix R1 before building the ladder. There is no target for gaps closed.
 
 ## Decision applied
 
