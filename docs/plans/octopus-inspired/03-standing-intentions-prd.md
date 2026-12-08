@@ -1,7 +1,7 @@
 # PRD O3 — Remits Flyd proposes, reviews and retires
 
-**Status:** Plan only. Not built or tested. Rewritten after review of the first draft.
-**Reviewed against:** `main` at `6dd14e0`. **System map:** [00-system.md](00-system.md).
+**Status:** Plan only. Not built or tested. Third revision: George's decisions of 2026-12-08, then an independent review.
+**Reviewed against:** `main` at `6dd14e0`. **System map:** [00-system.md](00-system.md). **Sequence:** [00-sequence.md](00-sequence.md).
 **Authority:** `AGENTS.md`, `docs/product/flyd-personal-intelligence-prd.md`.
 
 ## Verdict on the first draft
@@ -12,47 +12,56 @@ The word used from here on is **remit**: a `StandingResponsibility` and its note
 
 ## What R6 still lacks
 
-R6 gives a remit hands (rounds) and eyes (signals). Three things from Octopus are still missing:
+R6 gives a remit hands (rounds) and eyes (signals). Four things are still missing:
 
 1. **Flyd never suggests a remit.** Every remit starts with George saying "look after X". In Octopus the system creates its own goals under policy.
 2. **Remits never get reviewed.** Nothing notices that a remit has produced nothing for two months, or that its watches are noise.
 3. **Nobody looks after Flyd.** Six separate learners pick at Flyd's failures (see O1). None of them owns the outcome.
+4. **Flyd only ever reacts.** A remit with rounds fixes what breaks. Nothing lets Flyd make something George did not ask for because it has a view that it would help. That is the difference between a caretaker and the proactive, opinionated assistant the product describes.
 
 ## What George gets
 
-> Flyd: "Third time this month you've asked me to check whether the market vendor payments came in. Want me to just keep on top of that? I'd look each Monday and only tell you about ones that are late."
+> Flyd: "Third time this month you've had me chase the vendor payments list for the market. Want me to just keep on top of that? I'd look each Monday and only tell you about ones that are late."
 > George: "yes"
 
 > *Two months later, on its own:* Flyd has quietly halved how often it checks a project George paused, and retired a watch that never fired. If he asks "what are you looking after?", the answer is short and current.
+
+> *And sometimes, unasked:* "The same Grafix test has failed and then passed on re-run four times this month. I rewrote it on a branch; CI has been green there five runs running. I think it's worth taking. Keep, change or bin?"
+> *Or:* "Three labs in a row you've sent the header back for the same reason, so I tried two versions that avoid it. Screenshots are in a lab. Keep one, change, or bin?"
 
 And one remit he never has to assign: Flyd looks after Flyd.
 
 ## Requirements
 
-- **R1 Flyd-proposed remits.** When the same kind of ask recurs (three or more in 30 days on one subject), an objective keeps getting reopened, or initiative candidates cluster on one subject, Flyd proposes **one** remit through the R6-1 proposal sentence. At most one proposal a week. A "no" is remembered for that subject for 90 days. Proposals expire in 24 hours, as in R6-1.
+- **R1 Flyd-proposed remits.** When George has handed Flyd the same kind of work on the same project three or more times in 30 days (work that became objectives; things he only asked about in passing are not counted, because counting them would mean classifying his conversation), or one objective has been corrected three or more times, Flyd proposes **one** remit through the R6-1 proposal sentence. At most one proposal a week. A "no" is remembered for that subject for 90 days. Proposals expire in 24 hours, as in R6-1.
 - **R2 A remit must be watchable.** At proposal time Flyd states what it would watch. If it cannot name a real signal (O2), it says so ("I can't see payments yet") and records a capability gap (O4) instead of accepting a remit it cannot serve. This applies to outcome-shaped remits like "grow the studio": accepted only once decomposed into things that can be seen.
-- **R3 Remit review.** Every 30 days, with no model call, each remit gets a scorecard from its notebook and the attention ledger (O10): rounds run, threads opened, verified outcomes, what George did with what he was told. From it, in code: a remit with no thread in 60 days has its cadences halved; a self-added watch with no useful change in 30 days is retired; a remit George has ignored three times running is proposed for retirement in one line. Flyd may narrow or slow its own remits without asking. It never widens one.
-- **R4 The self-remit.** One remit whose subject is Flyd, led by FirstMate, created at install and visible like any other. Its signals are George's corrections, `short`/`unverified` outcomes, authority refusals, capability gaps, the attention ledger and Core health. O1, O4 and O10 do their work as threads in this notebook. George can pause it like any remit.
-- **R5 Limits are set at acceptance and only George changes them** (R6-6, O5). A proposed remit states its `mayDo` in the sentence. The self-remit's default is look + prepare; landing follows O1's tiers.
+- **R3 Remit review.** Every 30 days, with no model call, each remit gets a scorecard from its notebook and from explicit feedback (O10): rounds run, threads opened, effect-verified outcomes, and anything George explicitly said about it. From it, in code: a remit whose signals have not changed in 60 days has its recovery and poll intervals doubled; a self-added watch with no change in 30 days is retired; a remit that has produced no verified outcome and no thread in 90 days is offered for retirement in one line. **George's silence is never an input**; only what the signals showed and what he said. Flyd may narrow or slow its own remits without asking. It never widens one.
+- **R4 The self-remit, on by default** (George's decision 2). One remit whose subject is Flyd, led by FirstMate, visible like any other. On first run Flyd says so once in chat ("I look after myself by default: I fix my own methods and tell you what I changed if you ask. Say stop to pause it."); that turn is its acceptance record, so pause, revoke and erasure work exactly as for any remit. It is off whenever `FLYD_ENTOURAGE=0`. Its signals are George's explicit corrections and feedback, `short` outcomes, authority refusals, capability gaps and Core health. O1, O4 and O10 do their work as threads in this notebook. It may investigate, experiment locally and improve Flyd's own methods (tier T1). It cannot give itself authority: its limits are fixed in code, not in its own file. George can pause it like any remit.
+- **R5 Limits are set at acceptance and only George changes them** (R6-6, O5). A proposed remit states its limits in the sentence, in tier words: look, prepare, and whether safe declarative changes may land (T2). The self-remit: look, prepare, and T1 method changes.
+- **R7 Unasked work.** Inside a remit George accepted, when a round's own notebook gives Flyd a grounded view that something would help, Flyd may **prepare it without asking**: a draft, a branch with a prototype, a lab, a researched brief. Prepare only (reversible, local; never landed, never outward). The idea must come from the remit's own untainted signals and threads; anything that originated on the web is tainted (O5) and can only be mentioned, not built. It is presented finished, with Flyd's opinion and the evidence, and three choices: keep, change, bin. It draws on a small monthly share of the metered budget; an explicit "bin it" twice running for one remit pauses unasked work there until George says otherwise.
+  **What this will be at first.** It can only come from what Flyd can see through a remit's own signals: today, engineering (CI, outcomes of work) and design (lab outcomes and send-backs). It will not yet be an insight about his market or his week; that needs readers that do not exist and is the natural next thing to build once this works.
+  **The v10 initiative path is not changed.** `AGENTS.md` keeps initiative-origin work read-only, and George's five decisions did not lift that. Letting public-research findings start prepare work is listed as an open decision in the system map §10, with the injection risk stated.
+- **R8 Mentor gives judgment and challenge** (George's decision 5). Mentor holds no watches and runs no rounds of its own. It uses a model from a different family than whatever produced the material (none available ⇒ no challenge, and that is said). It is called in at three moments: when a remit is proposed or reviewed, when a plan touches a venture's direction, and when unasked work is about to be presented. Its output is a short challenge ("the weak point is X; I'd want to see Y first") that Flyd carries into what it says. It never opens objectives and is not a layer work must pass through.
 - **R6 "What are you looking after?"** answers from records: each remit, what it watches, last thing it did, what is waiting on George (extends R6-7's `responsibilityStatus()`).
 
 ## Not doing
 
-No goal registry. No self-appointed remits: every remit except the self-remit exists only after George's "yes". No remit for outward action. No per-member memory store (R6 out-of-scope, kept).
+No goal registry. No self-appointed remits: every remit except the self-remit exists only after George's "yes". No unasked work outside an accepted remit. No remit for outward action. No per-member memory store (R6 out-of-scope, kept).
 
 ## Success measures (on the Mac)
 
-- Proposals accepted: at least half over the first eight. Below a quarter, the trigger rule is wrong.
-- Per active remit per month: at least one verified outcome or one thing George acted on; otherwise R3 slows or retires it.
+- Of the first three proposals, at least one accepted. Three declined in a row turns proposals off (kill rule).
+- Per active remit per quarter: at least one probe-checked outcome or one thread; otherwise R3 slows or retires it.
+- Unasked work: of the first three pieces, George keeps at least one (as is or with changes). Two binned in a row pauses it for that remit.
 - Work after pause or revoke: 0.
 - George's messages of the form "can you check X again" for subjects under a remit: trending to 0.
 - Self-remit: measured in O1.
 
-**Kill criterion:** if George declines four of the first five proposals, turn R1 off and keep R2–R6.
+**Kill rule:** three proposals declined in a row turns R1 off; R2–R8 stay.
 
-## Decisions needed from George
+## Decisions applied
 
-Is the self-remit on by default once built, and may it land descriptor-level changes without asking (see O1)?
+Self-remit on by default; it may change Flyd's own methods (T1) and cannot raise its own authority. Mentor: judgment and challenge only.
 
 ## Depends on
 
