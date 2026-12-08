@@ -1,6 +1,6 @@
 # Technical specification O5 — Authority and isolation
 
-**Status:** Plan only. **Reviewed against:** `main` at `6dd14e0`. **PRD:** [05-delegated-authority-prd.md](05-delegated-authority-prd.md). **System map:** [00-system.md](00-system.md).
+**Status:** Plan only. **Code references read at:** `main` at `6dd14e0`. **PRD:** [05-delegated-authority-prd.md](05-delegated-authority-prd.md). **System map:** [00-system.md](00-system.md).
 
 ## Shape
 
@@ -15,7 +15,7 @@ Delivered as `scripts/setup-flyd-worker.sh`, which prints what it will do and is
 1. Create a standard, non-admin user `flydworker` with home `/Users/flydworker` (mode 700). No password login. Deny it `crontab` and confirm it has no LaunchAgents.
 2. Install the wrapper at `/Library/Flyd/worker-run`, owned by `root:wheel`, mode 755 (George cannot edit it without `sudo`; the worker cannot edit it at all).
 3. Add `/etc/sudoers.d/flyd-worker`: `<george> ALL=(flydworker) NOPASSWD: /Library/Flyd/worker-run`. Nothing else. `flydworker` has no sudo rights.
-4. Create `/Users/Shared/flyd-jobs`, owner George, mode 711. Each job gets two directories: `in/` (George-owned, world-readable: the brief and the base bundle) and `out/` (created by the wrapper, owned by `flydworker`, mode 755: the clone, log and result).
+4. Create `/Users/Shared/flyd-jobs`, owner George, mode 711. Each job directory `<jobId>/` is created by Core, owner George, mode 755 (the worker cannot create, rename or replace anything directly in it). It holds two directories: `in/` (George-owned, world-readable: the brief and the base bundle) and `out/` (created empty by Core, owner George, mode 1777: the worker can create its own files there but cannot remove or rename the directory; everything inside is the worker's: the clone, log and result).
 5. `chmod 700 ~george`. macOS leaves home directories traversable by other local users, and files created later (dotfiles, new folders) are readable unless the home itself is closed. The script says what this affects (the `Public` and `Sites` folders stop being shared).
 6. Put the coding agent's sign-in for the worker in a token file in `/Users/flydworker` (mode 600, owned by `flydworker`). The macOS keychain is not usable from a non-GUI session, so the agent must read a file. Paid API keys are never used (existing rule in `command/design-claude.ts` `subscriptionEnv`). **Residual risk:** this is George's subscription sign-in in the hands of the worker user; a hostile worker with network access could use or copy it. It cannot reach anything else of his.
 
@@ -30,7 +30,7 @@ worker-run mcp <serverId>            used by O4 only; see that spec
 
 These four verbs are the whole interface. The wrapper reads no environment and passes nothing from the caller.
 
-`start`: refuse if any `flydworker` process is running (one job at a time; nothing lingers between jobs); `env -i HOME=/Users/flydworker PATH=<fixed system list> LANG=…`; create `out/`; `git clone in/base.bundle out/repo` **as the worker** (so the repository is the worker's own and git raises no ownership objection), `git checkout -b <branch> <baseSha>`; run the agent with the brief from `in/BRIEF.md`, output to `out/log.jsonl`; enforce a wall-clock limit; then `git bundle create out/out.bundle <baseSha>..<branch>`, write `out/done`, and `kill -KILL -1` so nothing started by the job survives it.
+`start`: refuse if any `flydworker` process is running (one job at a time; nothing lingers between jobs; an MCP server under O4 runs as a second user, `flydmcp`, created by the same setup script, so a job's final kill never touches it and a job cannot signal it); `env -i HOME=/Users/flydworker PATH=<fixed system list> LANG=…`; `git clone in/base.bundle out/repo` **as the worker** (so the repository is the worker's own and git raises no ownership objection), `git checkout -b <branch> <baseSha>`; run the agent with the brief from `in/BRIEF.md`, output to `out/log.jsonl`; enforce a wall-clock limit; then `git bundle create out/out.bundle <baseSha>..<branch>`, write `out/done`, and `kill -KILL -1` so nothing started by the job survives it.
 
 ### The isolated executor
 

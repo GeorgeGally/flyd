@@ -1,7 +1,7 @@
 # PRD O5 — Authority and isolation
 
 **Status:** Plan only. Not built or tested.
-**Reviewed against:** `main` at `6dd14e0`. **System map:** [00-system.md](00-system.md). **Sequence:** [00-sequence.md](00-sequence.md).
+**Code references read at:** `main` at `6dd14e0`. **System map:** [00-system.md](00-system.md). **Sequence:** [00-sequence.md](00-sequence.md).
 **Authority:** `AGENTS.md`, `docs/product/flyd-personal-intelligence-prd.md`.
 
 ## The problem
@@ -67,4 +67,4 @@ No grant records, lineage or nonces. No broker service, no forks, no second GitH
 
 ## Depends on
 
-R6-1, R6-2; O8 for probes. **This is how R6-6 gets built.** The isolation proof is a Stage 1 prerequisite for the worker path and can be run before anything else is built.
+R6-1, R6-2; O8 for probes. **This is how R6-6 gets built.** The isolation proof is a Stage 1 prerequisite for the worker path; twelve of its fourteen items need only the setup and wrapper, and two need the `/work` fix and bundle intake.
