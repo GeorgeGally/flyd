@@ -1,6 +1,6 @@
 # PRD O9 — Live widgets Flyd makes for George
 
-**Status:** Plan only. Not built or tested.
+**Status:** Planning only; not implemented, merged, tested on Mac, or authorized to start. **Readiness:** Widgets depend on the separate Creative Workspace acceptance on an installed Mac; this PR is not permission to activate a new surface. See [00-sequence.md](00-sequence.md).
 **Code references read at:** `main` at `6dd14e0`. **System map:** [00-system.md](00-system.md).
 **Authority:** `AGENTS.md`, `docs/product/flyd-personal-intelligence-prd.md`, `docs/plans/2026-12-08-flyd-user-invoked-creative-workspace.md` (Workspace R6).
 
