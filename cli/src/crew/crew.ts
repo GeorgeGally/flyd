@@ -152,7 +152,10 @@ export function scrubErasedTasks(matches: (task: CrewTask) => boolean, dir = cre
         changed = true;
       }
     }
-    try { if (task.log && existsSync(task.log) && statSync(task.log).size) { writeFileSync(task.log, "", { mode: 0o600 }); changed = true; } } catch { /* unreadable: left for the next pass */ }
+    // The log in this crew folder, never the record's stored path: that names the folder that dispatched the task,
+    // which is another home's once this one is moved or copied.
+    const log = join(dir, "logs", `${task.id}.jsonl`);
+    try { if (existsSync(log) && statSync(log).size) { writeFileSync(log, "", { mode: 0o600 }); changed = true; } } catch { /* unreadable: left for the next pass */ }
     const shell: CrewTask = {
       ...task, outcome: ERASED_OUTCOME, doneWhen: [], summary: undefined, review: undefined, failure: undefined,
       trace: undefined, progressSignature: undefined, ...(task.failure === "Source erased" ? { failure: task.failure } : {}),

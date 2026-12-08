@@ -142,8 +142,11 @@ function seed(): Record<string, string[]> {
   // runtime/assistant-tools.ts: with the Chief of Staff off, chat hands work straight to the crew, with no Objective.
   const directCrew = write(join(flyd, "crew", "tasks", "crew-2.json"), {
     id: "crew-2", repo: root, outcome: `fix ${PHRASE}`, branch: "crew/two", baseBranch: "main", baseCommit: "0", worktree: join(root, "worktrees", "crew-2"),
-    status: "failed", log: join(flyd, "crew", "logs", "crew-2.jsonl"), createdAt: at, finishedAt: at, failure: `could not ${PHRASE}`, source: "chat",
+    // Its stored log path names the folder that dispatched it, which is not this home once the home moves or is copied.
+    status: "failed", log: movedLog, createdAt: at, finishedAt: at, failure: `could not ${PHRASE}`, source: "chat",
   });
+  write(movedLog, MOVED_LOG);
+  const directCrewLog = write(join(flyd, "crew", "logs", "crew-2.jsonl"), `${JSON.stringify({ type: "brief", text: `fix ${PHRASE}` })}\n`);
   const reportId = `report:${objective.id}`;
   recordCosReport({
     id: reportId, objectiveId: objective.id, kind: "done", outcome: `outcome ${PHRASE}`, detail: `detail ${PHRASE}`,
@@ -210,7 +213,7 @@ function seed(): Record<string, string[]> {
     "file: domain run": filesIn(join(command, "runs")),
     "file: background job": [join(flyd, "jobs", `${jobId}.json`)],
     "file: agenda inbox entry": [inbox],
-    "file: crew task": [crewTask, join(flyd, "crew", "logs", "crew-1.jsonl"), directCrew],
+    "file: crew task": [crewTask, join(flyd, "crew", "logs", "crew-1.jsonl"), directCrew, directCrewLog],
     "file: self-review": [verdicts, said],
     "file: conversation window ask": [ask],
     "file: deferred answer": filesIn(join(view, "deferred-answers")),
@@ -268,6 +271,9 @@ const survivors: Record<string, string[]> = {};
 let stores: Record<string, string[]>;
 let outside: Record<keyof typeof OUTSIDE, string[]>;
 let again: ErasureSweepResult;
+// Another Flyd home's crewmate log, named by a crew record's stored path: the sweep of this home must leave it alone.
+const movedLog = join(root, "moved-from", "crew", "logs", "crew-2.jsonl");
+const MOVED_LOG = `${JSON.stringify({ type: "brief", text: "another home's task" })}\n`;
 
 async function searchRoutes(into: Record<string, boolean>): Promise<void> {
   for (const [name, read] of Object.entries(ROUTES)) into[name] = JSON.stringify(await read()).includes(PHRASE);
@@ -325,6 +331,10 @@ describe("chat erasure leaves no copy of the erased words", () => {
 
   it("leaves no copy in a file nobody listed", () => {
     expect(unlisted).toEqual([]);
+  });
+
+  it("leaves a crewmate log outside the swept home as it was", () => {
+    expect(readFileSync(movedLog, "utf8")).toBe(MOVED_LOG);
   });
 
   it("names every copy it cannot remove, and a second sweep finds nothing left to do", () => {
