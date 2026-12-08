@@ -1,10 +1,10 @@
 # PRD O2 — Signals Flyd can add itself
 
-**Status:** Plan only. Not built or tested. Third revision: George's decisions of 2026-12-08, then an independent review.
+**Status:** Plan only. Not built or tested.
 **Reviewed against:** `main` at `6dd14e0`. **System map:** [00-system.md](00-system.md). **Sequence:** [00-sequence.md](00-sequence.md).
 **Authority:** `AGENTS.md`, `docs/product/flyd-personal-intelligence-prd.md`.
 
-## Verdict on the first draft
+## Why this shape, and what was rejected
 
 Right instinct, wrong shape, and overtaken on the day it was written.
 
@@ -56,7 +56,7 @@ No inbound webhooks or public endpoint (if one is ever wanted, the private Linux
 - Change-to-round latency: in five observed real changes, each round starts within 30 s of the event (push) or of the read that saw it (poll).
 - Recovery: with a push channel deliberately killed, the change is still caught within the recovery interval, once.
 - Duplicate rounds or objectives for one change: 0 across restart and two concurrent ticks.
-- At 30 days: at least 3 watches Flyd added itself are still active and each has produced at least one thread that led to an effect-verified outcome or something George explicitly kept. Watches that produced nothing in 30 days are retired automatically (O3 R3).
+- Watches Flyd added itself that produce nothing are retired automatically (O3 R3). There is no target for how many it adds.
 
 **Kill criterion:** if after 30 days no self-added watch has led to a verified outcome or an explicit keep, keep R1/R2 (they cost little) and remove R3.
 

@@ -73,7 +73,7 @@ both paths → rounds: for each active remit, each selected descriptor
    flap? (changed back within window) → collapse, stop
    changed → claim key in event store → judge (R6-4), which may now return "tell"
    authoredBy george ⇒ decision is at least "tell"; tainted reading ⇒ decision is at most "tell" (never act)
-   tell → one line through the existing entourage chat path, timed by remit.<id>.bundle; no objective created
+   tell → tell() (R6-7); no objective created
 ```
 
 **Self-authoring (R3):** the round judge or a chat turn may return `watch: {kind, params, why}`. Code then: validates against the kind's schema → `formAuthority({action: "read", remit})` → consent present → per-remit cap (≤ 8 active, ≤ 2 new per week) → writes the file with an undo receipt → queues one line for Flyd's next natural turn. Personal-source kinds (`calendar.changes`, anything mail or WhatsApp later) are converted to a proposal for George and never self-added.
@@ -118,7 +118,7 @@ Plus `entourage-rounds.test.ts` (R6-9) and the four CoS suites.
 
 ## Rollout
 
-Descriptors and built-in kinds ship with R6. `FLYD_SIGNALS=shadow`: Flyd's proposed watches are recorded, not written, for two weeks. Then `on` at the Stage 3 gate in [00-sequence.md](00-sequence.md). Rollback: flag off stops self-authoring; deleting a file stops a watch.
+Descriptors and built-in kinds ship with the Stage 3 rounds work (the Stage 1 slice hard-codes one CI reader, which becomes the first descriptor). `FLYD_SIGNALS=shadow`: Flyd's proposed watches are recorded, not written, for two weeks. Then `on` at the Stage 3 gate in [00-sequence.md](00-sequence.md). Rollback: flag off stops self-authoring; deleting a file stops a watch.
 
 ## Mac acceptance
 
