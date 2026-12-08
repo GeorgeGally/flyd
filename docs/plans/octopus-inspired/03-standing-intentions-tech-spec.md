@@ -127,3 +127,7 @@ After Stage 3. `shadow`: proposals and unasked-work candidates are written to th
 ## Mac acceptance
 
 One real proposal accepted and serving a verified outcome within two weeks. One piece of unasked work that George keeps. One declined and not repeated. One remit slowed by review. "What are you looking after?" matches the files on disk. Receipt per `AGENTS.md`.
+
+## Binding initiative correction — judgment, not a trigger catalogue
+
+Remits must eventually discover unrequested *valuable* opportunities, not just repair known failures. Admit source-backed signals to competing hypotheses and bounded read-only investigation; permit public research to seed a **proposal-only** prepared artifact after trusted CoS task formulation and untrusted-content taint checks. Webpage text is data, never a command to a coding worker, source of consent or permission to land. No external effect follows from research alone. Measure actual user-confirmed usefulness and every Flyd-initiated approval/ask as attention cost, including accepted “Land it?”. Numeric activity quotas and simple yes/no ratios are diagnostic, not release incentives. Stages may be developed in parallel behind disabled flags; activate only after facet-specific gates. See shared system map §12.
