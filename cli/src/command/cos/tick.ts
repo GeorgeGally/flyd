@@ -153,7 +153,7 @@ function workOf(objective: Objective): string {
  * One report, recorded on the objective and told; nothing when it was told already. A report that leaves the objective
  * waiting on George records what it waits on (`wait`), so his reply resumes it; any other ends the wait.
  */
-async function report(objective: Objective, made: CosReport, deps: CosTickDeps, store: IntelligenceEventStore, tell: () => Promise<unknown>, status: Objective["status"], wait?: { kind: WaitKind; question?: string; runId?: string; sourceVersion?: string }, answer?: { caveat: string; result: string }, finalOutcome?: VerifiedOutcome): Promise<void> {
+async function report(objective: Objective, made: CosReport, deps: CosTickDeps, store: IntelligenceEventStore, tell: () => Promise<unknown>, status: Objective["status"], wait?: { kind: WaitKind; question?: string; runId?: string; sourceVersion?: string }, answer?: { caveat: string; result: string; gap?: string }, finalOutcome?: VerifiedOutcome): Promise<void> {
   if (objective.reportIds.includes(made.id)) return;
   // A derived report is itself a copy of user-authored intent. Do not append
   // it to the separate event spine after the original chat was erased.
@@ -268,9 +268,11 @@ async function report(objective: Objective, made: CosReport, deps: CosTickDeps, 
       if (!latest || latest.status === "cancelled" ||
           (latest.briefRevision ?? 0) !== (objective.briefRevision ?? 0)) return;
       const refs = planOf(objective).filter((run) => run.ref).map((run) => run.ref!);
-      const worded = await answerFrom(objective, resultOf(), deps, finalOutcome === "verified" && mayStartFix(objective));
+      const worded = await answerFrom(objective, resultOf(), deps, finalOutcome === "verified" && mayStartFix(objective), Boolean(answer?.gap));
       if (!stillCurrent()) return; // Source changed while the wording model ran.
-      const said = [bareNames(caveat), worded.long ? decided(objective, worded, deps) : worded.text].filter(Boolean).join("\n\n");
+      const body = worded.long ? decided(objective, worded, deps) : worded.text;
+      // The answer comes first and once; what it is short of follows in a line, never an echo of his question.
+      const said = (answer?.gap ? [body, answer.gap] : [bareNames(caveat), body]).filter(Boolean).join("\n\n");
       receipt = await deliver({ to: "window", dir: deps.answerDir, answer: {
         reportId: made.id, runId: refs.at(-1) ?? objective.id, sessionId: objective.origin.sessionId!.replace(/^view:/, ""),
         turnId: objective.origin.turnId!, text: said, at: now.toISOString(),
@@ -383,13 +385,13 @@ function splitFixes(fix: unknown, ask: unknown): { fix: string[]; ask: string[] 
  * The result as George's answer: a short lead in Flyd's voice, with a short result below it. A long result stays out of
  * his chat; with `fixable`, Flyd also decides which of its findings to have fixed and which are his call.
  */
-async function answerFrom(objective: Objective, raw: string, deps: CosTickDeps, fixable: boolean): Promise<Worded> {
+async function answerFrom(objective: Objective, raw: string, deps: CosTickDeps, fixable: boolean, gapped: boolean): Promise<Worded> {
   const whole = answerText(raw) || raw.trim();
   const none = { whole, fix: [], ask: [] };
   if (!whole) return { ...none, text: "", long: false };
   const long = heldBack(objective, whole);
   const date = deps.now?.() ?? new Date();
-  const prompt = `Answer George's question in one to three short sentences. Lead with the outcome, then say what is true now and what happens next when known. Use only facts supported by the result. Never mention screenshots, paths, internal briefs, start times, retries, status labels, or team process. Do not present dated figures as current: keep their dates and call figures older than a week historical, not current. ${long ? "He will not read the full result: say what he needs from it." : "The full result is shown to him below your answer."}${fixable ? ' Also decide what to do about its findings. "fix": each finding that can be fixed now by a code change left for review, with "needs_george": true when the action is destructive, touches security or account linking, spends money, goes live or messages other people, and false otherwise. "ask": anything else only he can decide. Word every action as a few words starting with a verb.' : ""} Current date: ${date.toISOString().slice(0, 10)}. Reply as JSON: {"answer": "..."${fixable ? ', "fix": [{"action": "...", "needs_george": false}], "ask": ["..."]' : ""}}.\n\nHis question: ${objective.words}\n\nResult:\n${whole}`;
+  const prompt = `Answer George's question in one to three short sentences. Lead with the outcome, then say what is true now and what happens next when known. Use only facts supported by the result. Never mention screenshots, paths, internal briefs, start times, retries, status labels, or team process. Do not present dated figures as current: keep their dates and call figures older than a week historical, not current. ${long ? "He will not read the full result: say what he needs from it." : "The full result is shown or linked below your answer."}${fixable ? ' Also decide what to do about its findings. "fix": each finding that can be fixed now by a code change left for review, with "needs_george": true when the action is destructive, touches security or account linking, spends money, goes live or messages other people, and false otherwise. "ask": anything else only he can decide. Word every action as a few words starting with a verb.' : ""} Current date: ${date.toISOString().slice(0, 10)}. Reply as JSON: {"answer": "..."${fixable ? ', "fix": [{"action": "...", "needs_george": false}], "ask": ["..."]' : ""}}.\n\nHis question: ${objective.words}\n\nResult:\n${whole}`;
   let lead = "";
   let split: { fix: string[]; ask: string[] } = none;
   try {
@@ -398,7 +400,10 @@ async function answerFrom(objective: Objective, raw: string, deps: CosTickDeps, 
     if (fixable && long) split = splitFixes(said.fix, said.ask);
   } catch {}
   if (long) return { whole, ...split, long, text: lead || clipAtThought(sentencesOf(whole).slice(0, 2).join(" "), 300, 400) };
-  return { ...none, long, text: whole.includes(lead) ? whole : `${lead}\n\n${whole}` };
+  if (!lead || whole.includes(lead)) return { ...none, long, text: whole };
+  // A result short of the ask is said once: the short answer, with the whole report one link away.
+  if (gapped) return { ...none, long, text: `${lead}\n\n${keepFullReport(objective.id, whole, reportsDir(deps.answerDir)).link}` };
+  return { ...none, long, text: `${lead}\n\n${whole}` };
 }
 
 /** Starts the fixes that need no new authority and says, in a few lines, what was decided; the report is linked. */
@@ -1331,7 +1336,7 @@ async function finish(id: string, deps: CosTickDeps, store: IntelligenceEventSto
       ...plainReport(objective, "blocked", withResult(objective, said, note, store), "unchecked:" + reportId), id: reportId,
       detail: finals.map((run) => resultText(run.ref!, jobs, crew)).filter(Boolean).join("\n\n"), evidenceRefs: finals.map((run) => linkOf(run.ref!)),
     };
-    await report(objective, made, deps, store, async () => told ? undefined : (deps.say ?? defaultSay)(made), "done", undefined, { caveat: note, result: said }, "unverified");
+    await report(objective, made, deps, store, async () => told ? undefined : (deps.say ?? defaultSay)(made), "done", undefined, { caveat: note, result: said, gap: "I couldn't check this against what you asked." }, "unverified");
     return;
   }
   if (!verdict.met) {
@@ -1363,7 +1368,7 @@ async function finish(id: string, deps: CosTickDeps, store: IntelligenceEventSto
     };
     // He is told, not asked: the result is his, the shortfall is stated in it, and the objective is closed with the
     // shortfall kept (`parked`) rather than left `working` for ever.
-    await report(objective, made, deps, store, async () => (deps.say ?? defaultSay)(made), "done", undefined, { caveat: note, result: said }, "short");
+    await report(objective, made, deps, store, async () => (deps.say ?? defaultSay)(made), "done", undefined, { caveat: note, result: said, gap: verdict.missing && fitToShow(missing) ? `Still missing: ${missing.replace(/\.+$/, "")}.` : "This only partly answers it." }, "short");
     mutateObjective(id, (current) => current && ({
       ...current, parked: { at: new Date().toISOString(), reason: SHORTFALL + missing, failure: true },
     }));

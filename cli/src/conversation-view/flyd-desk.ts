@@ -18,6 +18,9 @@ import { checkDocuments, MAX_IMAGE_BYTES, MAX_IMAGES, sniffImage } from "./first
 import { defaultAsksDir, deskImagesDir } from "./desk-paths.js";
 import { documentText } from "./document-text.js";
 import { isPlaceholderStatus, relayStatus, type InFlightTool } from "./status-text.js";
+import { CrewProgress } from "./crew-progress.js";
+import { handoffStep } from "./handoff-progress.js";
+import type { Objective } from "../command/cos/types.js";
 import { finishedStatus, statusStep, storedStatus, workingStatus } from "./reply-status.js";
 import type { ChatScope, ConversationMessage, Exchange, FileUpload, ImageData, ImageUpload, SentMessage, SessionSummary } from "./types.js";
 import { collectRoutingCase, routingHash, safeRoutingValue, type RoutingTrace } from "../runtime/routing-learning.js";
@@ -429,6 +432,8 @@ export class FlydDesk {
     return turns;
   }
 
+  private crew?: CrewProgress;
+
   constructor(options: { answer: Answerer; see?: Seer; dir?: string; preparationStore?: PreparationStore; afterTurn?: (turn: { sessionId: string; user: string; assistant: string; recordInCognition?: boolean }) => void | Promise<void> }) {
     this.answerer = options.answer;
     this.preparations = options.preparationStore ?? new PreparationStore();
@@ -744,6 +749,11 @@ export class FlydDesk {
     return type ? { mediaType: type.mediaType, data } : null;
   }
 
+  private handoffStep(objective: Objective, question: ConversationMessage): string {
+    this.crew ??= new CrewProgress();
+    return handoffStep(objective, question, this.crew);
+  }
+
   exchanges(sessionId?: string): Exchange[] {
     if (!this.resumed) {
       this.resumed = true;
@@ -772,6 +782,10 @@ export class FlydDesk {
         return { question, answer: { id: `answer:${record.id}`, role: "assistant" as const, text: inFlydsVoice(delivered.text), timestamp: delivered.at, answers: question.id, whole: true as const }, waiting: "" };
       }
       if (record.answer) {
+        // Replied already with the work still out: the line under that reply keeps saying what is happening.
+        const out = record.replied && !record.handedOffEnded ? handed.get(question.id) : undefined;
+        const live = out && (out.status === "intake" || out.status === "working")
+          ? { text: this.handoffStep(out, question), state: "working" as const } : storedStatus(record.status);
         const preparation = record.preparationId ? this.preparations.read(record.preparationId) : undefined;
         const prepared = preparation?.status === "prepared" && preparation.content
           ? `\n\n### Prepared draft\n\n${preparation.content}\n\n[Review or stop preparation](/preparation?session=${encodeURIComponent(record.sessionId ?? "conversation")})` : "";
@@ -781,7 +795,7 @@ export class FlydDesk {
         const said = record.form ? workingReply(record.form) ?? record.answer : record.answer;
         return {
           question,
-          answer: { id: `answer:${record.id}`, role: "assistant", ...(storedStatus(record.status) ? { status: storedStatus(record.status)! } : {}), text: inFlydsVoice(said) + prepared + failure, timestamp: record.answeredAt ?? record.at, answers: question.id, ...(record.handedOff && !record.replied ? { whole: true as const } : {}), ...(record.artefact ? { artefact: record.artefact } : {}), ...(record.form && !prepared && !failure ? { form: record.form } : {}) },
+          answer: { id: `answer:${record.id}`, role: "assistant", ...(live ? { status: live } : {}), text: inFlydsVoice(said) + prepared + failure, timestamp: record.answeredAt ?? record.at, answers: question.id, ...(record.handedOff && !record.replied ? { whole: true as const } : {}), ...(record.artefact ? { artefact: record.artefact } : {}), ...(record.form && !prepared && !failure ? { form: record.form } : {}) },
           waiting: "",
         };
       }
@@ -796,7 +810,10 @@ export class FlydDesk {
           return { question, answer: { id: `answer:${record.id}`, role: "assistant" as const, text: inFlydsVoice(closing), timestamp: at, answers: question.id }, waiting: "" };
         }
         // Where the work stands, as the Chief of Staff last said it, under his message until the answer lands.
-        if (objective?.status === "intake" || objective?.status === "working") return { question, waiting: objective.told?.at(-1)?.line ?? "Working on it" };
+        if (objective?.status === "intake" || objective?.status === "working") {
+          const step = this.handoffStep(objective, question);
+          return { question, waiting: step, status: { text: step, state: "working" as const } };
+        }
         if (objective?.status === "needs_george") return { question, waiting: `waiting on you: ${objective.waitingOn?.question ?? objective.brief?.outcome ?? objective.words}` };
       }
       if (this.inFlight.has(record.id) && !record.error) {
