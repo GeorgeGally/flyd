@@ -103,4 +103,48 @@ describe("People artefact", () => {
     await settle();
     expect(document.getElementById("chats")!.textContent).toBe("Accounts are not enabled on this Flyd host yet");
   });
+  it("tells a hosted phone where to link, in the column it can see, without asking to pair", async () => {
+    vi.stubGlobal("setInterval", vi.fn());
+    const urls: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => { urls.push(url); return new Response(JSON.stringify({ result: { paired: false, state: "disconnected" } }), { status: 200 }); }));
+    const html = renderWhatsAppPage("test-token", { host: "your PC" });
+    document.body.innerHTML = /<body[^>]*>([\s\S]*)<\/body>/.exec(html)![1].replace(/<script>[\s\S]*<\/script>/, "");
+    new Function(/<script>([\s\S]*)<\/script>/.exec(html)![1])();
+    await settle();
+    expect(document.getElementById("chats")!.textContent).toContain("Link WhatsApp on your PC");
+    expect(document.getElementById("chats")!.textContent).toContain("sudo flyd-mobile-admin whatsapp connect");
+    expect(document.querySelector(".qr")).toBe(null);
+    expect(urls).toEqual(["/api/whatsapp"]);
+  });
+  it.each([
+    ["Offline.", async () => { throw new TypeError("Load failed"); }],
+    ["Flyd is not answering.", async () => new Response("<html></html>", { status: 502 })],
+  ])("shows \"%s\" in plain words when People cannot reach Flyd", async (text, fetch) => {
+    vi.stubGlobal("setInterval", vi.fn());
+    vi.stubGlobal("fetch", vi.fn(fetch));
+    const html = renderWhatsAppPage("test-token", { host: "your PC" });
+    document.body.innerHTML = /<body[^>]*>([\s\S]*)<\/body>/.exec(html)![1].replace(/<script>[\s\S]*<\/script>/, "");
+    new Function(/<script>([\s\S]*)<\/script>/.exec(html)![1])();
+    await settle();
+    expect(document.getElementById("chats")!.textContent).toBe(text);
+  });
+  it.each([
+    ["desktop", undefined, false],
+    ["phone", { host: "your PC" }, true],
+  ] as const)("dates an older message on the %s view only when it is the phone", async (_view, mobile, dated) => {
+    vi.stubGlobal("setInterval", vi.fn());
+    const at = new Date(2023, 10, 14, 12, 0).getTime();
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, options: { body: string }) => {
+      const { name } = JSON.parse(options.body);
+      const result = name === "whatsapp_status" ? { paired: true, state: "connected" } : name === "whatsapp_search" ? { chats: [{ id: "123@s.whatsapp.net", name: "Erica", latest: at }] } : { messages: [{ sender: "123@s.whatsapp.net", text: "See you soon", timestamp: at }] };
+      return new Response(JSON.stringify({ result }), { status: 200 });
+    }));
+    const html = renderWhatsAppPage("test-token", mobile);
+    document.body.innerHTML = /<body[^>]*>([\s\S]*)<\/body>/.exec(html)![1].replace(/<script>[\s\S]*<\/script>/, "");
+    new Function(/<script>([\s\S]*)<\/script>/.exec(html)![1])();
+    await settle();
+    (document.querySelector(".chat") as HTMLButtonElement).click(); await settle();
+    const day = new Date(at).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+    expect(document.querySelector(".message .meta")!.textContent!.includes(day)).toBe(dated);
+  });
 });

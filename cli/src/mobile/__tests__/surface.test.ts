@@ -11,7 +11,7 @@ let stateFails = false;
 function json(data: unknown): Response { return new Response(JSON.stringify(data)); }
 async function flush(): Promise<void> { for (let i=0;i<15;i++) await Promise.resolve(); }
 beforeEach(() => {
-  calls = []; state.requests = []; state.confirm = undefined; refreshTick = undefined; stateFails = false;
+  sessionStorage.clear(); calls = []; state.requests = []; state.confirm = undefined; refreshTick = undefined; stateFails = false;
   sendResult = Promise.resolve(json({ status: "accepted" })); resumeAudio = Promise.resolve(); stopped = vi.fn(); closed.mockClear();
   document.body.innerHTML = MOBILE_PAGE.match(/<body>([\s\S]*)<\/body>/)![1];
   vi.stubGlobal("fetch", vi.fn(async (url: string, options?: { body?: string }) => {
@@ -200,7 +200,7 @@ it("shows a sent message at once and keeps its element when the host lists it", 
 });
 
 // Intent: approved flash fix: no status words swapping on a slow poll. One failed
-// poll changes nothing; two turn the dot amber with one line, cleared on success.
+// poll changes nothing; two turn the dot grey with one line, cleared on success.
 it("shows trouble only after two failed polls and clears it when a poll works", async () => {
   new Function(MOBILE_SCRIPT)(); await flush();
   const dot = document.getElementById("dot")!, line = document.getElementById("notice")!;
@@ -212,4 +212,110 @@ it("shows trouble only after two failed polls and clears it when a poll works", 
   stateFails = false;
   refreshTick?.(); await flush();
   expect([dot.classList.contains("away"), line.textContent]).toEqual([false, ""]);
+});
+
+const box = () => document.getElementById("message") as HTMLTextAreaElement;
+const type = (text: string) => { box().value = text; box().dispatchEvent(new Event("input")); };
+const submit = async () => { document.getElementById("composer")!.dispatchEvent(new Event("submit", { cancelable: true })); await flush(); };
+
+it("sends corrected words as a new message and keeps the unconfirmed one visible", async () => {
+  new Function(MOBILE_SCRIPT)(); await flush();
+  sendResult = Promise.reject(new TypeError("Failed to fetch")); sendResult.catch(() => {});
+  type("ORIGINAL meet at 3"); await submit();
+  expect(document.getElementById("notice")!.textContent).toBe("Offline. Your message is still here.");
+  expect(document.getElementById("send")!.getAttribute("aria-label")).toBe("Retry sending this message");
+  type("CORRECTED meet at 5");
+  expect(document.getElementById("send")!.getAttribute("aria-label")).toBe("Send message");
+  sendResult = Promise.resolve(json({ status: "accepted" })); await submit();
+  const sent = calls.filter(call => call.url === "/api/send").map(call => call.body!);
+  expect(sent.map(body => body.text)).toEqual(["ORIGINAL meet at 3", "CORRECTED meet at 5"]);
+  expect(sent[1].id).not.toBe(sent[0].id);
+  expect(document.getElementById("results")!.textContent).toContain("ORIGINAL meet at 3Unconfirmed");
+});
+
+it("keeps typed words across a reload and adds shortcuts to them", async () => {
+  new Function(MOBILE_SCRIPT)(); await flush();
+  type("A long thought");
+  box().value = ""; new Function(MOBILE_SCRIPT)(); await flush();
+  expect(box().value).toBe("A long thought");
+  document.getElementById("drive")!.click();
+  expect(box().value).toBe("A long thought\n\nFind my recent Google Drive files.");
+});
+
+it("does not bring back a removed message after leaving the page", async () => {
+  new Function(MOBILE_SCRIPT)(); await flush();
+  sendResult = Promise.reject(new TypeError("Failed to fetch")); sendResult.catch(() => {});
+  type("OLD words"); await submit();
+  sendResult = Promise.resolve(json({ status: "accepted" }));
+  type("NEW words"); await submit();
+  const old = calls.find(call => call.url === "/api/send")!.body!;
+  state.requests = [{ id: old.id, text: old.text, status: "accepted" }]; refreshTick?.(); await flush();
+  state.requests = []; refreshTick?.(); await flush();
+  document.body.innerHTML = MOBILE_PAGE.match(/<body>([\s\S]*)<\/body>/)![1];
+  new Function(MOBILE_SCRIPT)(); await flush();
+  expect(document.getElementById("results")!.textContent).not.toContain("OLD words");
+});
+
+it("does not offer to retry a removed message the host listed while it was sending", async () => {
+  let fail!: (error: Error) => void;
+  sendResult = new Promise((_, reject) => { fail = reject; });
+  new Function(MOBILE_SCRIPT)(); await flush();
+  type("LOST reply"); await submit();
+  const sent = calls.find(call => call.url === "/api/send")!.body!;
+  state.requests = [{ id: sent.id, text: sent.text, status: "accepted" }]; refreshTick?.(); await flush();
+  fail(new TypeError("Failed to fetch")); await flush();
+  refreshTick?.(); await flush();
+  state.requests = []; refreshTick?.(); await flush();
+  expect(document.getElementById("results")!.textContent).not.toContain("LOST reply");
+});
+
+it("offers removal of a queued message and resending of an unconfirmed turn", async () => {
+  state.requests = [
+    { id: "u", at: "2026-12-07T01:00:00.000Z", text: "Did it work", status: "unknown" },
+    { id: "q", at: "2026-12-07T02:00:00.000Z", text: "Next one", status: "accepted" },
+  ];
+  new Function(MOBILE_SCRIPT)(); await flush();
+  (document.querySelector("#request-q .actions button") as HTMLButtonElement).click(); await flush();
+  expect(calls.find(call => call.url === "/api/cancel")?.body).toEqual({ id: "q" });
+  (document.querySelector("#request-u .actions button") as HTMLButtonElement).click();
+  expect(box().value).toBe("Did it work");
+  expect(calls.some(call => call.url === "/api/send")).toBe(false);
+});
+it("offers a new send, not a retry, once a shortcut changes a failed message", async () => {
+  sendResult = Promise.resolve(new Response(JSON.stringify({ error: "Busy." }), { status: 503 }));
+  state.requests = [{ id: "stuck", text: "send it to Bob", status: "unknown" }];
+  new Function(MOBILE_SCRIPT)(); await flush();
+  const message = document.getElementById("message") as HTMLTextAreaElement;
+  message.value = "do not send it to Bob yet";
+  document.getElementById("composer")!.dispatchEvent(new Event("submit", { cancelable: true })); await flush();
+  const send = document.getElementById("send")!;
+  expect(send.getAttribute("aria-label")).toBe("Retry sending this message");
+  // The failed words now live in the chat, so the box is free for a correction.
+  message.value = "do not send it to Bob yet";
+  const resend = [...document.querySelectorAll<HTMLButtonElement>("#request-stuck button")].find(button => button.textContent === "Edit and resend")!;
+  resend.click(); resend.click();
+  expect(message.value).toBe("do not send it to Bob yet\n\nsend it to Bob");
+  expect(send.getAttribute("aria-label")).toBe("Send message");
+});
+it("keeps the ticking elapsed time out of screen reader announcements", async () => {
+  state.requests = [{ id: "busy", text: "Long job", status: "running", at: new Date(Date.now() - 5000).toISOString() }];
+  new Function(MOBILE_SCRIPT)(); await flush();
+  const label = document.querySelector("#request-busy .state")!.cloneNode(true) as Element;
+  expect(label.textContent).toMatch(/Thinking… · \d+s/);
+  label.querySelectorAll('[aria-hidden="true"]').forEach(node => node.remove());
+  expect(label.textContent).toBe("Thinking…");
+});
+it("says it cannot reach Flyd for a proxy error page, and clears it on recovery", async () => {
+  let down = true;
+  vi.stubGlobal("fetch", vi.fn(async () => down ? new Response("<html>Bad gateway</html>", { status: 502 }) : json(state)));
+  new Function(MOBILE_SCRIPT)(); await flush();
+  expect(document.getElementById("notice")!.textContent).toBe("Can’t reach Flyd right now. Trying again.");
+  down = false; refreshTick?.(); await flush();
+  expect(document.getElementById("notice")!.textContent).toBe("");
+});
+it("does not claim a message is kept when an offline action had none", async () => {
+  new Function(MOBILE_SCRIPT)(); await flush();
+  vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("Failed to fetch"); }));
+  document.getElementById("logout")!.click(); await flush();
+  expect(document.getElementById("notice")!.textContent).toBe("Offline.");
 });

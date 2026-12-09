@@ -84,9 +84,13 @@ fi
 install -m 0644 "$repo/deploy/mobile/flyd-mobile.service" /etc/systemd/system/flyd-mobile.service
 cat > /usr/local/bin/flyd-mobile-admin <<'ADMIN'
 #!/usr/bin/env bash
-# sudo flyd-mobile-admin pair|revoke
-case "${1:-}" in pair|revoke) ;; *) echo "Usage: sudo flyd-mobile-admin pair|revoke" >&2; exit 2 ;; esac
-cd /opt/flyd/current/cli && exec runuser -u flyd -- env HOME=/var/lib/flyd /usr/bin/node dist/mobile/entry.js "$1"
+# sudo flyd-mobile-admin pair|revoke|whatsapp connect
+case "$*" in
+  pair|revoke) entry=dist/mobile/entry.js ;;
+  "whatsapp connect") entry=dist/entry.js ;;
+  *) echo "Usage: sudo flyd-mobile-admin pair|revoke|whatsapp connect" >&2; exit 2 ;;
+esac
+cd /opt/flyd/current/cli && exec runuser -u flyd -- env HOME=/var/lib/flyd /usr/bin/node "$entry" "$@"
 ADMIN
 chmod 0755 /usr/local/bin/flyd-mobile-admin
 systemctl daemon-reload

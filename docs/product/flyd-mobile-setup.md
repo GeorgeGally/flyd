@@ -6,16 +6,16 @@ Implemented 2026-10-18. This is a server-native web adapter to the existing Type
 
 - Phone-sized Flyd surface, Home Screen manifest, typed requests, safe Markdown result artefacts and the existing People/WhatsApp renderer.
 - One-use, ten-minute phone pairing; revocable thirty-day cookie sessions, hashed credentials in a private SQLite auth store, exact HTTPS Host/Origin, CSRF, endpoint allowlist and loopback-only port 4819.
-- Accepted requests and terminal receipts on the canonical intelligence event spine. A reconnect reads server state; closing the browser does not cancel work. Same id/text returns the same receipt; reused id with different text is rejected. Turns run sequentially with server-derived history, up to eight pending requests.
+- Accepted requests and terminal receipts on the canonical intelligence event spine. A reconnect reads server state; closing the browser does not cancel work. Same id/text returns the same receipt; reused id with different text is rejected. Turns run sequentially with server-derived history, up to eight pending requests. A queued message can be removed before it starts. A turn still running after ten minutes is aborted and settles as unknown, so the queue moves on.
 - Restarted in-flight/queued requests become unknown and are never automatically replayed. A succeeded receipt means the runtime returned an answer, not that an external message was delivered. Uncertain account effects are not silently retried.
 - Optional explicit voice capture, resampled to the existing 24 kHz mono PCM16 transcription path. Maximum sixty seconds; raw audio is transient only. Transcript stays editable until Send. Backgrounding, locking, logout and navigation stop capture; background listening is not supported.
 - Existing Gmail/DreamHost/Drive integrations operate through Flyd's account tools after setup. Email is drafts only. WhatsApp keeps exact reviewed-draft send authority and atomic uncertain-send protection. Existing account limits and partial-history caveats still apply.
-- Today's news edition from the host's Scout, with the desktop's "More like this" / "Less like this" on each story. A rating is a local preference write (`recordScoutFeedback`, CSRF-protected `POST /api/news/feedback`) for a story still in today's edition; it is not a tool call and sends nothing outward.
+- Today's news edition from the host's Scout, with the desktop's "More like this" / "Less like this" behind a tap under each headline. A rating is a local preference write (`recordScoutFeedback`, CSRF-protected `POST /api/news/feedback`) for a story still in today's edition; it is not a tool call and sends nothing outward.
 - Shared runtime/context/curator/tool policy. Mobile is a capability ceiling: no filesystem, shell, AppleScript, coding boss, crew or local-app tools. This remains true even if a model forges a hidden tool call or autonomy is set to full.
 
 ## What remains unavailable
 
-There is no paired Mac execution bridge in this release. The page says which machine it runs on (`FLYD_MOBILE_HOST_LABEL`), that memories made from the phone stay on that machine, and that it cannot control your Mac or iPhone; mobile cannot control Mac/iPhone apps, run FirstMate jobs or queue desktop operations. No LIVE/background voice, push notifications, offline submission, uploaded-file analysis, account OAuth setup in the phone, or generated executable HTML artefacts are exposed. Static assets may load online; no service worker caches private data.
+There is no paired Mac execution bridge in this release. The page's menu says which machine it runs on (`FLYD_MOBILE_HOST_LABEL`), that memories made from the phone stay on that machine, and that it cannot control your Mac or iPhone; mobile cannot control Mac/iPhone apps, run FirstMate jobs or queue desktop operations. No LIVE/background voice, push notifications, offline submission, uploaded-file analysis, account OAuth setup in the phone, or generated executable HTML artefacts are exposed. Static assets may load online; no service worker caches private data.
 
 The broader [implementation plan](flyd-mobile-hetzner-implementation-plan.md) still has outstanding companion, automatic migration tooling, scheduler ownership/cutover and full operational acceptance work. This release does not start the desktop Core's schedulers. Do not claim it implements all plan phases or is live just because it builds.
 
@@ -59,6 +59,8 @@ Use a synthetic/empty state directory for the first smoke test. For real state, 
 
 Read [email/Drive setup](flyd-email-drive-setup.md) and [WhatsApp setup](flyd-whatsapp-setup.md). Provision/re-enroll accounts as the service user, outside git. Enable `FLYD_MOBILE_ACCOUNTS=1` only after the account/credential migration has been reviewed. It authorizes existing account tooling, not new account permissions. A server-side WhatsApp linked-device connection must have exactly one owner; do not leave a Mac socket active. The current PID lock cannot prove another host has stopped. Re-pair only when required, explicitly. Never retry a send whose result is uncertain.
 
+The phone cannot pair WhatsApp. While it is unlinked, People says to run `sudo flyd-mobile-admin whatsapp connect` on the host. That wrapper comes from the tailnet installer above; on other hosts, run `node /opt/flyd/current/cli/dist/entry.js whatsapp connect` as the service user with its home.
+
 Enable `FLYD_MOBILE_VOICE=1` after testing its configured OpenAI transcription key. The phone sends only an explicitly recorded utterance to the server and configured transcription provider. PRESENT and desktop sensing are unchanged. Speech corrections here are editable input, not automatic promotion of dictation correction rules; existing voice vocabulary is reused.
 
 Canonical mobile request receipts are retained with personal state; no automatic retention/erasure UI is added. They follow the existing canonical source erasure API for `mobile.requests`. Existing curator conversation records remain governed by their own source. No raw audio or session secret is included in requests or canonical events.
@@ -74,7 +76,7 @@ No Hetzner deployment, real account transfer, live provider test or iPhone hardw
 ### Phone interface
 
 The home screen is one calm chat. One row on top holds the name, a connection
-dot (amber only after two failed polls in a row) and a menu button. The menu is a
+dot (grey once two polls in a row fail, or at once if never connected) and a menu button. The menu is a
 bottom sheet with Mail, People, Drive, today's news, which machine Flyd runs on,
 how to add it to the Home Screen (in Safari only) and Sign out. When the host has
 a news edition, one quiet "Today's news · N" line sits above the chat and opens
@@ -94,12 +96,21 @@ Text Size setting. The page follows the iPhone's light or dark look and paints
 its colours before the stylesheet loads. Nothing fades or animates, and a poll
 whose state is unchanged leaves the page untouched, so a still chat never blinks.
 
+Unsent chat text and the open mail draft are kept in that browser tab across
+navigation and reload; Sign out clears them. Shortcuts add to what is written.
+If a send is not confirmed and you then change the text, it goes as a new
+message and the earlier one stays on screen as unconfirmed. A queued message
+can be removed and shows how long it has waited, as does a running one.
+With accounts off, the Drive shortcut and Mail's account picker and search are
+hidden. Each news story's reason and rating open with a tap.
+
 Mail opens a dedicated account inbox, search and plain-text reader. New drafts
 and replies have an explicit review step showing the account, recipient, subject
 and exact body. Save writes to the connected account’s Drafts folder; it never
 sends email. Recent draft receipts survive restarts. An uncertain save must be
 checked in the mail account before creating another copy. Retrying the same
-reviewed save reuses its durable identifier. DreamHost replies save as new drafts
+reviewed save reuses its durable identifier. A save reported as unconfirmed stays
+read-only until you close or replace it. DreamHost replies save as new drafts
 without reply threading. Attachments and full HTML are opened in your mail app.
 
 Mail uses the existing `FLYD_MOBILE_ACCOUNTS=1` opt-in and existing account

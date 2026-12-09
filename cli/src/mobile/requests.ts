@@ -1,13 +1,14 @@
 import { IntelligenceEventStore } from "../intelligence/event-store.js";
 import { validateEnvelope } from "../intelligence/context-envelope.js";
 
-export type RequestStatus = "accepted" | "running" | "succeeded" | "unknown";
+export type RequestStatus = "accepted" | "running" | "succeeded" | "unknown" | "cancelled";
 export interface MobileRequest {
   id: string;
   text: string;
   at: string;
   status: RequestStatus;
   answer?: string;
+  startedAt?: string;
 }
 const SOURCE = "mobile.requests";
 export const REQUEST_ID = /^[a-zA-Z0-9_-]{16,80}$/;
@@ -57,12 +58,21 @@ export class MobileRequests {
       return this.write({ id, text: text.trim(), at: new Date().toISOString(), status: "accepted" });
     });
   }
-  settle(id: string, status: Exclude<RequestStatus, "accepted">, answer?: string): MobileRequest {
+  /** Withdraws a message that has not started. A started turn may already have acted. */
+  cancel(id: string): boolean {
+    return this.db.transaction(() => {
+      const row = this.get(id);
+      if (row?.status !== "accepted") return false;
+      this.write({ ...row, status: "cancelled" });
+      return true;
+    });
+  }
+  settle(id: string, status: Exclude<RequestStatus, "accepted" | "cancelled">, answer?: string): MobileRequest {
     return this.db.transaction(() => {
       const row = this.get(id);
       if (!row) throw new Error("Unknown request");
-      if (row.status === "succeeded" || row.status === "unknown") return row;
-      return this.write({ ...row, status, ...(answer ? { answer } : {}) });
+      if (row.status === "succeeded" || row.status === "unknown" || row.status === "cancelled") return row;
+      return this.write({ ...row, status, ...(status === "running" ? { startedAt: new Date().toISOString() } : {}), ...(answer ? { answer } : {}) });
     });
   }
   recover(): void {
