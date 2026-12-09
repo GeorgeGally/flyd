@@ -257,7 +257,7 @@ export async function intakeObjective(objective: Objective, complete: Complete, 
     ]);
     try {
       const store = new IntelligenceEventStore();
-      try { ctx = { ...ctx, earlier: openEarlierAnswers(objective, (other) => originalBriefSourcesAuthorized(other, store)) }; }
+      try { ctx = { ...ctx, earlier: openEarlierAnswers(objective, (other) => georgesWords(other) && originalBriefSourcesAuthorized(other, store)) }; }
       finally { store.close(); }
     } catch { /* no store: nothing earlier can be shown to still stand */ }
   }

@@ -90,4 +90,52 @@ describe("Chief of Staff follow-up with the Librarian", () => {
     expect(readObjective(second.id)?.brief?.runs?.map((run) => run.team)).toEqual(["knowledge", "coding"]);
     store.close();
   });
+
+  it.each([
+    { words: "why can't i download this app?", surface: "chat" as const, passes: 2, offered: true },
+    { words: "why did the app not publish to my phone?", surface: "chat" as const, passes: 1, offered: true },
+    { words: "why can't i download this app?", surface: "initiative" as const, passes: 2, offered: false },
+  ])("asks a one-step Librarian $passes time(s) for $surface work “$words”", async ({ words, surface, passes, offered }) => {
+    const store = new IntelligenceEventStore({ path: join(home, "intelligence.sqlite") });
+    const sent: string[] = [];
+    const prompts: string[] = [];
+    const deps = {
+      store,
+      dispatch: (async (objective, brief, requestId) => {
+        sent.push(requestId);
+        const at = new Date().toISOString();
+        return { ref: createDomainRun({
+          id: requestId, owner: "Team", status: "working", createdAt: at, updatedAt: at, transport: { kind: "native", requestId },
+          request: { id: requestId, domain: brief.team, originalMessage: objective.words, intendedOutcome: brief.outcome, doneWhen: brief.doneWhen, createdAt: at, objectiveId: objective.id },
+        }).run.id };
+      }) satisfies Dispatch,
+      complete: async (prompt: string) => {
+        if (!prompt.includes("Flyd handed you this piece")) return JSON.stringify({ met: false, missing: "the cause is not verified" });
+        prompts.push(prompt);
+        return JSON.stringify({ team: "knowledge", outcome: "Check eligibility", done_when: ["the cause is verified"] });
+      },
+      recoveryJudge: async () => ({ action: "hold" as const, reason: "no other approach" }),
+      say: async () => {},
+      tell: async () => {},
+    };
+    const first = openObjective({ words, flydNotes: "", origin: { surface } });
+    for (let pass = 0; pass < 8 && readObjective(first.id)?.status !== "done"; pass++) {
+      await cosTick(deps);
+      for (const id of sent) {
+        if (readDomainRun(id)?.status !== "working") continue;
+        updateDomainRun(id, (run: DomainRun) => ({ ...run, status: "completed", updatedAt: new Date(Date.parse(run.updatedAt) + 1_000).toISOString(), result: {
+          format: "structured", brief: "The store lists the phone as supported.", detailedReport: "", decisionsMade: [],
+          unresolvedQuestions: [OPEN], risks: [], evidence: [], artifacts: [], specialistOutputs: [], raw: [], informationLossRisk: "low",
+        } }));
+      }
+    }
+    expect(readObjective(first.id)?.status).toBe("done");
+    expect(sent).toHaveLength(passes);
+
+    prompts.length = 0;
+    openObjective({ words: "any news on that?", flydNotes: "", origin: { surface: "chat" } });
+    await cosTick(deps);
+    expect(prompts.join("\n").includes(`- ${first.id}: he asked`)).toBe(offered);
+    store.close();
+  });
 });

@@ -1354,7 +1354,7 @@ async function finish(id: string, deps: CosTickDeps, store: IntelligenceEventSto
       }
       if (rerouteShortKnowledge(objective, retry, missing)) return;
     }
-    // The Librarian left questions open on a step this was built from: ask it once more before closing short.
+    // The Librarian left questions open on a step: ask it once more before closing short.
     const followUp = followUpPlan(readObjective(id) ?? objective, missing);
     if (followUp) {
       mutatePlan(id, (current) => current.librarianFollowUp || (current.briefRevision ?? 0) !== (objective.briefRevision ?? 0) ? null : {

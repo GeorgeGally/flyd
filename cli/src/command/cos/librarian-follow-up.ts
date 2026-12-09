@@ -1,6 +1,6 @@
 import { clipAtThought } from "../../lib/clip-text.js";
 import { readDomainRun } from "../store.js";
-import { isValid, planOf, requeue, sinks } from "./plan.js";
+import { isValid, planOf, requeue } from "./plan.js";
 import { listObjectives } from "./objectives.js";
 import { outcomeOf } from "./outcome.js";
 import { canRecoverInternally } from "./recovery.js";
@@ -29,15 +29,14 @@ export function openQuestionsNote(run: PlannedRun, shortfall: string): string {
 }
 
 /**
- * The plan with one more Librarian pass, for work about to close short on an earlier step's open answer: that step and
+ * The plan with one more Librarian pass, for work about to close short on a step's open answer: that step and
  * everything built on it are queued again. Null when there is nothing to ask, it was already asked once, or a step that
- * would run again may have acted outside. Final steps are left to the recovery judgment. Pure but for reading runs.
+ * would run again may have acted outside. Pure but for reading runs.
  */
 export function followUpPlan(objective: Objective, shortfall: string): { plan: PlannedRun[]; key: string } | null {
   if (objective.librarianFollowUp) return null;
   const plan = planOf(objective);
-  const finals = new Set(sinks(objective).map((run) => run.key));
-  const asked = plan.find((run) => !finals.has(run.key) && isValid(run, objective) && openAnswer(run));
+  const asked = plan.find((run) => isValid(run, objective) && openAnswer(run));
   if (!asked) return null;
   const again = new Set([asked.key]);
   for (let size = 0; size !== again.size;) {
