@@ -65,12 +65,12 @@ describe("what George's documents say about a person", () => {
   it("shows the words of a letter however it is closed and signed, and nobody else's", async () => {
     writeFileSync(join(root, "warm.txt"), "Dear George,\n\nSuperb work.\n\nWarm regards,\n\nDr Riley Mock PhD\n");
     writeFileSync(join(root, "mail.txt"), "Hi Riley,\n\nMy own words.\n\nCheers,\nGeorge\n\nHi George,\n\nLoved it.\n\nBest,\nRiley Mock.\n");
-    writeFileSync(join(root, "odd.txt"), "Dear George,\n\nA joy to work with.\n\nRespectfully,\n\nRiley Mock\nDirector\n");
+    writeFileSync(join(root, "odd.txt"), "Dear George,\n\nA joy to work with.\n\nWith admiration,\n\nRiley Mock\nDirector\n");
     const found = (await searchPersonDocuments({ name: "Riley Mock", aliases: [] })).documents;
     expect(Object.fromEntries(found.map((document) => [document.source, [document.kind, document.excerpt]]))).toEqual({
       "warm.txt": ["signed", "Dear George,\n\nSuperb work.\n\nWarm regards,\n\nDr Riley Mock PhD"],
       "mail.txt": ["signed", "Hi George,\n\nLoved it.\n\nBest,\nRiley Mock."],
-      "odd.txt": ["mention", "Dear George,\n\nA joy to work with.\n\nRespectfully,\n\nRiley Mock\nDirector"],
+      "odd.txt": ["mention", "Dear George,\n\nA joy to work with.\n\nWith admiration,\n\nRiley Mock\nDirector"],
     });
   });
 

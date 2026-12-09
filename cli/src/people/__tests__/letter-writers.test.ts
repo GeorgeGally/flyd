@@ -34,6 +34,12 @@ describe("letter signers", () => {
     expect(letterSigner("Dear George,\n\nSee you.\n\nRegards,\t\r \nTomas\t\r Vale\t\r \n")).toBe("Tomas Vale");
   });
 
+  it("reads the signer under a respectful closing", () => {
+    for (const closing of ["Respectfully,", "Respectfully yours,", "Yours respectfully,", "Respectfully submitted,"]) {
+      expect(letterSigner(`Dear Officer,\n\nI recommend George.\n\n${closing}\n\nOwen Brandt\n`)).toBe("Owen Brandt");
+    }
+  });
+
   it("drops letters and a full stop after the name, not a short surname", () => {
     for (const signed of ["Tomas Vale PhD", "Tomas Vale Ph.D.", "Tomas Vale OBE MBA", "Tomas Vale Jr.", "Tomas Vale."]) {
       expect(letterSigner(letter(signed))).toBe("Tomas Vale");

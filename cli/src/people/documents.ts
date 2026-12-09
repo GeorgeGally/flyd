@@ -138,7 +138,7 @@ const SIGNER = /^[*_\s]*[—–-]\s*\p{Lu}/u;
 const unopened = (value: string): boolean =>
   (value.match(/”/g)?.length ?? 0) > (value.match(/“/g)?.length ?? 0) || (value.match(/"/g)?.length ?? 0) % 2 === 1;
 
-const SIGNOFF = /^(?:yours(?: (?:sincerely|faithfully|truly))?|(?:sincerely|faithfully)(?: yours)?|(?:(?:kind|kindest|best|warm|warmest) )?regards|(?:all (?:the )?)?best(?: wishes)?|(?:many )?thanks(?: again)?|thank you|cheers|warmly)[ ,.!]*$/gim;
+const SIGNOFF = /^(?:yours(?: (?:sincerely|faithfully|truly|respectfully))?|(?:sincerely|faithfully|respectfully)(?: yours)?|respectfully submitted|(?:(?:kind|kindest|best|warm|warmest) )?regards|(?:all (?:the )?)?best(?: wishes)?|(?:many )?thanks(?: again)?|thank you|cheers|warmly)[ ,.!]*$/gim;
 const SALUTATION = /^(?:dear\b|to whom it may concern|(?:hi|hello)\b.{0,40}$)/gim;
 const SUFFIX = "(?:ph\\.?d|mba|msc|ma|bsc|m\\.?d|obe|mbe|cbe|jr|sr)";
 /** A line that is their name as a signature: with an honorific, letters after it or a title. */
