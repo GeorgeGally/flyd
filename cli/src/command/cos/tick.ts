@@ -26,7 +26,7 @@ import { avoidDigest, avoidLines, originalBriefSourcesAuthorized, sealedBriefSti
 import { knownLines, knownStillValid, teamContext } from "./team-context.js";
 import { intakeObjective, readRun, type Complete } from "./intake.js";
 import { askedAboutFlyd, routeWork } from "./routing.js";
-import { cosEnabled, listObjectives, mutateObjective, readObjective } from "./objectives.js";
+import { CHAT_ERASED_SURFACES, cosEnabled, listObjectives, mutateObjective, readObjective } from "./objectives.js";
 import { pullProof, type PullProof } from "../../intelligence/executive/finished-check.js";
 import { noteTold, pullRequestOf, toldKindOf, toldWith } from "./told.js";
 import { decisionSourceVersion, flushPendingCorrections, flushPendingDecision } from "./steer.js";
@@ -110,7 +110,7 @@ export function recordCosReport(report: CosReport, store: IntelligenceEventStore
 export function cosReports(objectiveId: string, store: IntelligenceEventStore): CosReport[] {
   const erasedAt = store.latestTombstone("chat.cognition")?.erasedAt;
   const objective = erasedAt ? readObjective(objectiveId) : null;
-  if (erasedAt && (!objective || (["chat", "view", "live"].includes(objective.origin.surface)
+  if (erasedAt && (!objective || (CHAT_ERASED_SURFACES.includes(objective.origin.surface)
     && objective.createdAt <= erasedAt))) return [];
   return store.readSource(COS_REPORT_SOURCE)
     .map((event) => event.payload?.report as CosReport | undefined)

@@ -2,8 +2,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync, unlinkSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { commandDir, withFileLock, writeJsonFile } from "../command/store.js";
-import { listObjectives } from "../command/cos/objectives.js";
-import { CHAT_ERASED_SURFACES } from "../command/entourage/responsibilities.js";
+import { CHAT_ERASED_SURFACES, listObjectives } from "../command/cos/objectives.js";
 import type { ConversationMessage } from "./types.js";
 
 /**

@@ -6,7 +6,7 @@ import { commandDir, withFileLock, writeJsonFile } from "../store.js";
 import type { LeadId } from "./leads.js";
 import { LEADS, entourageEnabled } from "./leads.js";
 import { readProjects } from "../../council/projects.js";
-import { listObjectives, mutateObjective, readObjective } from "../cos/objectives.js";
+import { CHAT_ERASED_SURFACES, listObjectives, mutateObjective, readObjective } from "../cos/objectives.js";
 import { outcomeOf, outcomeWords } from "../cos/outcome.js";
 import type { AcceptedCheckpoint } from "./checkpoints.js";
 import type { Notebook } from "./notebook.js";
@@ -161,12 +161,6 @@ export function purgeChatErasedObjectives(erasedAt: string, dir = commandDir()):
 
 /** What a scrubbed Objective's words read as. */
 export const ERASED_WORDS = "(source erased)";
-
-/**
- * Origins whose Objectives chat erasure scrubs: chat, the window and LIVE, and a lead's rounds, which work under a
- * remit only chat can accept and carry a brief written from his remit words.
- */
-export const CHAT_ERASED_SURFACES: readonly Objective["origin"]["surface"][] = ["chat", "view", "live", "round"];
 
 function chatOrigin(objective: Objective): boolean {
   return Boolean(objective.origin && CHAT_ERASED_SURFACES.includes(objective.origin.surface));

@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { IntelligenceEventStore } from "../../intelligence/event-store.js";
 import { validateEnvelope } from "../../intelligence/context-envelope.js";
 import { readProjects, type Project } from "../../council/projects.js";
-import { listObjectives, readObjective } from "./objectives.js";
+import { CHAT_ERASED_SURFACES, listObjectives, readObjective } from "./objectives.js";
 import { planOf } from "./plan.js";
 import type { AvoidConstraint, Objective } from "./types.js";
 
@@ -202,7 +202,7 @@ export function originalBriefSourcesAuthorized(
   store: IntelligenceEventStore,
 ): boolean {
   const erasedBefore = store.latestTombstone("chat.cognition")?.erasedAt;
-  if (erasedBefore && ["chat", "view", "live"].includes(objective.origin.surface) &&
+  if (erasedBefore && CHAT_ERASED_SURFACES.includes(objective.origin.surface) &&
       objective.createdAt <= erasedBefore) return false;
   // A later user correction to an agenda/initiated objective is still user
   // speech; an old correction cannot survive a chat-erasure boundary just

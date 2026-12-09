@@ -24,7 +24,7 @@ const { root } = vi.hoisted(() => {
   return { root };
 });
 
-import { listObjectives, mutateObjective, openObjective } from "../../command/cos/objectives.js";
+import { listObjectives, mutateObjective, openObjective, openRoundObjective } from "../../command/cos/objectives.js";
 import { recordCosReport } from "../../command/cos/tick.js";
 import { createDomainRun, listDomainRuns } from "../../command/store.js";
 import type { DomainRun } from "../../command/types.js";
@@ -77,7 +77,7 @@ const erase = () => withStore((store) => store.eraseSource("chat.cognition"));
 const pending = () => withStore((store) => store.pendingSweeps("chat.cognition"));
 
 /** Work asked for in the conversation window: its Objective, run, report, window ask and deferred answer. */
-function seedChatWork(status: DomainRun["status"] = "completed"): { objectiveId: string; runId: string } {
+function seedChatWork(status: DomainRun["status"] = "completed"): { objectiveId: string; runId: string; roundRunId: string } {
   const at = new Date().toISOString();
   const store = new IntelligenceEventStore();
   try {
@@ -100,9 +100,25 @@ function seedChatWork(status: DomainRun["status"] = "completed"): { objectiveId:
       evidenceRefs: [`objective:${objective.id}`], shape: "words", artefacts: [], urgency: "whenever",
     }, store);
     mutateObjective(objective.id, (o) => o && { ...o, status: status === "completed" ? "done" : "working", runs: [runId], reportIds: [reportId] });
+    // A lead's round under a remit accepted in chat: its brief is written from his remit words.
+    const { objective: round } = openRoundObjective({
+      claimKey: "claim-1", responsibilityId: "ent-000000000000000000000001", acceptanceId: "acceptance-1", lead: "mentor",
+      threadId: "thread-1", factKey: "fact-1", mayDo: ["look"], words: `Wanted: ${PHRASE}`, flydNotes: `round on ${PHRASE}`, project: { name: PHRASE },
+    });
+    const roundRun = `${round.id}-r1`;
+    createDomainRun({
+      id: roundRun, owner: "FirstMate", status, createdAt: at, updatedAt: at,
+      request: { id: roundRun, domain: "coding", originalMessage: `Wanted: ${PHRASE}`, intendedOutcome: `outcome ${PHRASE}`, doneWhen: [], createdAt: at, objectiveId: round.id },
+      transport: { kind: "firstmate", requestId: roundRun },
+    });
+    recordCosReport({
+      id: `report:${round.id}`, objectiveId: round.id, kind: "done", outcome: `round outcome ${PHRASE}`, detail: `round detail ${PHRASE}`,
+      evidenceRefs: [`objective:${round.id}`], shape: "words", artefacts: [], urgency: "whenever",
+    }, store);
+    mutateObjective(round.id, (o) => o && { ...o, status: status === "completed" ? "done" : "working", runs: [roundRun], reportIds: [`report:${round.id}`] });
     write(join(view, "asks", "1-bbbb.json"), { id: "1-bbbb", sessionId: SESSION, at, text: `please do ${PHRASE}`, answer: `on it: ${PHRASE}`, answeredAt: at });
     deliverDeferredAnswer({ runId, sessionId: SESSION, turnId: "ask:1-bbbb", text: `answer ${PHRASE}`, at });
-    return { objectiveId: objective.id, runId };
+    return { objectiveId: objective.id, runId, roundRunId: roundRun };
   } finally { store.close(); }
 }
 
@@ -187,17 +203,16 @@ describe("sweepErasures", () => {
     });
   }
 
-  it("asks FirstMate to stop work still running, sending none of the erased words", async () => {
-    const { runId } = seedChatWork("working");
+  it("asks FirstMate to stop work still running, a lead's round included, sending none of the erased words", async () => {
+    const { runId, roundRunId } = seedChatWork("working");
     erase();
     const result = await sweepErasures({ send });
-    expect(send).toHaveBeenCalledTimes(1);
-    expect(sent[0]!.run.id).toBe(runId);
-    expect(sent[0]!.body).toBe(STOP_NOTE);
-    expect(JSON.stringify(sent[0])).not.toContain(PHRASE);
-    expect(result.stopped.runs).toBe(1);
+    expect(sent.map((note) => note.run.id).sort()).toEqual([runId, roundRunId].sort());
+    expect(sent.map((note) => note.body)).toEqual([STOP_NOTE, STOP_NOTE]);
+    expect(JSON.stringify(sent)).not.toContain(PHRASE);
+    expect(result.stopped.runs).toBe(2);
     expect(result.outsideCopies.map((copy) => copy.place)).toEqual(["FirstMate inbox"]);
-    expect(listDomainRuns().find((run) => run.id === runId)?.status).toBe("cancelled");
+    expect(listDomainRuns().filter((run) => [runId, roundRunId].includes(run.id)).map((run) => run.status)).toEqual(["cancelled", "cancelled"]);
   });
 
   it("closes the sweep rows when FirstMate cannot be reached, and keeps the stop note owed", async () => {
@@ -205,13 +220,13 @@ describe("sweepErasures", () => {
     erase();
     const unreachable = vi.fn(async () => ({ delivered: false }));
     const result = await sweepErasures({ send: unreachable });
-    expect(unreachable).toHaveBeenCalledTimes(1);
-    expect(result.stopPending).toBe(1);
+    expect(unreachable).toHaveBeenCalledTimes(2);
+    expect(result.stopPending).toBe(2);
     expect(result.completed).toBeGreaterThan(0);
     expect(holding()).toEqual([]);
 
     await sweepErasures({ send: unreachable });
-    expect(unreachable).toHaveBeenCalledTimes(2);
+    expect(unreachable).toHaveBeenCalledTimes(4);
   });
 
   // Jobs started from chat with no Objective: the only kind whose result executeJob delivers to the inbox.
