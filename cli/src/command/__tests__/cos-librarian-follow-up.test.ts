@@ -145,6 +145,7 @@ describe("Chief of Staff follow-up with the Librarian", () => {
   ])("goes back to every parallel Librarian step safe to repeat, once: “$second”", async ({ second, asked }) => {
     const store = new IntelligenceEventStore({ path: join(home, "intelligence.sqlite") });
     const sent: Array<{ id: string; brief: SentBrief }> = [];
+    let asksAgain = "";
     const deps = {
       store,
       dispatch: (async (objective, brief, requestId) => {
@@ -156,7 +157,9 @@ describe("Chief of Staff follow-up with the Librarian", () => {
         }).run.id };
       }) satisfies Dispatch,
       complete: async (prompt: string) => {
-        if (prompt.includes("Flyd handed you this piece")) return JSON.stringify({
+        if (prompt.includes("Flyd handed you this piece")) return JSON.stringify(asksAgain ? {
+          team: "coding", outcome: "Look into it", done_when: ["explained"], project: { root: home }, asks_again: asksAgain,
+        } : {
           team: "coding", outcome: "Explain why the app will not install", done_when: ["the cause is verified"], project: { root: home },
           runs: [
             { id: "phone", team: "knowledge", outcome: "Check the phone", done_when: ["sourced"], after: [] },
@@ -187,6 +190,12 @@ describe("Chief of Staff follow-up with the Librarian", () => {
     const followUps = sent.filter((item) => item.brief.team === "knowledge").slice(2).map((item) => item.brief.outcome);
     expect(followUps).toHaveLength(asked.length);
     for (const step of asked) expect(followUps.filter((outcome) => outcome.includes(`Open after: ${step}`))).toHaveLength(1);
+
+    sent.length = 0;
+    asksAgain = id;
+    openObjective({ words: "any news on that?", flydNotes: "", origin: { surface: "chat" } });
+    await cosTick(deps);
+    for (const step of ["Check the phone", second]) expect(sent[0]!.brief.outcome).toContain(`Open after: ${step}`);
     store.close();
   });
 });

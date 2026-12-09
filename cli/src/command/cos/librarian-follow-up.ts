@@ -56,18 +56,17 @@ export function followUpPlan(objective: Objective, shortfall: string): { plan: P
   return { keys: [...asks.keys()], plan: plan.map((run) => again.has(run.key) ? { ...run, ...requeue(run, asks.has(run.key) ? { failure: asks.get(run.key) } : {}) } as PlannedRun : run) };
 }
 
-export interface EarlierAnswer { id: string; words: string; answer: string; open: string[]; ref: string }
+export interface EarlierAnswer { id: string; words: string; answer: string; open: string[] }
 
 /** His recent work that closed short with the Librarian's questions still open, newest first. */
 export function openEarlierAnswers(objective: Pick<Objective, "id">, authorized: (earlier: Objective) => boolean, now = Date.now()): EarlierAnswer[] {
   return listObjectives().reverse()
     .filter((other) => other.id !== objective.id && now - Date.parse(other.createdAt) < ASKED_AGAIN_MS && outcomeOf(other) === "short" && authorized(other))
     .flatMap((other) => {
-      for (const run of [...planOf(other)].reverse()) {
-        const found = openAnswer(run);
-        if (found) return [{ id: other.id, words: other.words, ref: run.ref!, ...found }];
-      }
-      return [];
+      const found = planOf(other).flatMap((run) => openAnswer(run) ?? []);
+      return found.length
+        ? [{ id: other.id, words: other.words, answer: found.map((item) => item.answer).join("\n"), open: found.flatMap((item) => item.open) }]
+        : [];
     })
     .slice(0, 3);
 }
