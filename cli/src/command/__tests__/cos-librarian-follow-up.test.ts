@@ -138,4 +138,55 @@ describe("Chief of Staff follow-up with the Librarian", () => {
     expect(prompts.join("\n").includes(`- ${first.id}: he asked`)).toBe(offered);
     store.close();
   });
+
+  it.each([
+    { second: "Check the account", asked: ["Check the phone", "Check the account"] },
+    { second: "Check why it did not publish", asked: ["Check the phone"] },
+  ])("goes back to every parallel Librarian step safe to repeat, once: “$second”", async ({ second, asked }) => {
+    const store = new IntelligenceEventStore({ path: join(home, "intelligence.sqlite") });
+    const sent: Array<{ id: string; brief: SentBrief }> = [];
+    const deps = {
+      store,
+      dispatch: (async (objective, brief, requestId) => {
+        sent.push({ id: requestId, brief });
+        const at = new Date().toISOString();
+        return { ref: createDomainRun({
+          id: requestId, owner: "Team", status: "working", createdAt: at, updatedAt: at, transport: { kind: "native", requestId },
+          request: { id: requestId, domain: brief.team, originalMessage: objective.words, intendedOutcome: brief.outcome, doneWhen: brief.doneWhen, createdAt: at, objectiveId: objective.id },
+        }).run.id };
+      }) satisfies Dispatch,
+      complete: async (prompt: string) => {
+        if (prompt.includes("Flyd handed you this piece")) return JSON.stringify({
+          team: "coding", outcome: "Explain why the app will not install", done_when: ["the cause is verified"], project: { root: home },
+          runs: [
+            { id: "phone", team: "knowledge", outcome: "Check the phone", done_when: ["sourced"], after: [] },
+            { id: "other", team: "knowledge", outcome: second, done_when: ["sourced"], after: [] },
+            { id: "write", team: "coding", outcome: "Write up the result", done_when: ["the cause is verified"], after: ["phone", "other"] },
+          ],
+        });
+        if (prompt.includes("writing the brief for the next step")) return JSON.stringify({ brief: "Use the checks." });
+        return JSON.stringify({ met: false, missing: "the cause is not verified" });
+      },
+      recoveryJudge: async () => ({ action: "hold" as const, reason: "no other approach" }),
+      say: async () => {},
+      tell: async () => {},
+    };
+    const { id } = openObjective({ words: "why can't i download this app?", flydNotes: "", origin: { surface: "chat" } });
+    for (let pass = 0; pass < 12 && readObjective(id)?.status !== "done"; pass++) {
+      await cosTick(deps);
+      for (const item of sent) {
+        if (readDomainRun(item.id)?.status !== "working") continue;
+        updateDomainRun(item.id, (run: DomainRun) => ({ ...run, status: "completed", updatedAt: new Date(Date.parse(run.updatedAt) + 1_000).toISOString(), result: {
+          format: "structured", brief: "Checked.", detailedReport: "", decisionsMade: [],
+          unresolvedQuestions: item.brief.team === "knowledge" ? [`Open after: ${run.request.intendedOutcome.split("\n")[0]}`] : [],
+          risks: [], evidence: [], artifacts: [], specialistOutputs: [], raw: [], informationLossRisk: "low",
+        } }));
+      }
+    }
+    expect(readObjective(id)?.status).toBe("done");
+    const followUps = sent.filter((item) => item.brief.team === "knowledge").slice(2).map((item) => item.brief.outcome);
+    expect(followUps).toHaveLength(asked.length);
+    for (const step of asked) expect(followUps.filter((outcome) => outcome.includes(`Open after: ${step}`))).toHaveLength(1);
+    store.close();
+  });
 });

@@ -1354,12 +1354,12 @@ async function finish(id: string, deps: CosTickDeps, store: IntelligenceEventSto
       }
       if (rerouteShortKnowledge(objective, retry, missing)) return;
     }
-    // The Librarian left questions open on a step: ask it once more before closing short.
+    // The Librarian left questions open: ask it once more before closing short.
     const followUp = followUpPlan(readObjective(id) ?? objective, missing);
     if (followUp) {
       mutatePlan(id, (current) => current.librarianFollowUp || (current.briefRevision ?? 0) !== (objective.briefRevision ?? 0) ? null : {
         plan: followUp.plan, librarianFollowUp: now.toISOString(),
-        adaptations: [...(current.adaptations ?? []), adaptation(followUp.key, "rebrief", `Followed up with the Librarian on its open questions. Shortfall: ${missing}`)],
+        adaptations: [...(current.adaptations ?? []), ...followUp.keys.map((key) => adaptation(key, "rebrief", `Followed up with the Librarian on its open questions. Shortfall: ${missing}`))],
         ...toldWith(current, `librarian:${finalsKey}`, "review", "Going back to the Librarian on what it left open", now),
       });
       return;

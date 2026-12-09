@@ -29,25 +29,31 @@ export function openQuestionsNote(run: PlannedRun, shortfall: string): string {
 }
 
 /**
- * The plan with one more Librarian pass, for work about to close short on a step's open answer: that step and
- * everything built on it are queued again. Null when there is nothing to ask, it was already asked once, or a step that
- * would run again may have acted outside. Pure but for reading runs.
+ * The plan with one more Librarian pass, for work about to close short on open answers: each such step and everything
+ * built on it are queued again. Null when there is nothing to ask, it was already asked once, or every such pass would
+ * run a step again that may have acted outside. Pure but for reading runs.
  */
-export function followUpPlan(objective: Objective, shortfall: string): { plan: PlannedRun[]; key: string } | null {
+export function followUpPlan(objective: Objective, shortfall: string): { plan: PlannedRun[]; keys: string[] } | null {
   if (objective.librarianFollowUp) return null;
   const plan = planOf(objective);
-  const asked = plan.find((run) => isValid(run, objective) && openAnswer(run));
-  if (!asked) return null;
-  const again = new Set([asked.key]);
-  for (let size = 0; size !== again.size;) {
-    size = again.size;
-    for (const run of plan) if (isValid(run, objective) && objective.after?.[run.key]?.some((key) => again.has(key))) again.add(run.key);
+  const asks = new Map<string, string>();
+  const again = new Set<string>();
+  for (const asked of plan) {
+    const found = isValid(asked, objective) ? openAnswer(asked) : null;
+    if (!found) continue;
+    const built = new Set([asked.key]);
+    for (let size = 0; size !== built.size;) {
+      size = built.size;
+      for (const run of plan) if (isValid(run, objective) && objective.after?.[run.key]?.some((key) => built.has(key))) built.add(run.key);
+    }
+    const repeatable = plan.filter((run) => built.has(run.key)).every((run) => !run.ref?.includes(":") && canRecoverInternally(
+      { objective, run, failure: shortfall, retryable: true, effectKnownInternal: true }, run.attempt + 1));
+    if (!repeatable) continue;
+    asks.set(asked.key, followUpAsk(found.open, shortfall));
+    for (const key of built) again.add(key);
   }
-  const repeatable = plan.filter((run) => again.has(run.key)).every((run) => !run.ref?.includes(":") && canRecoverInternally(
-    { objective, run, failure: shortfall, retryable: true, effectKnownInternal: true }, run.attempt + 1));
-  if (!repeatable) return null;
-  const failure = followUpAsk(openAnswer(asked)!.open, shortfall);
-  return { key: asked.key, plan: plan.map((run) => again.has(run.key) ? { ...run, ...requeue(run, run.key === asked.key ? { failure } : {}) } as PlannedRun : run) };
+  if (!asks.size) return null;
+  return { keys: [...asks.keys()], plan: plan.map((run) => again.has(run.key) ? { ...run, ...requeue(run, asks.has(run.key) ? { failure: asks.get(run.key) } : {}) } as PlannedRun : run) };
 }
 
 export interface EarlierAnswer { id: string; words: string; answer: string; open: string[]; ref: string }
