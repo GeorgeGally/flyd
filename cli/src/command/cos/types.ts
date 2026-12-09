@@ -127,6 +127,8 @@ export interface Objective {
   origin: { surface: "chat" | "view" | "agenda" | "live" | "initiative" | "round"; sessionId?: string; turnId?: string };
   /** A lead's own round opened this objective under an accepted remit: generated, never George's words. */
   round?: { threadId: string; factKey: string; branch?: string; mayDo: ("look" | "prepare")[] };
+  /** Flyd opened this itself to fix what that objective found; it never opens another from its own result. */
+  followsFrom?: string;
   /** This objective answers a conversation turn rather than announcing work. */
   answerTurn?: true;
   /** George's exact words on user-authored objectives; for initiative-origin this is a generated scoped brief. */

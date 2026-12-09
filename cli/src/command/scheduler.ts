@@ -14,10 +14,12 @@ import { cameBack, isOpen, isSettled, staleRequest } from "./run-state.js";
 import type { DomainRun } from "./types.js";
 import { readObjective } from "./cos/objectives.js";
 import { cosBridgeEnabled } from "./cos/enabled.js";
+import { changesNothing } from "./cos/digest.js";
 import { followsRun } from "./cos/plan.js";
 import { deliver, reportFromRun } from "../runtime/delivery.js";
 import type { IntelligenceEventStore } from "../intelligence/event-store.js";
 import { authorityForStaffRun, processFirstmateChange } from "../intelligence/executive/firstmate-decision.js";
+import { offlineReaders, type FinishedReaders } from "../intelligence/executive/finished-check.js";
 import { standingPreferences } from "../intelligence/executive/standing-rules.js";
 import type { ExecutiveDecisionRecord, ExecutiveInternalAction } from "../intelligence/executive/decision-step.js";
 import { deliverOnce, deliverOwed, deliveryState, finishedKey, heldReports, holdReport, markTold, seedOnce, withdrawReport, type DeliveryOutcome, type DeliveryReport, type DeliveryState } from "../runtime/delivered.js";
@@ -75,6 +77,7 @@ export async function deliverBossNote(
 /** His own words for a run he asked for, or empty when its outcome was written by Flyd (a tool's brief, a follow-up, a stand-in). */
 function hisWords(request: DomainRun["request"]): string {
   // The window's addressing lines ("About the artefact …", "Answer to pending decision …") are plumbing he never typed.
+  if (request.generated) return "";
   const typed = plainNote(request.originalMessage);
   const first = typed.words.split("\n").find((line) => line.trim())?.trim() ?? "";
   if (request.source === "view") return deskWords(request) && (typed.words !== request.originalMessage ? first : deskWords(request));
@@ -86,13 +89,17 @@ export async function decideRun(
   run: DomainRun,
   send: typeof sendRunMessage,
   complete: (prompt: string) => Promise<string> = async (prompt) => (await import("../lib/llm.js")).quickQuery(prompt, { json: true, source: "command/scheduler" }),
+  readers?: FinishedReaders,
 ): Promise<ExecutiveDecisionRecord> {
   const result = run.result;
   const detail = [result?.brief, ...(result?.unresolvedQuestions ?? []), ...(result?.risks ?? [])].filter(Boolean).join("\n").slice(0, 2_000);
   const active = isOpen(run.status);
   const report = run.request.domain === "knowledge" && run.status === "completed" && Boolean(result?.detailedReport.trim());
   // His recorded words: the routine calls they settle are answered for him (FLYD_STANDING_RULES=0 off; never under test).
-  const standing = process.env.FLYD_STANDING_RULES === "0" || process.env.VITEST ? undefined : standingPreferences();
+  const standing = run.request.generated || process.env.FLYD_STANDING_RULES === "0" || process.env.VITEST ? undefined : standingPreferences();
+  // Work asked to change nothing owns no pull request or commit its report mentions, so none is read as its outcome.
+  const objective = run.request.objectiveId ? readObjective(run.request.objectiveId) : null;
+  const finishedReaders = objective && changesNothing(objective) ? offlineReaders : readers;
   return processFirstmateChange({
     sourceId: run.transport.kind === "firstmate" ? "firstmate.change" : `domain.${run.request.domain}`,
     eventId: `domain-run:${run.id}:${run.status}`,
@@ -110,6 +117,7 @@ export async function decideRun(
       active,
       autonomy: (await import("../runtime/tool-policy.js")).autonomyLevel(),
       ...(standing !== undefined ? { standing } : {}),
+      selfStartedCall: run.request.generated && run.status === "needs_decision",
     }),
     sentToBoss: notesSentToBoss(run.messages),
     ...(standing !== undefined ? { standing } : {}),
@@ -117,6 +125,7 @@ export async function decideRun(
     ...(report ? { requested: true, verification: { status: "verified" as const, evidenceRefs: [`domain-report:${run.id}`] } } : {}),
   }, {
     complete,
+    ...(finishedReaders ? { finishedReaders } : {}),
     jev: { ...(process.env.FLYD_JEV_MODEL ? { model: process.env.FLYD_JEV_MODEL } : {}) },
     executeInternalAction: async (action) => {
       if (action.target !== run.id || action.capability !== "firstmate.message" || !active) return { status: "failed", evidenceRefs: [] };
@@ -152,6 +161,7 @@ async function flydMakesCall(run: DomainRun, decision: ExecutiveDecisionRecord, 
     ...(asked?.recommendation && "option" in asked.recommendation && asked.recommendation.option ? { recommendation: asked.recommendation.option } : {}),
     evidenceRefs: [`domain-run:${run.id}`, ...decision.evidenceRefs],
     screenedInternal: true,
+    selfStarted: run.request.generated,
   }).catch(() => null);
   if (disposition?.kind !== "internal") return false;
   const action: ExecutiveInternalAction = {

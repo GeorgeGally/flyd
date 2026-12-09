@@ -744,7 +744,7 @@ export function workStatus(objectiveId?: string, now = new Date()): string {
   if (objectiveId) {
     const objective = readObjective(objectiveId);
     if (!sourceCurrent(objective)) return `Error: no accessible objective ${objectiveId}`;
-    const lines = [`He asked: ${objective.words}`, `Stage: ${objective.status === "done" ? outcomeWords(outcomeOf(objective)) : STAGE[objective.status]}`];
+    const lines = [`${objective.followsFrom ? "Flyd started this itself" : "He asked"}: ${objective.words}`, `Stage: ${objective.status === "done" ? outcomeWords(outcomeOf(objective)) : STAGE[objective.status]}`];
     // FirstMate's distinction: a stored event is not a live status check.
     if (objective.status === "working" || objective.status === "needs_george") {
       lines.push("Status source: retained CoS and domain records; not a live boss check.");

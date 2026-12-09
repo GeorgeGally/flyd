@@ -47,6 +47,7 @@ import { settleClosedRuns } from "../command/run-closure.js";
 import { ConversationViewServer, DEFAULT_VIEW_PORT, VIEW_HOST } from "../conversation-view/server.js";
 import { LiveStaffSession, readStaffView } from "../command/fleet-monitor.js";
 import { listDomainRuns, readDomainRun } from "../command/store.js";
+import { GIT_STEP } from "../lib/routine-git.js";
 import { isOpen, isSettled } from "../command/run-state.js";
 import { sendRunMessage } from "../command/messages.js";
 import { tellWork } from "../command/cos/steer.js";
@@ -459,6 +460,7 @@ export async function runView(options: ViewOptions = {}): Promise<void> {
     // His recorded words, read once: the routine calls they settle are answered for him (FLYD_STANDING_RULES=0 off).
     const standing = process.env.FLYD_STANDING_RULES === "0" ? undefined : standingPreferences();
     const openCalls = [...new Set(changes.flatMap((change) => change.kind === "decision" && change.taskId ? [change.taskId] : []))];
+    const fixingOnItsOwn = runs.some((item) => item.request.generated && isOpen(item.status));
     const prepared = changes.map((change) => {
       const run = change.taskId ? runs.find((item) => item.id === change.taskId) : undefined;
       // A worker firstmate's record shows stopped on purpose, superseded or finished is no work to recover.
@@ -469,11 +471,11 @@ export async function runView(options: ViewOptions = {}): Promise<void> {
         firstmate: run.transport.kind === "firstmate" && run.request.domain === "coding",
         active: isOpen(run.status),
         autonomy: autonomyLevel(),
-        ...(change.kind === "decision" ? { standing } : {}),
+        ...(change.kind === "decision" ? { standing, selfStartedCall: run.request.generated } : {}),
       }) : change.taskId && change.kind === "fleet_state" && ["working", "paused", "unknown", "failed"].includes(change.state)
         ? authorityForStaffRun({ runId: change.taskId, firstmate: inbox.available(), active: stopped.length === 0 && !inbox.taskClosed(change.taskId), autonomy: autonomyLevel() })
         // A call firstmate holds with no run of Flyd's behind it: only his standing rules may answer it.
-        : change.taskId && change.kind === "decision"
+        : change.taskId && change.kind === "decision" && !(fixingOnItsOwn && GIT_STEP.test(`${change.label} ${change.detail}`))
           ? authorityForStaffRun({ runId: change.taskId, firstmate: inbox.available(), active: !inbox.taskClosed(change.taskId), autonomy: autonomyLevel(), standing })
             .filter((grant) => grant.grantId === STANDING_RULES_POLICY.id)
           : [];

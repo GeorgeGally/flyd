@@ -30,6 +30,7 @@ export interface CodingDispatchInput {
   requestId?: string;
   objectiveId?: string;
   decisions?: BriefDecisions;
+  generated?: true;
   now?: Date;
 }
 
@@ -57,6 +58,7 @@ export async function dispatchCodingDomain(input: CodingDispatchInput): Promise<
     ...(input.skill ? { skill: input.skill } : {}),
     ...(input.objectiveId ? { objectiveId: input.objectiveId } : {}),
     ...(input.decisions ? { decisions: input.decisions } : {}),
+    ...(input.generated ? { generated: true } : {}),
   };
   return { status: "accepted", run: await (input.transport ?? new FirstmateDomainTransport()).submit(request) };
 }

@@ -22,6 +22,8 @@ export interface OperationalQuestion {
   previousResolution?: boolean;
   /** The outgoing screen already held it as an implementation call (council/standard.ts). */
   screenedInternal?: boolean;
+  /** From work Flyd started on its own: no standing rule lets it merge or push. */
+  selfStarted?: boolean;
 }
 export type OperationalDisposition =
   | { kind: "internal"; message: string; reason: string; judgment?: PredicateEvaluation }
@@ -46,7 +48,7 @@ export function routineCodingStep(question: OperationalQuestion): boolean {
 /** Deterministic veto wins over any judgment provider's confidence. */
 export function protectedOperationalQuestion(question: OperationalQuestion): boolean {
   if (question.domain === "life") return true;
-  if (routineCodingStep(question)) return false;
+  if (routineCodingStep(question)) return Boolean(question.selfStarted);
   const text = questionText(question);
   return PROTECTED.test(text) || PERSONAL.test(text);
 }
@@ -76,7 +78,7 @@ export interface OperationalJudgeOptions {
 export async function judgeOperationalQuestion(input: OperationalQuestion, deps: OperationalJudgeOptions = {}): Promise<OperationalDisposition> {
   // Settled by George's standing rule in code, with or without a decision model:
   // no provider's abstention can turn a routine push into his question.
-  if (routineCodingStep(input)) {
+  if (!input.selfStarted && routineCodingStep(input)) {
     return {
       kind: "internal",
       message: `George's standing rule settles this: ${ROUTINE_GIT_RULE} Go ahead: merge the finished, green work into main and push it to his GitHub, then report it done. Do not ask him about pushing or GitHub. This covers only that; anything that deploys, goes live, deletes or force-pushes still comes back.`,
