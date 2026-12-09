@@ -19,6 +19,7 @@ export const PEOPLE_SCRIPT = `
   var peopleTyped = "";
   // Only the newest read or correction may redraw.
   var peopleSeq = 0;
+  var peopleDocsHeld = {};
   function pNode(tag, cls, text) {
     var node = document.createElement(tag);
     if (cls) node.className = cls;
@@ -41,7 +42,7 @@ export const PEOPLE_SCRIPT = `
     var token = VIEW_TOKEN && !retried ? Promise.resolve(VIEW_TOKEN) : fetch("/api/token").then(function (r) { return r.json(); }).then(function (d) { return d.token; });
     return token.then(function (value) {
       var headers = Object.assign({}, init.headers || {}, { "x-flyd-view-token": value });
-      return fetch("/api/people", Object.assign({}, init, { headers: headers }));
+      return fetch("/api/people" + (init.fresh ? "?fresh=1" : ""), Object.assign({}, init, { headers: headers }));
     }).then(function (response) { return response.status === 403 && !retried ? peopleFetch(init, true) : response; });
   }
   function peopleFail(text) {
@@ -52,16 +53,23 @@ export const PEOPLE_SCRIPT = `
     peopleEmpty.hidden = !text;
     peopleEmpty.textContent = text || "";
   }
-  function peopleLoad() {
+  function peopleLoad(fresh) {
     var seq = ++peopleSeq;
     var why = "Couldn't read People just now. It will try again when you reopen this.";
-    return peopleFetch({ method: "GET" })
+    return peopleFetch({ method: "GET", fresh: fresh })
       .then(function (response) {
         if (response.ok) return response.json();
         if (response.status !== 500) throw new Error("unavailable");
         return response.json().then(function (data) { why = data.error || why; throw new Error("unavailable"); });
       })
-      .then(function (data) { if (seq !== peopleSeq) return; peopleData = data; peopleDraw(); })
+      .then(function (data) {
+        if (seq !== peopleSeq) return;
+        var again = data.refreshing;
+        delete data.refreshing;
+        // An unchanged answer leaves the page, and anything half typed, as it is.
+        if (JSON.stringify(data) !== JSON.stringify(peopleData)) { peopleData = data; if (!peopleNaming) peopleDraw(); }
+        if (again) return peopleLoad(true);
+      })
       .catch(function () {
         if (seq !== peopleSeq) return;
         // Old pages are not kept on screen: something on them may since have been withdrawn.
@@ -132,7 +140,7 @@ export const PEOPLE_SCRIPT = `
       return box;
     }));
     peopleFoot.replaceChildren();
-    if (peopleData.people.length) peopleFoot.append(pNode("span", "", "Read from your memory, your profile and your projects. "));
+    if (peopleData.people.length) peopleFoot.append(pNode("span", "", "Read from your memory, your profile, your projects and letters in your documents. "));
     peopleData.hidden.forEach(function (person) {
       peopleFoot.append(pNode("span", "", "Hidden: " + person.name + " "), pButton("plink", "Restore", function () {
         peopleCorrect({ action: "unhide", id: person.id }).catch(function (error) { peopleFail(error.message); });
@@ -155,6 +163,7 @@ export const PEOPLE_SCRIPT = `
   }
   // What their name turns up in George's own documents, read after the page is drawn.
   function peopleDocuments(id, slot) {
+    var shown = "";
     function draw(found) {
       if (!found.documents.length && found.complete && !found.pdfsUnread) { slot.replaceChildren(); return; }
       var section = peopleSection("In your documents");
@@ -166,18 +175,28 @@ export const PEOPLE_SCRIPT = `
         list.append(item);
       });
       section.append(list);
-      if (!found.complete) section.append(pNode("p", "person-none", "Not every document has been read yet. Reopen this to see more."));
+      if (!found.complete) section.append(pNode("p", "person-none", "Still reading your documents."));
       if (found.pdfsUnread) section.append(pNode("p", "person-none", found.pdfsUnread + " PDFs could not be read on this Mac."));
       slot.replaceChildren(section);
     }
-    tokenFetch("/api/people?documents=" + encodeURIComponent(id), { method: "GET" }, true)
-      .then(function (response) { if (!response.ok) throw new Error("unavailable"); return response.json(); })
-      .then(function (found) {
-        // A view with no local files answers with the plain list.
-        if (!Array.isArray(found.documents)) return;
-        draw(found);
-      })
-      .catch(function () { slot.replaceChildren(); });
+    function show(found) {
+      var next = JSON.stringify([found.documents, found.complete, found.pdfsUnread]);
+      if (next !== shown) { shown = next; draw(found); }
+    }
+    function ask(fresh) {
+      tokenFetch("/api/people?documents=" + encodeURIComponent(id) + (fresh ? "&fresh=1" : ""), { method: "GET" }, true)
+        .then(function (response) { if (!response.ok) throw new Error("unavailable"); return response.json(); })
+        .then(function (found) {
+          // A view with no local files answers with the plain list.
+          if (!Array.isArray(found.documents)) return;
+          // A read still under way does not replace what is already on screen.
+          if (!fresh || found.complete || !peopleDocsHeld[id]) { peopleDocsHeld[id] = found; show(found); }
+          if (found.refreshing || !found.complete) ask(true);
+        })
+        .catch(function () { delete peopleDocsHeld[id]; shown = ""; slot.replaceChildren(); });
+    }
+    if (peopleDocsHeld[id]) show(peopleDocsHeld[id]);
+    ask(false);
   }
   function peopleLines(section, lines) {
     var list = pNode("ul", "person-lines");
@@ -260,11 +279,12 @@ export const PEOPLE_SCRIPT = `
     if (!peopleData) return;
     var person = peopleSelected ? peopleData.people.filter(function (one) { return one.id === peopleSelected; })[0] : null;
     if (peopleSelected && !person) peopleSelected = null;
+    if (!person) peopleNaming = false;
     peopleHome.hidden = !!person;
     personEl.hidden = !person;
     if (person) peopleDrawPerson(person); else peopleDrawHome();
   }
-  function peopleShow() { peopleLoad(); }
+  function peopleShow() { if (peopleData) peopleDraw(); peopleLoad(); }
   // Opened on purpose: from the dock, or from a link that names it. Nothing else switches to it.
   function peopleOpen(id) {
     if (id) peopleSelected = id;

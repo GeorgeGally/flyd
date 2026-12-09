@@ -2,7 +2,8 @@
  * People: who is in George's life, read out of what Flyd already knows.
  *
  * Nothing here is a second memory. A person is a name that leads an entry in MEMORY.md's People
- * section, a bullet under USER.md's People heading, or a name on a project. Their notes, open
+ * section, a bullet under USER.md's People heading, a name on a project, or the full name signed
+ * under a letter about George in his documents. Their notes, open
  * loops, projects and Objectives are joined at read time from those stores, through the stores'
  * own effective readers, so a correction or a revoked source disappears from every People read
  * without any cleanup of its own.
@@ -20,6 +21,7 @@ import { readUserProfile } from "../lib/user-profile.js";
 import { memoryEntryIsStale, memoryPaths, parseMemory, readMemoryEntries, readMemorySources, type MemoryEntry } from "../council/memory-store.js";
 import { projectsPath, readProjects, type Project } from "../council/projects.js";
 import { listObjectives } from "../command/cos/objectives.js";
+import { letterWriters, type LetterWriter } from "./document-index.js";
 
 export type MatchedBy = "name" | "alias" | "first-name";
 
@@ -55,6 +57,8 @@ export interface PersonView {
   openLoops: PersonLoop[];
   projects: { id: string; name: string; status: string }[];
   objectives: PersonObjective[];
+  /** Letters they signed, as paths from his documents folder. */
+  letters: string[];
   lastEvidence?: string;
 }
 
@@ -90,6 +94,7 @@ export interface PeopleDeps {
   objectives?: { id: string; words: string; status: string; surface?: string }[];
   registry?: PersonRecord[];
   registryPath?: string;
+  writers?: LetterWriter[];
 }
 
 export type Resolution =
@@ -351,7 +356,7 @@ export function derivePeople(deps: PeopleDeps = {}): PeopleView {
     .filter((person): person is string => typeof person === "string").map((person) => ({ project, raw: person })));
 
   // 1. Every name some line is about.
-  type Evidence = { lead: Lead; note?: Omit<PersonNote, "matchedBy">; project?: Project };
+  type Evidence = { lead: Lead; note?: Omit<PersonNote, "matchedBy">; project?: Project; letter?: string };
   const evidence: Evidence[] = [];
   let unattributed = 0;
   for (const entry of peopleEntries) {
@@ -372,6 +377,10 @@ export function derivePeople(deps: PeopleDeps = {}): PeopleView {
     const name = match ? tidyName(match) : undefined;
     if (!name || NOT_NAMES.has(firstNameOf(name)) || notPeople.has(name.toLowerCase())) { unattributed++; continue; }
     evidence.push({ lead: { name }, project });
+  }
+
+  for (const writer of deps.writers ?? letterWriters()) {
+    if (!notPeople.has(writer.name.toLowerCase())) evidence.push({ lead: { name: writer.name }, letter: writer.source });
   }
 
   // 2. Names become people. A corrected identity wins; otherwise the name is the person.
@@ -439,7 +448,7 @@ export function derivePeople(deps: PeopleDeps = {}): PeopleView {
   };
 
   const views = new Map<string, PersonView>(kept.map((person) => [person.id, {
-    id: person.id, name: person.name, aliases: person.aliases, notes: [], openLoops: [], projects: [], objectives: [],
+    id: person.id, name: person.name, aliases: person.aliases, notes: [], openLoops: [], projects: [], objectives: [], letters: [],
   }]));
   let attributed = 0;
   for (const item of evidence) {
@@ -456,6 +465,7 @@ export function derivePeople(deps: PeopleDeps = {}): PeopleView {
       view.notes.push({ ...item.note, matchedBy });
       if (item.lead.relation && !view.relation) view.relation = oneLine(item.lead.relation, 120);
     }
+    if (item.letter) view.letters.push(item.letter);
     if (item.project && !view.projects.some((project) => project.id === item.project!.id)) {
       view.projects.push({ id: item.project.id, name: item.project.name, status: item.project.status });
     }
@@ -487,7 +497,7 @@ export function derivePeople(deps: PeopleDeps = {}): PeopleView {
 
   const people = [...views.values()]
     // An identity with nothing behind it any more is not shown: a person is what Flyd can show for them.
-    .filter((view) => view.notes.length || view.openLoops.length || view.projects.length || view.objectives.length)
+    .filter((view) => view.notes.length || view.openLoops.length || view.projects.length || view.objectives.length || view.letters.length)
     .map((view) => {
       const dates = [...view.notes.map((note) => note.date), ...view.openLoops.map((loop) => loop.date)].filter((date): date is string => !!date).sort();
       view.notes.sort((a, b) => (b.date ?? "").localeCompare(a.date ?? ""));
@@ -573,6 +583,7 @@ function personBlock(person: PersonView, by: MatchedBy): string {
   } else lines.push("Commitments on record that name them: none.");
   if (person.objectives.length) lines.push("Open work that names them: " + person.objectives.slice(0, 3).map((objective) => `${objective.words} (${objective.status})`).join("; "));
   if (person.projects.length) lines.push("Projects together: " + person.projects.map((project) => `${project.name} (${project.status})`).join(", "));
+  if (person.letters.length) lines.push("Signed a letter on file in his documents.");
   return lines.join("\n");
 }
 
