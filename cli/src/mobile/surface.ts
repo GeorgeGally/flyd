@@ -57,7 +57,7 @@ p{margin:0}
 .answer code{font-size:.9em}.answer pre{white-space:pre-wrap;background:var(--bubble);padding:12px 14px;border-radius:12px;font-size:var(--m)}
 .answer table{display:block;overflow:auto;border-collapse:collapse;font-size:var(--m)}.answer th,.answer td{padding:6px 8px;border:1px solid var(--line);overflow-wrap:normal;word-break:normal}
 .answer img{max-width:100%}
-.actions:empty{display:none}.actions .quiet{padding:0;font-size:var(--m)}
+.actions{display:flex;flex-wrap:wrap;column-gap:24px}.actions:empty{display:none}.actions .quiet{padding:0;font-size:var(--m)}
 .copy{background:none;color:var(--muted);padding:0;border-radius:0}
 #confirmation{margin:16px 0 6px;padding:16px;border:1px solid var(--line);border-radius:18px;background:var(--field)}
 #confirmation p{font-size:var(--t);line-height:1.45;white-space:pre-wrap;overflow-wrap:anywhere;max-height:35vh;overflow-y:auto}
