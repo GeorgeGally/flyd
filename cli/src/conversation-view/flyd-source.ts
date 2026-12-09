@@ -2,6 +2,7 @@ import { discoverCommands, type SlashCommand } from "./commands.js";
 import { articleChat, listArticleChats } from "./article-chat.js";
 import { workResultsIn, type FlydDesk } from "./flyd-desk.js";
 import { readMeetingPrepChat } from "../runtime/meeting-prep.js";
+import { readCareChat } from "../people/care.js";
 import type { ChatScope, ConversationFollower, ReplyStatus, ConversationMessage, ConversationSnapshot, ConversationSource, Exchange, FileUpload, ImageData, ImageUpload, Recipient, SentMessage, SessionSummary } from "./types.js";
 
 export const FLYD_CONVERSATION_ID = "conversation";
@@ -50,7 +51,7 @@ export class FlydConversationSource implements ConversationSource {
     // Only real, accepted, same-session entourage outcomes and George-only decisions.
     const project = this.options.desk.project(sessionId);
     const work = workResultsIn(sessionId, project);
-    const messages = [...messagesForFlyd(exchanges), ...work, ...readMeetingPrepChat(sessionId, undefined, undefined, undefined, project)].sort((a, b) =>
+    const messages = [...messagesForFlyd(exchanges), ...work, ...readMeetingPrepChat(sessionId, undefined, undefined, undefined, project), ...readCareChat(sessionId)].sort((a, b) =>
       (a.timestamp ?? "").localeCompare(b.timestamp ?? ""));
     const replyStatus = replyStatusFor(exchanges);
     const active = exchanges.filter((exchange) => !exchange.answer && !exchange.waitingFailed).at(-1);

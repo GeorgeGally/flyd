@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SourceContractRegistry, GOOGLE_MEETING_PREP_CONTRACT, GOOGLE_MEETING_RESEARCH_CONTRACT } from "../../intelligence/sensors/source-contracts.js";
 import { listObjectives } from "../../command/cos/objectives.js";
-import { meetingKey, meetingPrepConsent, readMeetingPrep, readMeetingPrepChat, runGoogleMeetingPrep } from "../meeting-prep.js";
+import { meetingKey, meetingPrepConsent, readMeetingPrep, saveMeetingPrep, readMeetingPrepChat, runGoogleMeetingPrep } from "../meeting-prep.js";
 import type { GoogleCalendarOccurrence } from "../../connectors/google-calendar.js";
 import type { MemoryEntry } from "../../council/memory-store.js";
 import { derivePeople, type PeopleView } from "../../people/people.js";
@@ -144,5 +144,35 @@ describe("a Google meeting with someone George already knows", () => {
   it("shows the note while Calendar permission is on, so its absence afterwards means something", async () => {
     await run([event("e1", "Coffee with Nadia")]);
     expect(shown().some((item) => /Nadia/.test(item.text))).toBe(true);
+  });
+});
+
+describe("what the review found", () => {
+  it("leaves an already researched briefing in place when notes about the person appear", async () => {
+    registry.setStatus(GOOGLE_MEETING_RESEARCH_CONTRACT.sourceId, "enabled");
+    const call = event("e9", "Meeting with Nadia Rahim");
+    await run([call], []);
+    const before = readMeetingPrep(meetingKey(call), dir)!;
+    expect(before.status).toBe("preparing");
+    await run([call]);
+    expect(readMeetingPrep(meetingKey(call), dir)).toMatchObject({ status: "preparing", objectiveId: before.objectiveId });
+  });
+
+  it("shows his own notes once research for that meeting has failed", async () => {
+    registry.setStatus(GOOGLE_MEETING_RESEARCH_CONTRACT.sourceId, "enabled");
+    const call = event("e11", "Meeting with Nadia Rahim");
+    await run([call], []);
+    const key = meetingKey(call);
+    saveMeetingPrep(key, (record) => ({ ...record!, status: "failed" }), dir);
+    await run([call]);
+    expect(readMeetingPrep(key, dir)).toMatchObject({ status: "known" });
+  });
+
+  it("sends no name out when who he knows cannot be read", async () => {
+    registry.setStatus(GOOGLE_MEETING_RESEARCH_CONTRACT.sourceId, "enabled");
+    const call = event("e10", "Meeting with Nadia Rahim");
+    await runGoogleMeetingPrep({ now, dir, registry, list: async () => [call], people: () => { throw new Error("unreadable"); } });
+    expect(readMeetingPrep(meetingKey(call), dir)).toMatchObject({ status: "failed" });
+    expect(listObjectives(dir)).toEqual([]);
   });
 });

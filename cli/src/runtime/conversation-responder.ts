@@ -1,5 +1,6 @@
 import { admitsDefeat, askedAboutItself, handOnQuestion, isPureGiveUp, promisesFix, repliedAsAsked } from "./unanswered.js";
 import { peoplePromptBlock } from "../people/people.js";
+import { carePromptBlock } from "../people/care.js";
 import { personDocumentsBlock } from "../people/documents.js";
 import { askedAboutFlyd } from "../command/cos/routing.js";
 import { cosEnabled } from "../command/cos/enabled.js";
@@ -325,6 +326,7 @@ ${input.situation.outcome ? `- Recent task outcome: ${input.situation.outcome}` 
   try { agenda += stateOfPlayBlock(); } catch { /* no state of play */ }
   // Who his message names, resolved once and deterministically, so the answer never guesses between two people.
   try { agenda += peoplePromptBlock(input.message); } catch { /* no people context */ }
+  try { if (input.source?.surface === "view") agenda += carePromptBlock(); } catch { /* no reminders context */ }
   agenda += options.documents ?? "";
 
   const soul = readSoul();
@@ -1579,10 +1581,10 @@ export async function respondToConversation(
   const offered = input.article
     ? personalTools.filter((tool) => tool.name === "remember")
     : chatToolSet(plan, codeTurn, owner).filter(tool => !mobile || (MOBILE_TOOLS.has(tool.name) && (input.mobileAccounts || !CONNECTOR_TOOL_NAMES.has(tool.name))));
-  // A held-memory check needs remember(confirm|dismiss) even where the route
-  // offers only hand-offs; offRoute lets only those two actions through there.
+  // A held-memory check or a showing reminder needs remember even where the route
+  // offers only hand-offs; offRoute lets only those settling actions through there.
   const rememberTool = personalTools.find((tool) => tool.name === "remember");
-  if (reviewCheck && rememberTool && !offered.some((tool) => tool.name === "remember") && (!mobile || MOBILE_TOOLS.has("remember"))) {
+  if ((reviewCheck || `${system}\n${prompt}`.includes("\n<reminders>\n")) && rememberTool && !offered.some((tool) => tool.name === "remember") && (!mobile || MOBILE_TOOLS.has("remember"))) {
     offered.push(rememberTool);
   }
   const presentationTools = input.onAnswerContent && !input.article && !mobile && (!plan || plan.route === "answer") ? [...offered, DESCRIBE_ANSWER_TOOL] : offered;
