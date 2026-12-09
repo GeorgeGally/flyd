@@ -98,8 +98,14 @@ describe("the chief-of-staff checks", () => {
     expect(flagged("Use an mp3-to-wav-converter for that.", "how do I convert it?")).not.toContain("backstage_hidden");
   });
 
+  it("fails the Librarian leak on a plain status question, but not on an activity card", () => {
+    const text = "The Librarian fallback change is paused.";
+    expect(checkSaid({ surface: "chat", text, asked: "what are you working on?" }).map((item) => item.requirement)).toContain("backstage_hidden");
+    expect(checkSaid({ surface: "status", interactionClass: "work_status", text }).map((item) => item.requirement)).not.toContain("backstage_hidden");
+  });
+
   it("permits those names when he asked how Flyd works or what it is doing", () => {
-    for (const asked of ["how do you work?", "what are you doing right now?", "where in flyd is chat model failover implemented?"]) {
+    for (const asked of ["how do you work?", "how does flyd work under the hood?", "where in flyd is chat model failover implemented?"]) {
       for (const text of ["The Librarian fallback change is paused.", "The branch is ready and the pipeline passed.", "It is parked at the review gate for now.", "Task cap5-dash-lab-r5-calls is still going."]) {
         expect(checkSaid({ surface: "chat", text, asked }).map((item) => item.requirement), `${asked} / ${text}`).not.toContain("backstage_hidden");
       }

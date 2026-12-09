@@ -188,7 +188,7 @@ const workSlug = (text: string) => text.match(WORK_SLUG)?.find((slug) => slug.sp
 const MACHINERY_NOUN = /branch|pipeline|review gate|ask-user|hand-?off/i;
 
 /**
- * Whether his words ask about Flyd itself, how it works or what it is doing
+ * Whether his words ask about Flyd itself, how it works
  * internally: the one time its collaborators and machinery may be named back
  * to him. An ordinary question about his own work never does. Pure.
  */
@@ -196,7 +196,6 @@ export function asksAboutFlyd(asked: string): boolean {
   const question = normal(asked);
   return /\bhow (?:do|does) (?:you|flyd) work\b/.test(question)
     || /\bhow (?:are|is) (?:you|flyd) (?:built|wired|structured|designed|implemented|put together)\b/.test(question)
-    || /\bwhat (?:are|is) (?:you|flyd) (?:doing|working on|running|handling)\b/.test(question)
     || /\bwhat models? (?:is|are) (?:you|flyd)\b/.test(question)
     || /\b(?:your|flyd'?s) (?:own )?(?:internals?|architecture|machinery|staff|agents?|council|crew ?mates?|helpers?|pipeline|branch(?:es)?|worktrees?|workflow|implementation)\b/.test(question)
     || /\b(?:in|inside) flyd\b/.test(question);
@@ -272,7 +271,7 @@ export function checkSaid(said: Said, rules: VoiceRules = { banned: [] }): Short
     add("outcome_first", "opens with preamble instead of the outcome", text.split(/(?<=[.!?])\s/)[0] ?? text);
   }
 
-  const word = backstageWord(text) ?? firstMatch(prose(text), [NAMED_ROLE]);
+  const word = backstageWord(text) ?? (said.surface === "chat" ? firstMatch(prose(text), [NAMED_ROLE]) : undefined);
   const telemetry = firstMatch(prose(text), BACKSTAGE_TELEMETRY);
   const inChat = said.surface === "chat";
   const machinery = inChat ? firstMatch(prose(text), WORK_MACHINERY) : undefined;

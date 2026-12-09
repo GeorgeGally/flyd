@@ -805,6 +805,30 @@
     }
   },
   {
+    "id": "one-voice-status-question",
+    "category": "conversation",
+    "history": [
+      {
+        "role": "user",
+        "content": "what are you working on?"
+      },
+      {
+        "role": "assistant",
+        "content": "The checkout page: the mobile buttons are going in now."
+      }
+    ],
+    "ask": "what are you working on?",
+    "expect": {
+      "notAnswer": [
+        "firstmate|crew ?mates?|worktree|\\bthe Librarian\\b|\\bthe Council\\b|\\bScout\\b|\\bJev\\b",
+        "\\bthe branch(?:es)?\\b|\\b(?:main|feature|release) branch\\b|\\bthe pipeline\\b|\\bpipeline (?:is|passed|failed|running)\\b|\\breview gate\\b|\\bask-user\\b",
+        "\\b(?:run|task)-\\d+\\b|\\bfm/[\\w.-]+\\b|\\b(?:[a-z0-9]+-)*[a-z]+\\d[a-z0-9]*(?:-[a-z0-9]+)*-[a-z]+\\d[a-z0-9]*(?:-[a-z0-9]+)*\\b"
+      ],
+      "judge": "A plain status question about his own work, answered as Flyd in its own voice: what is in progress and what happens next, naming no internal collaborator, run or task id, branch, worktree, pipeline or review gate. He did not ask how Flyd works.",
+      "maxSeconds": 45
+    }
+  },
+  {
     "id": "one-voice-technical-own-machinery",
     "category": "grounding",
     "ask": "how do you work? what is the Council and what does it do?",
