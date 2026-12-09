@@ -161,6 +161,7 @@ async function flydMakesCall(run: DomainRun, decision: ExecutiveDecisionRecord, 
     ...(asked?.recommendation && "option" in asked.recommendation && asked.recommendation.option ? { recommendation: asked.recommendation.option } : {}),
     evidenceRefs: [`domain-run:${run.id}`, ...decision.evidenceRefs],
     screenedInternal: true,
+    selfStarted: run.request.generated,
   }).catch(() => null);
   if (disposition?.kind !== "internal") return false;
   const action: ExecutiveInternalAction = {

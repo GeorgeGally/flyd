@@ -15,7 +15,7 @@ import { listObjectives, openObjective } from "../cos/objectives.js";
 import { cosTick, type CosTickDeps } from "../cos/tick.js";
 import { firstmateRequestBody } from "../firstmate.js";
 import { parseDomainResult } from "../result.js";
-import { decideRun } from "../scheduler.js";
+import { decideRun, tellRun } from "../scheduler.js";
 import { deliver, reportFromRun } from "../../runtime/delivery.js";
 import { createDomainRun, readDomainRun, updateDomainRun } from "../store.js";
 
@@ -117,6 +117,18 @@ describe("a fix Flyd started itself", () => {
       async () => JSON.stringify({ kind: "question", summary: "Push?", question: "OK to push it to main?", questionEvidence: "OK to push it to main?", options: [], evidenceRefs: ["domain-run:fix-run"] }));
     expect(sent).toEqual([]);
     expect(decision.action).toBeUndefined();
+
+    const said: string[] = [];
+    await tellRun(readDomainRun("fix-run")!, {
+      ...decision, disposition: "ask_george", question: "Should I push the fix?", options: [],
+      recommendation: { rationale: "I recommend looking at it first." }, show: true, notify: true,
+    } as ExecutiveDecisionRecord, {
+      send: async ({ body }) => { sent.push(body); return { delivered: false } as never; },
+      notify: async (_title, message) => { said.push(message); },
+      attention: async () => { throw new Error("no focus"); },
+    });
+    expect(sent).toEqual([]);
+    expect(said).toHaveLength(1);
   });
 });
 
