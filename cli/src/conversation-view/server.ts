@@ -1254,11 +1254,22 @@ export class ConversationViewServer {
       if (req.method === "GET") {
         try {
           const asked = url.searchParams.get("documents");
-          if (asked === null) { sendJson(res, 200, people.derivePeople()); return; }
-          const person = people.derivePeople().people.find((one) => one.id === asked);
-          if (!person) { sendJson(res, 404, { error: "not on record" }); return; }
-          const { searchPersonDocuments } = await import("../people/documents.js");
-          sendJson(res, 200, await searchPersonDocuments(person));
+          if (asked !== null) {
+            const person = people.derivePeople().people.find((one) => one.id === asked);
+            if (!person) { sendJson(res, 404, { error: "not on record" }); return; }
+            const { knownPersonDocuments, searchPersonDocuments } = await import("../people/documents.js");
+            const known = url.searchParams.has("fresh") ? null : await knownPersonDocuments(person);
+            sendJson(res, 200, known ? { ...known, refreshing: true } : await searchPersonDocuments(person));
+            return;
+          }
+          // Draw from the last read of the letters at once; the page then asks again for a fresh one.
+          const { refreshLetterWriters } = await import("../people/documents.js");
+          const { documentsRoot, readDocumentIndex } = await import("../people/document-index.js");
+          const root = documentsRoot();
+          const held = !url.searchParams.has("fresh") && !!root && !!readDocumentIndex(root).writers;
+          const reading = refreshLetterWriters().catch(() => {});
+          if (!held) await reading;
+          sendJson(res, 200, { ...people.derivePeople(), ...(held ? { refreshing: true } : {}) });
         }
         catch (error) { sendJson(res, 500, { error: error instanceof people.PeopleRegistryError ? error.message : "People could not be read" }); }
         return;

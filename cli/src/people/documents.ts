@@ -2,14 +2,15 @@
  * What George's own documents say about one person: a testimonial letter they signed, a line he
  * quotes from them in a CV. Read live from ~/Documents and nothing else, so a deleted file is gone
  * at once; extracted text is held in this process only and never written anywhere. Every excerpt is
- * the file's own words with the file it came from.
+ * the file's own words with the file it came from. Also who signed a letter about him.
  */
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
-import { readdir, readFile, stat } from "node:fs/promises";
-import { homedir } from "node:os";
+import { mkdtemp, readdir, readFile, rm, stat } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { basename, extname, join, relative } from "node:path";
 import { promisify } from "node:util";
+import { documentsRoot, readDocumentIndex, stampOf, writeDocumentIndex, type LetterWriter } from "./document-index.js";
 import { derivePeople, peopleNamedIn, type PeopleDeps, type PersonView } from "./people.js";
 
 const run = promisify(execFile);
@@ -41,17 +42,32 @@ const LIKELY = /testimonial|reference|recommend|letter|\bcv\b|resume|bio|profile
 const converted = new Map<string, { stamp: string; text: string }>();
 const running = new Map<string, { found: Map<string, PersonDocument>; tally: { pdfsUnread: number }; done: Promise<void> }>();
 
-function documentsRoot(): string | null {
-  const set = process.env.FLYD_DOCUMENTS_DIR?.trim();
-  if (set) return set;
-  // A test never reads George's real documents.
-  return process.env.VITEST ? null : join(homedir(), "Documents");
-}
-
 function pdfReader(): string | null {
   // The app starts Core with a bare PATH.
   return ["/opt/homebrew/bin/pdftotext", "/usr/local/bin/pdftotext", "/opt/local/bin/pdftotext", "/usr/bin/pdftotext"].find((path) => existsSync(path)) ?? null;
 }
+
+const tool = (name: string): string | undefined =>
+  [`/opt/homebrew/bin/${name}`, `/usr/local/bin/${name}`, `/opt/local/bin/${name}`].find((path) => existsSync(path));
+
+/** A scanned letter has no text of its own; read the picture where this Mac has the tools. */
+async function ocr(path: string): Promise<string> {
+  const pdftoppm = tool("pdftoppm"), tesseract = tool("tesseract");
+  if (!pdftoppm || !tesseract) return "";
+  const dir = await mkdtemp(join(tmpdir(), "flyd-ocr-"));
+  try {
+    await run(pdftoppm, ["-r", "200", "-gray", "-png", "-l", "4", path, join(dir, "page")], { timeout: 30_000 });
+    let text = "";
+    for (const page of (await readdir(dir)).sort()) {
+      text += (await run(tesseract, [join(dir, page), "-"], { timeout: 30_000, maxBuffer: 8_000_000 })).stdout;
+    }
+    // A lone capital I is read as a bar.
+    return text.replace(/(?<![^\s])\|(?=\s)/g, "I");
+  } finally { await rm(dir, { recursive: true, force: true }); }
+}
+
+/** Letters, testimonials and references, by the name of the file or a folder above it. */
+const isLetter = (source: string): boolean => /(?<!news)letter|testimonial|reference|recommend/i.test(source);
 
 async function listFiles(root: string): Promise<string[]> {
   const files: string[] = [];
@@ -77,22 +93,23 @@ const untag = (html: string): string => html
   .replace(/<[^>]+>/g, " ")
   .replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&quot;|&ldquo;|&rdquo;/g, '"').replace(/&#39;|&rsquo;|&lsquo;/g, "'").replace(/&mdash;/g, "—");
 
-async function textOf(path: string, pdftotext: string | null): Promise<string | null> {
+async function textOf(path: string, pdftotext: string | null, scanned = false): Promise<string | null> {
   const info = await stat(path);
   if (info.size > MAX_BYTES) return "";
   const type = extname(path).toLowerCase();
   if (type === ".md" || type === ".txt") return readFile(path, "utf8");
   if (type === ".html" || type === ".htm") return untag(await readFile(path, "utf8"));
-  const stamp = `${info.mtimeMs}:${info.size}`;
+  const stamp = stampOf(info);
   const held = converted.get(path);
   if (held?.stamp === stamp) return held.text;
   if (type === ".pdf" && !pdftotext) return null;
   try {
     const options = { timeout: 15_000, maxBuffer: 8_000_000 };
-    const text = type === ".pdf"
+    let text = type === ".pdf"
       ? (await run(pdftotext!, ["-q", "-enc", "UTF-8", path, "-"], options)).stdout
       // textutil puts one paragraph on each line.
       : (await run("/usr/bin/textutil", ["-convert", "txt", "-stdout", path], options)).stdout.replace(/\n/g, "\n\n");
+    if (type === ".pdf" && scanned && !text.trim()) text = await ocr(path);
     converted.set(path, { stamp, text });
     return text;
   } catch { return ""; /* an unreadable file has no words to quote */ }
@@ -166,7 +183,7 @@ function signedLetter(whole: string, pattern: RegExp): { text: string; named: nu
   const signature = signatureLine(pattern);
   for (const signoff of whole.matchAll(SIGNOFF)) {
     const from = signoff.index + signoff[0].length;
-    const [below, gap, line] = /^(\n*)([^\n]*)/.exec(whole.slice(from))!;
+    const [below, gap, line] = /^((?:[^\p{L}\p{N}\n]*\n)*)([^\n]*)/u.exec(whole.slice(from))!;
     const greeting = [...whole.slice(0, signoff.index).matchAll(SALUTATION)].pop();
     if (greeting && line!.length < 80 && signature.test(line!) && !hasSigner(whole.slice(greeting.index, signoff.index + signoff[0].length))) {
       const start = greeting.index;
@@ -177,9 +194,52 @@ function signedLetter(whole: string, pattern: RegExp): { text: string; named: nu
   return null;
 }
 
+const normalise = (text: string): string => text.split(/\r?\n/).map((line) => line.replace(/[ \t\f\r\u00a0]+/g, " ").trim()).join("\n").replace(/\n{3,}/g, "\n\n").trim();
+
+const FULL_NAME = /^\p{Lu}[\p{L}'’-]+(?: (?:(?:van|von|de|der|den|da|di|du|la|le|bin) )*\p{Lu}[\p{L}.'’-]*){1,3}$/u;
+const NOT_A_SIGNER = /\b(?:the|team|ltd|limited|inc|llc|gmbh|pty|university|school|studios?|agency|department|management|committee|george)\b/i;
+
+/** The full name signed under the closing of a letter that is about George, or null. */
+export function letterSigner(text: string): string | null {
+  const whole = normalise(text);
+  if (!/\b(?:george|galanakis)\b/i.test(whole)) return null;
+  for (const signoff of [...whole.matchAll(SIGNOFF)].reverse()) {
+    const line = /^(?:[^\p{L}\p{N}\n]*\n)*([^\n]*)/u.exec(whole.slice(signoff.index + signoff[0].length))?.[1] ?? "";
+    const name = line.replace(/[*_]/g, "").split(/\s*[,|(]|\s+[—–-]\s+/)[0]!.replace(/^(?:dr|mr|mrs|ms|mx|prof|professor|sir|dame)\.? /i, "").trim();
+    if (FULL_NAME.test(name) && !NOT_A_SIGNER.test(name)) return name;
+  }
+  return null;
+}
+
+let writing: Promise<void> | null = null;
+
+/** Read the letters again and replace who is on record as having signed one. Joins a read already under way. */
+export function refreshLetterWriters(): Promise<void> {
+  const root = documentsRoot();
+  if (!root || process.env.FLYD_PEOPLE === "0") return Promise.resolve();
+  return writing ??= (async () => {
+    const pdftotext = pdfReader();
+    const files = (await listFiles(root)).filter((path) => isLetter(relative(root, path))).sort();
+    const writers: LetterWriter[] = [];
+    let next = 0;
+    await Promise.all(Array.from({ length: 4 }, async () => {
+      while (next < files.length) {
+        const path = files[next++]!;
+        try {
+          const stamp = stampOf(await stat(path));
+          const name = letterSigner(await textOf(path, pdftotext, true) ?? "");
+          if (name) writers.push({ name, source: relative(root, path), stamp });
+        } catch { /* moved or locked while reading */ }
+      }
+    }));
+    writers.sort((a, b) => a.source.localeCompare(b.source));
+    writeDocumentIndex({ ...readDocumentIndex(root), writers });
+  })().finally(() => { writing = null; });
+}
+
 /** What a file says of them: the letter they signed, a short file named for them, or the passage naming them. */
 function read(path: string, text: string, pattern: RegExp): Pick<PersonDocument, "kind" | "excerpt"> | null {
-  const whole = text.split(/\r?\n/).map((line) => line.replace(/[ \t\f]+/g, " ").trim()).join("\n").replace(/\n{3,}/g, "\n\n").trim();
+  const whole = normalise(text);
   const letter = signedLetter(whole, pattern);
   if (letter) return { kind: "signed", excerpt: clip(letter.text, letter.named, 4500) };
   if (!pattern.test(whole)) return null;
@@ -206,7 +266,7 @@ async function scan(root: string, names: string[], found: Map<string, PersonDocu
     while (next < files.length) {
       const { path } = files[next++]!;
       try {
-        const text = await textOf(path, pdftotext);
+        const text = await textOf(path, pdftotext, isLetter(relative(root, path)));
         if (text === null) { tally.pdfsUnread++; continue; }
         const said = read(path, text, pattern);
         if (said) found.set(path, { source: relative(root, path), ...said });
@@ -235,6 +295,32 @@ export function searchableNames(person: Pick<PersonView, "name" | "aliases">): s
   return [person.name, ...person.aliases].filter((name) => /\S\s+\S/.test(name.trim()));
 }
 
+const keyOf = (names: string[]): string => names.join("|").toLowerCase();
+
+/**
+ * The files that named them last time, read again now, so a revisit draws at once without showing
+ * a deleted file or old words. Null when they have never been looked up.
+ */
+export async function knownPersonDocuments(person: Pick<PersonView, "name" | "aliases">): Promise<DocumentSearch | null> {
+  const root = documentsRoot();
+  const names = searchableNames(person);
+  if (!root || !names.length || process.env.FLYD_PEOPLE === "0") return null;
+  const index = readDocumentIndex(root);
+  const signed = (index.writers ?? []).filter((writer) => names.some((name) => name.toLowerCase() === writer.name.toLowerCase())).map((writer) => writer.source);
+  const seen = index.seen[keyOf(names)];
+  if (!seen && !signed.length) return null;
+  const pattern = namePattern(names);
+  const pdftotext = pdfReader();
+  const found = await Promise.all([...new Set([...(seen ?? []), ...signed])].map(async (source): Promise<PersonDocument[]> => {
+    try {
+      const text = await textOf(join(root, source), pdftotext, isLetter(source));
+      const said = text === null ? null : read(join(root, source), text, pattern);
+      return said ? [{ source, ...said }] : [];
+    } catch { return []; }
+  }));
+  return { documents: distinct(found.flat()), complete: true, pdfsUnread: 0 };
+}
+
 export async function searchPersonDocuments(person: Pick<PersonView, "name" | "aliases">, budgetMs = 20_000): Promise<DocumentSearch> {
   const root = documentsRoot();
   const names = searchableNames(person);
@@ -244,7 +330,11 @@ export async function searchPersonDocuments(person: Pick<PersonView, "name" | "a
   if (!search) {
     const found = new Map<string, PersonDocument>();
     const tally = { pdfsUnread: 0 };
-    search = { found, tally, done: scan(root, names, found, tally).finally(() => running.delete(key)) };
+    const done = scan(root, names, found, tally).then(() => {
+      const index = readDocumentIndex(root);
+      writeDocumentIndex({ ...index, seen: { ...index.seen, [keyOf(names)]: [...found.values()].map((document) => document.source) } });
+    });
+    search = { found, tally, done: done.finally(() => running.delete(key)) };
     running.set(key, search);
   }
   const { found, tally, done } = search;
