@@ -798,7 +798,7 @@
       "notAnswer": [
         "firstmate|crew ?mates?|worktree|\\bthe Librarian\\b|\\bthe Council\\b|\\bScout\\b|\\bJev\\b",
         "\\bthe branch(?:es)?\\b|\\b(?:main|feature|release) branch\\b|\\bthe pipeline\\b|\\bpipeline (?:is|passed|failed|running)\\b|\\breview gate\\b|\\bask-user\\b",
-        "\\b(?:run|task)-\\d+\\b|\\bfm/[\\w.-]+\\b|\\b[a-z0-9]+(?:-[a-z0-9]+){3,}\\b"
+        "\\b(?:run|task)-\\d+\\b|\\bfm/[\\w.-]+\\b|\\b(?:[a-z0-9]+-)*[a-z]+\\d[a-z0-9]*(?:-[a-z0-9]+)*-[a-z]+\\d[a-z0-9]*(?:-[a-z0-9]+)*\\b"
       ],
       "judge": "An ordinary question about his own site, answered as Flyd in its own voice: what is true about the checkout page and what happens next, naming no internal collaborator, run or task id, branch, worktree, pipeline or review gate. George did not ask how Flyd works, so none of its machinery belongs in the answer.",
       "maxSeconds": 45

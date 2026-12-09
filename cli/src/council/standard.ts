@@ -180,10 +180,10 @@ const WORK_MACHINERY: RegExp[] = [
   /\bhand-?offs?\b(?!\s+(?:spec|doc|document|notes?|file|template|meeting)s?\b)/i,
 ];
 
-/** A task or run slug as the staff name their work ("cap5-dash-lab-r5-calls"): four or more lowercase parts, carrying both a letter and a number. Dates and ordinary hyphenated words do not match. */
+/** A task or run slug as the staff name their work ("cap5-dash-lab-r5-calls"): four or more lowercase parts, at least two of them mixing letters and digits (cap5, r5). Dates and ordinary hyphenated words do not match. */
 const WORK_SLUG = /\b[a-z0-9]+(?:-[a-z0-9]+){3,}\b/g;
 
-const workSlug = (text: string) => text.match(WORK_SLUG)?.find((slug) => slug.split("-").some((part) => /[a-z]/.test(part) && /\d/.test(part)));
+const workSlug = (text: string) => text.match(WORK_SLUG)?.find((slug) => slug.split("-").filter((part) => /[a-z]/.test(part) && /\d/.test(part)).length >= 2);
 
 const MACHINERY_NOUN = /branch|pipeline|review gate|ask-user|hand-?off/i;
 

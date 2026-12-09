@@ -94,6 +94,8 @@ describe("the chief-of-staff checks", () => {
     expect(flagged("Yes, the branch is merged.", "is the branch merged?")).not.toContain("backstage_hidden");
     expect(flagged("Expect a 3-to-5-business-day delivery.", "when will it arrive?")).not.toContain("backstage_hidden");
     expect(flagged("It is a 9-to-5-job.", "what is the role?")).not.toContain("backstage_hidden");
+    expect(flagged("Voice goes through gpt-4o-mini-transcribe.", "what handles my voice?")).not.toContain("backstage_hidden");
+    expect(flagged("Use an mp3-to-wav-converter for that.", "how do I convert it?")).not.toContain("backstage_hidden");
   });
 
   it("permits those names when he asked how Flyd works or what it is doing", () => {
