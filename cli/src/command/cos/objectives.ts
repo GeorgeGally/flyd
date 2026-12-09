@@ -7,8 +7,9 @@ import { signalWorkChange } from "../work-change.js";
 
 /**
  * Origins whose Objectives a chat erasure takes: chat, the window and LIVE, and a lead's rounds, which work under a
- * remit only chat can accept and carry a brief written from his remit words. The sweep scrubs them and every reader
- * hides them from the erasure on.
+ * remit only chat can accept and carry a brief written from his remit words. The sweep scrubs them, and the readers
+ * that check the chat tombstone (original brief sources, the window's CoS reports and the tick's report list) hide
+ * them from the erasure on. People does not check it, so it shows open ones until the sweep scrubs their words.
  */
 export const CHAT_ERASED_SURFACES: readonly Objective["origin"]["surface"][] = ["chat", "view", "live", "round"];
 
