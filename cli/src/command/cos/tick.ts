@@ -13,6 +13,7 @@ import { sendRunMessage } from "../messages.js";
 import { listDomainRuns, mutateDomainRun, readDomainRun } from "../store.js";
 import { judgeOperationalQuestion, operationalQuestionKey, type OperationalQuestion, type OperationalDisposition } from "./operational-judgment.js";
 import { outcomeOf } from "./outcome.js";
+import { followUpPlan, openQuestionsNote } from "./librarian-follow-up.js";
 import { canRecoverInternally, judgeRecovery, maxAutonomousAttempts, type RecoveryInput, type RecoveryDisposition } from "./recovery.js";
 import { recordDslRollout } from "./decision-workflows/rollout-audit.js";
 import { resolveStrategicQuestion, type StrategicDecision } from "./strategic-judgment.js";
@@ -1344,7 +1345,7 @@ async function finish(id: string, deps: CosTickDeps, store: IntelligenceEventSto
       });
       if (resolution.action === "rebrief") {
         changeRun(id, retry.key, (current) => current.state === "completed"
-          ? requeue(current, { adapted: true, failure: resolution.reason + " Shortfall: " + missing })
+          ? requeue(current, { adapted: true, failure: resolution.reason + " Shortfall: " + missing + openQuestionsNote(current, missing) })
           : null,
         (current) => ({
           adaptations: [...(current.adaptations ?? []), adaptation(retry.key, "rebrief", resolution.reason)],
@@ -1352,6 +1353,16 @@ async function finish(id: string, deps: CosTickDeps, store: IntelligenceEventSto
         return;
       }
       if (rerouteShortKnowledge(objective, retry, missing)) return;
+    }
+    // The Librarian left questions open on a step this was built from: ask it once more before closing short.
+    const followUp = followUpPlan(readObjective(id) ?? objective, missing);
+    if (followUp) {
+      mutatePlan(id, (current) => current.librarianFollowUp || (current.briefRevision ?? 0) !== (objective.briefRevision ?? 0) ? null : {
+        plan: followUp.plan, librarianFollowUp: now.toISOString(),
+        adaptations: [...(current.adaptations ?? []), adaptation(followUp.key, "rebrief", `Followed up with the Librarian on its open questions. Shortfall: ${missing}`)],
+        ...toldWith(current, `librarian:${finalsKey}`, "review", "Going back to the Librarian on what it left open", now),
+      });
+      return;
     }
     // What came back is his to read, whole, even though it fell short: never only a short "still incomplete" while the
     // objective sits `working`.
