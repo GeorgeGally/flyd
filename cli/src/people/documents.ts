@@ -140,9 +140,10 @@ const unopened = (value: string): boolean =>
 
 const SIGNOFF = /^(?:yours(?: (?:sincerely|faithfully|truly))?|(?:sincerely|faithfully)(?: yours)?|(?:(?:kind|kindest|best|warm|warmest) )?regards|(?:all (?:the )?)?best(?: wishes)?|(?:many )?thanks(?: again)?|thank you|cheers|warmly)[ ,.!]*$/gim;
 const SALUTATION = /^(?:dear\b|to whom it may concern|(?:hi|hello)\b.{0,40}$)/gim;
+const SUFFIX = "(?:ph\\.?d|mba|msc|ma|bsc|md|obe|mbe|cbe|jr|sr)";
 /** A line that is their name as a signature: with an honorific, letters after it or a title. */
 const signatureLine = (pattern: RegExp): RegExp =>
-  new RegExp(`^[*_ ]*(?:(?:dr|mr|mrs|ms|mx|prof|professor|sir|dame)\\.? )?(?:${pattern.source})[*_ ]*(?:\\.?$|[,|(—–-]|(?:phd|mba|msc|ma|bsc|md|obe|mbe|cbe|jr|sr)\\b)`, "iu");
+  new RegExp(`^[*_ ]*(?:(?:dr|mr|mrs|ms|mx|prof|professor|sir|dame)\\.? )?(?:${pattern.source})[*_ ]*(?:\\.?$|[,|(—–-]|${SUFFIX}\\b)`, "iu");
 
 const NAME_LINE = /^[*_ ]*\p{Lu}[\p{L}.'’]*(?:[ -]\p{Lu}[\p{L}.'’]*){0,3}[*_ ]*(?:[,|(—–].*)?$/u;
 /** A closing with a name under it; a thank-you above another closing or more prose is not one. */
@@ -197,7 +198,9 @@ function signedLetter(whole: string, pattern: RegExp): { text: string; named: nu
 const normalise = (text: string): string => text.split(/\r?\n/).map((line) => line.replace(/[ \t\f\r\u00a0]+/g, " ").trim()).join("\n").replace(/\n{3,}/g, "\n\n").trim();
 
 const FULL_NAME = /^\p{Lu}[\p{L}'’-]+(?: (?:(?:van|von|de|der|den|da|di|du|la|le|bin) )*\p{Lu}[\p{L}.'’-]*){1,3}$/u;
-const NOT_A_SIGNER = /\b(?:the|team|ltd|limited|inc|llc|gmbh|pty|university|school|studios?|agency|department|management|committee|george)\b/i;
+const NOT_A_SIGNER = /\b(?:the|team|ltd|limited|inc|llc|gmbh|pty|university|school|studios?|agency|department|management|committee|george|director|manager|curator|founder|officer|president|producer|designer|editor|lecturer|professor|chief|executive|coordinator|consultant|principal)\b/i;
+/** Letters after a name, once a first and last name stand before them. */
+const AFTER_NAME = new RegExp(`(?<=\\S \\S+)(?: ${SUFFIX}\\.?)+$`, "i");
 
 /** The full name signed under the closing of a letter that is about George, or null. */
 export function letterSigner(text: string): string | null {
@@ -205,10 +208,17 @@ export function letterSigner(text: string): string | null {
   if (!/\b(?:george|galanakis)\b/i.test(whole)) return null;
   for (const signoff of [...whole.matchAll(SIGNOFF)].reverse()) {
     const line = /^(?:[^\p{L}\p{N}\n]*\n)*([^\n]*)/u.exec(whole.slice(signoff.index + signoff[0].length))?.[1] ?? "";
-    const name = line.replace(/[*_]/g, "").split(/\s*[,|(]|\s+[—–-]\s+/)[0]!.replace(/^(?:dr|mr|mrs|ms|mx|prof|professor|sir|dame)\.? /i, "").trim();
+    const name = line.replace(/[*_]/g, "").split(/\s*[,|(]|\s+[—–-]\s+/)[0]!.replace(/^(?:dr|mr|mrs|ms|mx|prof|professor|sir|dame)\.? /i, "").trim().replace(AFTER_NAME, "").replace(/\.$/, "");
     if (FULL_NAME.test(name) && !NOT_A_SIGNER.test(name)) return name;
   }
   return null;
+}
+
+async function pooled<T>(items: T[], size: number, work: (item: T) => Promise<void>): Promise<void> {
+  let next = 0;
+  await Promise.all(Array.from({ length: size }, async () => {
+    while (next < items.length) await work(items[next++]!);
+  }));
 }
 
 let writing: Promise<void> | null = null;
@@ -221,17 +231,13 @@ export function refreshLetterWriters(): Promise<void> {
     const pdftotext = pdfReader();
     const files = (await listFiles(root)).filter((path) => isLetter(relative(root, path))).sort();
     const writers: LetterWriter[] = [];
-    let next = 0;
-    await Promise.all(Array.from({ length: 4 }, async () => {
-      while (next < files.length) {
-        const path = files[next++]!;
-        try {
-          const stamp = stampOf(await stat(path));
-          const name = letterSigner(await textOf(path, pdftotext, true) ?? "");
-          if (name) writers.push({ name, source: relative(root, path), stamp });
-        } catch { /* moved or locked while reading */ }
-      }
-    }));
+    await pooled(files, 4, async (path) => {
+      try {
+        const stamp = stampOf(await stat(path));
+        const name = letterSigner(await textOf(path, pdftotext, true) ?? "");
+        if (name) writers.push({ name, source: relative(root, path), stamp });
+      } catch { /* moved or locked while reading */ }
+    });
     writers.sort((a, b) => a.source.localeCompare(b.source));
     writeDocumentIndex({ ...readDocumentIndex(root), writers });
   })().finally(() => { writing = null; });
@@ -261,18 +267,14 @@ async function scan(root: string, names: string[], found: Map<string, PersonDocu
   const pdftotext = pdfReader();
   const likely = (path: string): number => pattern.test(basename(path)) ? 0 : LIKELY.test(relative(root, path)) ? 1 : 2;
   const files = (await listFiles(root)).map((path) => ({ path, order: likely(path) })).sort((a, b) => a.order - b.order || a.path.localeCompare(b.path));
-  let next = 0;
-  await Promise.all(Array.from({ length: 8 }, async () => {
-    while (next < files.length) {
-      const { path } = files[next++]!;
-      try {
-        const text = await textOf(path, pdftotext, isLetter(relative(root, path)));
-        if (text === null) { tally.pdfsUnread++; continue; }
-        const said = read(path, text, pattern);
-        if (said) found.set(path, { source: relative(root, path), ...said });
-      } catch { /* moved or locked while reading */ }
-    }
-  }));
+  await pooled(files, 8, async ({ path }) => {
+    try {
+      const text = await textOf(path, pdftotext, isLetter(relative(root, path)));
+      if (text === null) { tally.pdfsUnread++; return; }
+      const said = read(path, text, pattern);
+      if (said) found.set(path, { source: relative(root, path), ...said });
+    } catch { /* moved or locked while reading */ }
+  });
 }
 
 /** Copies of one letter, a dated one and its draft, or one quote reused in another file, show once. */
@@ -311,14 +313,15 @@ export async function knownPersonDocuments(person: Pick<PersonView, "name" | "al
   if (!seen && !signed.length) return null;
   const pattern = namePattern(names);
   const pdftotext = pdfReader();
-  const found = await Promise.all([...new Set([...(seen ?? []), ...signed])].map(async (source): Promise<PersonDocument[]> => {
+  const found: PersonDocument[] = [];
+  await pooled([...new Set([...(seen ?? []), ...signed])], 8, async (source) => {
     try {
       const text = await textOf(join(root, source), pdftotext, isLetter(source));
       const said = text === null ? null : read(join(root, source), text, pattern);
-      return said ? [{ source, ...said }] : [];
-    } catch { return []; }
-  }));
-  return { documents: distinct(found.flat()), complete: true, pdfsUnread: 0 };
+      if (said) found.push({ source, ...said });
+    } catch { /* moved or locked while reading */ }
+  });
+  return { documents: distinct(found), complete: true, pdfsUnread: 0 };
 }
 
 export async function searchPersonDocuments(person: Pick<PersonView, "name" | "aliases">, budgetMs = 20_000): Promise<DocumentSearch> {

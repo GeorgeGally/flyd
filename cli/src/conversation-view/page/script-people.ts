@@ -68,7 +68,6 @@ export const PEOPLE_SCRIPT = `
         delete data.refreshing;
         // An unchanged answer leaves the page, and anything half typed, as it is.
         if (JSON.stringify(data) !== JSON.stringify(peopleData)) { peopleData = data; if (!peopleNaming) peopleDraw(); }
-        else if (!fresh) peopleDraw();
         if (again) return peopleLoad(true);
       })
       .catch(function () {

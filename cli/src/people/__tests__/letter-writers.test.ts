@@ -34,6 +34,18 @@ describe("letter signers", () => {
     expect(letterSigner("Dear George,\n\nSee you.\n\nRegards,\t\r \nTomas\t\r Vale\t\r \n")).toBe("Tomas Vale");
   });
 
+  it("drops letters and a full stop after the name, not a short surname", () => {
+    for (const signed of ["Tomas Vale PhD", "Tomas Vale Ph.D.", "Tomas Vale OBE MBA", "Tomas Vale Jr.", "Tomas Vale."]) {
+      expect(letterSigner(letter(signed))).toBe("Tomas Vale");
+    }
+    expect(letterSigner(letter("Lena Ma"))).toBe("Lena Ma");
+  });
+
+  it("takes a job title under the closing for nobody", () => {
+    expect(letterSigner(letter("Creative Director"))).toBeNull();
+    expect(letterSigner(letter("Senior Lecturer"))).toBeNull();
+  });
+
   it("names nobody without a closing, a full name, or a mention of George", () => {
     expect(letterSigner("This verifies that George works here.\n\nTomas Vale\nDirector")).toBeNull();
     expect(letterSigner(letter("Tomas"))).toBeNull();
