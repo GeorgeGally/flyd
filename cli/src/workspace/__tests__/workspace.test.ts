@@ -311,7 +311,7 @@ describe("the Workspace on the view server", () => {
   const put = (path: string, body: unknown) => authed(path, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
 
   async function start(enabled: boolean, canSend = true): Promise<void> {
-    if (enabled) process.env.FLYD_WORKSPACE_ENABLED = "1"; else delete process.env.FLYD_WORKSPACE_ENABLED;
+    if (enabled) delete process.env.FLYD_WORKSPACE_ENABLED; else process.env.FLYD_WORKSPACE_ENABLED = "0";
     process.env.FLYD_WORKSPACE_DIR = join(home, "ws");
     mkdirSync(join(home, "project"), { recursive: true });
     writeFileSync(join(home, "project", "s1.jsonl"), "");
@@ -321,7 +321,7 @@ describe("the Workspace on the view server", () => {
   }
   afterEach(async () => { await server?.close(); server = undefined; delete process.env.FLYD_WORKSPACE_ENABLED; delete process.env.FLYD_WORKSPACE_DIR; });
 
-  it("is not there at all unless it is turned on", async () => {
+  it("is not there at all when it is turned off", async () => {
     await start(false);
     const page = await call("/");
     expect(page.body.toString()).not.toContain('id="workspace"');

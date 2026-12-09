@@ -28,7 +28,7 @@ export const WORKSPACE_STYLE = `
 .ws-table th, .ws-table td { padding: 2px; }
 .ws-table input { width: 140px; }
 .ws-table th input { font-weight: 600; }
-.ws-row-tools { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 0; }
+.ws-row-tools { display: flex; flex-wrap: wrap; gap: 8px; margin: 28px 0 0; }
 .ws-vars { display: grid; grid-template-columns: minmax(90px, 1fr) minmax(120px, 2fr) minmax(90px, 1fr) auto; gap: 6px; align-items: center; margin-bottom: 12px; }
 .ws-vars span { font-size: 12px; color: var(--muted); }
 .ws-result { margin: 16px 0 0; font: 600 28px/1.2 var(--sans); color: var(--strong); }

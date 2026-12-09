@@ -5,7 +5,7 @@
  *
  * Nothing here opens the Workspace, moves its camera or changes what is selected unless he does: results
  * from the chat or a team never touch the board, and a deep link from Flyd.app waits behind "Show in Team".
- * Inert when the page has no Workspace (FLYD_WORKSPACE_ENABLED off).
+ * Inert when the page has no Workspace (FLYD_WORKSPACE_ENABLED=0).
  */
 export const WORKSPACE_SCRIPT = `
   (function () {

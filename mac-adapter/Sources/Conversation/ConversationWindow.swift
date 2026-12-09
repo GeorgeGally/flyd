@@ -10,13 +10,21 @@ import WebKit
 enum ConversationLinkPolicy: Equatable {
     case allow
     case openExternally
+    case download
     case block
 
-    static func decide(_ url: URL?, serverOrigin: URL?, inFrame: Bool = false) -> ConversationLinkPolicy {
+    static func isOwnPage(_ url: URL?, serverOrigin: URL?) -> Bool {
+        guard let url, let origin = serverOrigin else { return false }
+        return url.scheme?.lowercased() == "http" && url.host == origin.host && url.port == origin.port
+    }
+
+    static func decide(_ url: URL?, serverOrigin: URL?, inFrame: Bool = false, isDownload: Bool = false) -> ConversationLinkPolicy {
         guard let url, let scheme = url.scheme?.lowercased() else { return .block }
+        if isDownload, !inFrame, scheme == "blob",
+           isOwnPage(URL(string: String(url.absoluteString.dropFirst("blob:".count))), serverOrigin: serverOrigin) { return .download }
         if scheme == "about" { return .allow }
         if inFrame { return ["http", "https"].contains(scheme) ? .allow : .block }
-        if let origin = serverOrigin, scheme == "http", url.host == origin.host, url.port == origin.port { return .allow }
+        if isOwnPage(url, serverOrigin: serverOrigin) { return .allow }
         if ["http", "https", "mailto"].contains(scheme) { return .openExternally }
         return .block
     }
@@ -34,7 +42,7 @@ private final class WeakScriptHandler: NSObject, WKScriptMessageHandler {
 /// The Conversation window: the captain's conversation with firstmate (later
 /// Flyd), rendered by the view server in a native window. While it is open
 /// Flyd is a regular Dock app with menus; closed, it is back to the menu bar.
-final class ConversationWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
+final class ConversationWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate, WKScriptMessageHandler {
     static let shared = ConversationWindow()
 
     private var window: NSWindow?
@@ -257,7 +265,9 @@ final class ConversationWindow: NSObject, NSWindowDelegate, WKNavigationDelegate
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         let inFrame = action.targetFrame.map { !$0.isMainFrame } ?? false
-        switch ConversationLinkPolicy.decide(action.request.url, serverOrigin: serverURL, inFrame: inFrame) {
+        switch ConversationLinkPolicy.decide(action.request.url, serverOrigin: serverURL, inFrame: inFrame, isDownload: action.shouldPerformDownload) {
+        case .download:
+            decisionHandler(.download)
         case .allow:
             decisionHandler(.allow)
         case .openExternally:
@@ -274,6 +284,53 @@ final class ConversationWindow: NSObject, NSWindowDelegate, WKNavigationDelegate
             NSWorkspace.shared.open(url)
         }
         return nil
+    }
+
+    func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
+        download.delegate = self
+    }
+
+    func download(_ download: WKDownload, decideDestinationUsing response: URLResponse, suggestedFilename: String, completionHandler: @escaping (URL?) -> Void) {
+        guard let window else { return completionHandler(nil) }
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = suggestedFilename
+        panel.directoryURL = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
+        panel.beginSheetModal(for: window) { answer in
+            guard answer == .OK, let url = panel.url else { return completionHandler(nil) }
+            // The panel has already asked about replacing; WebKit refuses an existing file.
+            try? FileManager.default.removeItem(at: url)
+            completionHandler(url)
+        }
+    }
+
+    func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
+        if (error as NSError).domain == NSURLErrorDomain, (error as NSError).code == NSURLErrorCancelled { return }
+        ConversationServer.appendLog("conversation download failed: \(error)")
+        if let window { NSAlert(error: error).beginSheetModal(for: window) }
+    }
+
+    func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping ([URL]?) -> Void) {
+        guard ConversationLinkPolicy.isOwnPage(frame.request.url, serverOrigin: serverURL), let window else { return completionHandler(nil) }
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = parameters.allowsMultipleSelection
+        panel.canChooseDirectories = parameters.allowsDirectories
+        panel.beginSheetModal(for: window) { answer in completionHandler(answer == .OK ? panel.urls : nil) }
+    }
+
+    func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping () -> Void) {
+        guard ConversationLinkPolicy.isOwnPage(frame.request.url, serverOrigin: serverURL), let window else { return completionHandler() }
+        let alert = NSAlert()
+        alert.messageText = message
+        alert.beginSheetModal(for: window) { _ in completionHandler() }
+    }
+
+    func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (Bool) -> Void) {
+        guard ConversationLinkPolicy.isOwnPage(frame.request.url, serverOrigin: serverURL), let window else { return completionHandler(false) }
+        let alert = NSAlert()
+        alert.messageText = message
+        alert.addButton(withTitle: "OK")
+        alert.addButton(withTitle: "Cancel")
+        alert.beginSheetModal(for: window) { answer in completionHandler(answer == .alertFirstButtonReturn) }
     }
 
     /// Diagnostics: once the view has loaded and streamed, run the selftest.

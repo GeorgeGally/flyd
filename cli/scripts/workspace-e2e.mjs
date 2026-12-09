@@ -114,7 +114,7 @@ try {
     await navigator.clipboard.write([new ClipboardItem({ "image/png": new Blob([data], { type: "image/png" }) })]);
   }, RED.toString("base64"));
   await page.mouse.click(firstBox.x + firstBox.width * 0.3, firstBox.y + firstBox.height * 0.3);
-  await page.keyboard.press("Control+v");
+  await page.keyboard.press("ControlOrMeta+v");
   await page.waitForTimeout(2500);
   check("a pasted picture lands on the board", (await images()) === 1, `images ${await images()}`);
   await pasteImage(BLUE, "blue.png", "drop");
@@ -147,7 +147,7 @@ try {
   // 4. Point at things and talk to Flyd about them.
   await page.mouse.click(...at(0.5, 0.92));
   await page.keyboard.press("Escape");
-  await page.keyboard.press("Control+a");
+  await page.keyboard.press("ControlOrMeta+a");
   await frame.getByRole("button", { name: "Ask Flyd: inspiration" }).click();
   await page.waitForFunction(() => document.querySelectorAll("#attachments img, #attachments .attachment, #attachments > *").length >= 3, null, { timeout: 10000 }).catch(() => undefined);
   const composer = await page.evaluate(() => ({ text: document.getElementById("input").value, attached: document.getElementById("attachments").children.length, focused: document.activeElement && document.activeElement.id }));

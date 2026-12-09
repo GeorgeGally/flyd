@@ -1,7 +1,7 @@
 // Builds the Workspace board (Excalidraw in a sandboxed frame) into Flyd dist. Its dependencies live in
 // vendor/workspace-ui with their own lockfile, so Flyd Core's dependency graph does not grow.
 //
-// The Workspace is off unless FLYD_WORKSPACE_ENABLED=1, so a failure here (no network for the first install,
+// The Workspace is an extra beside the chat (FLYD_WORKSPACE_ENABLED=0 turns it off), so a failure here (no network for the first install,
 // say) must not stop Core from building: it is reported and the build goes on. With the board missing, its
 // address answers "not built; run npm run build". FLYD_WORKSPACE_BUILD=required makes a failure fatal.
 import { existsSync, statSync } from "node:fs";
