@@ -734,6 +734,27 @@ describe("buildConversationPrompt", () => {
     expect(chat).not.toContain("Artefacts");
   });
 
+  it("keeps a list over 20 items in Artefacts and says only a summary in chat", async () => {
+    const streamed: string[] = [];
+    const kept: string[] = [];
+    const items = Array.from({ length: 54 }, (_, index) => `${index + 1}. Part ${index + 1} is moving.\n   still in review.`).join("\n");
+    const full = `Here is where the parts stand:\n${items}\n\nWhich should I do first?`;
+    const answer = await respondToConversation({
+      message: "Give me every part",
+      history: [],
+      memory: { verdict: "insufficient", matches: [] },
+      situation: null,
+      onToken: (token) => streamed.push(token),
+      onArtefact: (body) => kept.push(body),
+    }, {
+      runAgentLoop: async () => `<final>${full}</final>`,
+      persistReceipt: async (input) => input as never,
+    });
+    expect(kept).toEqual([full]);
+    expect(answer).toBe("Here is where the parts stand. All 54 items are in Artefacts. Which should I do first?");
+    expect(streamed.join("")).not.toContain("Part 54");
+  });
+
   it("keeps the model's own summary and the whole list when it also keeps the list in Artefacts", async () => {
     const kept: string[] = [];
     const items = Array.from({ length: 8 }, (_, index) => `- Part ${index + 1}`).join("\n");

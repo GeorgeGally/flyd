@@ -436,6 +436,28 @@ describe("SnapshotDiffer summaries", () => {
     ]);
   });
 
+  it("keeps every item of an oversized list on its card, bulleted, numbered and nested", () => {
+    const groups = Array.from({ length: 4 }, (_, group) => [`- Group ${group + 1}`, ...Array.from({ length: 6 }, (_, index) => `  • Site ${group + 1}.${index + 1}`)].join("\n"));
+    const artefact = `${groups.join("\n")}\n\n1. Renew\n2. Audit`;
+    const [card] = replyCards([{ id: "a1", role: "assistant", text: "All 30 items are in Artefacts.", artefact }]);
+    expect(card!.steps).toHaveLength(30);
+    expect(card!.steps).toEqual(expect.arrayContaining(["Group 4", "Site 4.6", "Renew", "Audit"]));
+  });
+
+  it("folds an oversized reply whole under its summary, even after newer artefacts take the column", () => {
+    const full = "## Sites\n" + Array.from({ length: 25 }, (_, index) => `- Site ${index + 1}\n  renews in May`).join("\n") + "\n\nWhich first?";
+    const summary = "All 25 items are in Artefacts. Which first?";
+    const answer = (id: string, artefact: string, text: string) => ({ id: `answer:${id}`, role: "assistant" as const, answers: `ask:${id}`, text, artefact });
+    const newer = ["b", "c", "d"].map((id) => answer(id, "- One\n- Two", "- One\n- Two"));
+    const [first] = new SnapshotDiffer().next({ messages: [answer("a", full, summary), ...newer], working: false }).messages;
+    expect(first!.summary?.html).toContain(summary);
+    expect(first!.html).toContain("Sites</h2>");
+    expect(first!.html).toContain("Site 25");
+    expect(first!.html).toContain("renews in May");
+    expect(first!.html).toContain("Which first?");
+    expect(first!.expanded).toBeUndefined();
+  });
+
   it("shows an answer to his question whole in the chat, even one Artefacts keeps, and an older pointer with its list", () => {
     const versions = Array.from({ length: 10 }, (_, index) => `${index + 1}. Version ${index + 1}: the last station plays on.`).join("\n");
     const [whole, pointed, repeated] = new SnapshotDiffer().next({ messages: [

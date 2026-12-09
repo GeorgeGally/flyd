@@ -230,6 +230,16 @@ var __name = function (f) { return f; };
     return box;
   }
 
+  // A list over the chat's limit: the summary leads, and the whole reply opens under it.
+  function wholeReply(article, html) {
+    var whole = el("details", "whole-reply");
+    whole.appendChild(el("summary", "", "Full list"));
+    whole.appendChild(el("div")).innerHTML = html;
+    whole.open = article.dataset.unfolded === "true";
+    whole.addEventListener("toggle", function () { article.dataset.unfolded = String(whole.open); });
+    article.appendChild(whole);
+  }
+
   function fill(article, message) {
     Array.prototype.slice.call(article.children).forEach(function (child) { if (!child.classList.contains("body") && !child.classList.contains("reply-status")) child.remove(); });
     var body = article.querySelector(".body");
@@ -238,6 +248,7 @@ var __name = function (f) { return f; };
     if (body.dataset.html !== html) { body.dataset.html = html; body.innerHTML = html; }
     article.dataset.ts = message.timestamp || "";
     article.classList.toggle("routine", !!message.routine);
+    if (message.folded) wholeReply(article, message.html);
     if (message.images && message.images.length) article.appendChild(shots(imageUrls(message.images)));
     if (message.shots && message.shots.length) article.appendChild(shots(message.shots.map(withToken)));
     if (message.files && message.files.length) {

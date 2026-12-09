@@ -1,4 +1,5 @@
 import { markWindowClosed, markWindowOpen } from "./window-presence.js";
+import { listItems, oversizedListItems } from "../council/standard.js";
 import { recommendationText } from "../intelligence/executive/decision-step.js";
 import { PreparationStore } from "../runtime/preparation-store.js";
 import { renderPreparationPage } from "./preparation-page.js";
@@ -171,6 +172,8 @@ export interface RenderedMessage {
   summary?: { html: string; source: SummarySource | "flyd" | "brief"; pending?: boolean };
   /** The model's summary of a reply that carries its own, when FLYD_SUMMARY_ALWAYS asks for both. */
   compare?: { html: string; pending?: boolean };
+  /** The reply's list is over the chat's limit: `html` is the whole reply, kept folded under its summary. */
+  folded?: true;
   /** The reply hands the captain something to act on: the page never folds it behind its summary. */
   expanded?: boolean;
   artifact?: ReplyArtefact;
@@ -337,7 +340,9 @@ function railReplies(messages: ConversationMessage[], judge?: ArtefactJudge): Ma
     if (kept.size >= MAX_REPLY_ARTEFACTS) break;
     if (message.role !== "assistant" || kept.has(message.id)) continue;
     if (message.artefact) {
-      kept.set(message.id, replyArtefact(message.artefact)?.artefact ?? { title: "Full breakdown", steps: artefactLines(message.artefact) });
+      const own = replyArtefact(message.artefact)?.artefact;
+      kept.set(message.id, oversizedListItems(message.artefact) ? { title: own?.title ?? "Full breakdown", steps: listItems(message.artefact) }
+        : own ?? { title: "Full breakdown", steps: artefactLines(message.artefact) });
       continue;
     }
     const call = replyArtefact(message.text);
@@ -664,8 +669,11 @@ export class SnapshotDiffer {
       if (!toHim && !canonicalWork && relay && relay.kind !== "absorbed" && relay.kind !== "decision" && this.heldRelay(relay.line, asked)) continue;
       // An answer to his own question is never muted as routine: firstmate's is told by Flyd, Flyd's own
       // shows whole when it fits a glance and else leads with its first few lines.
-      // A long answer to his own question reads whole in the chat, even when Artefacts keeps a copy.
+      // A long answer to his own question reads whole in the chat, even when Artefacts keeps a copy; one whose list
+      // is over the chat's limit shows its summary, with the whole reply folded under it.
+      const folded = message.artefact && oversizedListItems(message.artefact) && !oversizedListItems(message.text) ? message.artefact : undefined;
       const parts: (Pick<RenderedMessage, "summary" | "compare" | "routine" | "expanded"> & { body: string; whole?: true }) | null = canonicalWork ? { body: message.text } : message.form ? { body: message.text } : message.role !== "assistant" ? { body: plainNote(message.text).thread ? plainNote(message.text).words : message.text }
+        : folded ? { body: wholeAnswer({ text: folded }), summary: { html: renderMarkdown(message.text), source: "flyd" } }
         : message.whole || ((artifact || message.artefact) && !message.aside && (toHim || message.answers?.startsWith("ask:"))) ? { body: wholeAnswer(message), whole: true }
         : artifact ? { body: authorSummary(message.text)?.rest ?? message.text, summary: { html: renderMarkdown(`**${artifact.title}**: ${artifact.steps.length} ${artifact.options ? "options" : "steps"}, kept in Artefacts.`), source: "flyd" } }
           : relay && relay.kind !== "absorbed" ? { body: message.text, summary: { html: renderMarkdown(georgeMarkdown(relay)), source: "flyd" } }
@@ -730,6 +738,7 @@ export class SnapshotDiffer {
         ...(shots.length ? { shots } : {}),
         ...(message.page ? { page: message.page } : {}),
         ...(parts.summary ? { summary: parts.summary } : {}),
+        ...(folded ? { folded: true as const } : {}),
         ...(parts.compare ? { compare: parts.compare } : {}),
         ...(routine ? { routine: true } : {}),
         ...(expanded ? { expanded: true } : {}),

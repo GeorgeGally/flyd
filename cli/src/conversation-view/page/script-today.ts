@@ -227,6 +227,14 @@ export const TODAY_SCRIPT = `
     if (node) node.appendChild(talk.box);
     return talk;
   }
+  function newsWholeReply(line, html) {
+    var whole = el("details", "whole-reply");
+    whole.appendChild(el("summary", "", "Full list"));
+    whole.appendChild(el("div")).innerHTML = html;
+    whole.open = line.dataset.unfolded === "true";
+    whole.addEventListener("toggle", function () { line.dataset.unfolded = String(whole.open); });
+    line.appendChild(whole);
+  }
   function newsTalkDraw(talk, update) {
     talk.confirm = update.confirm || null;
     if (centre === "news" && newsPicked && newsTalks[newsPicked.url] === talk) newsConfirm();
@@ -237,7 +245,8 @@ export const TODAY_SCRIPT = `
         line = el("div", message.role === "user" ? "q" : "a");
         talk.nodes[message.id] = line;
       }
-      line.innerHTML = message.html || "";
+      line.innerHTML = (message.folded ? message.summary.html : message.html) || "";
+      if (message.folded) newsWholeReply(line, message.html);
       if (message.images && message.images.length) line.appendChild(shots(message.images.map(function (id) {
         return "/api/image?session=" + encodeURIComponent(talk.session) + "&id=" + encodeURIComponent(id);
       })));
