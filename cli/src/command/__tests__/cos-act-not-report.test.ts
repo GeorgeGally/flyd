@@ -9,6 +9,7 @@ import { IntelligenceEventStore } from "../../intelligence/event-store.js";
 import type { ExecutiveDecisionRecord } from "../../intelligence/executive/decision-step.js";
 import { changesNothing, findingsReport, mayStartFix } from "../cos/digest.js";
 import type { Dispatch } from "../cos/dispatch.js";
+import { judgeOperationalQuestion } from "../cos/operational-judgment.js";
 import type { Objective } from "../cos/types.js";
 import { listObjectives, openObjective } from "../cos/objectives.js";
 import { cosTick, type CosTickDeps } from "../cos/tick.js";
@@ -79,6 +80,10 @@ describe("what counts as looking only, and what stays his call", () => {
       expect(mayStartFix(asked(outcome, words))).toBe(false);
     }
     expect(mayStartFix(asked(outcome, "review it", ["don't fix any of it"]))).toBe(false);
+    for (const words of ["Review the mobile app, no fixes yet", "review it but don't implement anything", "review it and check with me before changing anything"]) {
+      expect(mayStartFix(asked(outcome, words))).toBe(false);
+      expect(mayStartFix(asked(outcome, "review it", [words]))).toBe(false);
+    }
     expect(mayStartFix(asked(outcome))).toBe(true);
   });
 
@@ -92,6 +97,26 @@ describe("what counts as looking only, and what stays his call", () => {
     }
     expect(findingsReport(asked("A plan", "review the app and write me a plan"))).toBe(false);
     expect(findingsReport(asked("Draft three launch options; change no files.", "draft me some options"))).toBe(false);
+  });
+});
+
+describe("a fix Flyd started itself", () => {
+  it("is never told to merge or push; the ask stays his", async () => {
+    const question = { domain: "coding" as const, goal: "Fix the findings", question: "OK to push it to main?", options: [], evidenceRefs: [] };
+    expect((await judgeOperationalQuestion(question)).kind).toBe("internal");
+    expect((await judgeOperationalQuestion({ ...question, selfStarted: true })).kind).toBe("escalate");
+
+    const at = new Date().toISOString();
+    createDomainRun({
+      id: "fix-run", owner: "Team", status: "needs_decision", createdAt: at, updatedAt: at, transport: { kind: "firstmate", requestId: "fix-run" },
+      request: { id: "fix-run", domain: "coding", originalMessage: "Fix the findings", intendedOutcome: "Fix the findings", doneWhen: [], createdAt: at, generated: true },
+      result: parseDomainResult("The fix is finished. OK to push it to main?").result,
+    });
+    const sent: string[] = [];
+    const decision = await decideRun(readDomainRun("fix-run")!, async ({ body }) => { sent.push(body); return { delivered: false } as never; },
+      async () => JSON.stringify({ kind: "question", summary: "Push?", question: "OK to push it to main?", questionEvidence: "OK to push it to main?", options: [], evidenceRefs: ["domain-run:fix-run"] }));
+    expect(sent).toEqual([]);
+    expect(decision.action).toBeUndefined();
   });
 });
 

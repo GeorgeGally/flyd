@@ -469,7 +469,7 @@ export async function runView(options: ViewOptions = {}): Promise<void> {
         firstmate: run.transport.kind === "firstmate" && run.request.domain === "coding",
         active: isOpen(run.status),
         autonomy: autonomyLevel(),
-        ...(change.kind === "decision" ? { standing } : {}),
+        ...(change.kind === "decision" ? { standing, selfStartedCall: run.request.generated } : {}),
       }) : change.taskId && change.kind === "fleet_state" && ["working", "paused", "unknown", "failed"].includes(change.state)
         ? authorityForStaffRun({ runId: change.taskId, firstmate: inbox.available(), active: stopped.length === 0 && !inbox.taskClosed(change.taskId), autonomy: autonomyLevel() })
         // A call firstmate holds with no run of Flyd's behind it: only his standing rules may answer it.

@@ -81,8 +81,10 @@ export function authorityForStaffRun(input: {
   autonomy: "full" | "trusted" | "ask";
   /** His recorded preferences: with a line Flyd may answer by, the review step may settle this run's routine calls for him. */
   standing?: string;
+  /** A call from work Flyd started on its own: nothing answers or returns it in his place. */
+  selfStartedCall?: boolean;
 }): ExecutiveAuthorityGrant[] {
-  if (!input.firstmate || !input.active || input.autonomy === "ask") return [];
+  if (!input.firstmate || !input.active || input.autonomy === "ask" || input.selfStartedCall) return [];
   return [
     { grantId: STAFF_COORDINATION_POLICY.id, capability: STAFF_COORDINATION_POLICY.capability, target: input.runId },
     // The routine-git rule (push, merge, sync of his own finished work) is built in, so it stands

@@ -117,6 +117,7 @@ export async function decideRun(
       active,
       autonomy: (await import("../runtime/tool-policy.js")).autonomyLevel(),
       ...(standing !== undefined ? { standing } : {}),
+      selfStartedCall: run.request.generated && run.status === "needs_decision",
     }),
     sentToBoss: notesSentToBoss(run.messages),
     ...(standing !== undefined ? { standing } : {}),

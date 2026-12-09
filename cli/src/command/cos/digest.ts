@@ -19,7 +19,7 @@ const READ_ONLY = new RegExp([
 const ASKS_CHANGE = /(?:^\W*(?:(?:please|now|then|can you|could you) )*(?:fix|build|add|implement|refactor|update|change|redesign|rewrite|improve|remove|rename|replace)|\b(?:and|then|now) (?:fix|implement))\b(?!\s+(?:no|nothing)\b)/i;
 const REVIEW = /\b(?:review|audit|assess|inspect|evaluate|critique)\b/i;
 const DELIVERABLE = /^\W*(?:please )?(?:draft|plan|propose)\b|\b(?:and|then) draft\b|\b(?:draft|write|give|suggest|propose|prepare|make) (?:me |us )?(?:(?:a|an|the|some|two|three|four|five|\d+) )?(?:\w+ )?(?:draft|plan|option|proposal)s?\b/im;
-const NO_FIXING = /\b(?:don['’]?t|do not) (?:fix|change|touch)\b|\bwithout (?:chang|modify|edit|fix|touch)ing\b(?!\s+(?:\w+ )?(?:else|behaviou?r))|\bnothing (?:is |needs )?(?:to be )?chang(?:e|ed)\b|\bchange nothing\b|\bno (?:code )?changes\b|\bleave (?:it|them|everything) (?:alone|as)\b|\b(?:just|only) (?:review|report|look|tell)\b|\breview only\b/i;
+const NO_FIXING = /\b(?:don['’]?t|do not) (?:fix|change|touch|modify|edit|implement|build)\b|\bno fix(?:es|ing)?\b|\bbefore (?:(?:chang|modify|edit|fix|touch|implement|build)ing|(?:making )?(?:any )?changes)\b|\bwithout (?:chang|modify|edit|fix|touch|implement|build)ing\b(?!\s+(?:\w+ )?(?:else|behaviou?r))|\bnothing (?:is |needs )?(?:to be )?chang(?:e|ed)\b|\bchange nothing\b|\bno (?:code )?changes\b|\bleave (?:it|them|everything) (?:alone|as)\b|\b(?:just|only) (?:review|report|look|tell)\b|\breview only\b/i;
 /** Whether this work was asked to look and not touch, so no change anywhere is its own. Pure. */
 export function changesNothing(objective: Pick<Objective, "words" | "brief" | "corrections">): boolean {
   const asked = [objective.words, objective.brief?.outcome ?? ""];

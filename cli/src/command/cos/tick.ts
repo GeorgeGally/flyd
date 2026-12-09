@@ -825,6 +825,7 @@ async function settle(objective: Objective, run: PlannedRun, deps: CosTickDeps, 
       options: decision?.disposition === "ask_george" ? decision.options : [],
       ...(decision?.disposition === "ask_george" && decision.recommendation.option ? { recommendation: decision.recommendation.option } : {}),
       evidenceRefs: decision?.evidenceRefs ?? [],
+      ...(objective.followsFrom ? { selfStarted: true } : {}),
     };
     const currentQuestionKey = operationalQuestionKey(question);
     const resolution = await (deps.operationalJudge ?? judgeOperationalQuestion)({
