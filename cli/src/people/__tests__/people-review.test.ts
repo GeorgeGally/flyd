@@ -55,6 +55,19 @@ describe("a different name is a different person", () => {
     expect(correctPerson({ action: "alias", id: vale.id, value: "Tomas" }, later)).toEqual({ ok: true });
     expect(derivePeople(later).people.find((person) => person.id === vale.id)!.openLoops).toHaveLength(1);
   });
+  it("lets a reopened first name be given to the new namesake", () => {
+    const first = [entry("a", "People", "Tomas Vale is the fabricator.")];
+    const given = deps(first);
+    const vale = derivePeople(given).people[0]!;
+    expect(correctPerson({ action: "alias", id: vale.id, value: "Tomas" }, given)).toEqual({ ok: true });
+    const later = { ...given, memory: [...first, entry("b", "People", "Tomas Reed is the caterer."), entry("c", "Commitments", "Pay Tomas the deposit.")] };
+    const reed = derivePeople(later).people.find((person) => person.name === "Tomas Reed")!;
+    expect(correctPerson({ action: "alias", id: reed.id, value: "Tomas" }, later)).toEqual({ ok: true });
+    const view = derivePeople(later);
+    expect(view.people.find((person) => person.id === reed.id)!.openLoops).toHaveLength(1);
+    expect(view.people.find((person) => person.id === vale.id)!.openLoops).toEqual([]);
+    expect(readPeopleRegistry(later.registryPath).find((record) => record.id === vale.id)!.aliases).toEqual([]);
+  });
   it("counts a hidden person's other name", () => {
     const memory = [entry("a", "People", "Bob Jones is the plumber.")];
     const registry = [{ id: "p-hidden", name: "Robert Smith", aliases: ["Bob"], hidden: true, updated: "" }];

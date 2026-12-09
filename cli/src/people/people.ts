@@ -65,6 +65,8 @@ export interface PeopleView {
   people: PersonView[];
   unresolved: UnresolvedName[];
   hidden: { id: string; name: string }[];
+  /** One-word aliases a newer namesake has reopened: nobody's until George gives them again. */
+  lapsed: { id: string; alias: string }[];
   /** Who each first name could mean, counted over everyone including the hidden. */
   firstNames: FirstName[];
   inventory: { memoryPeopleEntries: number; profilePeopleLines: number; projectPeople: number; commitments: number; attributed: number; unattributed: number };
@@ -510,6 +512,7 @@ export function derivePeople(deps: PeopleDeps = {}): PeopleView {
       candidates: waiting.candidates.filter((person) => shown.has(person.id)).map((person) => ({ id: person.id, name: person.name })),
     })).filter((waiting) => waiting.notes > 0 && waiting.candidates.length > 0),
     hidden: hiddenRecords.map((record) => ({ id: record.id, name: record.name })),
+    lapsed: registry.flatMap((record) => record.aliases.filter((alias) => !stands(record, alias)).map((alias) => ({ id: record.id, alias }))),
     firstNames: firsts,
     inventory: {
       memoryPeopleEntries: peopleEntries.length, profilePeopleLines: profileLines.length, projectPeople: projectNames.length,
@@ -657,6 +660,12 @@ export function correctPerson(change: PeopleCorrection, deps: PeopleDeps = {}): 
     if (value.length < 2 || !/\p{L}/u.test(value)) return { ok: false, error: "Give a name." };
     // A pronoun or an everyday word as a name would attach every line that uses it.
     if (/^(?:he|she|him|her|his|hers|they|them|me|you|i|we|us|the|and|a|an|it|my)$/i.test(value)) return { ok: false, error: `"${value}" is too common a word to be a name for one person.` };
+    for (const stale of view.lapsed) {
+      if (stale.id === record.id || stale.alias.toLowerCase() !== value.toLowerCase()) continue;
+      const former = registry.find((item) => item.id === stale.id)!;
+      former.aliases = former.aliases.filter((alias) => alias !== stale.alias);
+      delete former.namesakes?.[value.toLowerCase()];
+    }
     if (taken(value)) return { ok: false, error: `"${value}" already belongs to someone else. Remove it there first.` };
     if (![record.name, ...record.aliases].some((name) => name.toLowerCase() === value.toLowerCase())) record.aliases.push(value);
     if (isBare(value)) {
