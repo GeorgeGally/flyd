@@ -48,6 +48,7 @@ const { root } = vi.hoisted(() => {
 import { listObjectives, mutateObjective, openObjective } from "../../command/cos/objectives.js";
 import { recordCosReport } from "../../command/cos/tick.js";
 import { acceptResponsibility } from "../../command/entourage/responsibilities.js";
+import { proposeRemit } from "../../command/entourage/proposals.js";
 import { createDomainRun, listDomainRuns } from "../../command/store.js";
 import { appendJournalTurn, readJournalSince } from "../../council/journal.js";
 import { runLibrarian } from "../../council/librarian.js";
@@ -167,6 +168,8 @@ function seed(): Record<string, string[]> {
 
   // Standing work: the one kind of objective the sweep already scrubs.
   const remit = acceptResponsibility({ leadId: "mentor", subjectKind: "area", subject: "Art", sessionId: SESSION, turnId: "ask:2", userWords: `Please look after ${PHRASE} for me.` });
+  // A remit Flyd stated in chat and he has not yet answered keeps the words that prompted it.
+  proposeRemit({ sessionId: SESSION, turnId: "ask:3", leadId: "mentor", subjectKind: "area", subject: "Art", words: `look after ${PHRASE}`, mayDo: ["look"], at });
   const standing = openObjective({ words: `watch ${PHRASE}`, flydNotes: "", origin: { surface: "chat", sessionId: `view:${SESSION}` }, lead: "mentor", responsibilityId: remit.id });
   mutateObjective(standing.id, (o) => o && {
     ...o, status: "done", reportIds: ["report:standing"],
@@ -207,7 +210,8 @@ function seed(): Record<string, string[]> {
   const filesIn = (dir: string) => filesUnder(dir).filter(holds);
   return {
     "file: ordinary objective": [join(command, "objectives", `${objective.id}.json`)],
-    "file: standing responsibility": filesIn(join(command, "entourage")).filter((path) => !path.includes(`${join("entourage", "chat")}`)),
+    "file: standing responsibility": filesIn(join(command, "entourage")).filter((path) => !path.includes(`${join("entourage", "chat")}`) && !path.endsWith("proposals.json")),
+    "file: remit proposal": [join(command, "entourage", "proposals.json")],
     "file: standing objective": [join(command, "objectives", `${standing.id}.json`)],
     "file: standing chat card": filesIn(join(command, "entourage", "chat")),
     "file: domain run": filesIn(join(command, "runs")),
@@ -315,7 +319,7 @@ afterAll(async () => {
 });
 
 const NAMES = [
-  "file: ordinary objective", "file: standing responsibility", "file: standing objective", "file: standing chat card",
+  "file: ordinary objective", "file: standing responsibility", "file: remit proposal", "file: standing objective", "file: standing chat card",
   "file: domain run", "file: background job", "file: agenda inbox entry", "file: crew task", "file: self-review", "file: conversation window ask",
   "file: deferred answer", "file: journal", "file: terminal conversation copies", "file: curated memory",
   "file: archived memory", "file: skill lesson proposal", "file: installed skill lesson", "file: event store bytes",

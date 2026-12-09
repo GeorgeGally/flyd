@@ -189,12 +189,14 @@ const CHAT_STEPS: Step[] = [
   {
     name: "standing work",
     run: async (sweep) => {
-      const [{ purgeChatErasedResponsibilities }, { purgeChatErasedEntourageMessages }, { purgeChatErasedRenderReceipts }] = await Promise.all([
+      const [{ purgeChatErasedResponsibilities }, { purgeChatErasedProposals }, { purgeChatErasedEntourageMessages }, { purgeChatErasedRenderReceipts }] = await Promise.all([
         import("../command/entourage/responsibilities.js"),
+        import("../command/entourage/proposals.js"),
         import("../conversation-view/entourage-chat.js"),
         import("../conversation-view/render-receipts.js"),
       ]);
-      return purgeChatErasedResponsibilities() + purgeChatErasedEntourageMessages(sweep.erasedAt) + purgeChatErasedRenderReceipts(sweep.erasedAt);
+      return purgeChatErasedResponsibilities() + purgeChatErasedProposals(sweep.erasedAt) + purgeChatErasedEntourageMessages(sweep.erasedAt)
+        + purgeChatErasedRenderReceipts(sweep.erasedAt);
     },
   },
   {
