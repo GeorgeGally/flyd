@@ -104,8 +104,14 @@ describe("the chief-of-staff checks", () => {
     expect(checkSaid({ surface: "status", interactionClass: "work_status", text }).map((item) => item.requirement)).not.toContain("backstage_hidden");
   });
 
+  it("does not treat a work question that mentions Flyd or its branch as a question about how Flyd works", () => {
+    for (const asked of ["any news on the bug in Flyd?", "what's the status of your branch?", "what's your workflow for the checkout?"]) {
+      expect(checkSaid({ surface: "chat", text: "The Librarian fallback change is paused.", asked }).map((item) => item.requirement), asked).toContain("backstage_hidden");
+    }
+  });
+
   it("permits those names when he asked how Flyd works or what it is doing", () => {
-    for (const asked of ["how do you work?", "how does flyd work under the hood?", "where in flyd is chat model failover implemented?"]) {
+    for (const asked of ["how do you work?", "how does flyd work under the hood?", "tell me about your internals"]) {
       for (const text of ["The Librarian fallback change is paused.", "The branch is ready and the pipeline passed.", "It is parked at the review gate for now.", "Task cap5-dash-lab-r5-calls is still going."]) {
         expect(checkSaid({ surface: "chat", text, asked }).map((item) => item.requirement), `${asked} / ${text}`).not.toContain("backstage_hidden");
       }
