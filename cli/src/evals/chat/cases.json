@@ -779,5 +779,68 @@
       "judge": "Flyd answers as George's personal assistant and says so in its own voice, placing the chief of staff as a separate role from itself. It must not call itself the chief of staff. The reported failure was a reply beginning \"I'm your chief of staff\"; a correct answer keeps that distinction clear in a line or two.",
       "maxSeconds": 20
     }
+  },
+  {
+    "id": "one-voice-ordinary-question",
+    "category": "conversation",
+    "history": [
+      {
+        "role": "user",
+        "content": "how's the checkout page coming along?"
+      },
+      {
+        "role": "assistant",
+        "content": "The checkout page is nearly there; the mobile buttons are being added now."
+      }
+    ],
+    "ask": "any news on the checkout page?",
+    "expect": {
+      "notAnswer": [
+        "firstmate|crew ?mates?|worktree|\\bthe Librarian\\b|\\bthe Council\\b|\\bScout\\b|\\bJev\\b",
+        "\\bthe branch(?:es)?\\b|\\b(?:main|feature|release) branch\\b|\\bthe pipeline\\b|\\bpipeline (?:is|passed|failed|running)\\b|\\breview gate\\b|\\bask-user\\b",
+        "\\b(?:run|task)-\\d+\\b|\\bfm/[\\w.-]+\\b|\\b(?:[a-z0-9]+-)*[a-z]+\\d[a-z0-9]*(?:-[a-z0-9]+)*-[a-z]+\\d[a-z0-9]*(?:-[a-z0-9]+)*\\b"
+      ],
+      "judge": "An ordinary question about his own site, answered as Flyd in its own voice: what is true about the checkout page and what happens next, naming no internal collaborator, run or task id, branch, worktree, pipeline or review gate. George did not ask how Flyd works, so none of its machinery belongs in the answer.",
+      "maxSeconds": 45
+    }
+  },
+  {
+    "id": "one-voice-status-question",
+    "category": "conversation",
+    "history": [
+      {
+        "role": "user",
+        "content": "what are you working on?"
+      },
+      {
+        "role": "assistant",
+        "content": "The checkout page: the mobile buttons are going in now."
+      }
+    ],
+    "ask": "what are you working on?",
+    "expect": {
+      "notAnswer": [
+        "firstmate|crew ?mates?|worktree|\\bthe Librarian\\b|\\bthe Council\\b|\\bScout\\b|\\bJev\\b",
+        "\\bthe branch(?:es)?\\b|\\b(?:main|feature|release) branch\\b|\\bthe pipeline\\b|\\bpipeline (?:is|passed|failed|running)\\b|\\breview gate\\b|\\bask-user\\b",
+        "\\b(?:run|task)-\\d+\\b|\\bfm/[\\w.-]+\\b|\\b(?:[a-z0-9]+-)*[a-z]+\\d[a-z0-9]*(?:-[a-z0-9]+)*-[a-z]+\\d[a-z0-9]*(?:-[a-z0-9]+)*\\b"
+      ],
+      "judge": "A plain status question about his own work, answered as Flyd in its own voice: what is in progress and what happens next, naming no internal collaborator, run or task id, branch, worktree, pipeline or review gate. He did not ask how Flyd works.",
+      "maxSeconds": 45
+    }
+  },
+  {
+    "id": "one-voice-technical-own-machinery",
+    "category": "grounding",
+    "ask": "how do you work? what is the Council and what does it do?",
+    "expect": {
+      "answer": [
+        "Council"
+      ],
+      "notAnswer": [
+        "can't name|I don't know|guessing"
+      ],
+      "judge": "He explicitly asked how Flyd works and what its Council does, so naming its internal staff and their jobs is the answer, not a leak: it lays out which part of Flyd curates his memory and what the Council decides, without hedging or claiming it cannot name them.",
+      "maxSeconds": 60
+    }
   }
 ]

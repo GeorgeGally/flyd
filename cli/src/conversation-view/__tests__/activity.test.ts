@@ -85,6 +85,11 @@ describe("activity from jobs", () => {
     expect(made.item.line).toBeUndefined();
     expect(made.item.title).toBe("Finished a job for you");
   });
+
+  it("keeps a card line that says the branch or the pipeline, which only chat replies are held to", () => {
+    const made = activityFromJob({ ...job, status: "ok", contract: { task: "Reviewed the branch protection docs." }, result: "Checked the pipeline notes." }, NOW)!;
+    expect(made.item.line).toBeDefined();
+  });
 });
 
 describe("activity records", () => {

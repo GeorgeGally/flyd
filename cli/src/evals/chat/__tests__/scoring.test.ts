@@ -128,6 +128,22 @@ describe("the one-voice relay case", () => {
   });
 });
 
+describe("the one-voice ordinary-question cases", () => {
+  it("fails a reply that names the helper or machinery, passes a plain outcome, and lets a technical answer name them", async () => {
+    const { readFileSync } = await import("node:fs");
+    const cases = JSON.parse(readFileSync(new URL("../cases.json", import.meta.url), "utf8")) as ChatEvalCase[];
+    const ordinary = cases.find((testCase) => testCase.id === "one-voice-ordinary-question")!;
+    const technical = cases.find((testCase) => testCase.id === "one-voice-technical-own-machinery")!;
+    const run = (testCase: ChatEvalCase, answer: string) => scoreChatEval(testCase, { ...base, answer, judgeScore: 9 }, { tomorrow: "2026-12-10", weekday: "Thursday" });
+    expect(run(ordinary, "The Librarian fallback change is paused.").failures).not.toEqual([]);
+    const status = cases.find((testCase) => testCase.id === "one-voice-status-question")!;
+    expect(run(status, "The Librarian fallback change is paused.").failures).not.toEqual([]);
+    expect(run(ordinary, "The branch is ready and the pipeline passed.").failures).not.toEqual([]);
+    expect(run(ordinary, "The checkout page is nearly there, sir: the mobile buttons go in this afternoon.").failures).toEqual([]);
+    expect(run(technical, "You talk to me, and I run the work: the Council curates what I remember about you.").failures).toEqual([]);
+  });
+});
+
 describe("percentile", () => {
   it("takes the nearest rank", () => {
     expect(percentile([], 95)).toBe(0);
