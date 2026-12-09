@@ -96,7 +96,7 @@ export async function decideRun(
   const active = isOpen(run.status);
   const report = run.request.domain === "knowledge" && run.status === "completed" && Boolean(result?.detailedReport.trim());
   // His recorded words: the routine calls they settle are answered for him (FLYD_STANDING_RULES=0 off; never under test).
-  const standing = process.env.FLYD_STANDING_RULES === "0" || process.env.VITEST ? undefined : standingPreferences();
+  const standing = run.request.generated || process.env.FLYD_STANDING_RULES === "0" || process.env.VITEST ? undefined : standingPreferences();
   // Work asked to change nothing owns no pull request or commit its report mentions, so none is read as its outcome.
   const objective = run.request.objectiveId ? readObjective(run.request.objectiveId) : null;
   const finishedReaders = objective && changesNothing(objective) ? offlineReaders : readers;

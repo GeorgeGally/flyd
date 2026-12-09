@@ -8,7 +8,7 @@
 export const ROUTINE_GIT_RULE = "George always works on main, and his ~/Documents copy and GitHub are always in sync, so committing, merging, syncing and pushing finished work is routine.";
 
 /** The git steps the rule covers. */
-const GIT_STEP = /\bpush(?:es|ed|ing)?\b(?!\s+(?:notifications?|messages?|tokens?|alerts?)\b)|\bmerg(?:e|es|ed|ing)\b(?!\s+(?:conflicts?|sort|requests?|tools?)\b)|\b(?:land(?:s|ed)?|fast-?forward(?:s|ed|ing)?)\b|\bcommit(?:s|ted|ting)?\b(?!\s+(?:hook|message|msg|history|log|hash|sha|id)s?\b)|\bsync(?:s|ed|ing)?\s+(?:[\w'-]+\s+){0,2}?(?:to|with)\s+(?:github|origin|main|remote|git)\b/i;
+export const GIT_STEP = /\bpush(?:es|ed|ing)?\b(?!\s+(?:notifications?|messages?|tokens?|alerts?)\b)|\bmerg(?:e|es|ed|ing)\b(?!\s+(?:conflicts?|sort|requests?|tools?)\b)|\b(?:land(?:s|ed)?|fast-?forward(?:s|ed|ing)?)\b|\bcommit(?:s|ted|ting)?\b(?!\s+(?:hook|message|msg|history|log|hash|sha|id)s?\b)|\bsync(?:s|ed|ing)?\s+(?:[\w'-]+\s+){0,2}?(?:to|with)\s+(?:github|origin|main|remote|git)\b/i;
 
 /** Going live as a step of its own ("push and deploy", "then publish", "push it to production", `npm publish`), never a word describing the work ("release notes"). */
 export const DEPLOY_ACTION = /\b(?:and|then)\s+(?:then\s+)?(?:deploy|publish|release|go live)\b|\b(?:push|ship|deploy)\w*\s+(?:it\s+)?to (?:prod|production|live)\b|\b(?:vercel|netlify|firebase|wrangler|flyctl|fly)\s+deploy\b|\b(?:npm|pnpm|yarn)\s+publish\b|\bgh release create\b/i;
