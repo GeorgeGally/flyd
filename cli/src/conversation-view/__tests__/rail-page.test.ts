@@ -2923,6 +2923,23 @@ describe("what Flyd shows of its staff, at a glance", () => {
     expect([...cards[1]!.querySelectorAll(".art-steps li")].map((li) => li.textContent)).toEqual(["Open the page", "Pick a photo", "Save", "1 more"]);
   });
 
+  it("unfolds a card's whole list, and keeps it unfolded when the column redraws", async () => {
+    load("");
+    await settle();
+    const stream = open("latest", []);
+    const card = { id: "reply:r1", title: "Sites", steps: ["One", "Two", "Three", "Four", "Five"] };
+    const update = (title: string) => stream.emit("update", { order: [], messages: [], working: false, boxes: [], rail: { conversations: [], artefacts: [{ ...card, title }] } });
+    const items = () => [...document.querySelectorAll("#artefacts .art-steps li")].map((li) => li.textContent);
+    update("Sites");
+    await settle();
+    document.querySelector<HTMLButtonElement>("#artefacts .art-steps button")!.click();
+    expect(items()).toEqual(card.steps);
+    update("Sites to renew");
+    await settle();
+    expect(document.querySelector("#artefacts .art-title")!.textContent).toBe("Sites to renew");
+    expect(items()).toEqual(card.steps);
+  });
+
   it("leads the column with pictured artefacts, shows a few and the rest behind Show all, and never draws a merged change twice", async () => {
     load("");
     await settle();
@@ -3524,6 +3541,29 @@ describe("the front page", () => {
     // Back on Today the box is the conversation's again.
     document.querySelector<HTMLElement>('.ctab[data-centre="talk"]')!.click();
     expect(input.placeholder).toBe("Write a message...");
+  });
+
+  it("leads an article answer with its summary and keeps an oversized list closed under it", async () => {
+    const stream = await opened();
+    const stories = [{ title: "First", url: "https://example.test/first", source: "Press" }];
+    stream.emit("update", { order: ["u1"], messages: [], working: false, show: SHOW, leftColumn: { now: [], recent: [{ kind: "news", stories }], semantic: [] } });
+    showNews();
+    vi.mocked(fetch).mockImplementation(async (url: string | URL | Request) => (
+      url === "/api/article-chat" ? json({ session: "article:first" }) : url === "/api/send" ? json({ id: "q1" }) : json({ assistantLabel: "Flyd", sessions: SESSIONS })
+    ));
+    await type("Which sites?");
+    const reply = { id: "a1", role: "assistant", folded: true, html: "<ol><li>Site 54</li></ol>", summary: { html: "<p>All 54 items are in Artefacts.</p>", source: "flyd" } };
+    const talk = FakeEventSource.instances.at(-1)!;
+    talk.emit("update", { order: ["a1"], messages: [reply], working: true });
+    const whole = () => document.querySelector<HTMLDetailsElement>("#news-cols .talk .a details")!;
+    expect(document.querySelector("#news-cols .talk .a > p")!.textContent).toBe("All 54 items are in Artefacts.");
+    expect(whole().textContent).toContain("Site 54");
+    expect(whole().open).toBe(false);
+
+    whole().open = true;
+    whole().dispatchEvent(new Event("toggle"));
+    talk.emit("update", { order: ["a1"], messages: [reply], working: true });
+    expect(whole().open).toBe(true);
   });
 
   it("keeps an in-flight News reply live and closes it after completion", async () => {

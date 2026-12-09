@@ -153,8 +153,33 @@ export const PEOPLE_SCRIPT = `
     section.append(pNode("h3", "", title));
     return section;
   }
-  function peopleLines(section, lines, none) {
-    if (!lines.length) { section.append(pNode("p", "person-none", none)); return section; }
+  // What their name turns up in George's own documents, read after the page is drawn.
+  function peopleDocuments(id, slot) {
+    function draw(found) {
+      if (!found.documents.length && found.complete && !found.pdfsUnread) { slot.replaceChildren(); return; }
+      var section = peopleSection("In your documents");
+      var list = pNode("ul", "person-lines");
+      found.documents.forEach(function (one) {
+        var item = pNode("li");
+        var from = (one.kind === "signed" ? "A letter they signed \\u00b7 " : "") + "~/Documents/" + one.source;
+        item.append(pNode("blockquote", "person-quote", one.excerpt), pNode("span", "person-src", from));
+        list.append(item);
+      });
+      section.append(list);
+      if (!found.complete) section.append(pNode("p", "person-none", "Not every document has been read yet. Reopen this to see more."));
+      if (found.pdfsUnread) section.append(pNode("p", "person-none", found.pdfsUnread + " PDFs could not be read on this Mac."));
+      slot.replaceChildren(section);
+    }
+    tokenFetch("/api/people?documents=" + encodeURIComponent(id), { method: "GET" }, true)
+      .then(function (response) { if (!response.ok) throw new Error("unavailable"); return response.json(); })
+      .then(function (found) {
+        // A view with no local files answers with the plain list.
+        if (!Array.isArray(found.documents)) return;
+        draw(found);
+      })
+      .catch(function () { slot.replaceChildren(); });
+  }
+  function peopleLines(section, lines) {
     var list = pNode("ul", "person-lines");
     lines.forEach(function (line) {
       var item = pNode("li");
@@ -179,18 +204,19 @@ export const PEOPLE_SCRIPT = `
       });
       head.append(also);
     }
-    var how = peopleSection("How you know each other");
-    how.append(pNode("p", person.relation ? "person-line" : "person-none", person.relation || "Not recorded."));
-    var loops = peopleLines(peopleSection("Open loops"), person.openLoops.map(function (loop) {
+    var parts = [head];
+    if (person.openLoops.length) parts.push(peopleLines(peopleSection("Open loops"), person.openLoops.map(function (loop) {
       return { text: loop.text, warn: loop.stale, meta: "noted " + pDay(loop.date) + (loop.due ? " \\u00b7 dated " + pDay(loop.due) : "") + (loop.stale ? " \\u00b7 not re-confirmed since, may be out of date" : "") + (loop.matchedBy === "first-name" ? " \\u00b7 matched on first name" : "") };
-    }), "No commitment on record names " + person.name + ".");
-    var parts = [head, how, loops];
+    })));
     if (person.objectives.length) parts.push(peopleLines(peopleSection("Work under way"), person.objectives.map(function (objective) {
       return { text: objective.words, meta: objective.status === "needs_george" ? "waiting on you" : objective.status };
-    }), ""));
-    parts.push(peopleLines(peopleSection("What you've told Flyd"), person.notes.map(function (note) {
+    })));
+    if (person.notes.length) parts.push(peopleLines(peopleSection("What you've told Flyd"), person.notes.map(function (note) {
       return { text: note.text, meta: note.provenance + (note.date ? " \\u00b7 " + pDay(note.date) : "") + (note.matchedBy === "first-name" ? " \\u00b7 matched on first name" : "") };
-    }), "Nothing noted."));
+    })));
+    var documents = pNode("div", "person-documents");
+    parts.push(documents);
+    peopleDocuments(person.id, documents);
     if (person.projects.length) {
       var shared = peopleSection("Projects together");
       shared.append(pNode("p", "person-line", person.projects.map(function (project) { return project.name; }).join(", ")));
@@ -293,6 +319,7 @@ export const PEOPLE_STYLE = `
 .person-alias { margin-right: 10px; color: var(--fg); }
 .person-part { margin-top: 24px; }
 .person-part h3 { margin: 0 0 8px; color: var(--strong); font: 500 15px/1.3 var(--sans); }
+.person-quote { margin: 0 0 4px; max-height: 320px; overflow-y: auto; color: var(--strong); font-size: 15px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 .person-line { margin: 0; color: var(--strong); font-size: 15px; line-height: 1.5; overflow-wrap: anywhere; }
 .person-none { margin: 0; color: var(--muted); font-size: 15px; line-height: 1.5; }
 .person-lines { margin: 0; padding: 0; list-style: none; }

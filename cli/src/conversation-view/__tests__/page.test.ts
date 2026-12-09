@@ -126,6 +126,29 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+describe("a reply with a list over the chat's limit", () => {
+  it("leads with the summary and keeps the whole reply openable under it, across updates", async () => {
+    load();
+    await settle();
+    const reply = {
+      id: "a1", role: "assistant", folded: true,
+      html: "<ol><li>Site 1</li><li>Site 54</li></ol>",
+      summary: { html: "<p>All 54 items are in Artefacts.</p>", source: "flyd" },
+    };
+    const stream = open("one", [reply]);
+    const whole = () => document.querySelector<HTMLDetailsElement>(".msg details")!;
+    expect(texts(".msg .body")).toEqual(["All 54 items are in Artefacts."]);
+    expect(whole().textContent).toContain("Site 54");
+    expect(whole().open).toBe(false);
+
+    whole().open = true;
+    whole().dispatchEvent(new Event("toggle"));
+    stream.emit("update", { order: ["a1"], messages: [reply], working: false });
+    expect(document.querySelectorAll(".msg details")).toHaveLength(1);
+    expect(whole().open).toBe(true);
+  });
+});
+
 describe("typing / in the main message box", () => {
   const typeSlash = async (text: string) => {
     const input = mounted("input") as HTMLTextAreaElement;

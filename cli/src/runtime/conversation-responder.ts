@@ -1,6 +1,7 @@
 import { admitsDefeat, askedAboutItself, handOnQuestion, isPureGiveUp, promisesFix, repliedAsAsked } from "./unanswered.js";
 import { peoplePromptBlock } from "../people/people.js";
 import { carePromptBlock } from "../people/care.js";
+import { personDocumentsBlock } from "../people/documents.js";
 import { askedAboutFlyd } from "../command/cos/routing.js";
 import { cosEnabled } from "../command/cos/enabled.js";
 import { readObjective } from "../command/cos/objectives.js";
@@ -30,6 +31,7 @@ import { decisionPolicyBlock, decisionPolicyVersion } from "../lib/decision-poli
 import { roomBrief, type RoomInput } from "./read-the-room.js";
 import type { RoutingTrace } from "./routing-learning.js";
 import { authorSummary } from "../conversation-view/summaries.js";
+import { oversizedListItems, oversizedListSummary } from "../council/standard.js";
 import { artefactRequiredViolation, DELEGATIONS, honestyRewritePrompt, retiredPhraseProblems, retiredPhrasesIn, roleProblems, styleProblems, unsupportedClaims } from "./honesty-check.js";
 import { isMutatingToolCall, PERSONAL_TOOL_NAMES, personalTools, runPersonalTool, type PersonalToolDependencies } from "./personal-tools.js";
 import { ASSISTANT_TOOL_NAMES, assistantTools, runAssistantTool, type AssistantToolContext } from "./assistant-tools.js";
@@ -112,7 +114,7 @@ interface ConversationInput {
   onCodingHandoff?: (outcome: string) => void;
   /** Local descriptive metadata, never action authority. */
   onUnderstanding?: (turn: TurnUnderstanding) => void;
-  /** The surface's artefact path: a long list or table is also kept here whole; the chat answer still carries all of it. */
+  /** The surface's artefact path: a long list or table is kept here whole; past the chat's list limit the chat carries only a summary. */
   onArtefact?: (body: string) => void;
   /** Grounded data channel for a capable surface; no layout or action authority. */
   onAnswerContent?: (content: CommunicationContent) => void;
@@ -256,7 +258,7 @@ const ARTICLE_RULES = [
 export function buildConversationPrompt(
   input: ConversationInput,
   compiledContext?: CompiledContext,
-  options: { projectTurn?: boolean; room?: { core: string; facts: string; brief: string }; plan?: string } = {},
+  options: { projectTurn?: boolean; room?: { core: string; facts: string; brief: string }; plan?: string; documents?: string } = {},
 ): { system: string; prompt: string; grounding: string; route: ContextRoute } {
   const projectTurn = options.projectTurn ?? true;
   const repositoryQuestion = /\b(?:current (?:repository|repo|project|task|branch)|latest (?:commit|code change)|recent (?:commit|code change)|working tree)\b/i.test(input.message);
@@ -325,6 +327,7 @@ ${input.situation.outcome ? `- Recent task outcome: ${input.situation.outcome}` 
   // Who his message names, resolved once and deterministically, so the answer never guesses between two people.
   try { agenda += peoplePromptBlock(input.message); } catch { /* no people context */ }
   try { if (input.source?.surface === "view") agenda += carePromptBlock(); } catch { /* no reminders context */ }
+  agenda += options.documents ?? "";
 
   const soul = readSoul();
   // What this turn shows the model as fact, without earlier turns: a name or
@@ -1158,6 +1161,14 @@ function gatherProjectEvidence(projectRoot: string): string {
   return blocks.length ? `\n\n--- PROJECT EVIDENCE ---\n${blocks.join("\n\n")}` : "";
 }
 
+/** A list too long for the chat goes whole to the surface's artefact path, and the chat says a summary. */
+function withinChatLimit(text: string, onArtefact: ConversationInput["onArtefact"]): string {
+  const items = onArtefact ? oversizedListItems(text) : undefined;
+  if (!items) return text;
+  onArtefact!(text.trim());
+  return oversizedListSummary(text, items);
+}
+
 export async function respondToConversation(
   input: ConversationInput & { onToken(token: string): void },
   dependencies: ConversationResponderDependencies = {},
@@ -1175,8 +1186,9 @@ export async function respondToConversation(
   if (!dependencies.readOnly && (input.surface === "mobile" || /\bwhatsapp\b/i.test(input.message)) && isAccountIntent(input.message)) {
     const started = Date.now();
     try {
-      const answer = await answerAccountIntent(input.message, input.history.map(t => `${t.role}: ${t.content}`).join("\n"));
+      const full = await answerAccountIntent(input.message, input.history.map(t => `${t.role}: ${t.content}`).join("\n"));
       input.signal?.throwIfAborted();
+      const answer = withinChatLimit(full, input.onArtefact);
       input.onToken(answer); return answer;
     } finally { traceAccount(started); }
   }
@@ -1433,10 +1445,16 @@ export async function respondToConversation(
     selfSetup ? `He's asking about you, Flyd. This is your setup, looked up from this process now. Answer the question from the relevant facts below, and distinguish the intended chain from the enabled state. For anything it doesn't cover, read your own code at the path it gives, pass the question on, or say what you cannot verify.\n\n${selfSetup}` : "",
     liveWork ? `He may be asking how handed-off work stands. These records were read just now. If he is asking about this work, answer from them, not from earlier messages or screenshots; otherwise ignore them and answer what he asked. Call work_status with an objective id for detail. Never say nothing is being worked on while one is under way. For such a question, say the outcome, where it stands and what happens next in one to three short sentences, with no ids.\n\n${liveWork}` : "",
   ].filter(Boolean).join("\n\n");
+  // What his own documents say about whoever he is asking about, on turns he types. The phone surface has no local files.
+  let documents = { text: "", quotes: false };
+  if (owner === "george" && !dependencies.readOnly && input.surface !== "mobile" && !input.article) {
+    try { documents = await personDocumentsBlock(input.message); } catch { /* no documents to quote */ }
+  }
   const request = buildConversationPrompt(input, compiledContext, {
     projectTurn,
     ...(room ? { room: { core: roomContext.core, facts: roomContext.facts, brief: roomBrief(room, roomContext.knowledge, notes) } } : {}),
     ...(planBlock ? { plan: planBlock } : {}),
+    ...(documents.text ? { documents: documents.text } : {}),
   });
   if (compiledContext.memory.current.length || compiledContext.memory.governedScopeHashes?.length) input.memory = memoryEvidenceFromCompiled(compiledContext.memory, `${request.system}\n${request.prompt}`);
   if (!dependencies.readOnly && compiledContext.interpretation.temporalFrame !== "past" && compiledContext.interpretation.temporalFrame !== "mixed") {
@@ -1484,7 +1502,7 @@ export async function respondToConversation(
     onCodingHandoff: input.onCodingHandoff,
     background: Boolean(personalToolDeps.background),
     ...(input.sessionId ? { sessionId: input.sessionId } : {}),
-  }, input.sessionId?.match(/^job-([0-9a-f]{8})$/)?.[1], input.signal, input.onAction, personalToolDeps, Boolean(input.article), Boolean(input.outside), mobile, followUp);
+  }, input.sessionId?.match(/^job-([0-9a-f]{8})$/)?.[1], input.signal, input.onAction, personalToolDeps, Boolean(input.article), Boolean(input.outside) || documents.quotes, mobile, followUp);
   // A failed attempt may only be replayed on another provider if it changed nothing.
   let attemptMutated = false;
   const repeats = createRepeatGuard();
@@ -1676,14 +1694,16 @@ export async function respondToConversation(
     }
     // The presentation tool's own acknowledgment is never evidence for itself.
     const described = describedAnswer as CommunicationContent | null;
-    if (described && input.onAnswerContent) {
+    const shown = withinChatLimit(final, input.onArtefact);
+    if (described && input.onAnswerContent && shown === final) {
       const complete = plainCommunication(manifestationPlan(described, { primary: "summarize_result", goals: ["summarize_result"], source: "structure", confidence: 1 }));
       if (!ungroundedSpans(complete, groundingText, input.message).length
         && !unsupportedClaims(complete, toolCalls, isMutatingToolCall).length) input.onAnswerContent(described);
     }
-    // A long list or table is also kept in Artefacts, but the chat always
+    // A shorter list or table is also kept in Artefacts, but the chat still
     // carries the answer itself: never a pointer in its place.
-    if (input.onArtefact && artefactRequiredViolation(final)) input.onArtefact((authorSummary(final)?.rest ?? final).trim());
+    if (shown === final && input.onArtefact && artefactRequiredViolation(final)) input.onArtefact((authorSummary(final)?.rest ?? final).trim());
+    final = shown;
     emit(final);
     await record(connection, toolCalls, final, "succeeded");
 

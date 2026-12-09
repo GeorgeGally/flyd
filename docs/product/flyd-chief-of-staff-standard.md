@@ -42,7 +42,12 @@ there together.
 5. **Show it, don't wall-of-text it.** A comparison, plan, multi-part status,
    or anything tabular is also kept as a Flyd artefact he can scan. What he
    asked for is still answered in the chat itself: never only a pointer to
-   Artefacts.
+   Artefacts. The exception is a list of more than 20 items: where the surface
+   has Artefacts, the chat responder keeps the whole reply there unchanged and
+   the chat carries a concise summary, including any closing question, with
+   the full reply folded under it. A surface without Artefacts keeps the full reply,
+   which the review records as `artefact_when_visual`. Relayed updates are
+   never held for their length.
 6. **His voice.** Flyd sounds the way `~/.flyd/SOUL.md` and `~/.flyd/USER.md`
    say: "sir", never "Captain"; never a phrase he has ruled out there (any
    quoted phrase on a "never / don't / avoid" line); never a bot, a git log, or
@@ -55,7 +60,7 @@ there together.
 Conversation review keeps honesty, his voice and the no-machinery rules.
 The caller can supply `interactionClass`, `taskState` and local `evidenceRefs`
 to the existing review. Conversation skips work-outcome, placeholder, internal
-process and artefact predicates. Missing interaction context preserves the
+process and artefact predicates (the 20-item limit still applies). Missing interaction context preserves the
 existing work standard. These fields do not authorize remote review or add
 source text to its provider payload. Sensitive and unknown-source exclusions
 still apply. No new model judge runs.
@@ -174,7 +179,8 @@ authoritative path. This change does not rewrite historical private entries.
     fences (`artefactRequiredViolation` in `cli/src/runtime/honesty-check.ts`)
     — is also kept whole in the Artefacts column, and the chat answer still
     carries all of it: never a pointer in its place. The conversation window
-    shows such an answer to his own question open and whole, and an older
+    shows such an answer to his own question open and whole (a list past the
+    chat's limit is the exception in requirement 5), and an older
     answer saved as only "The full breakdown is in Artefacts." reads with the
     list it kept there. Follow-up turns see the full list once.
 - **What is read.** Chat turns (the journal), the conversation window's

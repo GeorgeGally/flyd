@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { checkSaid, isIdleNotice, isPlaceholder, judgeSaid, NOTIFICATION_CHARS, notificationLine, reviewSaid, screenBeforeDisplay, voiceRules } from "../standard.js";
+import { checkSaid, isIdleNotice, isPlaceholder, judgeSaid, NOTIFICATION_CHARS, notificationLine, oversizedListSummary, reviewSaid, screenBeforeDisplay, voiceRules } from "../standard.js";
 import { collectSaid, noteSaid, readVerdicts, reviewEvidence, runReplyReview, scorecard, screenOutgoing } from "../reply-review.js";
 import { gatherEvidence } from "../../crew/self-improve.js";
 import { deliverNotification } from "../../runtime/agenda.js";
@@ -233,6 +233,28 @@ describe("the chief-of-staff checks", () => {
     expect(rules.banned.some((phrase) => phrase.includes(" x"))).toBe(false);
     expect(checkSaid({ surface: "chat", text: "The invoice went out late, my bad. It's sent now." }, rules).map((item) => item.requirement)).toEqual(["his_voice"]);
     expect(checkSaid({ surface: "relay", text: "Captain, the build is green." }).map((item) => item.requirement)).toEqual(["his_voice"]);
+  });
+});
+
+describe("oversized chat lists", () => {
+  const list = Array.from({ length: 54 }, (_, i) => `${i + 1}. Site ${i + 1} is up to date.`).join("\n");
+
+  it("fails a 54-item list sent as chat text, and never holds a relayed update for its length", () => {
+    for (const interactionClass of [undefined, "conversation"] as const) {
+      expect(checkSaid({ surface: "chat", text: list, interactionClass }))
+        .toMatchObject([{ requirement: "artefact_when_visual", reason: "a 54-item list sent as chat text" }]);
+    }
+    expect(screenBeforeDisplay({ surface: "relay", text: list }).hold).toBe(false);
+  });
+
+  it("leaves headings out of the summary and ends its lead as a sentence", () => {
+    expect(oversizedListSummary(`## Sites\n${list}`, 54)).toBe("All 54 items are in Artefacts.");
+    expect(oversizedListSummary(`## Sites\nHere is every site\n\n${list}`, 54)).toBe("Here is every site. All 54 items are in Artefacts.");
+  });
+
+  it("allows a list of 20 items in conversation", () => {
+    const text = list.split("\n").slice(0, 20).join("\n");
+    expect(checkSaid({ surface: "chat", text, interactionClass: "conversation" })).toEqual([]);
   });
 });
 

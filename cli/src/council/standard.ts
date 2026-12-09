@@ -7,7 +7,7 @@ import { readSoul } from "../lib/soul.js";
 import { userProfilePath } from "../lib/user-profile.js";
 import type { InteractionClass } from "../runtime/conversation-presence.js";
 export type { InteractionClass } from "../runtime/conversation-presence.js";
-import { isAcknowledgement } from "../conversation-view/summaries.js";
+import { authorSummary, digestReply, inline, isAcknowledgement } from "../conversation-view/summaries.js";
 
 // The standard Flyd holds its own words to: what a chief of staff puts in
 // front of George. Written down in docs/product/flyd-chief-of-staff-standard.md;
@@ -183,8 +183,36 @@ export function isPlaceholder(text: string): boolean {
   return PLACEHOLDER.test(text.replace(/\s+/g, " ").trim());
 }
 
+/** The most list items a chat answer may carry; a longer list goes to an artefact, with a short summary in chat. */
+const MAX_CHAT_LIST_ITEMS = 20;
+
+const linesOutsideCode = (text: string) => text.replace(/```[\s\S]*?```/g, "").split("\n");
+
+export const listItems = (text: string) => linesOutsideCode(text).filter((line) => LIST_ITEM.test(line)).map((line) => line.replace(LIST_ITEM, "").trim());
+
+export function oversizedListItems(text: string): number | undefined {
+  const items = listItems(text).length;
+  return items > MAX_CHAT_LIST_ITEMS ? items : undefined;
+}
+
+/** What the chat says when the full list went to an artefact: its own summary or lead sentence, where the items are, and its closing question. Pure. */
+export function oversizedListSummary(text: string, items: number): string {
+  const lines = linesOutsideCode(text);
+  const after = lines.slice(lines.map((line) => LIST_ITEM.test(line)).lastIndexOf(true) + 1).filter((line) => !/^\s/.test(line) && !TABLE_ROW.test(line));
+  const ask = sentencesOf(after.join("\n")).map(inline).filter((sentence) => /\?["”')]*$/.test(sentence)).at(-1) ?? "";
+  const prose = lines.filter((line) => !/^\s/.test(line) && !/^#{1,6}\s/.test(line) && !LIST_ITEM.test(line) && !TABLE_ROW.test(line)).join("\n");
+  const lead = authorSummary(text)?.summary ?? digestReply(prose).lead;
+  const said = (lead.includes(ask) ? lead.replace(ask, "").trim() : lead).replace(/:$/, "");
+  return [/[.!?…]["”')]*$/.test(said) || !said ? said : `${said}.`, `All ${items} items are in Artefacts.`, ask].filter(Boolean).join(" ");
+}
+
+function oversizedList(said: Said): string | undefined {
+  const items = said.surface === "chat" ? oversizedListItems(said.text) : undefined;
+  return items ? `a ${items}-item list sent as chat text` : undefined;
+}
+
 function looksVisual(text: string): string | undefined {
-  const lines = text.replace(/```[\s\S]*?```/g, "").split("\n");
+  const lines = linesOutsideCode(text);
   if (lines.filter((line) => TABLE_ROW.test(line)).length >= 3) return "a table sent as chat text";
   const items = lines.filter((line) => LIST_ITEM.test(line)).length;
   if (items >= 8) return `a ${items}-item list sent as chat text`;
@@ -219,10 +247,9 @@ export function checkSaid(said: Said, rules: VoiceRules = { banned: [] }): Short
     add("decisions_handled", "hands him an implementation call Flyd should make");
   }
 
-  if (said.interactionClass !== "conversation" && (said.surface === "chat" || said.surface === "relay")) {
-    const visual = looksVisual(text);
-    if (visual) add("artefact_when_visual", visual);
-  }
+  const visual = oversizedList(said)
+    ?? (said.interactionClass !== "conversation" && (said.surface === "chat" || said.surface === "relay") ? looksVisual(text) : undefined);
+  if (visual) add("artefact_when_visual", visual);
 
   const roleSaid = normal(prose(text));
   const roleClaim = CLAIMS_COS.exec(roleSaid) ?? INSERTS_AGENT.exec(roleSaid);
