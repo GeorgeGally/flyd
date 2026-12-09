@@ -138,8 +138,8 @@ describe("chat is the delivery surface for chat-origin work", () => {
         h.finishRun(`${id}-r1`, "completed", long);
         await cosTick(h.deps);
         const text = h.answers().find((item) => item.turnId === `ask:list the options ${acceptance.length} ${answer}`)?.text ?? "";
-        expect(text.split("\n")[0]).toMatch(/couldn't verify|came back short/);
-        expect(text).toContain(long);
+        expect(text).toMatch(/\n\n(?:I couldn't check this against what you asked\.|Still missing: no source\.)$/);
+        expect(text).toContain(answer ? `${answer}\n\n[` : long);
         h.store.close();
       }
     }
@@ -163,7 +163,7 @@ describe("chat is the delivery surface for chat-origin work", () => {
     await cosTick(h.deps);
     h.finishRun(`${id}-r1`, "completed", "Looked at the chat.");
     await cosTick(h.deps);
-    expect(h.answers()[0]?.text).toMatch(/^update the chat came back short/);
+    expect(h.answers()[0]?.text).toBe("Looked at the chat.\n\nStill missing: no change in chat.ts.");
     expect(h.answers()[0]?.text).not.toContain("/Users/");
     h.store.close();
   });
@@ -176,7 +176,7 @@ describe("chat is the delivery surface for chat-origin work", () => {
     h.finishRun(`${id}-r1`, "completed", "Team-wide pricing is $12 a seat. See https://example.com/pricing.");
     updateDomainRun(`${id}-r1`, (run) => ({ ...run, result: { ...run.result!, evidence: ["domain-run:abc"], artifacts: ["/Users/george/lab/index.html"] } }));
     await cosTick(h.deps);
-    expect(h.answers()[0]?.text).toBe("Team-page redesign came back short of what you asked for: no source.\n\nTeam-wide pricing is $12 a seat. See https://example.com/pricing.");
+    expect(h.answers()[0]?.text).toBe("Team-wide pricing is $12 a seat. See https://example.com/pricing.\n\nStill missing: no source.");
     h.store.close();
   });
 
@@ -292,7 +292,7 @@ describe("chat is the delivery surface for chat-origin work", () => {
     const answers = h.answers();
     expect(answers).toHaveLength(1);
     expect(answers[0]!.text).toContain("UK storefront");
-    expect(answers[0]!.text).toMatch(/couldn't verify/);
+    expect(answers[0]!.text).toMatch(/couldn't check this/);
     expect(readObjective(id)?.status).toBe("done");
     h.store.close();
   });
