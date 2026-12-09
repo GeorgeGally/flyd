@@ -304,6 +304,7 @@ final class ConversationWindow: NSObject, NSWindowDelegate, WKNavigationDelegate
     }
 
     func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
+        if (error as NSError).domain == NSURLErrorDomain, (error as NSError).code == NSURLErrorCancelled { return }
         ConversationServer.appendLog("conversation download failed: \(error)")
         if let window { NSAlert(error: error).beginSheetModal(for: window) }
     }
