@@ -140,7 +140,7 @@ const unopened = (value: string): boolean =>
 
 const SIGNOFF = /^(?:yours(?: (?:sincerely|faithfully|truly))?|(?:sincerely|faithfully)(?: yours)?|(?:(?:kind|kindest|best|warm|warmest) )?regards|(?:all (?:the )?)?best(?: wishes)?|(?:many )?thanks(?: again)?|thank you|cheers|warmly)[ ,.!]*$/gim;
 const SALUTATION = /^(?:dear\b|to whom it may concern|(?:hi|hello)\b.{0,40}$)/gim;
-const SUFFIX = "(?:ph\\.?d|mba|msc|ma|bsc|md|obe|mbe|cbe|jr|sr)";
+const SUFFIX = "(?:ph\\.?d|mba|msc|ma|bsc|m\\.?d|obe|mbe|cbe|jr|sr)";
 /** A line that is their name as a signature: with an honorific, letters after it or a title. */
 const signatureLine = (pattern: RegExp): RegExp =>
   new RegExp(`^[*_ ]*(?:(?:dr|mr|mrs|ms|mx|prof|professor|sir|dame)\\.? )?(?:${pattern.source})[*_ ]*(?:\\.?$|[,|(—–-]|${SUFFIX}\\b)`, "iu");
@@ -208,7 +208,7 @@ export function letterSigner(text: string): string | null {
   if (!/\b(?:george|galanakis)\b/i.test(whole)) return null;
   for (const signoff of [...whole.matchAll(SIGNOFF)].reverse()) {
     const line = /^(?:[^\p{L}\p{N}\n]*\n)*([^\n]*)/u.exec(whole.slice(signoff.index + signoff[0].length))?.[1] ?? "";
-    const name = line.replace(/[*_]/g, "").split(/\s*[,|(]|\s+[—–-]\s+/)[0]!.replace(/^(?:dr|mr|mrs|ms|mx|prof|professor|sir|dame)\.? /i, "").trim().replace(AFTER_NAME, "").replace(/\.$/, "");
+    const name = line.replace(/[*_]/g, "").split(/\s*[,|(]|\s+[—–-]\s+/)[0]!.replace(/^(?:dr|mr|mrs|ms|mx|prof|professor|sir|dame)\.? /i, "").trim().replace(AFTER_NAME, (letters) => /^.* [Mm][ad]\b/.exec(letters)?.[0] ?? "").replace(/\.$/, "");
     if (FULL_NAME.test(name) && !NOT_A_SIGNER.test(name)) return name;
   }
   return null;

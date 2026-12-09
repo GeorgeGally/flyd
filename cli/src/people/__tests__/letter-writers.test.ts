@@ -39,6 +39,11 @@ describe("letter signers", () => {
       expect(letterSigner(letter(signed))).toBe("Tomas Vale");
     }
     expect(letterSigner(letter("Lena Ma"))).toBe("Lena Ma");
+    expect(letterSigner(letter("Mary Jane Ma"))).toBe("Mary Jane Ma");
+    expect(letterSigner(letter("Mary Jane Ma PhD"))).toBe("Mary Jane Ma");
+    for (const signed of ["Mary Jane Vale MA", "Mary Jane Vale MD", "Mary Jane Vale M.D."]) {
+      expect(letterSigner(letter(signed))).toBe("Mary Jane Vale");
+    }
   });
 
   it("takes a job title under the closing for nobody", () => {
