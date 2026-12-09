@@ -130,8 +130,9 @@ export function purgeChatErasedResponsibilities(dir = commandDir()): number {
 /**
  * Chat erasure removes the user's words from CoS's objective files, not merely their UI projection: every Objective
  * asked for in chat, the window or LIVE up to the erasure becomes an opaque cancelled shell, kept so a replay of its
- * id finds it closed. Objectives from other origins are never touched. Repeated sweeps are harmless, including after
- * a crash: already scrubbed shells are selected again so their event-store descendants are retracted too.
+ * id finds it closed, and so does every round Objective opened under a remit by then. Objectives from other origins
+ * are never touched. Repeated sweeps are harmless, including after a crash: already scrubbed shells are selected
+ * again so their event-store descendants are retracted too.
  */
 export function purgeChatErasedObjectives(erasedAt: string, dir = commandDir()): number {
   if (!Number.isFinite(Date.parse(erasedAt))) return 0;
@@ -161,11 +162,17 @@ export function purgeChatErasedObjectives(erasedAt: string, dir = commandDir()):
 /** What a scrubbed Objective's words read as. */
 export const ERASED_WORDS = "(source erased)";
 
+/**
+ * Origins whose Objectives chat erasure scrubs: chat, the window and LIVE, and a lead's rounds, which work under a
+ * remit only chat can accept and carry a brief written from his remit words.
+ */
+export const CHAT_ERASED_SURFACES: readonly Objective["origin"]["surface"][] = ["chat", "view", "live", "round"];
+
 function chatOrigin(objective: Objective): boolean {
-  return Boolean(objective.origin && ["chat", "view", "live"].includes(objective.origin.surface));
+  return Boolean(objective.origin && CHAT_ERASED_SURFACES.includes(objective.origin.surface));
 }
 
-/** Objectives asked for in chat, the window or LIVE no later than the erasure, scrubbed or not. */
+/** Objectives asked for in chat, the window or LIVE, or opened by a round, no later than the erasure, scrubbed or not. */
 export function chatObjectivesErasedBy(erasedAt: string, dir = commandDir()): Objective[] {
   return listObjectives(dir).filter(objective => objective?.id && chatOrigin(objective) && objective.createdAt <= erasedAt);
 }

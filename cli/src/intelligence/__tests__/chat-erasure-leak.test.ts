@@ -45,7 +45,7 @@ const { root } = vi.hoisted(() => {
   return { root };
 });
 
-import { listObjectives, mutateObjective, openObjective } from "../../command/cos/objectives.js";
+import { listObjectives, mutateObjective, openObjective, openRoundObjective } from "../../command/cos/objectives.js";
 import { recordCosReport } from "../../command/cos/tick.js";
 import { acceptResponsibility } from "../../command/entourage/responsibilities.js";
 import { proposeRemit } from "../../command/entourage/proposals.js";
@@ -175,6 +175,11 @@ function seed(): Record<string, string[]> {
     ...o, status: "done", reportIds: ["report:standing"],
     finalOutcome: { state: "verified", reportId: "report:standing", briefRevision: 0, at, evidenceRefs: [] },
   });
+  // A lead's round under that remit: its brief is written from his remit words, and its project names the subject.
+  const { objective: round } = openRoundObjective({
+    claimKey: "claim-1", responsibilityId: remit.id, acceptanceId: remit.acceptanceId ?? remit.id, lead: "mentor", threadId: "thread-1",
+    factKey: "fact-1", mayDo: ["look"], words: `Wanted: ${PHRASE}`, flydNotes: `round on ${PHRASE}`, project: { name: PHRASE },
+  });
   recordEntourageChat({ reportId: "report:standing", objectiveId: standing.id, sessionId: SESSION, kind: "outcome", briefRevision: 0, text: `standing ${PHRASE}`, at });
 
   // The conversation window's own copies.
@@ -213,6 +218,7 @@ function seed(): Record<string, string[]> {
     "file: standing responsibility": filesIn(join(command, "entourage")).filter((path) => !path.includes(`${join("entourage", "chat")}`) && !path.endsWith("proposals.json")),
     "file: remit proposal": [join(command, "entourage", "proposals.json")],
     "file: standing objective": [join(command, "objectives", `${standing.id}.json`)],
+    "file: round objective": [join(command, "objectives", `${round.id}.json`)],
     "file: standing chat card": filesIn(join(command, "entourage", "chat")),
     "file: domain run": filesIn(join(command, "runs")),
     "file: background job": [join(flyd, "jobs", `${jobId}.json`)],
@@ -319,7 +325,7 @@ afterAll(async () => {
 });
 
 const NAMES = [
-  "file: ordinary objective", "file: standing responsibility", "file: remit proposal", "file: standing objective", "file: standing chat card",
+  "file: ordinary objective", "file: standing responsibility", "file: remit proposal", "file: standing objective", "file: round objective", "file: standing chat card",
   "file: domain run", "file: background job", "file: agenda inbox entry", "file: crew task", "file: self-review", "file: conversation window ask",
   "file: deferred answer", "file: journal", "file: terminal conversation copies", "file: curated memory",
   "file: archived memory", "file: skill lesson proposal", "file: installed skill lesson", "file: event store bytes",

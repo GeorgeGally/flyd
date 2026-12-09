@@ -55,7 +55,7 @@ The domain workers generate many internal events. CoS owns the noise; Flyd retai
 - Current standing policy for routine local work and ordinary approved pushes to George's own origin is not revoked by a new fictional “land it” requirement. Do not enlarge it either.
 - Do not persist independent private autobiographical memory in the entourage. Librarian and Council remain governed by Memory 2.0; source consent and erasure must apply to derived portfolio and chat state.
 - `FLYD_ENTOURAGE=0` stops new remits, rounds and round objectives while preserving existing ordinary CoS behavior and historical acceptance state.
-- A lead's notebook holds work state and evidence references only; chat erasure scrubs it with the remit and retracts round messages.
+- A lead's notebook holds work state and evidence references only; chat erasure scrubs it with the remit, retracts round messages and turns the round Objectives opened by then into empty cancelled shells, with their runs, jobs and reports.
 - Objective `status: "done"` is administrative closure; only independent **same-revision** final acceptance is verified success. Missing evidence is unknown, checker failure unverified, explicit acceptance shortfall short, user “take as is” not independently verified.
 
 ## Verification and release
