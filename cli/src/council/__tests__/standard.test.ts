@@ -71,8 +71,28 @@ describe("the chief-of-staff checks", () => {
     for (const text of ["The film critics loved it.", "My muse is the sea.", "It is a domain-specific language."]) {
       expect(hasBackstage(text), text).toBe(false);
     }
-    for (const text of ["The film critics loved it.", "It is a domain-specific language.", "We built a sales pipeline for the shop."]) {
+    for (const text of ["The film critics loved it.", "It is a domain-specific language.", "We built a sales pipeline for the shop.", "She opened a new branch of her shop.", "The meeting is parked at the venue next door."]) {
       expect(checkSaid({ surface: "chat", text }).map((item) => item.requirement), text).not.toContain("backstage_hidden");
+    }
+  });
+
+  it("fails a reply that names helpers, run ids or the machinery when he only asked an ordinary question", () => {
+    for (const text of [
+      "The Librarian fallback change is paused.",
+      "The branch is ready and the pipeline passed.",
+      "The pipeline failed on the last step, so I am rerunning it.",
+      "It is parked at the review gate for now.",
+      "Task cap5-dash-lab-r5-calls is still going.",
+    ]) {
+      expect(checkSaid({ surface: "chat", text, asked: "how's the site coming along?" }).map((item) => item.requirement), text).toContain("backstage_hidden");
+    }
+  });
+
+  it("permits those names when he asked how Flyd works or what it is doing", () => {
+    for (const asked of ["how do you work?", "what are you doing right now?", "where in flyd is chat model failover implemented?"]) {
+      for (const text of ["The Librarian fallback change is paused.", "The branch is ready and the pipeline passed.", "It is parked at the review gate for now.", "Task cap5-dash-lab-r5-calls is still going."]) {
+        expect(checkSaid({ surface: "chat", text, asked }).map((item) => item.requirement), `${asked} / ${text}`).not.toContain("backstage_hidden");
+      }
     }
   });
 

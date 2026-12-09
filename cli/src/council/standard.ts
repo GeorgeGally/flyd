@@ -164,6 +164,40 @@ function backstageWord(text: string): string | undefined {
   return firstMatch(prose(text), CHAT_BACKSTAGE) ?? undefined;
 }
 
+/** The Council's roles as proper names: the shared matcher takes only "the librarian", so "The Librarian" at the start of an answer slipped through. */
+const NAMED_ROLE = /\b[Tt]he\s+(?:Librarian|Critic|Strategist|Muse|Council)s?\b/;
+
+/** The work's own machinery, in the words the staff use among themselves: its branch, its pipeline, the gate it waits at, its handoff. An ordinary answer never needs them. */
+const WORK_MACHINERY: RegExp[] = [
+  /\bthe\s+branch(?:es)?\b/i,
+  /\b(?:main|feature|release)\s+branch(?:es)?\b/i,
+  /\bbranch(?:es)?\s+(?:merged|pushed|rebased|passed|failed)\b/i,
+  /\bthe\s+pipeline\b/i,
+  /\bpipeline\s+(?:is|are|was|were|has|had|passed|failed|running|finished|green|red)\b/i,
+  /\bpipeline steps?\b/i,
+  /\breview gates?\b/i,
+  /\bask-user\b/i,
+  /\bhand-?offs?\b(?!\s+(?:spec|doc|document|notes?|file|template|meeting)s?\b)/i,
+];
+
+/** A task or run slug as the staff name their work ("cap5-dash-lab-r5-calls"): four or more lowercase parts, carrying both a letter and a number. Dates and ordinary hyphenated words do not match. */
+const WORK_SLUG = /\b(?=[a-z0-9-]*[a-z])(?=[a-z0-9-]*\d)[a-z0-9]+(?:-[a-z0-9]+){3,}\b/;
+
+/**
+ * Whether his words ask about Flyd itself, how it works or what it is doing
+ * internally: the one time its collaborators and machinery may be named back
+ * to him. An ordinary question about his own work never does. Pure.
+ */
+export function asksAboutFlyd(asked: string): boolean {
+  const question = normal(asked);
+  return /\bhow (?:do|does) (?:you|flyd) work\b/.test(question)
+    || /\bhow (?:are|is) (?:you|flyd) (?:built|wired|structured|designed|implemented|put together)\b/.test(question)
+    || /\bwhat (?:are|is) (?:you|flyd) (?:doing|working on|running|handling)\b/.test(question)
+    || /\bwhat models? (?:is|are) (?:you|flyd)\b/.test(question)
+    || /\b(?:your|flyd'?s) (?:own )?(?:internals?|architecture|machinery|staff|agents?|council|crew ?mates?|helpers?|pipeline|branch(?:es)?|worktrees?|workflow|implementation)\b/.test(question)
+    || /\b(?:in|inside) flyd\b/.test(question);
+}
+
 /**
  * An implementation or process call handed to George, by wording alone: one
  * sentence both asks him and is about how the work is built or run. Sentence
@@ -234,13 +268,22 @@ export function checkSaid(said: Said, rules: VoiceRules = { banned: [] }): Short
     add("outcome_first", "opens with preamble instead of the outcome", text.split(/(?<=[.!?])\s/)[0] ?? text);
   }
 
-  const word = backstageWord(text);
+  const word = backstageWord(text) ?? firstMatch(prose(text), [NAMED_ROLE]);
   const telemetry = firstMatch(prose(text), BACKSTAGE_TELEMETRY);
+  const machinery = firstMatch(prose(text), WORK_MACHINERY);
+  const slug = prose(text).match(WORK_SLUG)?.[0];
   // He named it himself, or asked how Flyd works: answering in kind is fine.
-  if (word && !asked.includes(normal(word)) && !/\bhow (?:do|does) (?:you|flyd) work\b/.test(asked)) {
+  const explains = asksAboutFlyd(asked);
+  if (explains) {
+    // Naming its insides is the answer, not a leak.
+  } else if (word && !asked.includes(normal(word))) {
     add("backstage_hidden", `names backstage machinery ("${word}")`);
   } else if (telemetry && !/\b(commit|branch|sha|hash|id)\b/.test(asked)) {
     add("backstage_hidden", "reads like git or run telemetry", telemetry);
+  } else if (machinery) {
+    add("backstage_hidden", `names the machinery behind the work ("${machinery}")`);
+  } else if (slug) {
+    add("backstage_hidden", `shows a run or task id ("${slug}")`);
   }
 
   if (said.interactionClass !== "conversation" && said.surface !== "status" && handsHimInternalDecision(text)) {
