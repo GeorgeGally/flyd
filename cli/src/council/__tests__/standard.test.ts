@@ -88,6 +88,14 @@ describe("the chief-of-staff checks", () => {
     }
   });
 
+  it("lets a reply use the words he used himself, and ordinary hyphenated phrases", () => {
+    const flagged = (text: string, asked: string) => checkSaid({ surface: "chat", text, asked }).map((item) => item.requirement);
+    expect(flagged("The pipeline passed.", "did the pipeline pass?")).not.toContain("backstage_hidden");
+    expect(flagged("Yes, the branch is merged.", "is the branch merged?")).not.toContain("backstage_hidden");
+    expect(flagged("Expect a 3-to-5-business-day delivery.", "when will it arrive?")).not.toContain("backstage_hidden");
+    expect(flagged("It is a 9-to-5-job.", "what is the role?")).not.toContain("backstage_hidden");
+  });
+
   it("permits those names when he asked how Flyd works or what it is doing", () => {
     for (const asked of ["how do you work?", "what are you doing right now?", "where in flyd is chat model failover implemented?"]) {
       for (const text of ["The Librarian fallback change is paused.", "The branch is ready and the pipeline passed.", "It is parked at the review gate for now.", "Task cap5-dash-lab-r5-calls is still going."]) {

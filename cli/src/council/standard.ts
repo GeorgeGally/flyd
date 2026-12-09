@@ -181,7 +181,11 @@ const WORK_MACHINERY: RegExp[] = [
 ];
 
 /** A task or run slug as the staff name their work ("cap5-dash-lab-r5-calls"): four or more lowercase parts, carrying both a letter and a number. Dates and ordinary hyphenated words do not match. */
-const WORK_SLUG = /\b(?=[a-z0-9-]*[a-z])(?=[a-z0-9-]*\d)[a-z0-9]+(?:-[a-z0-9]+){3,}\b/;
+const WORK_SLUG = /\b[a-z0-9]+(?:-[a-z0-9]+){3,}\b/g;
+
+const workSlug = (text: string) => text.match(WORK_SLUG)?.find((slug) => slug.split("-").some((part) => /[a-z]/.test(part) && /\d/.test(part)));
+
+const MACHINERY_NOUN = /branch|pipeline|review gate|ask-user|hand-?off/i;
 
 /**
  * Whether his words ask about Flyd itself, how it works or what it is doing
@@ -270,8 +274,9 @@ export function checkSaid(said: Said, rules: VoiceRules = { banned: [] }): Short
 
   const word = backstageWord(text) ?? firstMatch(prose(text), [NAMED_ROLE]);
   const telemetry = firstMatch(prose(text), BACKSTAGE_TELEMETRY);
-  const machinery = firstMatch(prose(text), WORK_MACHINERY);
-  const slug = prose(text).match(WORK_SLUG)?.[0];
+  const inChat = said.surface === "chat";
+  const machinery = inChat ? firstMatch(prose(text), WORK_MACHINERY) : undefined;
+  const slug = inChat ? workSlug(prose(text)) : undefined;
   // He named it himself, or asked how Flyd works: answering in kind is fine.
   const explains = asksAboutFlyd(asked);
   if (explains) {
@@ -280,9 +285,9 @@ export function checkSaid(said: Said, rules: VoiceRules = { banned: [] }): Short
     add("backstage_hidden", `names backstage machinery ("${word}")`);
   } else if (telemetry && !/\b(commit|branch|sha|hash|id)\b/.test(asked)) {
     add("backstage_hidden", "reads like git or run telemetry", telemetry);
-  } else if (machinery) {
+  } else if (machinery && !asked.includes(normal(machinery.match(MACHINERY_NOUN)?.[0] ?? machinery))) {
     add("backstage_hidden", `names the machinery behind the work ("${machinery}")`);
-  } else if (slug) {
+  } else if (slug && !asked.includes(normal(slug))) {
     add("backstage_hidden", `shows a run or task id ("${slug}")`);
   }
 
