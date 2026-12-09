@@ -175,7 +175,7 @@ export const PEOPLE_SCRIPT = `
         list.append(item);
       });
       section.append(list);
-      if (!found.complete) section.append(pNode("p", "person-none", "Not every document has been read yet. Reopen this to see more."));
+      if (!found.complete) section.append(pNode("p", "person-none", "Still reading your documents."));
       if (found.pdfsUnread) section.append(pNode("p", "person-none", found.pdfsUnread + " PDFs could not be read on this Mac."));
       slot.replaceChildren(section);
     }
@@ -191,7 +191,7 @@ export const PEOPLE_SCRIPT = `
           if (!Array.isArray(found.documents)) return;
           // A read still under way does not replace what is already on screen.
           if (!fresh || found.complete || !peopleDocsHeld[id]) { peopleDocsHeld[id] = found; show(found); }
-          if (found.refreshing) ask(true);
+          if (found.refreshing || !found.complete) ask(true);
         })
         .catch(function () { delete peopleDocsHeld[id]; shown = ""; slot.replaceChildren(); });
     }
@@ -279,6 +279,7 @@ export const PEOPLE_SCRIPT = `
     if (!peopleData) return;
     var person = peopleSelected ? peopleData.people.filter(function (one) { return one.id === peopleSelected; })[0] : null;
     if (peopleSelected && !person) peopleSelected = null;
+    if (!person) peopleNaming = false;
     peopleHome.hidden = !!person;
     personEl.hidden = !person;
     if (person) peopleDrawPerson(person); else peopleDrawHome();

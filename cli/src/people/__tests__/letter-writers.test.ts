@@ -84,6 +84,14 @@ describe("People from letters", () => {
 });
 
 describe("a revisit", () => {
+  it("does not call a signed letter the whole answer before they were ever looked up", async () => {
+    put("letters/one.txt", letter("Tomas Vale"));
+    await refreshLetterWriters();
+    const known = await knownPersonDocuments(person);
+    expect(known?.documents.map((one) => one.source)).toEqual(["letters/one.txt"]);
+    expect(known?.complete).toBe(false);
+  });
+
   it("has the last files at once, with today's words and nothing deleted", async () => {
     put("a.txt", "Lunch with Tomas Vale went well.");
     put("b.txt", "Tomas Vale sent the drawings.");

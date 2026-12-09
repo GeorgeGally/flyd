@@ -321,7 +321,7 @@ export async function knownPersonDocuments(person: Pick<PersonView, "name" | "al
       if (said) found.push({ source, ...said });
     } catch { /* moved or locked while reading */ }
   });
-  return { documents: distinct(found), complete: true, pdfsUnread: 0 };
+  return { documents: distinct(found), complete: !!seen, pdfsUnread: 0 };
 }
 
 export async function searchPersonDocuments(person: Pick<PersonView, "name" | "aliases">, budgetMs = 20_000): Promise<DocumentSearch> {
