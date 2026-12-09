@@ -82,8 +82,8 @@ function sectionCount(markdown, name) {
   const header = new RegExp("^##\\s+" + name + "\\s*$", "im");
   const match = header.exec(markdown);
   if (!match) return 0;
-  const rest = markdown.slice(match.index + match[0].length).split(/^##\\s+/m)[0];
-  return rest.split("\\n").filter(line => /^-\\s+/.test(line)).length;
+  const rest = markdown.slice(match.index + match[0].length).split(/^##\s+/m)[0];
+  return rest.split("\n").filter(line => /^-\s+/.test(line)).length;
 }
 function personSignal(markdown, name) {
   if (!name || markdown === null) return "not_checked";
