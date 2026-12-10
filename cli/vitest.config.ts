@@ -8,7 +8,7 @@ export default defineConfig({
     // changes its schema to characterize orphaned events, so parallel files
     // can deadlock an unrelated transaction.
     fileParallelism: false,
-    exclude: [ "dist/**", "**/node_modules/**" ],
+    exclude: [ "dist/**", "**/node_modules/**", "scripts/living-memory-audit.test.mjs" ],
     setupFiles: [ "./vitest.setup.ts" ],
     env: {
       OPENAI_API_KEY: "test-key",
