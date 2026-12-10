@@ -71,8 +71,50 @@ describe("the chief-of-staff checks", () => {
     for (const text of ["The film critics loved it.", "My muse is the sea.", "It is a domain-specific language."]) {
       expect(hasBackstage(text), text).toBe(false);
     }
-    for (const text of ["The film critics loved it.", "It is a domain-specific language.", "We built a sales pipeline for the shop."]) {
+    for (const text of ["The film critics loved it.", "It is a domain-specific language.", "We built a sales pipeline for the shop.", "She opened a new branch of her shop.", "The meeting is parked at the venue next door."]) {
       expect(checkSaid({ surface: "chat", text }).map((item) => item.requirement), text).not.toContain("backstage_hidden");
+    }
+  });
+
+  it("fails a reply that names helpers, run ids or the machinery when he only asked an ordinary question", () => {
+    for (const text of [
+      "The Librarian fallback change is paused.",
+      "The branch is ready and the pipeline passed.",
+      "The pipeline failed on the last step, so I am rerunning it.",
+      "It is parked at the review gate for now.",
+      "Task cap5-dash-lab-r5-calls is still going.",
+    ]) {
+      expect(checkSaid({ surface: "chat", text, asked: "how's the site coming along?" }).map((item) => item.requirement), text).toContain("backstage_hidden");
+    }
+  });
+
+  it("lets a reply use the words he used himself, and ordinary hyphenated phrases", () => {
+    const flagged = (text: string, asked: string) => checkSaid({ surface: "chat", text, asked }).map((item) => item.requirement);
+    expect(flagged("The pipeline passed.", "did the pipeline pass?")).not.toContain("backstage_hidden");
+    expect(flagged("Yes, the branch is merged.", "is the branch merged?")).not.toContain("backstage_hidden");
+    expect(flagged("Expect a 3-to-5-business-day delivery.", "when will it arrive?")).not.toContain("backstage_hidden");
+    expect(flagged("It is a 9-to-5-job.", "what is the role?")).not.toContain("backstage_hidden");
+    expect(flagged("Voice goes through gpt-4o-mini-transcribe.", "what handles my voice?")).not.toContain("backstage_hidden");
+    expect(flagged("Use an mp3-to-wav-converter for that.", "how do I convert it?")).not.toContain("backstage_hidden");
+  });
+
+  it("fails the Librarian leak on a plain status question, but not on an activity card", () => {
+    const text = "The Librarian fallback change is paused.";
+    expect(checkSaid({ surface: "chat", text, asked: "what are you working on?" }).map((item) => item.requirement)).toContain("backstage_hidden");
+    expect(checkSaid({ surface: "status", interactionClass: "work_status", text }).map((item) => item.requirement)).not.toContain("backstage_hidden");
+  });
+
+  it("does not treat a work question that mentions Flyd or its branch as a question about how Flyd works", () => {
+    for (const asked of ["any news on the bug in Flyd?", "what's the status of your branch?", "what's your workflow for the checkout?"]) {
+      expect(checkSaid({ surface: "chat", text: "The Librarian fallback change is paused.", asked }).map((item) => item.requirement), asked).toContain("backstage_hidden");
+    }
+  });
+
+  it("permits those names when he asked how Flyd works or what it is doing", () => {
+    for (const asked of ["how do you work?", "how does flyd work under the hood?", "tell me about your internals"]) {
+      for (const text of ["The Librarian fallback change is paused.", "The branch is ready and the pipeline passed.", "It is parked at the review gate for now.", "Task cap5-dash-lab-r5-calls is still going."]) {
+        expect(checkSaid({ surface: "chat", text, asked }).map((item) => item.requirement), `${asked} / ${text}`).not.toContain("backstage_hidden");
+      }
     }
   });
 

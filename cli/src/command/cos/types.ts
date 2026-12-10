@@ -40,6 +40,8 @@ export interface RunBrief {
 
 /** What intake decided: the team, the brief it writes them, and the decisions field. */
 export interface CosBrief {
+  /** The earlier objective whose open question intake read him as asking again. */
+  asksAgain?: string;
   /** The final run's team (the only one, for one-team work). */
   team: DomainId;
   /** The objective's own outcome and done_when: what acceptance checks the finished work against. */
@@ -164,6 +166,8 @@ export interface Objective {
   preflight?: import("./preflight.js").PreflightReview;
   /** The one clarifying question intake asked him, when his words could not be read any other way; never a second. */
   clarified?: { question: string; at: string };
+  /** When the Chief of Staff went back to the Librarian by itself: once per objective. */
+  librarianFollowUp?: string;
   /** Set once intake has decided; a restart dispatches it again by the same request id instead of asking again. */
   brief?: CosBrief;
   /** DomainRun ids, or "job:<id>" / "crew:<id>" for background jobs and the compatibility crew, as dispatched. */

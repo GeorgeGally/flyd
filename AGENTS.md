@@ -9,6 +9,21 @@
 
 When Claude/FirstMate next pulls `main` onto the Mac, **run `flyd council memory-audit` locally against the existing Flyd memory** as part of post-pull verification. Then run `flyd council status`; record the audit's aggregate results (evaluated, wouldAutoAdd, wouldHold, heldByReason, original evidence coverage, existing additions/undo counts) alongside the pulled commit SHA in the Memory 2.0 release evidence ledger. Review unexpected holds, missing provenance and any erasure violations. **Do not skip the audit merely because GitHub CI passed; GitHub cannot inspect the Mac's personal memory data.** If the command cannot run, report the exact blocker rather than implying the audit is complete. This is a post-pull action, not authorization to upload private memory or raw transcripts.
 
+### REQUIRED ON NEXT LOCAL PULL — Living Memory R0 coverage and Manolis
+
+On the next actual Mac pull, check whether [PR #483](https://github.com/GeorgeGally/flyd/pull/483) (Living Memory R0) is integrated in the pulled tree. **Once its scripts are present**, from `cli/` run:
+
+```sh
+node --test scripts/living-memory-audit.test.mjs
+node scripts/living-memory-audit.mjs --person Manolis --json
+```
+
+This is a **read-only local inventory**, not permission to read or transmit private mailbox content or upload personal report output. Verify the active `FLYD_DIR`, `FLYD_ASKS_DIR`, and `FM_HOME` as applicable. Capture a short, redacted receipt with pulled SHA, test outcome, aggregate retained-file counts, People/Commitments counts, source availability and explicitly *unknown* index completeness. Keep raw output local. Follow [the R0 diagnosis/runbook](docs/diagnostics/2026-12-09-living-memory-r0-coverage.md) **after that file exists on the pulled tree**.
+
+Also run `flyd accounts check` and `flyd care status` under existing permissions, and trace a **real weekly Manolis Google Calendar occurrence** in the correct account/time window. Distinguish Calendar not connected, wrong calendar/window, missing attendee identity, person absent from current People memory, and known person without prep-worthy notes. **Current Calendar code does not discover People; a title/name match only prepares an already-known person.** Do not claim the person's identity, attendance, or historical email coverage from an event title. No new OAuth grants, mass mail scanning, public research or source learning without the required scoped consent.
+
+Report only outcomes, gaps and blockers in the normal post-pull verification receipt; do not interrupt George for routine green results. If PR #483 is not integrated, note it as pending and **do not claim these audit commands were run**. Do not mark Living Memory R0 or the Manolis issue complete from source inspection, CI fixtures, or the inventory alone; the installed Mac and live consented Google provider are required for real evidence.
+
 ### Merge/pull verification — mandatory
 
 - **Every time changes are merged into `main` or pulled into a local checkout, run verification against the resulting tree before claiming the merge/pull is complete or the installed build is ready.** This includes agent-driven fast-forward merges, branch integrations, `git pull`, and synchronization after another agent's commits. Do not assume tests passed on the source branch or a previous commit.

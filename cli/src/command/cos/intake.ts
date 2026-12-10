@@ -8,6 +8,7 @@ import {
 } from "./routing.js";
 import type { CosBrief, KnownLine, Objective, RunBrief } from "./types.js";
 import { knownLines } from "./team-context.js";
+import { askLibrarianAgain, earlierAnswerLines, openEarlierAnswers, type EarlierAnswer } from "./librarian-follow-up.js";
 import { LEADS } from "../entourage/leads.js";
 import { activeResponsibility, responsibilityStatus } from "../entourage/responsibilities.js";
 
@@ -28,6 +29,8 @@ export interface IntakeContext {
   attempts?: string[];
   /** The sourced chat turns, MEMORY.md and TASTE.md lines the team will be told (cos/team-context.ts). */
   known?: KnownLine[];
+  /** Questions the Librarian left open on his recent work (cos/librarian-follow-up.ts). */
+  earlier?: EarlierAnswer[];
 }
 
 const DIDNT_RESOLVE = "intake asked George which project he meant instead of resolving it from Flyd's notes and his recent work";
@@ -104,6 +107,7 @@ export function intakePrompt(objective: Objective, context: IntakeContext = {}):
     ...(context.recent?.length ? ["His recent and open work, newest in this chat first (evidence for what \"it\", \"that\" and \"the fixes\" mean; follow it only when his message refers back to it, a message that stands on its own is read on its own):", ...context.recent] : []),
     ...(context.attempts?.length ? ["What was explicitly rejected in THIS project before (source-backed context, not permission to invent other preferences):", ...context.attempts.slice(0, 5)] : []),
     ...(context.known?.length ? [...knownLines(context.known), "The team is sent these lines with your brief; write the brief so it does not need to ask him what they already answer."] : []),
+    ...earlierAnswerLines(context.earlier ?? []),
     ...(context.work && !objective.general ? [`What he is working on: ${context.work}`] : []),
     ...(context.profile ? ["What George has said about himself (USER.md):", context.profile.slice(0, 3_000)] : []),
     "",
@@ -196,6 +200,7 @@ export function parseIntake(raw: string, objective: Pick<Objective, "project">, 
     ...(runs ? { runs } : {}),
     ...(typeof parsed.took === "string" && parsed.took.trim() ? { took: parsed.took.replace(/\s+/g, " ").trim().slice(0, 300) } : {}),
   };
+  if (typeof parsed.asks_again === "string") brief.asksAgain = parsed.asks_again;
   return asksWhichProject(brief) ? { refused: DIDNT_RESOLVE } : brief;
 }
 
@@ -246,6 +251,16 @@ export async function intakeObjective(objective: Objective, complete: Complete, 
       ...failures,
     ].slice(0, 5) };
   }
+  if (!publicMeeting && georgesWords(objective)) {
+    const [{ IntelligenceEventStore }, { originalBriefSourcesAuthorized }] = await Promise.all([
+      import("../../intelligence/event-store.js"), import("./project-attempts.js"),
+    ]);
+    try {
+      const store = new IntelligenceEventStore();
+      try { ctx = { ...ctx, earlier: openEarlierAnswers(objective, (other) => georgesWords(other) && originalBriefSourcesAuthorized(other, store)) }; }
+      finally { store.close(); }
+    } catch { /* no store: nothing earlier can be shown to still stand */ }
+  }
   const ask = async (extra = "", canAsk = mayAsk(briefed)) => parseIntake(await complete(`${intakePrompt(briefed, ctx)}${extra}`).catch((error: unknown) => {
     throw new Error(`intake could not be read: ${error instanceof Error ? error.message : String(error)}`);
   }), briefed, existsSync, canAsk);
@@ -286,9 +301,11 @@ export async function intakeObjective(objective: Objective, complete: Complete, 
   // A problem he reported is sorted by a team that can fix it, never left as a research-only check.
   const sorted = georgesWords(objective) ? sortProblem(placed, objective.words) : placed;
   // A fix Flyd started itself is one coding run, and its limits and report are in what that team is sent.
+  // He asked the same question again: the Librarian is asked again too, whichever team the model chose.
+  const again = ctx?.earlier?.find((item) => item.id === sorted.asksAgain);
   const resolved: CosBrief = objective.followsFrom
     ? { ...sorted, team: "coding", runs: undefined, doneWhen: [...sorted.doneWhen, objective.flydNotes] }
-    : sorted;
+    : again ? askLibrarianAgain(sorted, again) : sorted;
   if (process.env.FLYD_PROJECT_ATTEMPTS === "0") return resolved;
   // The model can pick a team, but cannot invent negatives. Resolve a
   // registered project first and add only original user-proven corrections.

@@ -1,6 +1,9 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { firstmateTasksOfRun } from "../command/run-closure.js";
+import type { DomainRun } from "../command/types.js";
+import { parseBacklog } from "./artefact.js";
 import { firstmateHome } from "../lib/firstmate-home.js";
 import { clipKeepingLinks } from "./line-links.js";
 import { LineFollower } from "./line-follower.js";
@@ -76,6 +79,18 @@ export class CrewProgress {
     }
     this.cached = { at: now, key, steps };
     return steps;
+  }
+
+  /** The current step of the crewmate on a handed-off run: the task firstmate's backlog names it in, else the one briefed with his words. */
+  stepForRun(run: Pick<DomainRun, "id" | "transport" | "request">, question: Exchange["question"]): string | undefined {
+    try {
+      const tasks = this.tasks();
+      const named = firstmateTasksOfRun(run, parseBacklog(readQuietly(join(this.home, "data", "backlog.md"))));
+      const task = tasks.find((item) => named.includes(item.id)) ?? taskFor({ question } as Exchange, tasks);
+      return task && this.stepOf(task);
+    } catch {
+      return undefined;
+    }
   }
 
   /** Every task firstmate has in flight, with its brief. */

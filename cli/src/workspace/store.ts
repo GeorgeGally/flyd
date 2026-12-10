@@ -19,7 +19,7 @@ import { unzip, zip, type ZipEntry } from "./zip.js";
 // Nothing here is a second copy of anything else in Flyd, and no agent writes to it.
 
 export function workspaceEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
-  return env.FLYD_WORKSPACE_ENABLED === "1";
+  return env.FLYD_WORKSPACE_ENABLED !== "0";
 }
 
 export function workspaceDir(): string {
