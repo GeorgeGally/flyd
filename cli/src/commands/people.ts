@@ -1,11 +1,13 @@
 import { derivePeople, resolvePerson } from "../people/people.js";
+import { refreshLetterWriters } from "../people/documents.js";
 
 /**
  * `flyd people`: how many people Flyd can name from George's own memory, profile and projects,
- * counted on his Mac. `flyd people <name>` shows what it holds about one of them. Reads only;
- * nothing is written and nothing leaves the machine.
+ * counted on his Mac. `flyd people <name>` shows what it holds about one of them. Refreshes a local
+ * letter index; nothing leaves the machine.
  */
-export function runPeopleCommand(name?: string): void {
+export async function runPeopleCommand(name?: string): Promise<void> {
+  await refreshLetterWriters();
   const view = derivePeople();
   if (name?.trim()) {
     const found = resolvePerson(name, view);
