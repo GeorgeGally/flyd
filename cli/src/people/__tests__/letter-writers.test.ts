@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { knownPersonDocuments, letterSigner, refreshLetterWriters, searchPersonDocuments } from "../documents.js";
 import { letterWriters } from "../document-index.js";
 import { derivePeople } from "../people.js";
+import { runPeopleCommand } from "../../commands/people.js";
 
 const letter = (signature: string, about = "George") => `To Whom It May Concern:\n\nI am glad to recommend ${about}.\n\nSincerely yours,\n${signature}\n`;
 const nothing = { memory: [], sources: {}, profile: null, projects: [], objectives: [], registry: [] };
@@ -67,6 +68,21 @@ describe("letter signers", () => {
 });
 
 describe("People from letters", () => {
+  it("refreshes signed recommenders before the read-only People command lists them", async () => {
+    put("o visa letters/recommendation.txt", letter("Tomas Vale"));
+    const output = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      await runPeopleCommand();
+      expect(output.mock.calls.flat().join("\n")).toContain("Tomas Vale");
+      const person = derivePeople(nothing).people.find((one) => one.name === "Tomas Vale")!;
+      expect(await knownPersonDocuments(person)).toMatchObject({
+        documents: [expect.objectContaining({ source: "o visa letters/recommendation.txt", kind: "signed" })],
+      });
+    } finally {
+      output.mockRestore();
+    }
+  });
+
   it("adds the signers of letter files only, and keeps no letter text", async () => {
     put("visa letters/one.txt", letter("Tomas Vale"));
     put("notes/two.txt", letter("Nadia Okafor"));
