@@ -20,10 +20,13 @@ import { pathToFileURL, fileURLToPath } from "node:url";
 const file = process.argv[2];
 const outFlag = process.argv.indexOf("--out");
 const outputDir = outFlag >= 0 ? process.argv[outFlag + 1] : null;
+const journeysFlag = process.argv.indexOf("--journeys");
+const journeysFile = journeysFlag >= 0 ? process.argv[journeysFlag + 1] : null;
 const report = {
   schema: "flyd.design-journey.v1",
   at: new Date().toISOString(),
   source: null,
+  journeyManifest: null,
   conditions: {
     mode: "local-file", externalRequests: "blocked",
     simulatedUsers: true, realUserProof: false, macNativeProof: false,
@@ -53,6 +56,8 @@ if (!file || file.startsWith("-")) {
   unavailable("Supply an existing local HTML lab file.");
 } else if (outFlag >= 0 && (!outputDir || outputDir.startsWith("-"))) {
   unavailable("--out requires a directory.");
+} else if (journeysFlag >= 0 && (!journeysFile || journeysFile.startsWith("-"))) {
+  unavailable("--journeys requires a local JSON manifest.");
 } else {
   try {
     const actual = realpathSync(resolve(file));
@@ -61,6 +66,24 @@ if (!file || file.startsWith("-")) {
     html = readFileSync(actual);
     if (html.length > 10_000_000) throw new Error("Lab HTML is too large.");
     report.source = { name: basename(actual), sha256: createHash("sha256").update(html).digest("hex") };
+    let customJourneys = [];
+    if (journeysFile) {
+      const bytes = readFileSync(realpathSync(resolve(journeysFile)));
+      if (bytes.length > 100_000) throw new Error("Journey manifest is too large.");
+      const parsed = JSON.parse(bytes.toString("utf8"));
+      if (!Array.isArray(parsed.journeys) || parsed.journeys.length > 5 ||
+          !parsed.journeys.every(j =>
+            typeof j.id === "string" && /^[A-Za-z0-9_-]{1,50}$/.test(j.id) &&
+            ["desktop-reader", "small-phone", "keyboard-reduced-motion"].includes(j.persona) &&
+            Array.isArray(j.steps) && j.steps.length > 0 && j.steps.length <= 12 &&
+            j.steps.every(step => ["assert_visible", "assert_text", "click", "type"].includes(step.action) &&
+              typeof step.selector === "string" && step.selector.length > 0 && step.selector.length <= 180 &&
+              (!["assert_text", "type"].includes(step.action) || (typeof step.text === "string" && step.text.length <= 200))))) {
+        throw new Error("Journey manifest requires at most 5 bounded personas and valid steps.");
+      }
+      customJourneys = parsed.journeys;
+      report.journeyManifest = { name: basename(journeysFile), sha256: createHash("sha256").update(bytes).digest("hex") };
+    }
     const require = createRequire(import.meta.url);
     const { chromium } = require(process.env.PLAYWRIGHT || "playwright");
     const browser = await chromium.launch({ executablePath: process.env.CHROME || undefined, headless: true });
@@ -142,6 +165,26 @@ if (!file || file.startsWith("-")) {
           });
           check("reduced-motion.respected", persona, motion === 0 ? "pass" : "fail",
             { sampledElements: 300, prolongedAnimations: motion });
+        }
+        for (const journey of customJourneys.filter(item => item.persona === persona)) {
+          let completed = 0;
+          let reason = "";
+          for (const step of journey.steps) {
+            try {
+              const element = page.locator(step.selector).first();
+              if (step.action === "assert_visible" && !(await element.isVisible())) throw new Error("Element was not visible.");
+              if (step.action === "assert_text" && !(await element.textContent({ timeout: 2000 }))?.includes(step.text))
+                throw new Error("Required text was absent.");
+              if (step.action === "click") await element.click({ timeout: 2000 });
+              if (step.action === "type") await element.fill(step.text, { timeout: 2000 });
+              completed++;
+            } catch (error) {
+              reason = (error instanceof Error ? error.message : String(error)).split("\n")[0].slice(0,180);
+              break;
+            }
+          }
+          check("journey." + journey.id, persona, completed === journey.steps.length ? "pass" : "fail",
+            { completed, total: journey.steps.length, ...(reason ? { reason } : {}) });
         }
         check(persona + ".network", persona, attempted.length ? "fail" : "pass",
           { blockedRequestOrigins: [...new Set(attempted)].slice(0, 8) });
