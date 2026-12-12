@@ -135,6 +135,8 @@ const RAIL_FILE_TYPES: Record<string, string> = {
   ".webm": "video/webm",
 };
 const HEARTBEAT_MS = 15_000;
+/** Optional, reversible typed decision UI. Existing text steering stays authoritative. */
+function decisionLoopEnabled(): boolean { return process.env.FLYD_DECISION_LOOP === "1"; }
 /** How often the island's status stream checks that it still follows the live session. */
 const STATUS_SESSION_CHECK_MS = 5_000;
 /** Text plus up to four attachments (screenshots or documents), base64-encoded; a 32MB document is ~43MB encoded. */
@@ -693,9 +695,11 @@ export class SnapshotDiffer {
         origin.waitingOn?.reportId === offer?.[2] &&
         (origin.waitingOn?.briefRevision === undefined ||
           origin.waitingOn.briefRevision === (origin.briefRevision ?? 0));
-      const typedOffer = exact && origin ? projectDecisionOffer(origin) : null;
+      const typedOffer = decisionLoopEnabled() && exact && origin ? projectDecisionOffer(origin) : null;
       const canonicalChoice = exact && origin?.waitingOn ? {
-        question: origin.waitingOn.question, options: typedOffer?.options.map((option) => option.label) ?? [],
+        question: origin.waitingOn.question, options: decisionLoopEnabled()
+          ? typedOffer?.options.map((option) => option.label) ?? []
+          : origin.waitingOn.options ?? [],
         ...(typedOffer?.canRespond ? { decisionOffer: {
           offerKey: typedOffer.presentationId, objectiveRevision: typedOffer.objectiveRevision,
           actions: typedOffer.options.map((option) => ({ id: option.id, label: option.label })),
@@ -2377,6 +2381,7 @@ export class ConversationViewServer {
     // Typed choices are read-only UI hints until revalidated here and again
     // by existing steering. Never accept client-selected answer text or effect.
     if (payload.decisionAction !== undefined) {
+      if (!decisionLoopEnabled()) { sendJson(res, 409, { error: "Typed decision actions are not enabled." }); return; }
       const action = payload.decisionAction;
       const a = action && typeof action === "object" && !Array.isArray(action)
         ? action as Record<string, unknown> : null;
