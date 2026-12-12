@@ -2439,7 +2439,7 @@ export class ConversationViewServer {
         }
         const { decisionDeliveryStatus } = await import("../command/cos/steer.js");
         const status = decisionDeliveryStatus(objective, previous);
-        sendJson(res, status === "pending" ? 202 : status === "refused" ? 409 : 200, {
+        sendJson(res, status === "pending" ? 202 : status === "refused" || status === "superseded" ? 409 : 200, {
           id: decisionNoteId(objective.id, previous.submissionId), decisionStatus: status,
         });
         return;
