@@ -22,7 +22,7 @@ describe("source-owned decision offer", () => {
     expect(offer.presentationId).toBe("cos:offer:obj-test:report-1");
     expect(offer.options.map((x) => x.label)).toEqual(["Take it as it is", "Try another way"]);
     expect(resolveDecisionOfferChoice(obj, offer.presentationId, offer.options[0]!.id, 5))
-      .toBe("Try another way");
+      .toBe("Take it as it is");
   });
 
   it("does not manufacture buttons for freeform agent questions", () => {
