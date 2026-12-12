@@ -75,6 +75,7 @@ export interface LabVersion {
   /** The best score so far; its page and shots are kept beside the current ones. */
   best?: number;
   bestCritique?: string;
+  bestQuality?: DesignQualityEvidence;
   /** Independent deterministic browser/source tools, not a model quality score. */
   quality?: DesignQualityEvidence;
 }
@@ -249,6 +250,7 @@ function keepLastBuild(run: DomainRun, lab: Lab, version: LabVersion, root: stri
   restoreBest(run.id, version, root);
   version.score = version.best;
   version.critique = version.bestCritique;
+  version.quality = version.bestQuality;
   version.built = true;
   version.judged = true;
   lab.log.push(`V${version.n} kept its ${version.best}/10 build.`);
@@ -334,6 +336,12 @@ async function judgeVersion(run: DomainRun, lab: Lab, version: LabVersion, taste
         checks: [], status: "unavailable", independentHumanProof: false };
       lab.log.push(`V${version.n} quality tooling unavailable: ${messageOf(error).slice(0, 180)}`);
     }
+    const actualDigest = createHash("sha256").update(readFileSync(page)).digest("hex");
+    if (version.quality.sourceDigest !== actualDigest) {
+      version.quality = { ...version.quality, status: "unavailable", checks: [],
+        sourceDigest: actualDigest };
+      lab.log.push(`V${version.n}: checker evidence did not match the current page bytes.`);
+    }
     if (version.quality.status === "findings") {
       failRound(version, [], () => "Deterministic browser/source quality checks found defects. Inspect the local quality receipts; correct them before acceptance.");
     }
@@ -346,6 +354,7 @@ async function judgeVersion(run: DomainRun, lab: Lab, version: LabVersion, taste
   if (version.best === undefined || version.score >= version.best) {
     version.best = version.score;
     version.bestCritique = version.critique;
+    version.bestQuality = version.quality;
     keepBest(run.id, version, root);
   } else {
     // A rebuild that scored lower is undone: the better page and its shots come back.
@@ -353,6 +362,7 @@ async function judgeVersion(run: DomainRun, lab: Lab, version: LabVersion, taste
     lab.log.push(`V${version.n} went back to its ${version.best}/10 build.`);
     version.score = version.best;
     version.critique = version.bestCritique;
+    version.quality = version.bestQuality;
   }
   return undefined;
 }
@@ -1316,6 +1326,10 @@ async function handOver(run: DomainRun, lab: Lab, root: string, deps: DesignMate
     return save(run, { status: "failed", phase: "done", failure: stoppedLine(`${missing.length} of its file(s) are missing: ${missing.map((path) => basename(path)).join(", ")}`) });
   }
   const best = ranked.find((version) => version.n === lab.pick) ?? ranked[0]!;
+  if (best.quality?.status === "findings") {
+    return save(run, { status: "failed", phase: "done",
+      failure: stoppedLine("the selected direction still has deterministic design defects; see the local quality receipts") });
+  }
   // His review surface: every version as a desktop, iPad and phone frame he can pin notes on or mark final.
   let boardProblem: string | undefined;
   if (!lab.board) {
