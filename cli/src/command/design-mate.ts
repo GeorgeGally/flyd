@@ -11,6 +11,7 @@ import { readTaste } from "../council/taste.js";
 import { armedTasteChecks, cssSpacingTrips, SPACING_MEASURE_SCRIPT, spacingCritique, spacingTrips, snappingCritique, snappingTrips, ULTRAWIDE, ultrawideCritique, ultrawideTrips, type SpacingMetrics, type SpacingTrip } from "../council/taste-checks.js";
 import { BoardWatcher, putLabOnBoard, type BoardFeedback, type BoardInput, type BoardWatch, type LabBoard } from "./design-board.js";
 import { completeWithClaude, DesignModelError, makeWithClaude } from "./design-claude.js";
+import { inspectDesignPage, type DesignQualityEvidence } from "./design-quality.js";
 import { DESIGN_LAB_DONE_WHEN, designLabSkill, designTeamSkills } from "./design.js";
 import { dueReport } from "./report.js";
 import { assessIndependentDesign, type IndependentDesignInput, type IndependentDesignReceipt, type IndependentDesignVerdict } from "./design-independent-acceptance.js";
@@ -73,6 +74,8 @@ export interface LabVersion {
   /** The best score so far; its page and shots are kept beside the current ones. */
   best?: number;
   bestCritique?: string;
+  /** Independent deterministic browser/source tools, not a model quality score. */
+  quality?: DesignQualityEvidence;
 }
 
 /** The three questions every design job answers before it begins. */
@@ -195,6 +198,8 @@ export interface DesignMateDeps {
   /** Screenshots of the actual BUILT project, not reference/lab images.
    * No default capture of possibly unauthenticated apps or extra API calls. */
   captureBuildScreenshots?(projectRoot: string, changedFiles: string[]): Promise<string[]>;
+  /** Inject deterministic local evidence; does not grant new model permissions. */
+  inspectQuality?(input: { page: string; labFolder: string; version: number }): Promise<DesignQualityEvidence> | DesignQualityEvidence;
   now?: () => Date;
   root?: string;
 }
@@ -312,6 +317,28 @@ async function judgeVersion(run: DomainRun, lab: Lab, version: LabVersion, taste
       const snapTrips = snappingTrips(readFileSync(page, "utf8"));
       if (snapTrips.length) failRound(version, snapTrips, snappingCritique);
     } catch { lab.log.push(`V${version.n}: the snapping check could not read the page.`); }
+  }
+  // Run deterministic tools against the same exact source revision as the
+  // screenshots and critique. They can VETO a model score, never make a
+  // model-only result independently verified. Disabled by default.
+  if (deps.inspectQuality || process.env.FLYD_DESIGN_QUALITY === "on") {
+    const page = join(labDir(run.id, root), `v${version.n}.html`);
+    try {
+      version.quality = await (deps.inspectQuality ?? inspectDesignPage)({
+        page, labFolder: labDir(run.id, root), version: version.n,
+      });
+    } catch (error) {
+      version.quality = { schema: "flyd.design-quality.v1",
+        sourceDigest: createHash("sha256").update(readFileSync(page)).digest("hex"),
+        checks: [], status: "unavailable", independentHumanProof: false };
+      lab.log.push(`V${version.n} quality tooling unavailable: ${messageOf(error).slice(0, 180)}`);
+    }
+    if (version.quality.status === "findings") {
+      failRound(version, [], () => "Deterministic browser/source quality checks found defects. Inspect the local quality receipts; correct them before acceptance.");
+    }
+    if (version.quality.status !== "pass") {
+      lab.log.push(`V${version.n}: independent deterministic quality ${version.quality.status} (never counted as passed).`);
+    }
   }
   version.judged = true;
   lab.log.push(`Round ${lab.round}: V${version.n} scored ${version.score}/10.`);
@@ -1330,8 +1357,11 @@ async function handOver(run: DomainRun, lab: Lab, root: string, deps: DesignMate
       ...(unseen.length ? [`${unseen.length} image${unseen.length === 1 ? "" : "s"} George supplied could not be read, so the team worked without ${unseen.length === 1 ? "it" : "them"}: ${unseen.join("; ")}.`] : []),
       ...(lab.independentAcceptance?.status === "unverified"
         ? ["Independent cross-family visual acceptance was not verified; the Creative Director's review is not a second-family check."] : []),
+      ...ranked.filter((version) => version.quality && version.quality.status !== "pass")
+        .map((version) => `V${version.n}: deterministic browser/Detector quality was ${version.quality!.status}; it is not verified by those tools.`),
     ],
-    evidence: board ? [`board ${board.url}`] : [],
+    evidence: [...(board ? [`board ${board.url}`] : []),
+      ...ranked.flatMap((version) => version.quality?.checks.flatMap(check => check.evidenceRef ? [check.evidenceRef] : []) ?? [])],
     artifacts: [...(board ? [board.url] : []), index, ...shots],
     specialistOutputs: ranked.map((version) => ({ specialist: `${CREATIVE_DIRECTOR} on V${version.n}`, outcome: `${version.score}/10`, ...(version.critique ? { raw: version.critique } : {}) })),
     raw: [],
