@@ -114,6 +114,15 @@ export function inspectDesignPage(input: {
       checks.push(resultOf("impeccable-detector", digest, execution, receipt));
     }
   } else checks.push(skipped("impeccable-detector", "No explicitly approved local Detector."));
+  // Tools may have run while a designer was still writing the source. Never
+  // trust success from a prior byte revision, even with a valid tool receipt.
+  const afterDigest = createHash("sha256").update(readFileSync(page)).digest("hex");
+  if (afterDigest !== digest) {
+    return { schema: "flyd.design-quality.v1", sourceDigest: afterDigest,
+      checks: checks.map(item => ({ ...item, status: "unavailable", evidenceRef: undefined,
+        sourceDigest: afterDigest, reason: "Design page changed during verification." })),
+      status: "unavailable", independentHumanProof: false };
+  }
   const statuses = checks.map(item => item.status);
   return {
     schema: "flyd.design-quality.v1", sourceDigest: digest, checks,
