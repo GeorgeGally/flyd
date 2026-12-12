@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Project } from "../projects.js";
+import { evaluateTasteHeldout } from "../taste-heldout.js";
 import {
   applyObservations,
   applyTasteOps,
@@ -282,11 +283,22 @@ describe("Librarian curation", () => {
     expect(held.promoted).toBe(0);
     expect(held.rejected.join(" ")).toContain("held-out");
     expect(readTaste().rules[0]?.scope).toBe("capfive-client-work");
+    const proof = await evaluateTasteHeldout({
+      candidate: profile.rules[0]!, trainingSources: [],
+      heldout: Array.from({length:8},(_,n)=>({
+        id:"held-"+n,project:n%2===0?"capfive-client-work":"flyd",
+        sourceRef:"source:"+n,task:"Unseen design brief "+n,
+      })),
+      generationFamily:"claude",judgeFamily:"gpt",
+      generate:async(_,candidate)=>candidate?"better":"baseline",
+      judge:async(_,answer)=>answer==="better",
+    });
+    expect(proof.status).toBe("pass");
     const forged = await curateTaste({ complete,
-      verifyTransfer: async () => ({ candidateRuleId: "other-rule", status: "pass" }) });
+      verifyTransfer: async () => ({ ...proof, candidateRuleId: "other-rule" }) });
     expect(forged.promoted).toBe(0);
     const proved = await curateTaste({ complete,
-      verifyTransfer: async () => ({ candidateRuleId: id, status: "pass" }) });
+      verifyTransfer: async () => proof });
     expect(proved.promoted).toBe(1);
     expect(readTaste().rules[0]?.scope).toBe("personal");
   });
