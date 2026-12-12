@@ -2383,7 +2383,7 @@ export class ConversationViewServer {
         /^cos:offer:obj-[a-zA-Z0-9-]{1,80}:.{1,200}$/.test(a.offerKey) &&
         typeof a.actionId === "string" && /^[a-f0-9]{24}$/.test(a.actionId) &&
         Number.isSafeInteger(a.expectedRevision) && typeof payload.session === "string" &&
-        typeof payload.clientId === "string" && payload.clientId.length <= 100;
+        typeof payload.clientId === "string" && /^[A-Za-z0-9-]{8,100}$/.test(payload.clientId);
       if (!valid) { sendJson(res, 400, { error: "Invalid decision action" }); return; }
       const offerKey = a!.offerKey as string;
       const objectiveId = /^cos:offer:(obj-[a-zA-Z0-9-]{1,80}):/.exec(offerKey)?.[1];
@@ -2397,14 +2397,17 @@ export class ConversationViewServer {
       } catch {
         sendJson(res, 403, { error: "This decision is not available in this conversation." }); return;
       }
-      const chosen = resolveDecisionOfferChoice(objective, offerKey, a!.actionId as string, a!.expectedRevision as number);
-      if (!chosen || !objective.waitingOn) {
+      // Awaiting the client snapshot may have allowed the source to change.
+      // Re-read the canonical record immediately before choosing the action.
+      const current = readObjective(objective.id);
+      const chosen = current && resolveDecisionOfferChoice(current, offerKey, a!.actionId as string, a!.expectedRevision as number);
+      if (!current || !chosen || !current.waitingOn) {
         sendJson(res, 409, { staleDecision: true, error: "This decision changed. Review the current choices." }); return;
       }
-      payload = { ...payload, domainRun: objective.id,
-        expectedReportId: objective.waitingOn.reportId,
-        expectedBriefRevision: objective.waitingOn.briefRevision,
-        questionText: objective.waitingOn.question, text: chosen };
+      payload = { ...payload, domainRun: current.id,
+        expectedReportId: current.waitingOn.reportId,
+        expectedBriefRevision: current.waitingOn.briefRevision,
+        questionText: current.waitingOn.question, text: chosen };
     }
     // His note from a card is accepted as soon as Core has it; routing it (a decision answer waits
     // for a fresh fleet read) goes on behind, in the order he sent his notes.
