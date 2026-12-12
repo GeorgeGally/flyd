@@ -54,10 +54,16 @@ if (!target || target.startsWith("-") || at >= 0 && (!outDir || outDir.startsWit
       throw new Error("Target must be an existing file or directory.");
     if (!statSync(bin).isFile()) throw new Error("Detector executable must be an existing local file.");
     receipt.source = { name: basename(root), kind: statSync(root).isDirectory() ? "directory" : "file" };
+    // A third-party detector must never inherit Flyd's Gmail, provider,
+    // OAuth, personal source, or model credentials just to inspect CSS.
+    const allowedEnv = ["PATH", "HOME", "TMPDIR", "TMP", "TEMP", "LANG", "LC_ALL",
+      "NODE_ENV", "XDG_CONFIG_HOME", "XDG_CACHE_HOME"];
+    const safeEnv = Object.fromEntries(allowedEnv.flatMap(key =>
+      process.env[key] === undefined ? [] : [[key, process.env[key]]]));
     const result = spawnSync(bin, ["detect", "--json", root], {
       cwd: statSync(root).isDirectory() ? root : resolve(root, ".."),
       encoding: "utf8", timeout: 60_000, maxBuffer: 512_000,
-      env: { ...process.env, NO_COLOR: "1" },
+      env: { ...safeEnv, CI: "1", NO_COLOR: "1" },
     });
     if (result.error) throw new Error(result.error.code === "ETIMEDOUT" ? "Detector timed out." : "Detector could not run.");
     if (![0, 1, 2].includes(result.status)) throw new Error("Detector produced an unrecognized exit status.");
