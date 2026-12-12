@@ -279,7 +279,7 @@ describe("ReplySummarizer", () => {
     await restarted.request(reply);
     expect(provider.calls).toHaveLength(1);
     expect(JSON.parse(readFileSync(cacheFile(), "utf8"))).toEqual({
-      [ReplySummarizer.key(reply)]: { summary: "The menu bar is higher now.", provider: "fake", at: expect.any(String) },
+      [ReplySummarizer.key(reply)]: { summary: "The menu bar is higher now.", provider: "fake", at: expect.any(String), sourceEpoch: expect.any(String) },
     });
   });
 
