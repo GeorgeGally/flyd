@@ -2,6 +2,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { COOKIE, MobileAuth, type Session } from "./auth.js";
 import { MobileRequests } from "./requests.js";
+import type { MobileDecisionCard } from "./decision-offers.js";
 import { renderMarkdown } from "../conversation-view/markdown.js";
 import { renderWhatsAppPage } from "../conversation-view/whatsapp-page.js";
 import { MOBILE_PNG_ICONS } from "./icons.js";
@@ -16,6 +17,10 @@ export interface MobileServerOptions {
   requests: MobileRequests;
   /** Read-only projection from the canonical local meeting-prep store, never mobile task authority. */
   meetingCards?(): Array<{ id: string; text: string; html: string; status: string; at: string; kind: "meeting"; target?: string }>;
+  /** This host\'s canonical current wait, not a mobile ticket store or Mac sync. */
+  decisionCards?(): MobileDecisionCard[];
+  /** Status-only actions, resolved again through the original CoS receipt path. */
+  decide?(input: {offerKey:string;actionId:string;expectedRevision:number;submissionId:string}): Promise<"delivered"|"pending"|"stale">;
   answer(text: string, history: Array<{ role: "user" | "assistant"; content: string }>, requestId: string, askUser: (prompt: string) => Promise<boolean>, signal: AbortSignal): Promise<string>;
   /** How long one turn may hold the queue before it settles as unconfirmed. */
   turnTimeoutMs?: number;
@@ -172,7 +177,7 @@ export class MobileServer {
       json(res, 200, { csrf: session.csrf, accountsEnabled: !!this.options.whatsapp, host: this.options.hostLabel || "your Flyd host", voice: !!this.options.transcribe,
         news: this.news(),
         confirm: [...this.confirmations.entries()].filter(([, item]) => item.session === session.digest).map(([id, item]) => ({ id, requestId: item.requestId, prompt: item.prompt }))[0],
-        requests: [...this.options.requests.list().filter(row => row.status !== "cancelled").slice(-40).map(row => ({ ...row, html: row.answer ? renderMarkdown(row.answer) : undefined })), ...(this.options.meetingCards?.() ?? [])] }); return;
+        requests: [...this.options.requests.list().filter(row => row.status !== "cancelled").slice(-40).map(row => ({ ...row, html: row.answer ? renderMarkdown(row.answer) : undefined })), ...(this.options.meetingCards?.() ?? []), ...(this.options.decisionCards?.() ?? [])] }); return;
     }
     if (req.method === "POST" && path === "/auth/logout") {
       for (const [id, pending] of this.confirmations) if (pending.session === session.digest) this.resolveConfirm(id, false);
@@ -184,6 +189,23 @@ export class MobileServer {
       if (typeof value.id !== "string" || typeof value.allow !== "boolean") throw new HttpError(400, "Invalid confirmation");
       if (!this.resolveConfirm(value.id, value.allow, session.digest)) throw new HttpError(404, "Nothing is waiting for that");
       json(res, 200, { ok: true }); return;
+    }
+    if (req.method === "POST" && path === "/api/decision") {
+      if (!this.options.decide) throw new HttpError(503, "Decisions are not available on this Flyd host.");
+      const value = await parse(req);
+      if (typeof value.offerKey !== "string" ||
+          !/^cos:offer:obj-[a-zA-Z0-9-]{1,80}:.{1,200}$/.test(value.offerKey) ||
+          typeof value.actionId !== "string" || !/^[a-f0-9]{24}$/.test(value.actionId) ||
+          !Number.isSafeInteger(value.expectedRevision) ||
+          typeof value.submissionId !== "string" || !/^[A-Za-z0-9_-]{8,100}$/.test(value.submissionId))
+        throw new HttpError(400, "Invalid decision.");
+      const status = await this.options.decide({
+        offerKey:value.offerKey,actionId:value.actionId,
+        expectedRevision:value.expectedRevision as number,submissionId:value.submissionId,
+      });
+      json(res, status === "delivered" ? 200 : status === "pending" ? 202 : 409,
+        { status, ...(status === "stale" ? { error: "This decision changed or lost source authorization." } : {}) });
+      return;
     }
     if (req.method === "POST" && path === "/api/send") {
       const value = await parse(req);
