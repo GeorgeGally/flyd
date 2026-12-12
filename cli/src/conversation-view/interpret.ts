@@ -126,7 +126,7 @@ export class AnswerInterpreter {
     // source-erasure boundary; new cache entries carry the exact epoch.
     try {
       const data = JSON.parse(readFileSync(options.cacheFile, "utf8")) as Record<string, Interpretation>;
-      this.cache = this.epoch === "no-chat-erasure" || this.epoch === "no-source-database"
+      this.cache = this.epoch === "no-chat-erasure"
         ? data : Object.fromEntries(Object.entries(data).filter(([, entry]) => entry?.sourceEpoch === this.epoch));
     } catch {
       this.cache = {};
