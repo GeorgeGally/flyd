@@ -34,6 +34,28 @@ export interface TasteReplayEvidence {
   realUserProof: false;
 }
 const digest = (input: string) => createHash("sha256").update(input).digest("hex");
+const family = (name: string) => name.trim().toLowerCase().split(/[-._\s/]+/)[0] ?? "";
+/** Recalculate every acceptance statistic from bounded source-linked test cells,
+ * never trust a model's self-reported pass flag or summary counters. */
+export function verifiedTasteTransfer(evidence: TasteReplayEvidence | undefined, ruleId: string): boolean {
+  if (!evidence || evidence.schema !== "flyd.taste-heldout.v1" ||
+      evidence.candidateRuleId !== ruleId || evidence.status !== "pass" ||
+      !family(evidence.generationFamily) || !family(evidence.independentJudgeFamily) ||
+      family(evidence.generationFamily) === family(evidence.independentJudgeFamily) ||
+      evidence.cases.length < 8 || evidence.cases.length > 32) return false;
+  const ids = new Set(evidence.cases.map(item=>item.taskId));
+  const projects = new Set(evidence.cases.map(item=>item.project));
+  const sources = new Set(evidence.cases.map(item=>item.sourceDigest));
+  if (ids.size !== evidence.cases.length || projects.size < 2 ||
+      sources.size !== evidence.cases.length ||
+      evidence.cases.some(item=>!/^[0-9a-f]{64}$/.test(item.sourceDigest) ||
+        item.before === "unverified" || item.after === "unverified")) return false;
+  const baseline = evidence.cases.filter(item=>item.before==="pass").length;
+  const candidate = evidence.cases.filter(item=>item.after==="pass").length;
+  const regressions = evidence.cases.filter(item=>item.before==="pass"&&item.after==="fail").length;
+  return baseline === evidence.baselinePassed && candidate === evidence.candidatePassed &&
+    regressions === 0 && regressions === evidence.regressions && candidate >= baseline+2;
+}
 export async function evaluateTasteHeldout(options: {
   candidate: TasteRule;
   trainingSources: readonly string[];
@@ -45,12 +67,14 @@ export async function evaluateTasteHeldout(options: {
 }): Promise<TasteReplayEvidence> {
   const { candidate, trainingSources, heldout, generationFamily, judgeFamily } = options;
   if (!candidate.id || !candidate.text.trim() || candidate.scope === "personal" ||
-      generationFamily.trim().toLowerCase() === judgeFamily.trim().toLowerCase() ||
+      family(generationFamily) === family(judgeFamily) ||
       !generationFamily.trim() || !judgeFamily.trim()) throw new Error("No independently reviewable scoped candidate.");
   const unique = new Set(heldout.map(x=>x.id));
+  const sourceIds = new Set(heldout.map(x=>x.sourceRef));
+  const taskDigests = new Set(heldout.map(x=>digest(x.task.trim().toLowerCase())));
   const projects = new Set(heldout.map(x=>x.project));
   if (heldout.length < 8 || heldout.length > 32 || unique.size !== heldout.length ||
-      projects.size < 2 || heldout.some(item=>!item.task.trim() || !item.sourceRef ||
+      projects.size < 2 || sourceIds.size !== heldout.length || taskDigests.size !== heldout.length || heldout.some(item=>!item.task.trim() || !item.sourceRef ||
         trainingSources.includes(item.sourceRef) || item.id.length > 100)) {
     throw new Error("Taste transfer requires eight unique untouched tasks across two projects.");
   }
