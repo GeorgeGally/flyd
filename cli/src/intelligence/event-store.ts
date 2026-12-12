@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import { join, dirname } from "node:path";
 import { existsSync, mkdirSync } from "node:fs";
 import { assertNotRealFlydHome } from "../lib/test-home-guard.js";
-import type { ContextEnvelope } from "./context-envelope.js";
+import type { ConsentLookup, ContextEnvelope } from "./context-envelope.js";
 
 /**
  * Canonical event spine (flyd-personal-intelligence-prd.md §2.1).
@@ -64,6 +64,24 @@ export function defaultIntelligenceDbPath(): string {
   return join(flydDir, "intelligence.sqlite");
 }
 
+/**
+ * Whether a source is revoked, read from the event store at each call so an erasure applies at once. A store that
+ * will not open cannot show the source was never revoked, so it answers revoked and nothing is sent.
+ */
+export const eventStoreConsent: ConsentLookup = {
+  isRevoked(sourceId) {
+    let store: IntelligenceEventStore | undefined;
+    try {
+      store = new IntelligenceEventStore();
+      return store.isRevoked(sourceId);
+    } catch {
+      return true;
+    } finally {
+      store?.close();
+    }
+  },
+};
+
 export class IntelligenceEventStore {
   private readonly db: Database.Database;
 
@@ -74,6 +92,8 @@ export class IntelligenceEventStore {
     if (!existsSync(dir)) mkdirSync(dir, { recursive: true, mode: 0o700 });
     this.db = new Database(path);
     this.db.pragma("journal_mode = WAL");
+    // Erased payloads are overwritten with zeros, not left in free space where a file read could still find them.
+    this.db.pragma("secure_delete = ON");
     this.db.pragma("foreign_keys = ON");
     this.migrate();
   }
@@ -770,6 +790,24 @@ export class IntelligenceEventStore {
 
   completeSweep(sweepId: string): void {
     this.db.prepare(`UPDATE erasure_sweeps SET status = 'done' WHERE sweep_id = ?`).run(sweepId);
+  }
+
+  /** Completes every pending sweep row of one source; returns how many it closed. */
+  completeSourceSweeps(sourceId: string): number {
+    return this.db.prepare(`UPDATE erasure_sweeps SET status = 'done' WHERE source_id = ? AND status = 'pending'`).run(sourceId).changes;
+  }
+
+  /**
+   * Removes the bytes of retracted payloads from the database files. secure_delete zeroes rows changed from now on;
+   * the FTS merge drops deleted terms still held in older index segments, VACUUM rewrites pages written before
+   * secure_delete was on, and the truncating checkpoint empties the WAL, which keeps old page images otherwise.
+   * Throws when another connection holds the database busy; the caller keeps its sweep pending and tries again.
+   */
+  compactErasedContent(): void {
+    this.db.prepare("INSERT INTO conversation_fts(conversation_fts) VALUES('optimize')").run();
+    this.db.exec("VACUUM");
+    const [checkpoint] = this.db.pragma("wal_checkpoint(TRUNCATE)") as Array<{ busy: number }>;
+    if (checkpoint?.busy) throw new Error("Event store WAL is in use; erased bytes are not yet removed");
   }
 
   isRevoked(sourceId: string): boolean {
