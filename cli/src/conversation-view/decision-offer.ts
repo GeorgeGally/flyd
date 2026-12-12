@@ -52,15 +52,22 @@ export function projectDecisionOffer(objective: Objective): DecisionOfferView | 
   // Static wording is insufficient authority: unknown hand-off retries can
   // re-trigger external effects. Limit the first slice to bounded internal
   // status/acceptance choices. Other wait kinds require a typed effect policy.
-  const safeKind = waiting.kind === "accept" || waiting.kind === "stuck";
-  const consistent = safeKind && accepted.length > 0 && shown.length === accepted.length &&
+  // Some static answers are still effectful: accept/try-again can rerun a
+  // paid booking or external workflow, and stuck/nudge can dispatch messages.
+  // Only deterministic status-only answers are one-tap; everything else is
+  // a normal explicit conversation requiring the original authority gate.
+  const statusOnly = (label: string): boolean =>
+    waiting.kind === "accept" ? label === "Take it as it is"
+      : waiting.kind === "stuck" ? label === "Park it" || label === "It\'s ongoing"
+        : false;
+  const consistent = accepted.length > 0 && shown.length === accepted.length &&
     shown.every((label, index) => label === accepted[index]);
   const options = consistent
-    ? accepted.map((label, index) => ({
+    ? accepted.flatMap((label, index) => statusOnly(label) ? [{
       id: choiceId(objective, waiting, label, index),
       label,
       mode: "existing_wait_answer" as const,
-    }))
+    }] : [])
     : [];
   return {
     schema: "flyd.decision-offer.v1",
