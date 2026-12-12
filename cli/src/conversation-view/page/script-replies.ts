@@ -357,7 +357,7 @@ export const REPLIES_SCRIPT = `
   // keeps what he typed and what was sent.
   var choiceStates = new Map();
   function choiceKey(choice) {
-    return "choice:" + choice.replyTo + ":" + (choice.objectiveId || "") + ":" + (choice.expectedReportId || "") + ":" + (choice.expectedBriefRevision ?? "") + ":" + choice.question + ":" + choice.options.join("|") + (choice.multiple ? ":multi" : "") + (choice.steps ? ":" + JSON.stringify(choice.steps) : "");
+    return "choice:" + choice.replyTo + ":" + (choice.objectiveId || "") + ":" + (choice.expectedReportId || "") + ":" + (choice.expectedBriefRevision ?? "") + ":" + choice.question + ":" + choice.options.join("|") + ":" + (choice.decisionOffer ? JSON.stringify(choice.decisionOffer) : "") + (choice.multiple ? ":multi" : "") + (choice.steps ? ":" + JSON.stringify(choice.steps) : "");
   }
   function wireChoice(target, message) {
     var choice = SEND_TOKEN ? message.choice : null;
@@ -399,7 +399,10 @@ export const REPLIES_SCRIPT = `
             if (pickSend) pickSend.disabled = picked.length === 0;
           });
         } else {
-          button.addEventListener("click", function () { deliver(option); });
+          button.addEventListener("click", function () {
+            var action = choice.decisionOffer && choice.decisionOffer.actions[index];
+            deliver(option, action && action.label === option ? action.id : undefined);
+          });
         }
         buttons.push(button);
         options.appendChild(button);
@@ -436,7 +439,7 @@ export const REPLIES_SCRIPT = `
       if (pickSend) pickSend.disabled = state.sent || state.sending || picked.length === 0;
       form.hidden = state.sent;
     }
-    function deliver(text) {
+    function deliver(text, actionId) {
       text = String(text || "").trim();
       if (!text || !choice.session || state.sending || state.sent) return;
       state.sending = true;
@@ -445,6 +448,10 @@ export const REPLIES_SCRIPT = `
       authed("/api/send", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({
         session: choice.session, text: text, replyTo: choice.replyTo,
         questionText: choice.question,
+        ...(actionId && choice.decisionOffer ? { decisionAction: {
+          offerKey: choice.decisionOffer.offerKey, actionId: actionId,
+          expectedRevision: choice.decisionOffer.objectiveRevision,
+        } } : {}),
         ...(choice.objectiveId && choice.expectedReportId ? {
           domainRun: choice.objectiveId,
           expectedReportId: choice.expectedReportId,
