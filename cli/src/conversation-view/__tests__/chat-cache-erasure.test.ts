@@ -34,6 +34,27 @@ describe("erased user-chat cache values", () => {
       expect(existsSync(join(root, file))).toBe(false);
   });
 
+  it("does not load legacy cache bytes when a tombstone predates process startup", () => {
+    const view = join(dir, "view");
+    mkdirSync(view, { recursive: true });
+    const old = "private old conversation";
+    writeFileSync(join(view, "summaries.json"), JSON.stringify({
+      [ReplySummarizer.key(old)]: { summary: "Erased text from disk", provider: "old", at: new Date().toISOString() },
+    }));
+    writeFileSync(join(view, "interpretations.json"), JSON.stringify({
+      [AnswerInterpreter.key(old)]: { text: "Erased interpretation", at: new Date().toISOString(), screened: true },
+    }));
+    const store = new IntelligenceEventStore();
+    try { store.eraseSource("chat.cognition"); } finally { store.close(); }
+    const summarizer = new ReplySummarizer({ providers: [], cacheFile: join(view, "summaries.json") });
+    const interpreter = new AnswerInterpreter({
+      complete: async () => "new", cacheFile: join(view, "interpretations.json"),
+      profile: () => null, memory: () => null,
+    });
+    expect(summarizer.cached(old)).toBeUndefined();
+    expect(interpreter.cached(old)).toBeUndefined();
+  });
+
   it("withdraws an already-cached interpreted answer immediately after erasure", () => {
     const cacheFile = join(dir, "view", "interpretations.json");
     mkdirSync(join(dir, "view"), { recursive: true });
