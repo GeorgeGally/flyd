@@ -761,6 +761,20 @@ describe("ConversationViewServer", () => {
 
   const tokenOf = (page: string): string => /data-send-token="([0-9a-f]+)"/.exec(page)?.[1] ?? "";
 
+  it("requires the local view token for source-derived decision-loop diagnostics", async () => {
+    const port = await start();
+    expect((await get(port, "/api/decision-loop-audit")).status).toBe(403);
+    const authorized = await get(port, "/api/decision-loop-audit?token=" + encodeURIComponent(viewToken!));
+    expect(authorized.status).toBe(200);
+    const payload = JSON.parse(authorized.body);
+    expect(payload).toMatchObject({
+      schema: "flyd.decision-loop-audit.v1", userRead: "unknown",
+      providerEffectDelivered: "not_inferred", deviceRendered: "unmeasured",
+    });
+    expect(authorized.body).not.toContain("sourceRef");
+    expect(authorized.body).not.toContain("flydNotes");
+  });
+
   it("serves one screen at the plain address, with no second view to opt into, and Pele from this server", async () => {
     const port = await start();
     const page = await get(port, "/");
