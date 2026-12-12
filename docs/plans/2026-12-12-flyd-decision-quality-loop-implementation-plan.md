@@ -343,6 +343,12 @@ Minimum negative scenarios: erasure before model launch; erase between report au
 
 Use `QualityEvidenceV1` as an *attachment to existing* `doneWhen` / leader-review / CoS final-checker paths; it must not carry an independent terminal verdict that could disagree with `finalOutcome`. Fields: contract ID, checked source revision, test name, required flag, outcome `pass|fail|not_run|unavailable`, evidence ref, tool/agent identity, observed timestamp, why unavailable, and deterministic fingerprint for reuse. Domain adapters must call real tools where possible and record `not_run` on unavailable platform. Reconcile failed checks with the CoS acceptance decision in one place. A human creative choice never automatically marks engineering acceptance verified.
 
+### R2 quality-adapter implementation checklist (including Impeccable Foundations)
+
+Adapter types must be small and **deterministic by default**, with a declared source scope and an explicit `not_run` result on failure. Candidate adapters: unit/integration/lint/build with exact commit SHA; browser screenshot and layout scan; keyboard/contrast/reduced-motion audit; dependency/license/secret/security-header checks; environment-readiness/CI-and-deploy-preview checks; research citation/date/coverage; outgoing-message recipient/attachment/scope. The current source may already cover some of these — first locate, then extend or reuse. This is the **readiness gate** missing from R1; excellent visual polish cannot certify a secure or deployable product.
+
+Impeccable's documented Detector differentiates `0` clean, `2` finding and `1` scan failure. If optionally trialing its open CLI in an isolated frontend sandbox, preserve these exact distinct outcomes; do **not** interpret an execution/configuration failure as a clean design. Compare source scan vs rendered scan, verify license and local/cloud egress independently, and keep installation outside the mandatory Flyd runtime. The Pro feature set and support list can change: do not hardcode paid Loop/Personas integration into Flyd's core or mistake the broader skill agent list for Loop support.
+
 ### Acceptance UX and concrete pilots
 
 1. **Design:** real two-image handoff with correctly labeled inspiration/current references, two distinct source versions in existing Liesel workflow, tested visual results, and preference choice (never a merge/deploy grant).
