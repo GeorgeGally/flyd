@@ -102,6 +102,11 @@ export class MobileServer {
   private news(): MobileNews | null {
     try { return this.options.news?.() ?? null; } catch { return null; }
   }
+  private decisionCards(): MobileDecisionCard[] {
+    // A revoked/unreadable source cannot break the rest of the mobile chat or
+    // resurrect a stale card from a prior poll.
+    try { return this.options.decisionCards?.() ?? []; } catch { return []; }
+  }
   private resolveConfirm(id: string, allow: boolean, session?: string): boolean {
     const pending = this.confirmations.get(id);
     if (!pending || (session !== undefined && session !== pending.session)) return false;
@@ -177,7 +182,7 @@ export class MobileServer {
       json(res, 200, { csrf: session.csrf, accountsEnabled: !!this.options.whatsapp, host: this.options.hostLabel || "your Flyd host", voice: !!this.options.transcribe,
         news: this.news(),
         confirm: [...this.confirmations.entries()].filter(([, item]) => item.session === session.digest).map(([id, item]) => ({ id, requestId: item.requestId, prompt: item.prompt }))[0],
-        requests: [...this.options.requests.list().filter(row => row.status !== "cancelled").slice(-40).map(row => ({ ...row, html: row.answer ? renderMarkdown(row.answer) : undefined })), ...(this.options.meetingCards?.() ?? []), ...(this.options.decisionCards?.() ?? [])] }); return;
+        requests: [...this.options.requests.list().filter(row => row.status !== "cancelled").slice(-40).map(row => ({ ...row, html: row.answer ? renderMarkdown(row.answer) : undefined })), ...(this.options.meetingCards?.() ?? []), ...this.decisionCards()] }); return;
     }
     if (req.method === "POST" && path === "/auth/logout") {
       for (const [id, pending] of this.confirmations) if (pending.session === session.digest) this.resolveConfirm(id, false);
