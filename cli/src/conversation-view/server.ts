@@ -2413,6 +2413,19 @@ export class ConversationViewServer {
           finally { store.close(); }
         } catch { /* Revoked or unknown authority fails closed. */ }
         if (!authorized) { sendJson(res, 403, { error: "This decision's source is no longer available." }); return; }
+        if (!objective.general && (objective.project?.name || objective.project?.root)) {
+          try {
+            const visible = await this.source.read(payload.session as string);
+            const active = visible.project?.trim().toLowerCase();
+            const names = [objective.project.name, objective.project.root?.replace(/[\\\\/]+$/, "")]
+              .filter((item): item is string => Boolean(item)).map((item) => item.trim().toLowerCase());
+            if (!active || !names.includes(active)) {
+              sendJson(res, 403, { error: "This decision is outside the current project." }); return;
+            }
+          } catch {
+            sendJson(res, 403, { error: "This decision is outside the current project." }); return;
+          }
+        }
         const { decisionDeliveryStatus } = await import("../command/cos/steer.js");
         const status = decisionDeliveryStatus(objective, previous);
         sendJson(res, status === "pending" ? 202 : status === "refused" ? 409 : 200, {
