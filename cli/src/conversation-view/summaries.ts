@@ -485,6 +485,8 @@ interface CacheEntry {
   summary: string;
   provider: string;
   at: string;
+  /** Source generation; absent on old cache entries. */
+  sourceEpoch?: string;
 }
 
 /**
@@ -510,11 +512,9 @@ export class ReplySummarizer {
   }
 
   constructor(private readonly options: { providers: SummaryProvider[]; cacheFile: string }) {
-    // A tombstone may precede this process while a stale cache file survived
-    // an interrupted sweep. Without source generation in legacy cache files,
-    // never accept their bytes across an existing erasure boundary.
-    this.cache = this.epoch === "no-chat-erasure" || this.epoch === "no-source-database"
-      ? this.load() : {};
+    // A tombstone may precede this process while a stale cache survived.
+    // Only entries carrying the current source generation may be reopened.
+    this.cache = this.load();
   }
 
   get enabled(): boolean {
@@ -523,7 +523,9 @@ export class ReplySummarizer {
 
   private load(): Record<string, CacheEntry> {
     try {
-      return JSON.parse(readFileSync(this.options.cacheFile, "utf8")) as Record<string, CacheEntry>;
+      const data = JSON.parse(readFileSync(this.options.cacheFile, "utf8")) as Record<string, CacheEntry>;
+      return this.epoch === "no-chat-erasure" || this.epoch === "no-source-database"
+        ? data : Object.fromEntries(Object.entries(data).filter(([, entry]) => entry?.sourceEpoch === this.epoch));
     } catch {
       return {};
     }
@@ -579,7 +581,7 @@ export class ReplySummarizer {
             const summary = await provider.summarize(input, controller.signal);
             this.refreshEpoch();
             if (this.epoch !== sourceEpoch || this.epoch === "source-unavailable") return undefined;
-            this.cache[key] = { summary, provider: provider.name, at: new Date().toISOString() };
+            this.cache[key] = { summary, provider: provider.name, at: new Date().toISOString(), sourceEpoch: this.epoch };
             this.save();
             return summary;
           } catch (error) {
