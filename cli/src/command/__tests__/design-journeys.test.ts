@@ -1,5 +1,5 @@
-import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -12,9 +12,9 @@ afterEach(() => {
 
 describe("opt-in local browser journeys", () => {
   it("reports not_run instead of pretending a missing input or browser is a pass", () => {
-    const process = spawnSync(globalThis.process.execPath, [root], { encoding: "utf8" });
-    expect(process.status).toBe(1);
-    const data = JSON.parse(process.stdout);
+    const result = spawnSync(process.execPath, [root], { encoding: "utf8" });
+    expect(result.status).toBe(1);
+    const data = JSON.parse(result.stdout);
     expect(data).toMatchObject({
       schema: "flyd.design-journey.v1", overall: "not_run",
       conditions: { externalRequests: "blocked", simulatedUsers: true,
