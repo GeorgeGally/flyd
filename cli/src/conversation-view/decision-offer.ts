@@ -41,7 +41,8 @@ export function projectDecisionOffer(objective: Objective): DecisionOfferView | 
   const waiting = objective.waitingOn;
   if (objective.status !== "needs_george" || !waiting || objective.snooze) return null;
   if (waiting.briefRevision !== undefined && waiting.briefRevision !== (objective.briefRevision ?? 0)) return null;
-  if (!objective.reportIds.includes(waiting.reportId) && objective.pendingReport?.id !== waiting.reportId) return null;
+  if (!objective.reportIds.includes(waiting.reportId) &&
+      !(objective.pendingReport?.id === waiting.reportId && objective.pendingReport.committedWait === true)) return null;
   if (!waiting.question.trim()) return null;
 
   // Only existing deterministic wait-answer vocabulary can become controls.
