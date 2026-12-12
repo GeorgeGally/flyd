@@ -30,13 +30,13 @@ describe("canonical human-decision choice", () => {
     const reportId = original.id + ":recover";
     mutateObjective(original.id, current => current && ({
       ...current, status: "needs_george", reportIds: [reportId],
-      waitingOn: { reportId, kind: "retry", briefRevision: current.briefRevision ?? 0,
+      waitingOn: { reportId, kind: "accept", briefRevision: current.briefRevision ?? 0,
         question: "Should I try another way?", at: new Date().toISOString() },
     }));
     const message: ConversationMessage = { id: "cos:offer:" + original.id + ":" + reportId,
       role: "assistant", text: "A recovery choice is needed", aside: true };
     const first = new SnapshotDiffer().next({ messages: [message], working: false }).messages[0]?.choice;
-    expect(first?.options).toEqual(["Try another way", "Drop it"]);
+    expect(first?.options).toEqual(["Take it as it is", "Try another way"]);
     expect(first?.decisionOffer?.offerKey).toBe(message.id);
     expect(first?.decisionOffer?.actions.map(x => x.label)).toEqual(first?.options);
     expect(first?.decisionOffer?.actions[0]?.id).toMatch(/^[a-f0-9]{24}$/);
