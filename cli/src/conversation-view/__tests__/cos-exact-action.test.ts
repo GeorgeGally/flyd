@@ -19,7 +19,7 @@ afterEach(() => {
 });
 
 describe("canonical human-decision choice", () => {
-  it("routes action via the exact current report/Objective, preserving options and not heuristically replacing the question", () => {
+  it("routes via the exact current report but does not turn untyped send options into one-tap approvals", () => {
     const objective = openObjective({ words: "Prepare a supplier proposal",
       flydNotes: "", origin: { surface: "chat", sessionId: "conversation" },
     });
@@ -35,7 +35,7 @@ describe("canonical human-decision choice", () => {
     expect(shown.order).toContain(message.id);
     expect(shown.messages.find(m => m.id === message.id)?.choice).toMatchObject({
       objectiveId: objective.id, expectedReportId: reportId,
-      question: "Send the proposal to supplier A?", options: ["Send", "Do not send"],
+      question: "Send the proposal to supplier A?", options: [],
     });
     mutateObjective(objective.id, current => current && ({
       ...current, status: "working", waitingOn: undefined,
