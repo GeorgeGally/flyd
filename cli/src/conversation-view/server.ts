@@ -15,6 +15,7 @@ import { renderOpenBoardPage } from "./open-board-page.js";
 import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { recordRenderReceipt, renderRevision } from "./render-receipts.js";
+import { projectDecisionOffer, resolveDecisionOfferChoice } from "./decision-offer.js";
 import { existsSync } from "node:fs";
 import { readFile, realpath } from "node:fs/promises";
 import type { AddressInfo } from "node:net";
@@ -691,8 +692,13 @@ export class SnapshotDiffer {
         origin.waitingOn?.reportId === offer?.[2] &&
         (origin.waitingOn?.briefRevision === undefined ||
           origin.waitingOn.briefRevision === (origin.briefRevision ?? 0));
+      const typedOffer = exact && origin ? projectDecisionOffer(origin) : null;
       const canonicalChoice = exact && origin?.waitingOn ? {
-        question: origin.waitingOn.question, options: origin.waitingOn.options ?? [],
+        question: origin.waitingOn.question, options: typedOffer?.options.map((option) => option.label) ?? [],
+        ...(typedOffer?.canRespond ? { decisionOffer: {
+          offerKey: typedOffer.presentationId, objectiveRevision: typedOffer.objectiveRevision,
+          actions: typedOffer.options.map((option) => ({ id: option.id, label: option.label })),
+        } } : {}),
         replyTo: message.id, objectiveId: origin.id,
         expectedReportId: origin.waitingOn.reportId,
         ...(origin.waitingOn.briefRevision !== undefined ? {
@@ -913,7 +919,7 @@ function cardOf(payload: SendPayload): string {
 }
 
 /** What a message to Flyd may carry, from the composer, a card's chat box or a reply. */
-type SendPayload = { session?: unknown; text?: unknown; images?: unknown; files?: unknown; decision?: unknown; decisionFollowUp?: unknown; decisionTask?: unknown; domainRun?: unknown; expectedReportId?: unknown; expectedBriefRevision?: unknown; clientId?: unknown; jobTitle?: unknown; replyTo?: unknown; questionText?: unknown; comment?: unknown; about?: unknown; passage?: unknown; scope?: unknown };
+type SendPayload = { session?: unknown; text?: unknown; images?: unknown; files?: unknown; decision?: unknown; decisionFollowUp?: unknown; decisionTask?: unknown; domainRun?: unknown; expectedReportId?: unknown; expectedBriefRevision?: unknown; decisionAction?: unknown; clientId?: unknown; jobTitle?: unknown; replyTo?: unknown; questionText?: unknown; comment?: unknown; about?: unknown; passage?: unknown; scope?: unknown };
 
 function sendJson(res: ServerResponse, status: number, body: unknown): void {
   res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
@@ -2366,6 +2372,39 @@ export class ConversationViewServer {
     if (payload.undo !== undefined) {
       await this.undo(res, payload.session, payload.undo);
       return;
+    }
+    // Typed choices are read-only UI hints until revalidated here and again
+    // by existing steering. Never accept client-selected answer text or effect.
+    if (payload.decisionAction !== undefined) {
+      const action = payload.decisionAction;
+      const a = action && typeof action === "object" && !Array.isArray(action)
+        ? action as Record<string, unknown> : null;
+      const valid = a && typeof a.offerKey === "string" &&
+        /^cos:offer:obj-[a-zA-Z0-9-]{1,80}:.{1,200}$/.test(a.offerKey) &&
+        typeof a.actionId === "string" && /^[a-f0-9]{24}$/.test(a.actionId) &&
+        Number.isSafeInteger(a.expectedRevision) && typeof payload.session === "string" &&
+        typeof payload.clientId === "string" && payload.clientId.length <= 100;
+      if (!valid) { sendJson(res, 400, { error: "Invalid decision action" }); return; }
+      const offerKey = a!.offerKey as string;
+      const objectiveId = /^cos:offer:(obj-[a-zA-Z0-9-]{1,80}):/.exec(offerKey)?.[1];
+      const objective = objectiveId ? readObjective(objectiveId) : null;
+      if (!objective) { sendJson(res, 409, { staleDecision: true, error: "This decision has closed." }); return; }
+      try {
+        const visible = await this.source.read(payload.session as string);
+        if (!visible.messages.some((message) => message.id === offerKey)) {
+          sendJson(res, 403, { error: "This decision is not available in this conversation." }); return;
+        }
+      } catch {
+        sendJson(res, 403, { error: "This decision is not available in this conversation." }); return;
+      }
+      const chosen = resolveDecisionOfferChoice(objective, offerKey, a!.actionId as string, a!.expectedRevision as number);
+      if (!chosen || !objective.waitingOn) {
+        sendJson(res, 409, { staleDecision: true, error: "This decision changed. Review the current choices." }); return;
+      }
+      payload = { ...payload, domainRun: objective.id,
+        expectedReportId: objective.waitingOn.reportId,
+        expectedBriefRevision: objective.waitingOn.briefRevision,
+        questionText: objective.waitingOn.question, text: chosen };
     }
     // His note from a card is accepted as soon as Core has it; routing it (a decision answer waits
     // for a fresh fleet read) goes on behind, in the order he sent his notes.
