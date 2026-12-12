@@ -139,9 +139,12 @@ export async function pullProof(text: string, work: { repos: string[]; since: st
     const complete = Boolean(checks && statuses)
       && (checks?.total_count ?? 0) <= (checks?.check_runs?.length ?? 0) && (statuses?.total_count ?? 0) <= (statuses?.statuses?.length ?? 0);
     const notPassed = runs.filter((run) => !["success", "neutral", "skipped"].includes(run.result));
+    const notExecuted = runs.filter((run) => run.result === "neutral" || run.result === "skipped");
     const checked = notPassed.length ? `${notPassed.length} of ${runs.length} checks read not passed`
       : !complete ? "checks could not all be read"
-        : runs.length ? `all ${runs.length} checks passed` : "no checks ran";
+        : !runs.length ? "no checks ran"
+          : notExecuted.length ? `${runs.length - notExecuted.length} of ${runs.length} checks passed; ${notExecuted.length} skipped or neutral (not run/passed)`
+          : `all ${runs.length} checks passed`;
     const names = (files ?? []).flatMap((file) => file.filename ?? []);
     let shown = names.length;
     while (names.slice(0, shown).join(", ").length > 1_500) shown -= 1;
