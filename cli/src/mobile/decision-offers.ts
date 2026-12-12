@@ -63,6 +63,9 @@ export async function mobileDecisionAction(input: {
       || !/^[A-Za-z0-9_-]{8,100}$/.test(input.submissionId)) return "stale";
   const objective = listObjectives().find(item => input.offerKey.startsWith(`cos:offer:${item.id}:`));
   if (!objective || objective.origin.sessionId?.replace(/^view:/, "") !== "mobile") return "stale";
+  // The phone is a general-chat surface. An old private-project receipt must
+  // never be discoverable through an exact replay after the user switches.
+  if (!objective.general && (objective.project?.name || objective.project?.root)) return "stale";
   // A lost HTTP ACK may arrive after the UI offer was withdrawn. Only exact
   // durable receipts (including action ID) may acknowledge a prior delivery.
   const receipt = objective.decisionReceipts?.find(item => item.submissionId === input.submissionId);
