@@ -11,7 +11,7 @@ import { planTurn } from "../../runtime/turn-plan.js";
 import { runRequestId, type Dispatch } from "../cos/dispatch.js";
 import { intakePrompt, parseIntake } from "../cos/intake.js";
 import { cosEnabled, listObjectives, mutateObjective, openObjective, readObjective } from "../cos/objectives.js";
-import { cosReports, cosTick } from "../cos/tick.js";
+import { acceptancePrompt, cosReports, cosTick } from "../cos/tick.js";
 import type { CosReport } from "../cos/types.js";
 import { createDomainRun, readDomainRun, updateDomainRun } from "../store.js";
 import { firstmateRequestBody } from "../firstmate.js";
@@ -19,6 +19,24 @@ import { notifyRun } from "../scheduler.js";
 import type { DomainRun } from "../types.js";
 
 let home: string;
+describe("independent acceptance evidence contract", () => {
+  it("distinguishes merged code and green checks from installed or real-world success", () => {
+    const objective = openObjective({
+      words: "Build and verify the installed Mac view", flydNotes: "",
+      origin: { surface: "chat" },
+    });
+    const prompt = acceptancePrompt(objective, [], {
+      facts: "https://github.com/GeorgeGally/flyd/pull/251: merged; all 8 checks passed",
+      quoted: "changed files: cli/src/conversation-view/server.ts",
+    });
+    expect(prompt).toContain("passing checks establish only");
+    expect(prompt).toContain("not proof the user's request is met");
+    expect(prompt).toContain("installed or external-effect verification is required but absent");
+    expect(prompt).toContain("return met:false");
+  });
+});
+
+
 beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), "flyd-cos-"));
   process.env.FLYD_COMMAND_DIR = join(home, "command");
