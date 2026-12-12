@@ -361,8 +361,8 @@ function saveDecision(objective: Objective, receipt: DecisionReceipt): Objective
   };
 }
 
-function decisionIdentity({ reportId, submissionId, digest, submittedRunId }: DecisionReceipt) {
-  return { reportId, submissionId, digest, submittedRunId, ...(receipt.actionId ? { actionId: receipt.actionId } : {}) };
+function decisionIdentity({ reportId, submissionId, digest, submittedRunId, actionId }: DecisionReceipt) {
+  return { reportId, submissionId, digest, submittedRunId, ...(actionId ? { actionId } : {}) };
 }
 
 function completeDecision(receipt: DecisionReceipt, note?: string): Extract<DecisionReceipt, { state: "delivered" }> {
