@@ -160,6 +160,34 @@ describe("canonical CoS Objective chat projection", () => {
     expect(readCosObjectiveChat("window:12345678")).toEqual([]);
   });
 
+  it("withdraws one-tap decisions and report recommendations immediately on chat erasure, before any sweep", () => {
+    const objective = ask();
+    // Change from an unsupported external send into a bounded internal wait.
+    mutateObjective(objective.id, current => current && ({
+      ...current, waitingOn: { ...current.waitingOn!,
+        kind: "accept", question: "Take the reviewed result as-is?",
+        options: ["Take it as it is", "Try another way"],
+        briefRevision: current.briefRevision ?? 0 },
+      pendingReport: { ...current.pendingReport!, committedWait: true },
+    }));
+    const store = new IntelligenceEventStore();
+    try {
+      recordCosReport({
+        id: objective.id + ":report1", objectiveId: objective.id,
+        kind: "decision", outcome: "Take the work as-is?", detail: "",
+        recommendation: "Accept because the request was bounded.",
+        options: ["Take it as it is", "Try another way"],
+        evidenceRefs: ["domain-run:reviewed"], shape: "words", artefacts: [],
+        urgency: "whenever",
+      }, store);
+      expect(readCosObjectiveChat("window:12345678")[0]?.text).toContain("Team recommendation");
+      store.eraseSource("chat.cognition");
+    } finally { store.close(); }
+    // An old Objective/report is still on disk. Source erasure alone must
+    // retract its actionable projection, regardless of sweep progress.
+    expect(readCosObjectiveChat("window:12345678")).toEqual([]);
+  });
+
   it("does not show a durable Objective approval when its canonical source database is unavailable", () => {
     ask();
     expect(readCosObjectiveChat("window:12345678")).toHaveLength(1);
