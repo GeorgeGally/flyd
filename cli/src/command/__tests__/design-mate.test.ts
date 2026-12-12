@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir, uptime } from "node:os";
 import { join } from "node:path";
@@ -95,6 +96,53 @@ describe("Design Mate", () => {
 
   it("refuses to start without done_when", () => {
     expect(() => dispatchDesignMate({ originalMessage: "a lab", intendedOutcome: "a lab", doneWhen: [] }, labs)).toThrow(/done_when/);
+  });
+
+  it("hands over an immutable, source-backed manifest of actual versions without a second approval store", async () => {
+    const done = await driveDesignRun(start(), staff([10, 10, 10]));
+    expect(done.status).toBe("completed");
+    const manifestPath = done.result?.artifacts.find(path => /manifest-[a-f0-9]{24}\.json$/.test(path));
+    expect(manifestPath).toBeTruthy();
+    const manifest = JSON.parse(readFileSync(manifestPath!, "utf8"));
+    expect(manifest.schema).toBe("flyd.design-artifacts.v1");
+    expect(manifest.runId).toBe(done.id);
+    expect(manifest.artifacts).toHaveLength(10); // three pages, six shots and comparison
+    expect(manifest.artifacts.every((item: { digest: string }) => /^[a-f0-9]{64}$/.test(item.digest))).toBe(true);
+    expect(done.result?.evidence).toContain("design-manifest:" + manifest.contentsDigest);
+  });
+
+  it("vetoes model-only 10/10 scores when deterministic checks find actual defects", async () => {
+    const deps = staff([10, 10, 10]);
+    deps.inspectQuality = ({ page }) => {
+      const digest = createHash("sha256").update(readFileSync(page)).digest("hex");
+      return { schema: "flyd.design-quality.v1", sourceDigest: digest,
+        checks: [{ method: "browser-journeys", status: "findings",
+          sourceDigest: digest, reason: "Layout overflows the viewport." }],
+        status: "findings", independentHumanProof: false };
+    };
+    const run = start();
+    const result = await driveDesignRun(run, deps);
+    const lab = readLab(run.id, labs)!;
+    expect(lab.versions.every(version => (version.score ?? 10) < 9)).toBe(true);
+    expect(lab.versions.every(version => version.quality?.status === "findings")).toBe(true);
+    expect(result.status).toBe("failed");
+    expect(result.failure).toMatch(/deterministic design defects/);
+  });
+
+  it("cannot certify the version if checker bytes refer to a different source", async () => {
+    const deps = staff([10, 10, 10]);
+    deps.inspectQuality = () => ({
+      schema: "flyd.design-quality.v1", sourceDigest: "0".repeat(64),
+      checks: [{ method: "impeccable-detector", status: "pass",
+        sourceDigest: "0".repeat(64), reason: "No issues." }],
+      status: "pass", independentHumanProof: false,
+    });
+    const run = start();
+    const result = await driveDesignRun(run, deps);
+    expect(result.status).toBe("completed");
+    const lab = readLab(run.id, labs)!;
+    expect(lab.versions.every(version => version.quality?.status === "unavailable")).toBe(true);
+    expect(result.result?.risks.some(risk => risk.includes("not verified"))).toBe(true);
   });
 
   it("briefs, builds, shoots and has a critic who sees only the screenshots, then hands over a lab whose files exist", async () => {
