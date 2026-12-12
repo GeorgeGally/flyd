@@ -8,13 +8,17 @@ import type { ConversationMessage } from "../types.js";
 
 let home: string;
 const prior = process.env.FLYD_COMMAND_DIR;
+const priorDecisionLoop = process.env.FLYD_DECISION_LOOP;
 beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), "flyd-cos-exact-action-"));
   process.env.FLYD_COMMAND_DIR = join(home, "command");
+  process.env.FLYD_DECISION_LOOP = "1";
 });
 afterEach(() => {
   if (prior === undefined) delete process.env.FLYD_COMMAND_DIR;
   else process.env.FLYD_COMMAND_DIR = prior;
+  if (priorDecisionLoop === undefined) delete process.env.FLYD_DECISION_LOOP;
+  else process.env.FLYD_DECISION_LOOP = priorDecisionLoop;
   rmSync(home, { recursive: true, force: true });
 });
 
