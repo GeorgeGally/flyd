@@ -257,6 +257,25 @@ a.sc-text:hover, a.sc-text:focus-visible { color: var(--k); outline: 0; }
 .step-review-a { display: block; margin-top: 2px; font-weight: 600; color: var(--strong); overflow-wrap: anywhere; }
 .stepper :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 @keyframes choice-in { from { opacity: 0; } to { opacity: 1; } }
+/* The canonical CoS wait is a steady part of conversation, not another
+   animated agent dashboard. The free-text reply and ordinary choice style remain. */
+.choice.choice-canonical {
+  animation: none;
+  padding: 16px 18px;
+  border: 1px solid var(--faint);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--tint) 45%, var(--bg));
+}
+.choice-canonical .choice-q { font-weight: 550; line-height: 1.4; }
+.choice-canonical .choice-option {
+  min-height: 44px;
+  border-radius: 10px;
+  padding-inline: 14px;
+  transition: border-color 125ms ease-out, background 125ms ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .choice-canonical, .choice-canonical .choice-option { animation: none; transition: none; }
+}
 /* An answer Flyd gave for him by one of his standing rules: one quiet line,
    what it said and the rule it stands on, with Undo. Not his words, so no highlight. */
 .msg.user.auto > .body { display: none; }
