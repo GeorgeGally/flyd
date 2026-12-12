@@ -184,7 +184,7 @@ describe("sweepErasures", () => {
   }
 
   const STEPS = [
-    "find erased work", "conversation window asks", "deferred answers", "objective reports", "journal",
+    "find erased work", "conversation window asks", "view caches", "deferred answers", "objective reports", "journal",
     "terminal conversation copies", "memory index", "standing work", "domain runs", "stop running work",
     "background jobs", "agenda inbox", "crew tasks", "self-review", "objectives",
   ];
