@@ -14,8 +14,8 @@
 import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
-import { basename, dirname, resolve, join } from "node:path";
-import { pathToFileURL } from "node:url";
+import { basename, dirname, resolve, join, sep } from "node:path";
+import { pathToFileURL, fileURLToPath } from "node:url";
 
 const file = process.argv[2];
 const outFlag = process.argv.indexOf("--out");
@@ -83,6 +83,18 @@ if (!file || file.startsWith("-")) {
             attempted.push(url.replace(/^(https?:\/\/[^/]+).*$/, "$1"));
             return route.abort();
           }
+          if (url.startsWith("file:")) {
+            try {
+              const target = realpathSync(fileURLToPath(url));
+              if (target !== actual && !target.startsWith(dirname(actual) + sep)) {
+                attempted.push("file:outside-input-dir");
+                return route.abort();
+              }
+            } catch {
+              attempted.push("file:invalid-or-missing");
+              return route.abort();
+            }
+          }
           return route.continue();
         });
         const errors = [];
@@ -120,7 +132,7 @@ if (!file || file.startsWith("-")) {
             { sampledElements: 300, prolongedAnimations: motion });
         }
         check(persona + ".network", persona, attempted.length ? "fail" : "pass",
-          { blockedExternalRequestOrigins: [...new Set(attempted)].slice(0, 8) });
+          { blockedRequestOrigins: [...new Set(attempted)].slice(0, 8) });
         check(persona + ".script", persona, errors.length ? "fail" : "pass",
           { errors: errors.slice(0, 5) });
         if (outputDir) {
