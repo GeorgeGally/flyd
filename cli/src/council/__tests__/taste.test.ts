@@ -104,6 +104,21 @@ describe("applyObservations", () => {
     expect(profile.rules[0]).toMatchObject({ scope: "personal", projects: ["capfive-client-work", "flyd"], count: 2 });
   });
 
+  it("keeps automatic taste corrections scoped until independently evaluated", () => {
+    const profile = empty();
+    applyObservations(profile, [observe("Keep motion restrained.", "project", "capfive-client-work")],
+      { verifyPromotion: () => false });
+    const next = applyObservations(profile, [
+      observe("Keep motion restrained.", "project", "flyd", "2026-10-07"),
+      observe("Keep motion restrained.", "project", "flyd", "2026-10-08"),
+    ], { verifyPromotion: () => false });
+    expect(profile.rules[0]).toMatchObject({ count: 3, scope: "capfive-client-work" });
+    expect(next.promoted).toBe(0);
+    applyObservations(profile, [observe("Keep motion restrained.", "project", "flyd", "2026-10-09")],
+      { verifyPromotion: () => true });
+    expect(profile.rules[0]?.scope).toBe("personal");
+  });
+
   it("never learns again what George vetoed", () => {
     const profile = empty();
     profile.vetoed.push({ id: ruleId("Loves gradients."), text: "Loves gradients.", scope: "personal", count: 1, projects: [], evidence: [] });
@@ -225,6 +240,28 @@ describe("Librarian curation", () => {
     expect(applyTasteOps(profile, [{ op: "retire", id: "ghost" }]).rejected.join(" ")).toContain("unknown [ghost]");
     const ops = parseTasteOps(JSON.stringify({ taste_ops: [{ op: "retire", id }, { op: "retire", id: "ghost" }] }), new Set([id]));
     expect(ops.map((op) => op.id)).toEqual([id]);
+  });
+
+  it("holds curator-wide promotions without an independent candidate-matched replay", async () => {
+    const profile = empty();
+    applyObservations(profile, [
+      observe("Prefer low-motion UI.", "project", "capfive-client-work"),
+      observe("Prefer low-motion UI.", "project", "flyd"),
+    ], { verifyPromotion: () => false });
+    const id = profile.rules[0]!.id;
+    writeTaste(profile);
+    const complete = async () => JSON.stringify({ taste_ops: [{ op: "promote", id }] });
+    const held = await curateTaste({ complete });
+    expect(held.promoted).toBe(0);
+    expect(held.rejected.join(" ")).toContain("held-out");
+    expect(readTaste().rules[0]?.scope).toBe("capfive-client-work");
+    const forged = await curateTaste({ complete,
+      verifyTransfer: async () => ({ candidateRuleId: "other-rule", status: "pass" }) });
+    expect(forged.promoted).toBe(0);
+    const proved = await curateTaste({ complete,
+      verifyTransfer: async () => ({ candidateRuleId: id, status: "pass" }) });
+    expect(proved.promoted).toBe(1);
+    expect(readTaste().rules[0]?.scope).toBe("personal");
   });
 
   it("curates the file from the model's ops and keeps retired rules out of prompts", async () => {
