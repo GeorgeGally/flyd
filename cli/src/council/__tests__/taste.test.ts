@@ -6,6 +6,7 @@ import type { Project } from "../projects.js";
 import {
   applyObservations,
   applyTasteOps,
+  filterUnprovenTasteTransfers,
   curateTaste,
   isAgentSessionDir,
   isReusablePreference,
@@ -240,6 +241,32 @@ describe("Librarian curation", () => {
     expect(applyTasteOps(profile, [{ op: "retire", id: "ghost" }]).rejected.join(" ")).toContain("unknown [ghost]");
     const ops = parseTasteOps(JSON.stringify({ taste_ops: [{ op: "retire", id }, { op: "retire", id: "ghost" }] }), new Set([id]));
     expect(ops.map((op) => op.id)).toEqual([id]);
+  });
+
+  it("blocks the Librarian's alternate global promotion paths without real held-out proof", () => {
+    const profile = empty();
+    applyObservations(profile, [
+      observe("Prefer quiet motion.", "project", "capfive-client-work"),
+      observe("Prefer quiet motion.", "project", "flyd"),
+      observe("Leave margins consistent.", "project", "flyd"),
+    ], { verifyPromotion: () => false });
+    const first = profile.rules.find(rule => rule.text === "Prefer quiet motion.")!;
+    const second = profile.rules.find(rule => rule.text === "Leave margins consistent.")!;
+    const gate = filterUnprovenTasteTransfers(profile, [
+      { op: "promote", id: first.id },
+      { op: "fold", id: second.id, merge: first.id },
+      { op: "skill", id: first.id, skill: "spacing" },
+    ]);
+    expect(gate.allowed).toEqual([{ op: "skill", id: first.id, skill: "spacing" }]);
+    expect(gate.held).toHaveLength(2);
+  });
+
+  it("scopes a model's first unverified personal label to the actual project", () => {
+    const profile = empty();
+    applyObservations(profile, [
+      observe("Prefer simple icon motion.", "personal", "capfive-client-work"),
+    ], { verifyPromotion: () => false });
+    expect(profile.rules[0]?.scope).toBe("capfive-client-work");
   });
 
   it("holds curator-wide promotions without an independent candidate-matched replay", async () => {
