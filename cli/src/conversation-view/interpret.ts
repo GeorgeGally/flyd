@@ -120,10 +120,16 @@ export class AnswerInterpreter {
   constructor(private readonly options: { complete: Complete; cacheFile: string; profile?: () => string | null; memory?: () => string | null; timeoutMs?: number }) {
     this.profile = options.profile ?? profileOrNull;
     this.memory = options.memory ?? memoryOrNull;
-    try {
-      this.cache = JSON.parse(readFileSync(options.cacheFile, "utf8")) as Record<string, Interpretation>;
-    } catch {
+    // Legacy cached readings have no source generation. If any chat erasure
+    // already exists, a persisted value cannot prove it was written later.
+    if (this.epoch !== "no-chat-erasure" && this.epoch !== "no-source-database") {
       this.cache = {};
+    } else {
+      try {
+        this.cache = JSON.parse(readFileSync(options.cacheFile, "utf8")) as Record<string, Interpretation>;
+      } catch {
+        this.cache = {};
+      }
     }
   }
 
