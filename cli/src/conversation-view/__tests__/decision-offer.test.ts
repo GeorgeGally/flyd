@@ -49,6 +49,9 @@ describe("source-owned decision offer", () => {
     expect(projectDecisionOffer(objective({
       reportIds: [], pendingReport: { id: "report-1", token: "claim", at: "2026-12-12T00:00:00Z", committedWait: true },
     }))).not.toBeNull();
+    expect(projectDecisionOffer(objective({
+      reportIds: [], pendingReport: { id: "report-1", token: "claim", at: "2026-12-12T00:00:00Z" },
+    }))).toBeNull();
   });
 
   it("rejects stale revisions, forged choices and a withdrawn offer", () => {
