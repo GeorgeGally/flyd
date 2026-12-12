@@ -34,6 +34,26 @@ describe("erased user-chat cache values", () => {
       expect(existsSync(join(root, file))).toBe(false);
   });
 
+  it("retains only new, source-generation-tagged summaries through repeated erasure sweeps", () => {
+    const view = join(dir, "view");
+    mkdirSync(view, { recursive: true });
+    const store = new IntelligenceEventStore();
+    try { store.eraseSource("chat.cognition"); } finally { store.close(); }
+    const epoch = chatCacheEpoch();
+    const old = "before erasure", fresh = "after erasure";
+    writeFileSync(join(view, "summaries.json"), JSON.stringify({
+      [ReplySummarizer.key(old)]: { summary: "private old", provider: "old", at: new Date().toISOString() },
+      [ReplySummarizer.key(fresh)]: { summary: "Fresh response", provider: "safe",
+        at: new Date().toISOString(), sourceEpoch: epoch },
+    }));
+    expect(purgeErasedChatViewCaches(view)).toBe(1);
+    expect(purgeErasedChatViewCaches(view)).toBe(0);
+    const source = new ReplySummarizer({ providers: [], cacheFile: join(view, "summaries.json") });
+    expect(source.cached(old)).toBeUndefined();
+    expect(source.cached(fresh)).toBe("Fresh response");
+    expect(readFileSync(join(view, "summaries.json"), "utf8")).not.toContain("private old");
+  });
+
   it("does not load legacy cache bytes when a tombstone predates process startup", () => {
     const view = join(dir, "view");
     mkdirSync(view, { recursive: true });
