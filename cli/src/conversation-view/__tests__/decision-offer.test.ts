@@ -4,7 +4,7 @@ import { projectDecisionOffer, resolveDecisionOfferChoice } from "../decision-of
 
 function objective(overrides: Partial<Objective> = {}, waitOverrides: Partial<Waiting> = {}): Objective {
   const wait: Waiting = {
-    kind: "retry", reportId: "report-1", briefRevision: 2,
+    kind: "accept", reportId: "report-1", briefRevision: 2,
     question: "Try again or drop the work?", at: "2026-12-12T00:00:00Z",
     ...waitOverrides,
   };
@@ -20,7 +20,7 @@ describe("source-owned decision offer", () => {
     const obj = objective();
     const offer = projectDecisionOffer(obj)!;
     expect(offer.presentationId).toBe("cos:offer:obj-test:report-1");
-    expect(offer.options.map((x) => x.label)).toEqual(["Try another way", "Drop it"]);
+    expect(offer.options.map((x) => x.label)).toEqual(["Take it as it is", "Try another way"]);
     expect(resolveDecisionOfferChoice(obj, offer.presentationId, offer.options[0]!.id, 5))
       .toBe("Try another way");
   });
@@ -31,6 +31,14 @@ describe("source-owned decision offer", () => {
     }))!;
     expect(offer.canRespond).toBe(false);
     expect(offer.options).toEqual([]);
+  });
+
+  it("never one-taps generic retries or unconfirmed effect replay", () => {
+    for (const kind of ["retry", "unconfirmed"] as const) {
+      const offer = projectDecisionOffer(objective({}, { kind }))!;
+      expect(offer.canRespond).toBe(false);
+      expect(offer.options).toEqual([]);
+    }
   });
 
   it("does not promote arbitrary model options to allowed controls", () => {
