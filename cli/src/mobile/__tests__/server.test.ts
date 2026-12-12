@@ -89,6 +89,39 @@ describe("remote boundary", () => {
     expect(state.requests[0].html).toContain("Reddit API unavailable");
     expect(rows.list()).toHaveLength(0); // Read-only projection; no duplicate mobile task.
   });
+  it("projects only canonical decisions and requires paired CSRF + exact action schema", async () => {
+    const id = "cos:offer:obj-demo-123:report-one";
+    const decide = vi.fn(async () => "delivered" as const);
+    const decisionCards = vi.fn(() => [{
+      id, kind: "decision" as const, status: "ready" as const,
+      at: "2026-12-12T00:00:00.000Z",
+      text: "Accept the reviewed result?", html: "<p>Accept the reviewed result?</p>",
+      revision: 6, actions: [{id:"a".repeat(24),label:"Take it as it is"}],
+    }]);
+    await start({ decisionCards, decide });
+    expect((await request("/api/state", undefined, { Cookie: "" })).status).toBe(401);
+    const snapshot = await (await request("/api/state")).json();
+    expect(decisionCards).toHaveBeenCalled();
+    expect(snapshot.requests[0]).toMatchObject({ id, kind: "decision", revision: 6 });
+    expect(rows.list()).toEqual([]); // No competing mobile ticket or task.
+    const body = { offerKey: id, actionId: "a".repeat(24),
+      expectedRevision: 6, submissionId: "mobile-accepted-123" };
+    expect((await request("/api/decision", body, { Origin: "https://attacker.test" })).status).toBe(403);
+    expect((await request("/api/decision", body, { "x-flyd-view-token": "wrong" })).status).toBe(403);
+    expect((await request("/api/decision", { ...body, actionId: "Deploy!" })).status).toBe(400);
+    expect(decide).not.toHaveBeenCalled();
+    const accepted = await request("/api/decision", body);
+    expect(accepted.status).toBe(200);
+    expect(await accepted.json()).toMatchObject({ status: "delivered" });
+    expect(decide).toHaveBeenCalledWith(body);
+  });
+
+  it("does not expose a decision route on an unconfigured or foreign mobile owner", async () => {
+    await start();
+    expect((await request("/api/decision", {offerKey:"cos:offer:obj-a:b",actionId:"0".repeat(24),
+      expectedRevision:1,submissionId:"mobile-12345"})).status).toBe(503);
+  });
+
   it("never returns raw provider HTML as active code", async () => {
     await start(); const id = "escaped-result-123456"; rows.accept(id, "What happened?");
     rows.settle(id, "succeeded", '<script>wireFetch("/api/state")</script> [bad](javascript:alert(1))');

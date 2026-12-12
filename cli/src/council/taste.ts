@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { verifiedTasteTransfer, type TasteReplayEvidence } from "./taste-heldout.js";
 import { createReadStream, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
@@ -268,7 +269,7 @@ const EVIDENCE_KEPT = 3;
  * strengthens the rule and keeps the newest evidence; a project rule seen in
  * a second project is promoted to Everywhere; anything George vetoed is dropped.
  */
-export function applyObservations(profile: TasteProfile, observations: Observation[]): ApplyResult {
+export function applyObservations(profile: TasteProfile, observations: Observation[], options: { verifyPromotion?: (rule: TasteRule) => boolean } = {}): ApplyResult {
   const result: ApplyResult = { added: 0, strengthened: 0, promoted: 0, ignored: 0 };
   const blockedRules = [...profile.vetoed, ...(profile.retired ?? [])];
   const blocked = new Set(blockedRules.flatMap((rule) => [rule.id, normalizeRule(rule.text)]));
@@ -284,7 +285,11 @@ export function applyObservations(profile: TasteProfile, observations: Observati
     const evidence: TasteEvidence = { quote: learned.quote.replace(/\s+/g, " ").trim(), source, ...(project ? { project } : {}), date };
     const existing = profile.rules.find((rule) => (learned.sameAs && rule.id === learned.sameAs) || normalizeRule(rule.text) === norm);
     if (!existing) {
-      const scope = learned.scope === "project" && project ? project : PERSONAL;
+      // A first automated inference from one project never confers a
+      // George-wide preference. Even model-suggested "personal" stays scoped
+      // until a held-out transfer evaluation supports promotion.
+      const scope = project && (learned.scope === "project" || options.verifyPromotion !== undefined)
+        ? project : PERSONAL;
       profile.rules.push({ id: ruleId(text), text, scope, count: 1, projects: project ? [project] : [], first: date, last: date, evidence: [evidence] });
       result.added += 1;
       continue;
@@ -294,7 +299,8 @@ export function applyObservations(profile: TasteProfile, observations: Observati
     existing.first ??= date;
     if (!existing.evidence.some((item) => item.quote === evidence.quote)) existing.evidence = [evidence, ...existing.evidence].slice(0, EVIDENCE_KEPT);
     if (project && !existing.projects.includes(project)) existing.projects.push(project);
-    if (existing.scope !== PERSONAL && (existing.projects.length >= 2 || learned.scope === "personal" && !project)) {
+    if (existing.scope !== PERSONAL && (existing.projects.length >= 2 || learned.scope === "personal" && !project)
+        && (options.verifyPromotion === undefined || options.verifyPromotion(existing))) {
       existing.scope = PERSONAL;
       result.promoted += 1;
     }
@@ -496,14 +502,62 @@ export function tasteCurationPrompt(profile: TasteProfile): string {
  * store applies what it proposes. Used by the council tick's own path and by
  * `flyd taste curate`; text returned with no usable ops leaves the file alone.
  */
-export async function curateTaste(options: { complete(prompt: string): Promise<string>; path?: string }): Promise<TasteApplyReceipt> {
+/** The Librarian may clean project rules, but cannot silently turn a generated
+ * preference into universal policy without an independent behavioural replay.
+ * This is a pure filter over the existing TASTE.md authority, not a new store. */
+export function filterUnprovenTasteTransfers(profile: TasteProfile, ops: readonly TasteOp[]):
+  { allowed: TasteOp[]; held: string[] } {
+  const allowed: TasteOp[] = [], held: string[] = [];
+  for (const op of ops) {
+    const rule = profile.rules.find(item => item.id === op.id);
+    const other = op.op === "fold" ? profile.rules.find(item => item.id === op.merge) : undefined;
+    const globalPromotion = Boolean(rule &&
+      (op.op === "promote" && rule.scope !== PERSONAL ||
+        op.op === "fold" && other &&
+          (rule.scope !== other.scope &&
+            (rule.scope === PERSONAL || other.scope === PERSONAL) ||
+           rule.scope !== PERSONAL &&
+            new Set([...rule.projects, ...other.projects,
+              rule.scope, other.scope].filter(value => value !== PERSONAL)).size >= 2)));
+    if (globalPromotion) held.push(`${op.op}: [${op.id}] needs independent held-out behavioural proof`);
+    else allowed.push(op);
+  }
+  return { allowed, held };
+}
+
+export async function curateTaste(options: { complete(prompt: string): Promise<string>; path?: string;
+  /** Independent held-out behavioural check; without it automatic GLOBAL promotions stay held. */
+  verifyTransfer?: (rule: TasteRule) => Promise<TasteReplayEvidence>;
+}): Promise<TasteApplyReceipt> {
   const path = options.path ?? tastePath();
   const profile = readTaste(path);
   if (!profile.rules.length) return emptyTasteReceipt();
   const ids = new Set(profile.rules.map((rule) => rule.id));
   const ops = parseTasteOps(await options.complete(tasteCurationPrompt(profile)), ids);
   const freshProfile = readTaste(path);
-  const receipt = applyTasteOps(freshProfile, ops);
+  const tested: TasteOp[] = [];
+  const held: string[] = [];
+  for (const op of ops) {
+    const rule = freshProfile.rules.find(item => item.id === op.id);
+    const duplicate = op.op === "fold" ? freshProfile.rules.find(item => item.id === op.merge) : undefined;
+    const spreading = rule && (op.op === "promote" && rule.scope !== PERSONAL ||
+      op.op === "fold" && duplicate &&
+        (rule.scope !== duplicate.scope &&
+          (rule.scope === PERSONAL || duplicate.scope === PERSONAL) ||
+         rule.scope !== PERSONAL && duplicate.scope !== PERSONAL &&
+          new Set([...rule.projects, ...duplicate.projects, rule.scope, duplicate.scope]).size >= 2));
+    if (spreading && rule) {
+      let proof: Awaited<ReturnType<NonNullable<typeof options.verifyTransfer>>> | undefined;
+      try { proof = await options.verifyTransfer?.(rule); } catch { /* cannot prove transfer */ }
+      if (!verifiedTasteTransfer(proof, rule.id)) {
+        held.push(`${op.op}: [${op.id}] needs independent held-out behavioural proof`);
+        continue;
+      }
+    }
+    tested.push(op);
+  }
+  const receipt = applyTasteOps(freshProfile, tested);
+  receipt.rejected.push(...held);
   if (tasteChanged(receipt)) writeTaste(freshProfile, path);
   return receipt;
 }
@@ -838,7 +892,10 @@ export function learnTaste(options: TasteLearnOptions): Promise<TasteRunResult> 
         const output = await options.complete(learningPrompt(slice, readTaste(), projects));
         const profile = readTaste();
         const learned = parseLearned(output, slice, profile, projects);
-        const applied = applyObservations(profile, learned.map((item) => ({ rule: item, source: "Claude Code", date: slice[item.turn - 1]!.date })));
+        // Automatic learning may strengthen a project preference, but cannot
+        // quietly promote it everywhere before an independent held-out replay.
+        const applied = applyObservations(profile, learned.map((item) => ({ rule: item, source: "Claude Code", date: slice[item.turn - 1]!.date })),
+          { verifyPromotion: () => false });
         if (applied.added || applied.strengthened) writeTaste(profile);
         result.added += applied.added;
         result.strengthened += applied.strengthened;

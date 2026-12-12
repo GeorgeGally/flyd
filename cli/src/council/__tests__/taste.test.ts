@@ -3,9 +3,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Project } from "../projects.js";
+import { evaluateTasteHeldout } from "../taste-heldout.js";
 import {
   applyObservations,
   applyTasteOps,
+  filterUnprovenTasteTransfers,
   curateTaste,
   isAgentSessionDir,
   isReusablePreference,
@@ -102,6 +104,21 @@ describe("applyObservations", () => {
     const result = applyObservations(profile, [observe("Bold words turn blue.", "project", "flyd")]);
     expect(result.promoted).toBe(1);
     expect(profile.rules[0]).toMatchObject({ scope: "personal", projects: ["capfive-client-work", "flyd"], count: 2 });
+  });
+
+  it("keeps automatic taste corrections scoped until independently evaluated", () => {
+    const profile = empty();
+    applyObservations(profile, [observe("Keep motion restrained.", "project", "capfive-client-work")],
+      { verifyPromotion: () => false });
+    const next = applyObservations(profile, [
+      observe("Keep motion restrained.", "project", "flyd", "2026-10-07"),
+      observe("Keep motion restrained.", "project", "flyd", "2026-10-08"),
+    ], { verifyPromotion: () => false });
+    expect(profile.rules[0]).toMatchObject({ count: 3, scope: "capfive-client-work" });
+    expect(next.promoted).toBe(0);
+    applyObservations(profile, [observe("Keep motion restrained.", "project", "flyd", "2026-10-09")],
+      { verifyPromotion: () => true });
+    expect(profile.rules[0]?.scope).toBe("personal");
   });
 
   it("never learns again what George vetoed", () => {
@@ -225,6 +242,65 @@ describe("Librarian curation", () => {
     expect(applyTasteOps(profile, [{ op: "retire", id: "ghost" }]).rejected.join(" ")).toContain("unknown [ghost]");
     const ops = parseTasteOps(JSON.stringify({ taste_ops: [{ op: "retire", id }, { op: "retire", id: "ghost" }] }), new Set([id]));
     expect(ops.map((op) => op.id)).toEqual([id]);
+  });
+
+  it("blocks the Librarian's alternate global promotion paths without real held-out proof", () => {
+    const profile = empty();
+    applyObservations(profile, [
+      observe("Prefer quiet motion.", "project", "capfive-client-work"),
+      observe("Prefer quiet motion.", "project", "flyd"),
+      observe("Leave margins consistent.", "project", "flyd"),
+    ], { verifyPromotion: () => false });
+    const first = profile.rules.find(rule => rule.text === "Prefer quiet motion.")!;
+    const second = profile.rules.find(rule => rule.text === "Leave margins consistent.")!;
+    const gate = filterUnprovenTasteTransfers(profile, [
+      { op: "promote", id: first.id },
+      { op: "fold", id: second.id, merge: first.id },
+      { op: "skill", id: first.id, skill: "spacing" },
+    ]);
+    expect(gate.allowed).toEqual([{ op: "skill", id: first.id, skill: "spacing" }]);
+    expect(gate.held).toHaveLength(2);
+  });
+
+  it("scopes a model's first unverified personal label to the actual project", () => {
+    const profile = empty();
+    applyObservations(profile, [
+      observe("Prefer simple icon motion.", "personal", "capfive-client-work"),
+    ], { verifyPromotion: () => false });
+    expect(profile.rules[0]?.scope).toBe("capfive-client-work");
+  });
+
+  it("holds curator-wide promotions without an independent candidate-matched replay", async () => {
+    const profile = empty();
+    applyObservations(profile, [
+      observe("Prefer low-motion UI.", "project", "capfive-client-work"),
+      observe("Prefer low-motion UI.", "project", "flyd"),
+    ], { verifyPromotion: () => false });
+    const id = profile.rules[0]!.id;
+    writeTaste(profile);
+    const complete = async () => JSON.stringify({ taste_ops: [{ op: "promote", id }] });
+    const held = await curateTaste({ complete });
+    expect(held.promoted).toBe(0);
+    expect(held.rejected.join(" ")).toContain("held-out");
+    expect(readTaste().rules[0]?.scope).toBe("capfive-client-work");
+    const proof = await evaluateTasteHeldout({
+      candidate: profile.rules[0]!, trainingSources: [],
+      heldout: Array.from({length:8},(_,n)=>({
+        id:"held-"+n,project:n%2===0?"capfive-client-work":"flyd",
+        sourceRef:"source:"+n,task:"Unseen design brief "+n,
+      })),
+      generationFamily:"claude",judgeFamily:"gpt",
+      generate:async(_,candidate)=>candidate?"better":"baseline",
+      judge:async(_,answer)=>answer==="better",
+    });
+    expect(proof.status).toBe("pass");
+    const forged = await curateTaste({ complete,
+      verifyTransfer: async () => ({ ...proof, candidateRuleId: "other-rule" }) });
+    expect(forged.promoted).toBe(0);
+    const proved = await curateTaste({ complete,
+      verifyTransfer: async () => proof });
+    expect(proved.promoted).toBe(1);
+    expect(readTaste().rules[0]?.scope).toBe("personal");
   });
 
   it("curates the file from the model's ops and keeps retired rules out of prompts", async () => {

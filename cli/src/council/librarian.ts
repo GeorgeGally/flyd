@@ -11,7 +11,7 @@ import { readUserProfile } from "../lib/user-profile.js";
 import { newsInterestsPath, readNewsInterests, writeNewsInterests } from "./news-interests.js";
 import { readTaste as readScoutTaste, readFeedback as readScoutFeedback } from "./scout.js";
 import { journalDir, readJournalSince, type JournalTurn } from "./journal.js";
-import { applyTasteOps, normalizeTasteOps, readTaste, tasteChanged, tastePath, tasteRuleLines, TASTE_CURATION_RULES, TASTE_OPS_FORMAT, writeTaste, type TasteApplyReceipt, type TasteOp } from "./taste.js";
+import { applyTasteOps, filterUnprovenTasteTransfers, normalizeTasteOps, readTaste, tasteChanged, tastePath, tasteRuleLines, TASTE_CURATION_RULES, TASTE_OPS_FORMAT, writeTaste, type TasteApplyReceipt, type TasteOp } from "./taste.js";
 import { applyProjectOps, describeProject, PROJECT_KINDS, PROJECT_STATUSES, readProjects, type Project, type ProjectApplyReceipt, type ProjectOp } from "./projects.js";
 import {
   applyMemoryOps, localDay, MEMORY_SECTIONS, memoryPaths, prunePendingMemoryReviews, purgeRevokedArchivedMemory, purgeRevokedCuratedMemory, readMemoryEntries, staleEntries,
@@ -327,7 +327,12 @@ function applyProposal(
   });
   // Read fresh so a reword or veto George makes while the model reads is not lost.
   const tasteProfile = readTaste(options.deps.tastePath);
-  const taste = applyTasteOps(tasteProfile, proposal.tasteOps);
+  // The read-only Librarian must not use an alternate write path to turn
+  // untested project observations into George-wide policy. A direct user edit
+  // to TASTE.md remains authoritative; this gate only limits generated ops.
+  const gate = filterUnprovenTasteTransfers(tasteProfile, proposal.tasteOps);
+  const taste = applyTasteOps(tasteProfile, gate.allowed);
+  taste.rejected.push(...gate.held);
   if (tasteChanged(taste)) writeTaste(tasteProfile, options.deps.tastePath);
   // Older models/cached proposals may still return profile_ops. Ignore them
   // at the write boundary too; extraction never confers user confirmation.

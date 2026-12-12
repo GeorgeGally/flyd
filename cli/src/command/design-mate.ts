@@ -11,6 +11,8 @@ import { readTaste } from "../council/taste.js";
 import { armedTasteChecks, cssSpacingTrips, SPACING_MEASURE_SCRIPT, spacingCritique, spacingTrips, snappingCritique, snappingTrips, ULTRAWIDE, ultrawideCritique, ultrawideTrips, type SpacingMetrics, type SpacingTrip } from "../council/taste-checks.js";
 import { BoardWatcher, putLabOnBoard, type BoardFeedback, type BoardInput, type BoardWatch, type LabBoard } from "./design-board.js";
 import { completeWithClaude, DesignModelError, makeWithClaude } from "./design-claude.js";
+import { inspectDesignPage, type DesignQualityEvidence } from "./design-quality.js";
+import { makeDesignArtifactManifest } from "./design-artifacts.js";
 import { DESIGN_LAB_DONE_WHEN, designLabSkill, designTeamSkills } from "./design.js";
 import { dueReport } from "./report.js";
 import { assessIndependentDesign, type IndependentDesignInput, type IndependentDesignReceipt, type IndependentDesignVerdict } from "./design-independent-acceptance.js";
@@ -73,6 +75,9 @@ export interface LabVersion {
   /** The best score so far; its page and shots are kept beside the current ones. */
   best?: number;
   bestCritique?: string;
+  bestQuality?: DesignQualityEvidence;
+  /** Independent deterministic browser/source tools, not a model quality score. */
+  quality?: DesignQualityEvidence;
 }
 
 /** The three questions every design job answers before it begins. */
@@ -195,6 +200,8 @@ export interface DesignMateDeps {
   /** Screenshots of the actual BUILT project, not reference/lab images.
    * No default capture of possibly unauthenticated apps or extra API calls. */
   captureBuildScreenshots?(projectRoot: string, changedFiles: string[]): Promise<string[]>;
+  /** Inject deterministic local evidence; does not grant new model permissions. */
+  inspectQuality?(input: { page: string; labFolder: string; version: number }): Promise<DesignQualityEvidence> | DesignQualityEvidence;
   now?: () => Date;
   root?: string;
 }
@@ -243,6 +250,7 @@ function keepLastBuild(run: DomainRun, lab: Lab, version: LabVersion, root: stri
   restoreBest(run.id, version, root);
   version.score = version.best;
   version.critique = version.bestCritique;
+  version.quality = version.bestQuality;
   version.built = true;
   version.judged = true;
   lab.log.push(`V${version.n} kept its ${version.best}/10 build.`);
@@ -313,11 +321,40 @@ async function judgeVersion(run: DomainRun, lab: Lab, version: LabVersion, taste
       if (snapTrips.length) failRound(version, snapTrips, snappingCritique);
     } catch { lab.log.push(`V${version.n}: the snapping check could not read the page.`); }
   }
+  // Run deterministic tools against the same exact source revision as the
+  // screenshots and critique. They can VETO a model score, never make a
+  // model-only result independently verified. Disabled by default.
+  if (deps.inspectQuality || process.env.FLYD_DESIGN_QUALITY === "on") {
+    const page = join(labDir(run.id, root), `v${version.n}.html`);
+    try {
+      version.quality = await (deps.inspectQuality ?? inspectDesignPage)({
+        page, labFolder: labDir(run.id, root), version: version.n,
+      });
+    } catch (error) {
+      version.quality = { schema: "flyd.design-quality.v1",
+        sourceDigest: createHash("sha256").update(readFileSync(page)).digest("hex"),
+        checks: [], status: "unavailable", independentHumanProof: false };
+      lab.log.push(`V${version.n} quality tooling unavailable: ${messageOf(error).slice(0, 180)}`);
+    }
+    const actualDigest = createHash("sha256").update(readFileSync(page)).digest("hex");
+    if (version.quality.sourceDigest !== actualDigest) {
+      version.quality = { ...version.quality, status: "unavailable", checks: [],
+        sourceDigest: actualDigest };
+      lab.log.push(`V${version.n}: checker evidence did not match the current page bytes.`);
+    }
+    if (version.quality.status === "findings") {
+      failRound(version, [], () => "Deterministic browser/source quality checks found defects. Inspect the local quality receipts; correct them before acceptance.");
+    }
+    if (version.quality.status !== "pass") {
+      lab.log.push(`V${version.n}: independent deterministic quality ${version.quality.status} (never counted as passed).`);
+    }
+  }
   version.judged = true;
   lab.log.push(`Round ${lab.round}: V${version.n} scored ${version.score}/10.`);
   if (version.best === undefined || version.score >= version.best) {
     version.best = version.score;
     version.bestCritique = version.critique;
+    version.bestQuality = version.quality;
     keepBest(run.id, version, root);
   } else {
     // A rebuild that scored lower is undone: the better page and its shots come back.
@@ -325,6 +362,7 @@ async function judgeVersion(run: DomainRun, lab: Lab, version: LabVersion, taste
     lab.log.push(`V${version.n} went back to its ${version.best}/10 build.`);
     version.score = version.best;
     version.critique = version.bestCritique;
+    version.quality = version.bestQuality;
   }
   return undefined;
 }
@@ -1288,6 +1326,10 @@ async function handOver(run: DomainRun, lab: Lab, root: string, deps: DesignMate
     return save(run, { status: "failed", phase: "done", failure: stoppedLine(`${missing.length} of its file(s) are missing: ${missing.map((path) => basename(path)).join(", ")}`) });
   }
   const best = ranked.find((version) => version.n === lab.pick) ?? ranked[0]!;
+  if (best.quality?.status === "findings") {
+    return save(run, { status: "failed", phase: "done",
+      failure: stoppedLine("the selected direction still has deterministic design defects; see the local quality receipts") });
+  }
   // His review surface: every version as a desktop, iPad and phone frame he can pin notes on or mark final.
   let boardProblem: string | undefined;
   if (!lab.board) {
@@ -1310,6 +1352,24 @@ async function handOver(run: DomainRun, lab: Lab, root: string, deps: DesignMate
   const unseen = contextImages(readContext(run.id, root)).missing;
   const short = ranked.filter((version) => (version.score ?? 0) < TARGET_SCORE);
   const lines = ranked.map((version) => `V${version.n} · ${version.name}: ${version.score}/10. ${version.idea}`);
+  // Manifest only names already-owned local bytes; no copied assets or new
+  // approval store. A missing/modified or symlinked artifact fails closed.
+  let manifest: ReturnType<typeof makeDesignArtifactManifest>;
+  try {
+    manifest = makeDesignArtifactManifest({
+      labFolder: dir, runId: run.id, objectiveId: run.request.objectiveId,
+      sources: run.request.contextRefs,
+      versions: lab.versions.map((version) => {
+        const paths = shotPaths(run.id, version, root);
+        return { n: version.n, name: version.name, page: `v${version.n}.html`,
+          desktop: paths.desktop.slice(dir.length + 1), phone: paths.phone.slice(dir.length + 1) };
+      }),
+      comparison: "index.html",
+    });
+  } catch (error) {
+    return save(run, { status: "failed", phase: "done",
+      failure: stoppedLine(`the design artifact evidence was not verifiable: ${messageOf(error)}`) });
+  }
   const result: DomainResult = {
     format: "structured",
     chat: [`I'd take V${best.n} · ${best.name} forward.`, ...(board ? [`On the board: ${board.url}`] : []), ...lines].join("\n"),
@@ -1330,9 +1390,13 @@ async function handOver(run: DomainRun, lab: Lab, root: string, deps: DesignMate
       ...(unseen.length ? [`${unseen.length} image${unseen.length === 1 ? "" : "s"} George supplied could not be read, so the team worked without ${unseen.length === 1 ? "it" : "them"}: ${unseen.join("; ")}.`] : []),
       ...(lab.independentAcceptance?.status === "unverified"
         ? ["Independent cross-family visual acceptance was not verified; the Creative Director's review is not a second-family check."] : []),
+      ...ranked.filter((version) => version.quality && version.quality.status !== "pass")
+        .map((version) => `V${version.n}: deterministic browser/Detector quality was ${version.quality!.status}; it is not verified by those tools.`),
     ],
-    evidence: board ? [`board ${board.url}`] : [],
-    artifacts: [...(board ? [board.url] : []), index, ...shots],
+    evidence: [...(board ? [`board ${board.url}`] : []),
+      `design-manifest:${manifest.manifest.contentsDigest}`,
+      ...ranked.flatMap((version) => version.quality?.checks.flatMap(check => check.evidenceRef ? [check.evidenceRef] : []) ?? [])],
+    artifacts: [...(board ? [board.url] : []), index, manifest.path, ...shots],
     specialistOutputs: ranked.map((version) => ({ specialist: `${CREATIVE_DIRECTOR} on V${version.n}`, outcome: `${version.score}/10`, ...(version.critique ? { raw: version.critique } : {}) })),
     raw: [],
     informationLossRisk: "low",
