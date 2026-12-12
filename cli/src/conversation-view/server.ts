@@ -16,6 +16,7 @@ import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { recordRenderReceipt, renderRevision } from "./render-receipts.js";
 import { projectDecisionOffer, resolveDecisionOfferChoice } from "./decision-offer.js";
+import { originalBriefSourcesAuthorized } from "../command/cos/project-attempts.js";
 import { existsSync } from "node:fs";
 import { readFile, realpath } from "node:fs/promises";
 import type { AddressInfo } from "node:net";
@@ -2389,6 +2390,31 @@ export class ConversationViewServer {
       const objectiveId = /^cos:offer:(obj-[a-zA-Z0-9-]{1,80}):/.exec(offerKey)?.[1];
       const objective = objectiveId ? readObjective(objectiveId) : null;
       if (!objective) { sendJson(res, 409, { staleDecision: true, error: "This decision has closed." }); return; }
+      // An exact retry can arrive AFTER the first answer closed its wait.
+      // A receipt is the only authority for reporting prior acceptance; its
+      // stored action ID prevents changed actions from sharing a submission.
+      const previous = objective.decisionReceipts?.find((receipt) => receipt.submissionId === payload.clientId);
+      if (previous) {
+        const expectedSession = objective.origin.sessionId?.replace(/^view:/, "") ?? "conversation";
+        const reportId = offerKey.slice(("cos:offer:" + objective.id + ":").length);
+        if (previous.reportId !== reportId || previous.actionId !== a!.actionId ||
+            expectedSession !== payload.session) {
+          sendJson(res, 409, { staleDecision: true, error: "This decision changed." }); return;
+        }
+        let authorized = false;
+        try {
+          const store = new IntelligenceEventStore();
+          try { authorized = originalBriefSourcesAuthorized(objective, store); }
+          finally { store.close(); }
+        } catch { /* Revoked or unknown authority fails closed. */ }
+        if (!authorized) { sendJson(res, 403, { error: "This decision's source is no longer available." }); return; }
+        const { decisionDeliveryStatus } = await import("../command/cos/steer.js");
+        const status = decisionDeliveryStatus(objective, previous);
+        sendJson(res, status === "pending" ? 202 : status === "refused" ? 409 : 200, {
+          id: decisionNoteId(objective.id, previous.submissionId), decisionStatus: status,
+        });
+        return;
+      }
       try {
         const visible = await this.source.read(payload.session as string);
         if (!visible.messages.some((message) => message.id === offerKey)) {
@@ -2467,7 +2493,10 @@ export class ConversationViewServer {
           const runId = saved ? saved.submittedRunId : cosDecisionRun(objective, this.cosReports());
           const outcome = await tellWork({ objectiveId: objective.id, expectedReportId: reportId, kind: "decision", message: payload.text,
             ...(typeof payload.clientId === "string" ? { submissionId: payload.clientId } : {}),
-            ...(runId ? { runId } : {}), ...(paths.length ? { contextRefs: paths } : {}) });
+            ...(runId ? { runId } : {}),
+            ...(payload.decisionAction && typeof payload.decisionAction === "object" && !Array.isArray(payload.decisionAction) ?
+              { actionId: (payload.decisionAction as { actionId: string }).actionId } : {}),
+            ...(paths.length ? { contextRefs: paths } : {}) });
           const latest = readObjective(objective.id);
           const receipt = latest?.decisionReceipts?.slice().reverse().find((item) => item.reportId === reportId &&
             (typeof payload.clientId !== "string" || item.submissionId === payload.clientId));
