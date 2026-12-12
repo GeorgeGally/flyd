@@ -53,9 +53,11 @@ export function readCosObjectiveChat(sessionId: string, dir = commandDir(),
     const chatErasedAt = store?.latestTombstone("chat.cognition")?.erasedAt;
     // One canonical report spine, not a new decision/evidence store.
     const reports = new Map<string, CosReport>();
-    for (const event of store.readSource("cos.report")) {
-      const report = event.payload?.report as CosReport | undefined;
-      if (report?.id && report?.objectiveId) reports.set(report.id, report);
+    if (process.env.FLYD_DECISION_LOOP === "1") {
+      for (const event of store.readSource("cos.report")) {
+        const report = event.payload?.report as CosReport | undefined;
+        if (report?.id && report?.objectiveId) reports.set(report.id, report);
+      }
     }
     for (const objective of listObjectives(dir)) {
       // Source-erased chat must not reappear through a newly derived card,
