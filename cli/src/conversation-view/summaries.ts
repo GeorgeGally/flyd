@@ -503,7 +503,7 @@ export class ReplySummarizer {
   /** Drop both in-memory and persisted-era values on source revocation. */
   private refreshEpoch(): void {
     const now = chatCacheEpoch();
-    if (this.epoch === now) return;
+    if (this.epoch === now && now !== "source-unavailable") return;
     this.epoch = now;
     for (const key of Object.keys(this.cache)) delete this.cache[key];
     this.failed.clear();
@@ -547,7 +547,7 @@ export class ReplySummarizer {
   wants(text: string): boolean {
     this.refreshEpoch();
     const key = ReplySummarizer.key(text);
-    return this.enabled && !this.cache[key] && !this.failed.has(key) && !this.inFlight.has(key);
+    return this.epoch !== "source-unavailable" && this.enabled && !this.cache[key] && !this.failed.has(key) && !this.inFlight.has(key);
   }
 
   /** A call for this reply is under way. */
@@ -560,6 +560,7 @@ export class ReplySummarizer {
     this.refreshEpoch();
     const sourceEpoch = this.epoch;
     const key = ReplySummarizer.key(text);
+    if (this.epoch === "source-unavailable") return Promise.resolve(undefined);
     if (this.cache[key]) return Promise.resolve(this.cache[key].summary);
     if (!this.enabled || this.failed.has(key)) return Promise.resolve(undefined);
     const existing = this.inFlight.get(key);
