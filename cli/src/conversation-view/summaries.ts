@@ -510,7 +510,11 @@ export class ReplySummarizer {
   }
 
   constructor(private readonly options: { providers: SummaryProvider[]; cacheFile: string }) {
-    this.cache = this.load();
+    // A tombstone may precede this process while a stale cache file survived
+    // an interrupted sweep. Without source generation in legacy cache files,
+    // never accept their bytes across an existing erasure boundary.
+    this.cache = this.epoch === "no-chat-erasure" || this.epoch === "no-source-database"
+      ? this.load() : {};
   }
 
   get enabled(): boolean {
