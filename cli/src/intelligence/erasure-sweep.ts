@@ -7,7 +7,7 @@ import { ERASED_WORDS } from "../command/entourage/responsibilities.js";
 
 // Chat erasure, after the event store has nulled the chat source's own payloads: the places outside the spine this
 // sweep scrubs of chat words, in order. Turn receipts and the window's reply summaries and readings
-// (view/summaries.json, view/interpretations.json) also keep chat words and are not yet swept here. The Librarian runs it before it reads
+// (view/summaries.json, view/interpretations.json) are scrubbed too. The Librarian runs it before it reads
 // anything to curate; the agenda tick runs it on every pass. A source's pending erasure_sweeps rows are completed
 // only once every step for it succeeded, so a failed step is tried again on the next pass. Every step is safe to
 // repeat and runs again on every pass while a tombstone stands, which also catches a copy written back late.
@@ -148,6 +148,12 @@ const CHAT_STEPS: Step[] = [
   {
     name: "conversation window asks",
     run: async (sweep) => (await import("../conversation-view/flyd-desk.js")).purgeChatErasedAsks(sweep.erasedAt),
+  },
+  {
+    // Hash keys are not privacy: derived summary/interpretation VALUES can
+    // reproduce the erased user's words even after the event spine is cleared.
+    name: "view caches",
+    run: async () => (await import("../conversation-view/chat-cache-erasure.js")).purgeErasedChatViewCaches(),
   },
   {
     name: "deferred answers",
