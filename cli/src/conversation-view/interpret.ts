@@ -111,7 +111,7 @@ export class AnswerInterpreter {
 
   private refreshEpoch(): void {
     const now = chatCacheEpoch();
-    if (this.epoch === now) return;
+    if (this.epoch === now && now !== "source-unavailable") return;
     this.epoch = now;
     for (const key of Object.keys(this.cache)) delete this.cache[key];
     this.failed.clear();
@@ -147,7 +147,7 @@ export class AnswerInterpreter {
   wants(answer: string): boolean {
     this.refreshEpoch();
     const key = AnswerInterpreter.key(answer);
-    return !this.cache[key] && !this.failed.has(key) && !this.inFlight.has(key);
+    return this.epoch !== "source-unavailable" && !this.cache[key] && !this.failed.has(key) && !this.inFlight.has(key);
   }
 
   /** Resolves with the interpretation, or undefined when the model failed or only acknowledged. Never rejects. */
@@ -155,6 +155,7 @@ export class AnswerInterpreter {
     this.refreshEpoch();
     const sourceEpoch = this.epoch;
     const key = AnswerInterpreter.key(input.answer);
+    if (this.epoch === "source-unavailable") return Promise.resolve(undefined);
     if (this.cache[key]) return Promise.resolve(this.cached(input.answer));
     if (this.failed.has(key)) return Promise.resolve(undefined);
     const existing = this.inFlight.get(key);
