@@ -2459,10 +2459,19 @@ export class ConversationViewServer {
       if (!current || !chosen || !current.waitingOn) {
         sendJson(res, 409, { staleDecision: true, error: "This decision changed. Review the current choices." }); return;
       }
-      payload = { ...payload, domainRun: current.id,
+      // Construct an exact allowlisted note. Otherwise forged fields such as
+      // decisionTask, attachments or about could piggyback on an accepted
+      // non-effectful choice and reach a different tool path.
+      payload = {
+        session: payload.session,
+        clientId: payload.clientId,
+        domainRun: current.id,
         expectedReportId: current.waitingOn.reportId,
         expectedBriefRevision: current.waitingOn.briefRevision,
-        questionText: current.waitingOn.question, text: chosen };
+        questionText: current.waitingOn.question,
+        text: chosen,
+        decisionAction: { offerKey, actionId: a!.actionId, expectedRevision: a!.expectedRevision },
+      };
     }
     // His note from a card is accepted as soon as Core has it; routing it (a decision answer waits
     // for a fresh fleet read) goes on behind, in the order he sent his notes.
