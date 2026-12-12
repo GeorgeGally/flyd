@@ -1,5 +1,7 @@
 import { listObjectives, readObjective } from "../command/cos/objectives.js";
-import { tellWork } from "../command/cos/steer.js";
+import { decisionDeliveryStatus, tellWork } from "../command/cos/steer.js";
+import { originalBriefSourcesAuthorized } from "../command/cos/project-attempts.js";
+import { IntelligenceEventStore } from "../intelligence/event-store.js";
 import { projectDecisionOffer, resolveDecisionOfferChoice } from "../conversation-view/decision-offer.js";
 import { readCosObjectiveChat } from "../conversation-view/cos-objective-chat.js";
 import { renderMarkdown } from "../conversation-view/markdown.js";
@@ -61,6 +63,23 @@ export async function mobileDecisionAction(input: {
       || !/^[A-Za-z0-9_-]{8,100}$/.test(input.submissionId)) return "stale";
   const objective = listObjectives().find(item => input.offerKey.startsWith(`cos:offer:${item.id}:`));
   if (!objective || objective.origin.sessionId?.replace(/^view:/, "") !== "mobile") return "stale";
+  // A lost HTTP ACK may arrive after the UI offer was withdrawn. Only exact
+  // durable receipts (including action ID) may acknowledge a prior delivery.
+  const receipt = objective.decisionReceipts?.find(item => item.submissionId === input.submissionId);
+  if (receipt) {
+    const reportId = input.offerKey.slice(("cos:offer:" + objective.id + ":").length);
+    if (receipt.reportId !== reportId || receipt.actionId !== input.actionId) return "stale";
+    let authorized = false;
+    try {
+      const store = new IntelligenceEventStore();
+      try { authorized = originalBriefSourcesAuthorized(objective, store); }
+      finally { store.close(); }
+    } catch { return "stale"; }
+    if (!authorized) return "stale";
+    const status = decisionDeliveryStatus(objective, receipt);
+    return status === "delivered" || status === "delivered_late" ? "delivered" :
+      status === "pending" ? "pending" : "stale";
+  }
   // Trust no client-supplied choice, project, question or effect. The CURRENT
   // canonical source must project the exact actionable offer in this session.
   if (!readCosObjectiveChat("mobile").some(message=>message.id===input.offerKey)) return "stale";
