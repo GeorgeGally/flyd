@@ -45,9 +45,10 @@ const { root } = vi.hoisted(() => {
   return { root };
 });
 
-import { listObjectives, mutateObjective, openObjective } from "../../command/cos/objectives.js";
+import { listObjectives, mutateObjective, openObjective, openRoundObjective } from "../../command/cos/objectives.js";
 import { recordCosReport } from "../../command/cos/tick.js";
 import { acceptResponsibility } from "../../command/entourage/responsibilities.js";
+import { proposeRemit } from "../../command/entourage/proposals.js";
 import { createDomainRun, listDomainRuns } from "../../command/store.js";
 import { appendJournalTurn, readJournalSince } from "../../council/journal.js";
 import { runLibrarian } from "../../council/librarian.js";
@@ -63,6 +64,7 @@ import { defaultTickJobs } from "../../runtime/agenda-tick.js";
 import { loadSkills } from "../../runtime/skills.js";
 import { createProposal, listPendingProposals } from "../../work-intelligence/skillify/proposal-store.js";
 import { IntelligenceEventStore, defaultIntelligenceDbPath } from "../event-store.js";
+import { sweepErasures, type ErasureSweepResult } from "../erasure-sweep.js";
 
 // Chat erasure leak test: one phrase is seeded into every place chat-derived words are kept, chat is erased, the
 // Librarian cleanup and the agenda sweep run, and every file and read route is searched for the phrase.
@@ -70,16 +72,10 @@ import { IntelligenceEventStore, defaultIntelligenceDbPath } from "../event-stor
 // KNOWN_LEAKS is the current list of places that still hold it. Each is an expected failure: once a place is cleaned,
 // its test turns red until the name is removed from the list. Anything not listed must stay clean.
 const KNOWN_LEAKS = new Set<string>([
-  "file: ordinary objective",
-  "file: domain run",
-  "file: background job",
-  "file: FirstMate inbox note",
-  "file: conversation window ask",
-  "file: deferred answer",
-  "file: event store bytes",
-  "route: conversation window",
-  "route: other event store rows",
 ]);
+
+// Copies another program owns, which Flyd cannot remove: the sweep must name each one in its result instead.
+const OUTSIDE = { "file: FirstMate inbox note": "FirstMate inbox" } as const;
 
 const PHRASE = "quokka-lantern-7731";
 const SESSION = "window:12345678";
@@ -129,6 +125,29 @@ function seed(): Record<string, string[]> {
     id: jobId, contract: { task: `task ${PHRASE}`, doneWhen: [], objectiveId: objective.id }, prompt: `prompt ${PHRASE}`,
     status: "done", pid: 1, startedAt: at, updatedAt: at, progress: "done", attempts: 1, checks: [], result: `job result ${PHRASE}`,
   });
+  // A finished chat job's inbox entry (deliverJob), and the crew's own record of the Objective's build.
+  const inbox = write(join(flyd, "agenda", "inbox.jsonl"), `${JSON.stringify({ id: "in-1", itemId: `job-${jobId}`, task: `task ${PHRASE}`, at, status: "ok", result: `job result ${PHRASE}`, read: false })}\n`);
+  const crewTask = write(join(flyd, "crew", "tasks", "crew-1.json"), {
+    id: "crew-1", repo: root, outcome: `build ${PHRASE}`, branch: "crew/one", baseBranch: "main", baseCommit: "0", worktree: join(root, "worktrees", "crew-1"),
+    status: "landed", log: write(join(flyd, "crew", "logs", "crew-1.jsonl"), `${JSON.stringify({ type: "brief", text: `build ${PHRASE}` })}\n`), createdAt: at, finishedAt: at, summary: `built ${PHRASE}`, doneWhen: [`${PHRASE} done`],
+    source: "chat", objectiveId: objective.id,
+  });
+  // Self-review's copies (council/reply-review.ts): a reviewed chat reply with his words, and a notification line.
+  const review = join(flyd, "self-review");
+  const verdicts = write(join(review, "verdicts.jsonl"), `${JSON.stringify({ id: "v1", at, reviewedAt: at, surface: "chat", source: "journal:1", text: `doing ${PHRASE}`, asked: `please do ${PHRASE}`, shortfalls: [] })}\n`);
+  const said = write(join(review, "said.jsonl"), [
+    { at, surface: "notification", source: "notification", text: `research ${PHRASE}: found it` },
+    // conversation-view/server.ts: the status line under a chat reply, such as the search he asked for.
+    { at, surface: "status", source: "status", text: `Searched the web: ${PHRASE}` },
+  ].map((row) => `${JSON.stringify(row)}\n`).join(""));
+  // runtime/assistant-tools.ts: with the Chief of Staff off, chat hands work straight to the crew, with no Objective.
+  const directCrew = write(join(flyd, "crew", "tasks", "crew-2.json"), {
+    id: "crew-2", repo: root, outcome: `fix ${PHRASE}`, branch: "crew/two", baseBranch: "main", baseCommit: "0", worktree: join(root, "worktrees", "crew-2"),
+    // Its stored log path names the folder that dispatched it, which is not this home once the home moves or is copied.
+    status: "failed", log: movedLog, createdAt: at, finishedAt: at, failure: `could not ${PHRASE}`, source: "chat",
+  });
+  write(movedLog, MOVED_LOG);
+  const directCrewLog = write(join(flyd, "crew", "logs", "crew-2.jsonl"), `${JSON.stringify({ type: "brief", text: `fix ${PHRASE}` })}\n`);
   const reportId = `report:${objective.id}`;
   recordCosReport({
     id: reportId, objectiveId: objective.id, kind: "done", outcome: `outcome ${PHRASE}`, detail: `detail ${PHRASE}`,
@@ -149,10 +168,17 @@ function seed(): Record<string, string[]> {
 
   // Standing work: the one kind of objective the sweep already scrubs.
   const remit = acceptResponsibility({ leadId: "mentor", subjectKind: "area", subject: "Art", sessionId: SESSION, turnId: "ask:2", userWords: `Please look after ${PHRASE} for me.` });
+  // A remit Flyd stated in chat and he has not yet answered keeps the words that prompted it.
+  proposeRemit({ sessionId: SESSION, turnId: "ask:3", leadId: "mentor", subjectKind: "area", subject: "Art", words: `look after ${PHRASE}`, mayDo: ["look"], at });
   const standing = openObjective({ words: `watch ${PHRASE}`, flydNotes: "", origin: { surface: "chat", sessionId: `view:${SESSION}` }, lead: "mentor", responsibilityId: remit.id });
   mutateObjective(standing.id, (o) => o && {
     ...o, status: "done", reportIds: ["report:standing"],
     finalOutcome: { state: "verified", reportId: "report:standing", briefRevision: 0, at, evidenceRefs: [] },
+  });
+  // A lead's round under that remit: its brief is written from his remit words, and its project names the subject.
+  const { objective: round } = openRoundObjective({
+    claimKey: "claim-1", responsibilityId: remit.id, acceptanceId: remit.acceptanceId ?? remit.id, lead: "mentor", threadId: "thread-1",
+    factKey: "fact-1", mayDo: ["look"], words: `Wanted: ${PHRASE}`, flydNotes: `round on ${PHRASE}`, project: { name: PHRASE },
   });
   recordEntourageChat({ reportId: "report:standing", objectiveId: standing.id, sessionId: SESSION, kind: "outcome", briefRevision: 0, text: `standing ${PHRASE}`, at });
 
@@ -185,15 +211,20 @@ function seed(): Record<string, string[]> {
   write(join(flyd, "skills", "demo", ".flyd-lessons.json"), [{ proposalId: lessonId, sourceRefs: [`event:${eventId}`], blockHash: createHash("sha256").update(block).digest("hex") }]);
   store.close();
 
+  outside = { "file: FirstMate inbox note": [note] };
   const filesIn = (dir: string) => filesUnder(dir).filter(holds);
   return {
     "file: ordinary objective": [join(command, "objectives", `${objective.id}.json`)],
-    "file: standing responsibility": filesIn(join(command, "entourage")).filter((path) => !path.includes(`${join("entourage", "chat")}`)),
+    "file: standing responsibility": filesIn(join(command, "entourage")).filter((path) => !path.includes(`${join("entourage", "chat")}`) && !path.endsWith("proposals.json")),
+    "file: remit proposal": [join(command, "entourage", "proposals.json")],
     "file: standing objective": [join(command, "objectives", `${standing.id}.json`)],
+    "file: round objective": [join(command, "objectives", `${round.id}.json`)],
     "file: standing chat card": filesIn(join(command, "entourage", "chat")),
     "file: domain run": filesIn(join(command, "runs")),
     "file: background job": [join(flyd, "jobs", `${jobId}.json`)],
-    "file: FirstMate inbox note": [note],
+    "file: agenda inbox entry": [inbox],
+    "file: crew task": [crewTask, join(flyd, "crew", "logs", "crew-1.jsonl"), directCrew, directCrewLog],
+    "file: self-review": [verdicts, said],
     "file: conversation window ask": [ask],
     "file: deferred answer": filesIn(join(view, "deferred-answers")),
     "file: journal": filesIn(join(flyd, "journal")),
@@ -248,6 +279,11 @@ const after: Record<string, boolean> = {};
 let unlisted: string[] = [];
 const survivors: Record<string, string[]> = {};
 let stores: Record<string, string[]>;
+let outside: Record<keyof typeof OUTSIDE, string[]>;
+let again: ErasureSweepResult;
+// Another Flyd home's crewmate log, named by a crew record's stored path: the sweep of this home must leave it alone.
+const movedLog = join(root, "moved-from", "crew", "logs", "crew-2.jsonl");
+const MOVED_LOG = `${JSON.stringify({ type: "brief", text: "another home's task" })}\n`;
 
 async function searchRoutes(into: Record<string, boolean>): Promise<void> {
   for (const [name, read] of Object.entries(ROUTES)) into[name] = JSON.stringify(await read()).includes(PHRASE);
@@ -272,9 +308,10 @@ beforeAll(async () => {
     survivors[name] = paths.filter(holds).map((path) => relative(root, path));
     after[name] = survivors[name].length > 0;
   }
-  const listed = new Set(Object.values(stores).flat());
+  const listed = new Set([...Object.values(stores), ...Object.values(outside)].flat());
   unlisted = filesUnder(root).filter((path) => !listed.has(path) && holds(path)).map((path) => relative(root, path));
   await searchRoutes(after);
+  again = await sweepErasures();
 
   const leaks = Object.keys(after).filter((name) => after[name])
     .map((name) => survivors[name] ? `${name} -> ${survivors[name].join(", ")}` : name);
@@ -288,8 +325,8 @@ afterAll(async () => {
 });
 
 const NAMES = [
-  "file: ordinary objective", "file: standing responsibility", "file: standing objective", "file: standing chat card",
-  "file: domain run", "file: background job", "file: FirstMate inbox note", "file: conversation window ask",
+  "file: ordinary objective", "file: standing responsibility", "file: remit proposal", "file: standing objective", "file: round objective", "file: standing chat card",
+  "file: domain run", "file: background job", "file: agenda inbox entry", "file: crew task", "file: self-review", "file: conversation window ask",
   "file: deferred answer", "file: journal", "file: terminal conversation copies", "file: curated memory",
   "file: archived memory", "file: skill lesson proposal", "file: installed skill lesson", "file: event store bytes",
   ...Object.keys(ROUTES),
@@ -304,6 +341,20 @@ describe("chat erasure leaves no copy of the erased words", () => {
 
   it("leaves no copy in a file nobody listed", () => {
     expect(unlisted).toEqual([]);
+  });
+
+  it("leaves a crewmate log outside the swept home as it was", () => {
+    expect(readFileSync(movedLog, "utf8")).toBe(MOVED_LOG);
+  });
+
+  it("names every copy it cannot remove, and a second sweep finds nothing left to do", () => {
+    for (const [name, place] of Object.entries(OUTSIDE)) {
+      expect(outside[name as keyof typeof OUTSIDE].some(holds)).toBe(true);
+      expect(again.outsideCopies.map((copy) => copy.place)).toContain(place);
+    }
+    expect(again.removed).toEqual({});
+    expect(again).toMatchObject({ failed: [], completed: 0 });
+    expect(withStore((store) => store.pendingSweeps("chat.cognition"))).toEqual([]);
   });
 
   for (const name of NAMES) {

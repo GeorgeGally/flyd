@@ -1,6 +1,6 @@
 import { execFile, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { promisify } from "node:util";
@@ -125,6 +125,46 @@ export function saveTask(task: CrewTask, dir = crewDir()): void {
   const temporary = `${path}.${process.pid}.tmp`;
   writeFileSync(temporary, `${JSON.stringify(task, null, 2)}\n`, { encoding: "utf8", mode: 0o600 });
   renameSync(temporary, path);
+}
+
+/** What an erased task's outcome reads as (command/entourage/responsibilities.ts ERASED_WORDS). */
+const ERASED_OUTCOME = "(source erased)";
+
+/**
+ * Scrubs the words of every matching task: its outcome, done points, summary, review, failure, trace and check
+ * output, and empties its log (the brief and the crewmate's transcript). A running crewmate is stopped, and it or a
+ * task being checked is marked failed, as a stalled one is. Its ids, branch, worktree and status otherwise stay, so it can still be landed
+ * or discarded; its id and branch keep a slug of the outcome, as git history does.
+ */
+export function scrubErasedTasks(matches: (task: CrewTask) => boolean, dir = crewDir()): number {
+  let scrubbed = 0;
+  for (const listed of listTasks(dir)) {
+    if (!matches(listed)) continue;
+    let task = listed;
+    let changed = false;
+    if (task.status === "running" || task.status === "verifying") {
+      // Claimed by compare-and-set first, so the supervisor's own running- and verifying-state saves (its settle, a
+      // repair round, a backup model's relaunch) no longer apply. Only a running crewmate has a process to end.
+      const stopped = transitionTask(task.id, ["running", "verifying"], (current) => ({ ...current, status: "failed", failure: "Source erased", finishedAt: new Date().toISOString() }), dir);
+      if (stopped) {
+        if (listed.status === "running" && processAlive(task.pid)) { try { process.kill(-task.pid!, "SIGTERM"); } catch { /* gone */ } }
+        task = stopped;
+        changed = true;
+      }
+    }
+    // The log in this crew folder, never the record's stored path: that names the folder that dispatched the task,
+    // which is another home's once this one is moved or copied.
+    const log = join(dir, "logs", `${task.id}.jsonl`);
+    try { if (existsSync(log) && statSync(log).size) { writeFileSync(log, "", { mode: 0o600 }); changed = true; } } catch { /* unreadable: left for the next pass */ }
+    const shell: CrewTask = {
+      ...task, outcome: ERASED_OUTCOME, doneWhen: [], summary: undefined, review: undefined, failure: undefined,
+      trace: undefined, progressSignature: undefined, ...(task.failure === "Source erased" ? { failure: task.failure } : {}),
+      verification: task.verification?.map(({ command, ok, preExisting }) => ({ command, ok, tail: "", ...(preExisting ? { preExisting } : {}) })),
+    };
+    if (JSON.stringify(shell) !== JSON.stringify(task)) { saveTask(shell, dir); changed = true; }
+    if (changed) scrubbed++;
+  }
+  return scrubbed;
 }
 
 export function readTask(id: string, dir = crewDir()): CrewTask | null {
@@ -940,6 +980,8 @@ async function verifyFinishedTask(task: CrewTask, observed: CrewTask, deps: Supe
   // crewmate gets exactly one re-run with the findings before George hears about it.
   let review: AcceptanceCheck[] | undefined;
   if (verified) {
+    // A task erased or discarded while its checks ran sends nothing to the reviewer.
+    if (!stillVerifying()) return undefined;
     const criteria = acceptanceCriteria(task);
     try {
       const reply = await (deps.review ?? defaultReview)(reviewPrompt({ ...task, summary }, await reviewDiff(task)), task.model ?? crewModel());
@@ -1000,7 +1042,8 @@ async function superviseSettled(changed: CrewTask[], deps: SuperviseDependencies
     const retries = (unjudged.reviewRetries ?? 0) + 1;
     try {
       const reply = await (deps.review ?? defaultReview)(reviewPrompt(unjudged, await reviewDiff(unjudged)), unjudged.model ?? crewModel());
-      if (reply !== null && readTask(unjudged.id, dir)?.status === "ready") {
+      const current = readTask(unjudged.id, dir);
+      if (reply !== null && current?.status === "ready" && current.outcome !== ERASED_OUTCOME) {
         const judged: CrewTask = { ...unjudged, review: parseVerdicts(acceptanceCriteria(unjudged), reply), reviewRetries: retries, notified: false };
         // The late verdict carries the same weight as a prompt one.
         const settled = reviewFoundShort(judged.review) ? await failShortReview(judged, deps, now) : judged;
@@ -1008,7 +1051,7 @@ async function superviseSettled(changed: CrewTask[], deps: SuperviseDependencies
       }
     } catch (error) {
       console.warn("[crew] review retry failed:", error instanceof Error ? error.message : error);
-      saveFrom({ ...unjudged, reviewRetries: retries }, ["ready"], dir);
+      if (readTask(unjudged.id, dir)?.outcome !== ERASED_OUTCOME) saveFrom({ ...unjudged, reviewRetries: retries }, ["ready"], dir);
     }
   }
   // Flyd's own fixes land themselves once tested and checked against everything

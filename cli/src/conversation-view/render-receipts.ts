@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync, unlinkSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { commandDir, withFileLock, writeJsonFile } from "../command/store.js";
-import { listObjectives } from "../command/cos/objectives.js";
+import { CHAT_ERASED_SURFACES, listObjectives } from "../command/cos/objectives.js";
 import type { ConversationMessage } from "./types.js";
 
 /**
@@ -103,7 +103,7 @@ export function purgeRenderReceiptsForSources(
 /** Source-erased chat cannot retain its previous client-render metadata. */
 export function purgeChatErasedRenderReceipts(erasedAt: string, dir = commandDir()): number {
   const ids = listObjectives(dir)
-    .filter(obj => ["chat", "view", "live"].includes(obj.origin.surface) &&
+    .filter(obj => CHAT_ERASED_SURFACES.includes(obj.origin.surface) &&
       obj.createdAt <= erasedAt)
     .map(obj => obj.id);
   return purgeRenderReceiptsForSources(ids, undefined, dir);
