@@ -15,6 +15,9 @@ import { renderOpenBoardPage } from "./open-board-page.js";
 import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { recordRenderReceipt, renderRevision } from "./render-receipts.js";
+import { projectDecisionOffer, resolveDecisionOfferChoice } from "./decision-offer.js";
+import { measureDecisionLoop } from "./decision-loop-audit.js";
+import { originalBriefSourcesAuthorized } from "../command/cos/project-attempts.js";
 import { existsSync } from "node:fs";
 import { readFile, realpath } from "node:fs/promises";
 import type { AddressInfo } from "node:net";
@@ -133,6 +136,8 @@ const RAIL_FILE_TYPES: Record<string, string> = {
   ".webm": "video/webm",
 };
 const HEARTBEAT_MS = 15_000;
+/** Optional, reversible typed decision UI. Existing text steering stays authoritative. */
+function decisionLoopEnabled(): boolean { return process.env.FLYD_DECISION_LOOP === "1"; }
 /** How often the island's status stream checks that it still follows the live session. */
 const STATUS_SESSION_CHECK_MS = 5_000;
 /** Text plus up to four attachments (screenshots or documents), base64-encoded; a 32MB document is ~43MB encoded. */
@@ -691,8 +696,15 @@ export class SnapshotDiffer {
         origin.waitingOn?.reportId === offer?.[2] &&
         (origin.waitingOn?.briefRevision === undefined ||
           origin.waitingOn.briefRevision === (origin.briefRevision ?? 0));
+      const typedOffer = decisionLoopEnabled() && exact && origin ? projectDecisionOffer(origin) : null;
       const canonicalChoice = exact && origin?.waitingOn ? {
-        question: origin.waitingOn.question, options: origin.waitingOn.options ?? [],
+        question: origin.waitingOn.question, options: decisionLoopEnabled()
+          ? typedOffer?.options.map((option) => option.label) ?? []
+          : origin.waitingOn.options ?? [],
+        ...(typedOffer?.canRespond ? { decisionOffer: {
+          offerKey: typedOffer.presentationId, objectiveRevision: typedOffer.objectiveRevision,
+          actions: typedOffer.options.map((option) => ({ id: option.id, label: option.label })),
+        } } : {}),
         replyTo: message.id, objectiveId: origin.id,
         expectedReportId: origin.waitingOn.reportId,
         ...(origin.waitingOn.briefRevision !== undefined ? {
@@ -913,7 +925,7 @@ function cardOf(payload: SendPayload): string {
 }
 
 /** What a message to Flyd may carry, from the composer, a card's chat box or a reply. */
-type SendPayload = { session?: unknown; text?: unknown; images?: unknown; files?: unknown; decision?: unknown; decisionFollowUp?: unknown; decisionTask?: unknown; domainRun?: unknown; expectedReportId?: unknown; expectedBriefRevision?: unknown; clientId?: unknown; jobTitle?: unknown; replyTo?: unknown; questionText?: unknown; comment?: unknown; about?: unknown; passage?: unknown; scope?: unknown };
+type SendPayload = { session?: unknown; text?: unknown; images?: unknown; files?: unknown; decision?: unknown; decisionFollowUp?: unknown; decisionTask?: unknown; domainRun?: unknown; expectedReportId?: unknown; expectedBriefRevision?: unknown; decisionAction?: unknown; clientId?: unknown; jobTitle?: unknown; replyTo?: unknown; questionText?: unknown; comment?: unknown; about?: unknown; passage?: unknown; scope?: unknown };
 
 function sendJson(res: ServerResponse, status: number, body: unknown): void {
   res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
@@ -1179,6 +1191,16 @@ export class ConversationViewServer {
         sendJson(res, 403, { error: "missing or wrong token" }); return;
       }
       await this.machineAction(req, res);
+      return;
+    }
+    // Local operational diagnosis only. No transcripts, evidence bodies,
+    // full reports or user-profile content in this response.
+    if (req.method === "GET" && url.pathname === "/api/decision-loop-audit") {
+      if (!sameToken(url.searchParams.get("token") ?? undefined, this.token)) {
+        sendJson(res, 403, { error: "missing or wrong token" }); return;
+      }
+      const work = authorizedNow(listDomainRuns(), listObjectives());
+      sendJson(res, 200, measureDecisionLoop(work.objectives));
       return;
     }
     if (req.method === "GET" && url.pathname === "/api/cos-talk") {
@@ -2367,6 +2389,90 @@ export class ConversationViewServer {
       await this.undo(res, payload.session, payload.undo);
       return;
     }
+    // Typed choices are read-only UI hints until revalidated here and again
+    // by existing steering. Never accept client-selected answer text or effect.
+    if (payload.decisionAction !== undefined) {
+      if (!decisionLoopEnabled()) { sendJson(res, 409, { error: "Typed decision actions are not enabled." }); return; }
+      const action = payload.decisionAction;
+      const a = action && typeof action === "object" && !Array.isArray(action)
+        ? action as Record<string, unknown> : null;
+      const valid = a && typeof a.offerKey === "string" &&
+        /^cos:offer:obj-[a-zA-Z0-9-]{1,80}:.{1,200}$/.test(a.offerKey) &&
+        typeof a.actionId === "string" && /^[a-f0-9]{24}$/.test(a.actionId) &&
+        Number.isSafeInteger(a.expectedRevision) && typeof payload.session === "string" &&
+        typeof payload.clientId === "string" && /^[A-Za-z0-9-]{8,100}$/.test(payload.clientId);
+      if (!valid) { sendJson(res, 400, { error: "Invalid decision action" }); return; }
+      const offerKey = a!.offerKey as string;
+      const objectiveId = /^cos:offer:(obj-[a-zA-Z0-9-]{1,80}):/.exec(offerKey)?.[1];
+      const objective = objectiveId ? readObjective(objectiveId) : null;
+      if (!objective) { sendJson(res, 409, { staleDecision: true, error: "This decision has closed." }); return; }
+      // An exact retry can arrive AFTER the first answer closed its wait.
+      // A receipt is the only authority for reporting prior acceptance; its
+      // stored action ID prevents changed actions from sharing a submission.
+      const previous = objective.decisionReceipts?.find((receipt) => receipt.submissionId === payload.clientId);
+      if (previous) {
+        const expectedSession = objective.origin.sessionId?.replace(/^view:/, "") ?? "conversation";
+        const reportId = offerKey.slice(("cos:offer:" + objective.id + ":").length);
+        if (previous.reportId !== reportId || previous.actionId !== a!.actionId ||
+            expectedSession !== payload.session) {
+          sendJson(res, 409, { staleDecision: true, error: "This decision changed." }); return;
+        }
+        let authorized = false;
+        try {
+          const store = new IntelligenceEventStore();
+          try { authorized = originalBriefSourcesAuthorized(objective, store); }
+          finally { store.close(); }
+        } catch { /* Revoked or unknown authority fails closed. */ }
+        if (!authorized) { sendJson(res, 403, { error: "This decision's source is no longer available." }); return; }
+        if (!objective.general && (objective.project?.name || objective.project?.root)) {
+          try {
+            const visible = await this.source.read(payload.session as string);
+            const active = visible.project?.trim().toLowerCase();
+            const names = [objective.project.name, objective.project.root?.replace(/[\\\\/]+$/, "")]
+              .filter((item): item is string => Boolean(item)).map((item) => item.trim().toLowerCase());
+            if (!active || !names.includes(active)) {
+              sendJson(res, 403, { error: "This decision is outside the current project." }); return;
+            }
+          } catch {
+            sendJson(res, 403, { error: "This decision is outside the current project." }); return;
+          }
+        }
+        const { decisionDeliveryStatus } = await import("../command/cos/steer.js");
+        const status = decisionDeliveryStatus(objective, previous);
+        sendJson(res, status === "pending" ? 202 : status === "refused" || status === "superseded" ? 409 : 200, {
+          id: decisionNoteId(objective.id, previous.submissionId), decisionStatus: status,
+        });
+        return;
+      }
+      try {
+        const visible = await this.source.read(payload.session as string);
+        if (!visible.messages.some((message) => message.id === offerKey)) {
+          sendJson(res, 403, { error: "This decision is not available in this conversation." }); return;
+        }
+      } catch {
+        sendJson(res, 403, { error: "This decision is not available in this conversation." }); return;
+      }
+      // Awaiting the client snapshot may have allowed the source to change.
+      // Re-read the canonical record immediately before choosing the action.
+      const current = readObjective(objective.id);
+      const chosen = current && resolveDecisionOfferChoice(current, offerKey, a!.actionId as string, a!.expectedRevision as number);
+      if (!current || !chosen || !current.waitingOn) {
+        sendJson(res, 409, { staleDecision: true, error: "This decision changed. Review the current choices." }); return;
+      }
+      // Construct an exact allowlisted note. Otherwise forged fields such as
+      // decisionTask, attachments or about could piggyback on an accepted
+      // non-effectful choice and reach a different tool path.
+      payload = {
+        session: payload.session,
+        clientId: payload.clientId,
+        domainRun: current.id,
+        expectedReportId: current.waitingOn.reportId,
+        expectedBriefRevision: current.waitingOn.briefRevision,
+        questionText: current.waitingOn.question,
+        text: chosen,
+        decisionAction: { offerKey, actionId: a!.actionId, expectedRevision: a!.expectedRevision },
+      };
+    }
     // His note from a card is accepted as soon as Core has it; routing it (a decision answer waits
     // for a fresh fleet read) goes on behind, in the order he sent his notes.
     const clientId = typeof payload.clientId === "string" && payload.clientId.length <= 100 ? payload.clientId : undefined;
@@ -2425,7 +2531,10 @@ export class ConversationViewServer {
           const runId = saved ? saved.submittedRunId : cosDecisionRun(objective, this.cosReports());
           const outcome = await tellWork({ objectiveId: objective.id, expectedReportId: reportId, kind: "decision", message: payload.text,
             ...(typeof payload.clientId === "string" ? { submissionId: payload.clientId } : {}),
-            ...(runId ? { runId } : {}), ...(paths.length ? { contextRefs: paths } : {}) });
+            ...(runId ? { runId } : {}),
+            ...(payload.decisionAction && typeof payload.decisionAction === "object" && !Array.isArray(payload.decisionAction) ?
+              { actionId: (payload.decisionAction as { actionId: string }).actionId } : {}),
+            ...(paths.length ? { contextRefs: paths } : {}) });
           const latest = readObjective(objective.id);
           const receipt = latest?.decisionReceipts?.slice().reverse().find((item) => item.reportId === reportId &&
             (typeof payload.clientId !== "string" || item.submissionId === payload.clientId));

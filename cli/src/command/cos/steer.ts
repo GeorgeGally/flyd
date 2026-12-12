@@ -361,8 +361,8 @@ function saveDecision(objective: Objective, receipt: DecisionReceipt): Objective
   };
 }
 
-function decisionIdentity({ reportId, submissionId, digest, submittedRunId }: DecisionReceipt) {
-  return { reportId, submissionId, digest, submittedRunId };
+function decisionIdentity({ reportId, submissionId, digest, submittedRunId, actionId }: DecisionReceipt) {
+  return { reportId, submissionId, digest, submittedRunId, ...(actionId ? { actionId } : {}) };
 }
 
 function completeDecision(receipt: DecisionReceipt, note?: string): Extract<DecisionReceipt, { state: "delivered" }> {
@@ -486,10 +486,10 @@ export async function flushPendingDecision(objective: Objective, send: typeof se
 }
 
 async function answerDecision(input: {
-  objectiveId: string; reportId: string; message: string; submissionId?: string; runId?: string; team?: DomainId; choice?: string;
+  objectiveId: string; reportId: string; message: string; submissionId?: string; runId?: string; team?: DomainId; choice?: string; actionId?: string;
 }, send: typeof sendRunMessage, now: Date): Promise<SteerOutcome> {
   const { objectiveId, reportId, message } = input;
-  const digest = createHash("sha256").update(JSON.stringify([message, input.runId, input.choice])).digest("hex");
+  const digest = createHash("sha256").update(JSON.stringify([message, input.runId, input.choice, ...(input.actionId ? [input.actionId] : [])])).digest("hex");
   const submissionId = input.submissionId ?? `${reportId}:${digest}`;
   const stale = staleDecision(objectiveId);
   const initial = readObjective(objectiveId);
@@ -511,7 +511,7 @@ async function answerDecision(input: {
     const waiting = waitOf(current);
     if (!waiting || waiting.reportId !== reportId ||
         (waiting.briefRevision !== undefined && waiting.briefRevision !== (current.briefRevision ?? 0))) return null;
-    const identity = { reportId, submissionId, digest, submittedRunId: input.runId };
+    const identity = { reportId, submissionId, digest, submittedRunId: input.runId, ...(input.actionId ? { actionId: input.actionId } : {}) };
     if (waiting.kind === "run" && planOf(current).some((entry) => entry.ref?.startsWith("crew:") && !isGone(entry) && reportId === crewReadyReportId(current.id, entry.ref))) {
       const note = "Landing still happens through /land; nothing was merged.";
       result = { delivered: true, objectiveId, note };
@@ -556,7 +556,7 @@ async function answerDecision(input: {
       const next = change(current);
       if (!next) return null;
       applied = true;
-      return saveDecision(next, { reportId, submissionId, digest, state: "delivered" });
+      return saveDecision(next, { reportId, submissionId, digest, ...(input.actionId ? { actionId: input.actionId } : {}), state: "delivered" });
     });
     return applied ? saved : null;
   };
@@ -590,7 +590,7 @@ export async function commentOnWork(input: { objectiveId: string; runId?: string
 
 /** A single scoped user-only decision may unblock multiple related objectives. */
 async function answerHandover(objectiveId: string, reportId: string, message: string,
-  send: typeof sendRunMessage, now: Date, input: { choice?: string; runId?: string; team?: DomainId; submissionId?: string }): Promise<SteerOutcome> {
+  send: typeof sendRunMessage, now: Date, input: { choice?: string; runId?: string; team?: DomainId; submissionId?: string; actionId?: string }): Promise<SteerOutcome> {
   const original = readObjective(objectiveId);
   const wait = original?.waitingOn;
   if (!original || !wait || wait.reportId !== reportId) return staleDecision(objectiveId);
@@ -612,7 +612,7 @@ async function answerHandover(objectiveId: string, reportId: string, message: st
 
 /** Delivers George's message about work under way to the one objective it is for. */
 export async function tellWork(
-  input: { message: string; objectiveId?: string; runId?: string; expectedReportId?: string; submissionId?: string; contextRefs?: string[]; kind?: SteerKind; team?: DomainId; until?: string; choice?: string },
+  input: { message: string; objectiveId?: string; runId?: string; expectedReportId?: string; submissionId?: string; actionId?: string; contextRefs?: string[]; kind?: SteerKind; team?: DomainId; until?: string; choice?: string },
   send: typeof sendRunMessage = sendRunMessage,
   now = new Date(),
 ): Promise<SteerOutcome> {

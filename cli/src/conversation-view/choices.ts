@@ -34,6 +34,12 @@ export interface ReplyChoice {
   multiple?: boolean;
   objectiveId?: string;
   expectedReportId?: string;
+  /** Source-fenced deterministic actions; a client label has no effect authority. */
+  decisionOffer?: {
+    offerKey: string;
+    objectiveRevision: number;
+    actions: Array<{ id: string; label: string }>;
+  };
 }
 
 /** At most this many options; more is a list to read, not a choice to make. */

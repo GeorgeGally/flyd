@@ -761,6 +761,20 @@ describe("ConversationViewServer", () => {
 
   const tokenOf = (page: string): string => /data-send-token="([0-9a-f]+)"/.exec(page)?.[1] ?? "";
 
+  it("requires the local view token for source-derived decision-loop diagnostics", async () => {
+    const port = await start();
+    expect((await get(port, "/api/decision-loop-audit")).status).toBe(403);
+    const authorized = await get(port, "/api/decision-loop-audit?token=" + encodeURIComponent(viewToken!));
+    expect(authorized.status).toBe(200);
+    const payload = JSON.parse(authorized.body);
+    expect(payload).toMatchObject({
+      schema: "flyd.decision-loop-audit.v1", userRead: "unknown",
+      providerEffectDelivered: "not_inferred", deviceRendered: "unmeasured",
+    });
+    expect(authorized.body).not.toContain("sourceRef");
+    expect(authorized.body).not.toContain("flydNotes");
+  });
+
   it("serves one screen at the plain address, with no second view to opt into, and Pele from this server", async () => {
     const port = await start();
     const page = await get(port, "/");
@@ -959,6 +973,34 @@ describe("ConversationViewServer", () => {
       return { port, source, headers: { "content-type": "application/json", "x-flyd-view-token": viewToken! } };
     };
     const feedOf = (root: string) => new ArtefactFeed({ home: root, memoryFile: join(root, "none"), newsFile: join(root, "none"), tasteFile: join(root, "none") });
+
+    it("keeps source-fenced actions disabled by default and validates payloads before routing", async () => {
+      const root = home("");
+      const { port, headers } = await serve(feedOf(root));
+      const payload = {
+        session: "conversation", clientId: "typed-client-001",
+        decisionAction: { offerKey: "cos:offer:obj-safe:report-x",
+          actionId: "aaaaaaaaaaaaaaaaaaaaaaaa", expectedRevision: 2 },
+      };
+      const previous = process.env.FLYD_DECISION_LOOP;
+      try {
+        delete process.env.FLYD_DECISION_LOOP;
+        const disabled = await post(port, JSON.stringify(payload), headers);
+        expect(disabled.status).toBe(409);
+        expect(disabled.body).toContain("not enabled");
+        process.env.FLYD_DECISION_LOOP = "1";
+        const malformed = await post(port, JSON.stringify({
+          ...payload, decisionAction: { ...payload.decisionAction, actionId: "not-opaque" },
+        }), headers);
+        expect(malformed.status).toBe(400);
+        const missing = await post(port, JSON.stringify(payload), headers);
+        expect(missing.status).toBe(409);
+        expect(JSON.parse(missing.body)).toMatchObject({ staleDecision: true });
+      } finally {
+        if (previous === undefined) delete process.env.FLYD_DECISION_LOOP;
+        else process.env.FLYD_DECISION_LOOP = previous;
+      }
+    });
 
     it("sends his words and his picture on to the same job as a normal message", async () => {
       const { port, headers } = await serve(feedOf(home("")));

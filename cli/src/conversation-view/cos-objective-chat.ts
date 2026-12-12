@@ -4,7 +4,7 @@ import { listObjectives } from "../command/cos/objectives.js";
 import { cosBridgeEnabled } from "../command/cos/enabled.js";
 import { originalBriefSourcesAuthorized } from "../command/cos/project-attempts.js";
 import { IntelligenceEventStore, defaultIntelligenceDbPath } from "../intelligence/event-store.js";
-import type { Objective } from "../command/cos/types.js";
+import type { CosReport, Objective } from "../command/cos/types.js";
 import type { ConversationMessage } from "./types.js";
 
 const SAFE_SESSION = /^(?:conversation|window:[A-Za-z0-9-]{8,64})$/;
@@ -51,6 +51,14 @@ export function readCosObjectiveChat(sessionId: string, dir = commandDir(),
   try {
     const messages: ConversationMessage[] = [];
     const chatErasedAt = store?.latestTombstone("chat.cognition")?.erasedAt;
+    // One canonical report spine, not a new decision/evidence store.
+    const reports = new Map<string, CosReport>();
+    if (process.env.FLYD_DECISION_LOOP === "1") {
+      for (const event of store.readSource("cos.report")) {
+        const report = event.payload?.report as CosReport | undefined;
+        if (report?.id && report?.objectiveId) reports.set(report.id, report);
+      }
+    }
     for (const objective of listObjectives(dir)) {
       // Source-erased chat must not reappear through a newly derived card,
       // even if the Objective file or an old rendering receipt survived.
@@ -69,10 +77,19 @@ export function readCosObjectiveChat(sessionId: string, dir = commandDir(),
         // The report was persisted before a pending wait can be committed.
         // Immutable id follows the exact offer, not its phrasing.
         const choices = waiting.options?.length ? "\n\n" + waiting.options.join(" / ") : "";
+        const report = reports.get(waiting.reportId);
+        // Model advice is displayed as opinion, never an effect grant.
+        // Absent or mismatched reports cannot invent certainty.
+        const recommendation = report?.objectiveId === objective.id && report.recommendation?.trim()
+          ? "\n\nTeam recommendation (not an approval): " + report.recommendation.replace(/\\s+/g, " ").trim().slice(0, 280)
+          : "";
+        const evidence = report?.objectiveId === objective.id && report.evidenceRefs?.length
+          ? "\n\nEvidence records: " + report.evidenceRefs.length + " (inspect the source report for details)."
+          : "";
         messages.push({
           id: "cos:offer:" + objective.id + ":" + waiting.reportId,
           role: "assistant", aside: true,
-          text: (waiting.question + choices).slice(0, 3000), timestamp: waiting.at,
+          text: (waiting.question + recommendation + choices + evidence).slice(0, 3000), timestamp: waiting.at,
         });
         continue;
       }
