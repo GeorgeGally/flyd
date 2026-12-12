@@ -1,9 +1,9 @@
 # Flyd Decision & Quality Loop — Source-grounded Implementation Plan
 
 **Date:** 12 December 2026  
-**Status:** Proposed plan only — no code changes, GitHub commit, merge, CI run, or installed client verification.  
+**Status:** Planning-only on GitHub PR #488, revised after an adversarial source pass; no product code, merge, CI or installed client verification.  
 **Companion:** `2026-12-12-flyd-decision-quality-loop-prd.md`  
-**Review baseline:** connected `GeorgeGally/flyd` GitHub default branch, seen at `736d0a7709aefa976e9e8a676aee07e173255a07` in code search on 12 Dec 2026. Must capture exact HEAD immediately before implementation and re-audit changed paths/PRs.  
+**Review baseline:** current connected `main` HEAD `736d0a7709aefa976e9e8a676aee07e173255a07` as returned by GitHub commit search, 12 Dec 2026; this PR branches from main. Open PR #478 (chat erasure) and merged/closed #483 (Living Memory R0) require explicit source reconciliation. Recheck at implementation, do not assume branch PR work is live.  
 **Precedence:** `AGENTS.md` and canonical personal-intelligence product authority > this plan > optional external design tools.
 
 ## 0. Decision: augment, do not rebuild
@@ -300,6 +300,71 @@ For each gate, capture: HEAD SHA, test scripts/output, client OS/build, live vs 
 9. **Token explosion:** more critiques, personas, and proactive rounds could worsen cost and noise; require changed-evidence gating and an explicit budget.
 10. **Premature completion:** an Objective can be administratively closed but not independently verified; preserve `short`, `unverified`, and failure evidence.
 11. **Meeting prep exception:** do not globally suppress required attempted/failed preparation cards just to reach a low-alert metric.
+
+## 16A. Independent-pass adversarial verdict — plan R2
+
+**Verdict:** strong destination, insufficient first-release contract in R1. The prior plan listed tasks but did not fully define the non-authoritative wire representation, how free-text `Waiting` maps to safe buttons, how pending approval survives source mutation, how to avoid duplicate verifiers, how current open erasure work interacts, or which genuine user outcome establishes value. R2 fixes those specifics. This is an independent *adversarial review pass* by the author using a separate source-first checklist, **not a claim that an external model/person independently approved the plan**.
+
+### Source facts that change the design
+
+| Inspected source | Observable fact | Correction |
+|---|---|---|
+| `command/cos/types.ts` `Waiting`, `WAIT_ANSWERS` | Options are human-readable strings; not typed effect authority | UI action IDs require canonical server mapping and source fence; unsupported wait kinds stay text |
+| `command/cos/steer.ts` `answerDecision` | Source and receipt validation live here | One guarded acceptance boundary, no direct UI-to-worker dispatch |
+| `conversation-view/cos-objective-chat.ts` | `cos:offer:` stable message ID, scoped session/project, `answerTurn` excluded from duplicate outcome | Reuse ID and routing, do not add second notification or result for original chat turn |
+| `conversation-view/render-receipts.ts` | `desktop-view` render ACK is only metadata and explicitly not read proof | Do not infer read/seen/mobile delivery; instrument user-visible client evidence separately |
+| `command/cos/bridge.ts` | Shared inbox is read-only Objective projection | No inbox mutation API or task ledger |
+| `command/cos/tick.ts` | Existing CoS report/recovery and independent acceptance/checker | Adapter evidence feeds current acceptance, not a second checker or new report status |
+| `AGENTS.md` 12 Dec | Next pull includes mandatory Memory 2.0 and Living Memory/Manolis follow-ups; tests required after merge/pull | Preserve these operational gates; no blanket personal-source read |
+| Open PR #478 | Full chat-erasure sweep is concurrent unmerged work | Do not implement competing erasure changes on this PR; resolve integration and tests before any card launch |
+| `docs/product/flyd-personal-intelligence-prd.md` | Local-first canonical event authority, one writable owner, separate PRESENT/LEARN/effect grants | Never put approvals or policy promotion in UI/application stores |
+
+### R2: strict vertical slice with no invented plumbing
+
+**V0 — source-truth test:** selected real Objective -> current Waiting -> `readCosObjectiveChat` -> desktop projection. Assert same Objective/report IDs, correct project, no second `answerTurn` response; repeat when original session is closed and source is revoked.
+
+**V1 — pure offer mapping:** in a new small module adjacent to the CoS view projection, implement `projectDecisionOffer(objective, waiting, report, policy): DecisionOfferViewV1 | null` without I/O. No model calls. Use current `WAIT_ANSWERS` and existing decision wording; do not turn free-form `kind: run|question|intake` into arbitrary one-click effects. For first slice, allow a known `retry`, `accept`, `stuck` or `unconfirmed` option only if existing steering accepts that exact option; otherwise free-text user follow-up.
+
+**V2 — server action bridge:** tiny authenticated host route maps server-created action IDs back to the current offer, checks `expectedObjectiveRevision`, report ID, brief revision, source authorization, originating project/client owner and action semantics, and calls the existing `steer` path. Re-check at effect boundary. Client-supplied action text, URL, recipient, choice labels or commands are ignored/rejected. `submissionId` can only deduplicate retries, never expand authority. Use the existing token/auth patterns in `conversation-view/server.ts`, not a new auth secret. Precondition failure returns a safe stale/withdrawn state, not silent success.
+
+**V3 — render:** preserve `cos:offer:<objectiveId>:<reportId>` and source-owned projection. Render one compact semantic card using the current chat DOM and CSS; keyboard activation, accessible labels, focus preservation, no stolen typing/scroll, exact action consequence, truthful loading/failure and current status. The user can still type a normal reply. Do not generate direct executable markup from model output. Keep historical text messages without migration.
+
+**V4 — continuation:** accept exactly one current action, persist via `decisionReceipts`, signal existing CoS wake, survive kill before/after acceptance and after worker dispatch, reconcile downstream request ID, update the same source-owned card, and surface one truthful final result (including short/unverified/failure). Failure must never strand the original turn.
+
+**V5 — physical proof:** run actual installed Mac app with one real decision and one failed/revoked offer. Capture only redacted source IDs/timestamps; verify the active Core build and foreground browser content. Phone is a separate later milestone; an independent host without canonical ownership must not read/act.
+
+### Test specification: structural, stateful, and effect-aware
+
+Do not substitute a giant grid of mocked happy paths for executable fault coverage. Implement **64 enumerated scenarios where already required by the existing Objective reliability plan**, each with asserted source state, expected emitted events, max visible cards, authorization judgment, and effect dispatch count. Explicit dimensions: process kill seam; source/permission epoch change; duplicate/multi-client submission; Objective revision/change; original-session absence; effect ambiguity/provider receipt; worker completion status; canonical-owner project boundary. Make test fixtures seed actual report/Objective state and run production projection/steering; inject failures only at documented seams. Include property tests for no stale approval effects and monotonic offer withdrawal. Record skipped unavailable real-device/provider cells separately.
+
+Minimum negative scenarios: erasure before model launch; erase between report authorization and append; erase between offer render and click; altered recipient/version; two concurrent submissions; same submission ID/different payload; delayed provider callback after cancel; crash before/after pendingReport/archived report; run reaches `unknown` after external timeout; wrong project and foreign mobile owner; 24-hour stale open ask; two open unrelated exact approvals with identical wording; attempted meeting prep fails; first-party client offline/reconnect; Mac renders without client read evidence.
+
+### Quality contract correction
+
+Use `QualityEvidenceV1` as an *attachment to existing* `doneWhen` / leader-review / CoS final-checker paths; it must not carry an independent terminal verdict that could disagree with `finalOutcome`. Fields: contract ID, checked source revision, test name, required flag, outcome `pass|fail|not_run|unavailable`, evidence ref, tool/agent identity, observed timestamp, why unavailable, and deterministic fingerprint for reuse. Domain adapters must call real tools where possible and record `not_run` on unavailable platform. Reconcile failed checks with the CoS acceptance decision in one place. A human creative choice never automatically marks engineering acceptance verified.
+
+### Acceptance UX and concrete pilots
+
+1. **Design:** real two-image handoff with correctly labeled inspiration/current references, two distinct source versions in existing Liesel workflow, tested visual results, and preference choice (never a merge/deploy grant).
+2. **Research:** actual sourced meeting brief or truthful failure card from Google Calendar; citations and source coverage; no inferred attendee from title.
+3. **Engineering:** reproduce a real FirstMate shortfall, automatic authorized recovery, stable final chat outcome; no agent-status spam.
+4. **Learning:** correction about one project, held-out replay improvement, no global style contamination, safe undo.
+
+### Stop/go and small-PR discipline
+
+Before code implementation, require integrated PR #478 erasure audit or an explicit fenced dependency with non-overlapping change ownership; inspect #483 operational audit status. PR-A stays diagnosis/test-only. PR-B repairs *verified* blockers on main; no broad rewrites. PR-C can land behind a flag only after a real source-owned offer is mapped. PR-D Mac proof gates main release. PR-E phone requires separate canonical transport proof and should **not** delay a Mac-only pilot. Quality adapters are a separate lane, not forced into initial decision correctness. If old UI already solves a case, delete the new feature rather than carry two mechanisms.
+
+### Disconfirming evidence — reasons to cancel or radically simplify
+
+- If actual existing text waits resolve the tested scenarios reliably and typed cards don't reduce decision time/effort, keep text and stop UI build.
+- If source-revocation safety cannot be made coherent across stores, freeze user-action cards regardless of demo quality.
+- If visual critique cost or failures outweigh defects found, use deterministic scan and a human-reviewed sample rather than an always-on second model.
+- If a purported learned rule passes its training examples but fails held-out behavior or violates the project boundary, reject it; do not add it to skills.
+- If remote iPhone and Mac have divergent canonical state, remove cross-host decision actions instead of inventing sync correctness.
+
+### Concrete release handoff
+
+Planning PR #488 is documentation-only. Do **not** merge into product implementation merely because plan review is complete. Next authorized coding action begins with PR-A. At every later `main` merge/pull follow current `AGENTS.md`: lint, focused CoS suites, build, broader tests where affected, `flyd council memory-audit`, `flyd council status`, and (where integrated) Living Memory R0 script and `flyd accounts check` / `flyd care status`. Record **exact command output and installed Mac/phone state**. No personal transcript upload, new OAuth consent, speculative source crawls or provider tariff changes.
 
 ## 17. Immediate execution brief for Chief of Staff / Claude / Codex
 
