@@ -36,7 +36,7 @@ describe("canonical human-decision choice", () => {
     const message: ConversationMessage = { id: "cos:offer:" + original.id + ":" + reportId,
       role: "assistant", text: "A recovery choice is needed", aside: true };
     const first = new SnapshotDiffer().next({ messages: [message], working: false }).messages[0]?.choice;
-    expect(first?.options).toEqual(["Take it as it is", "Try another way"]);
+    expect(first?.options).toEqual(["Take it as it is"]);
     expect(first?.decisionOffer?.offerKey).toBe(message.id);
     expect(first?.decisionOffer?.actions.map(x => x.label)).toEqual(first?.options);
     expect(first?.decisionOffer?.actions[0]?.id).toMatch(/^[a-f0-9]{24}$/);
