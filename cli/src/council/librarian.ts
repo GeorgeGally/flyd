@@ -10,7 +10,7 @@ import { parse } from "../lib/frontmatter.js";
 import { readUserProfile } from "../lib/user-profile.js";
 import { newsInterestsPath, readNewsInterests, writeNewsInterests } from "./news-interests.js";
 import { readTaste as readScoutTaste, readFeedback as readScoutFeedback } from "./scout.js";
-import { journalDir, purgeLegacyJournalBefore, readJournalSince, type JournalTurn } from "./journal.js";
+import { journalDir, readJournalSince, type JournalTurn } from "./journal.js";
 import { applyTasteOps, normalizeTasteOps, readTaste, tasteChanged, tastePath, tasteRuleLines, TASTE_CURATION_RULES, TASTE_OPS_FORMAT, writeTaste, type TasteApplyReceipt, type TasteOp } from "./taste.js";
 import { applyProjectOps, describeProject, PROJECT_KINDS, PROJECT_STATUSES, readProjects, type Project, type ProjectApplyReceipt, type ProjectOp } from "./projects.js";
 import {
@@ -353,33 +353,9 @@ export async function runLibrarian(deps: LibrarianDependencies): Promise<Librari
     // correction. Hide-on-read alone is not enough after consent erasure.
     const { purgeRevokedSkillLessonProposals } = await import("../work-intelligence/skillify/proposal-store.js");
     purgeRevokedSkillLessonProposals();
-    const erasedChat = knowledgeStore.latestTombstone("chat.cognition");
-    if (erasedChat) {
-      purgeLegacyJournalBefore(erasedChat.erasedAt, deps.journalDir ?? journalDir());
-      const { purgeLegacyTerminalConversationCopies } = await import("../runtime/conversation-memory.js");
-      await purgeLegacyTerminalConversationCopies(erasedChat.erasedAt);
-      // Deleted generated files must also disappear from QMD's indexed
-      // content/vectors. Run once per erasure generation, retry on failure.
-      if (!process.env.VITEST) {
-        const receiptPath = join(FLYD_DIR, "council", "memory-index-erasure.json");
-        let synced = "";
-        try { synced = String((JSON.parse(readFileSync(receiptPath, "utf8")) as { erasedAt?: unknown }).erasedAt ?? ""); }
-        catch { /* first reconciliation */ }
-        if (synced !== erasedChat.erasedAt) {
-          try {
-            const { reconcileErasedMemoryIndexes } = await import("../lib/qmd.js");
-            const result = await reconcileErasedMemoryIndexes();
-            mkdirSync(dirname(receiptPath), { recursive: true, mode: 0o700 });
-            writeFileSync(receiptPath, JSON.stringify({
-              erasedAt: erasedChat.erasedAt, removed: result.removed, updatedAt: new Date().toISOString(),
-            }) + "\n", { encoding: "utf8", mode: 0o600 });
-          } catch {
-            // This is a privacy failure to retry, not a successful sweep:
-            // canonical/legacy readers already fail closed in the meantime.
-          }
-        }
-      }
-    }
+    // Every copy of erased chat outside the spine goes before candidates are read, so none can be relearned.
+    const { sweepErasures } = await import("../intelligence/erasure-sweep.js");
+    await sweepErasures({ journalDir: deps.journalDir ?? journalDir() });
     pendingKnowledge = knowledgeIssuePrompt(knowledgeStore);
   } finally { knowledgeStore.close(); }
   const now = (deps.now ?? (() => new Date()))();

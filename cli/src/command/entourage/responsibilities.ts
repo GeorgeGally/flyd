@@ -6,7 +6,7 @@ import { commandDir, withFileLock, writeJsonFile } from "../store.js";
 import type { LeadId } from "./leads.js";
 import { LEADS, entourageEnabled } from "./leads.js";
 import { readProjects } from "../../council/projects.js";
-import { listObjectives, mutateObjective, readObjective } from "../cos/objectives.js";
+import { CHAT_ERASED_SURFACES, listObjectives, mutateObjective, readObjective } from "../cos/objectives.js";
 import { outcomeOf, outcomeWords } from "../cos/outcome.js";
 import type { AcceptedCheckpoint } from "./checkpoints.js";
 import type { Notebook } from "./notebook.js";
@@ -28,6 +28,7 @@ export const DEFAULT_MAY_DO: Record<LeadId, MayDo[]> = {
   // Mentor gives judgment and challenge; it does not run another management layer.
   mentor: ["look"],
 };
+import type { Objective } from "../cos/types.js";
 
 export interface StandingResponsibility {
   id: string;
@@ -127,19 +128,15 @@ export function purgeChatErasedResponsibilities(dir = commandDir()): number {
 
 
 /**
- * Chat erasure must remove the accepted user's words from CoS's separate
- * objective files, not merely hide their UI projection. Keep only an opaque
- * cancelled shell for idempotent replay; never erase ordinary unrelated CoS
- * work. Repeated sweeps are harmless, including after a crash.
+ * Chat erasure removes the user's words from CoS's objective files, not merely their UI projection: every Objective
+ * asked for in chat, the window or LIVE up to the erasure becomes an opaque cancelled shell, kept so a replay of its
+ * id finds it closed, and so does every round Objective opened under a remit by then. Objectives from other origins
+ * are never touched. Repeated sweeps are harmless, including after a crash: already scrubbed shells are selected
+ * again so their event-store descendants are retracted too.
  */
-export function purgeChatErasedEntourageObjectives(erasedAt: string, dir = commandDir()): number {
+export function purgeChatErasedObjectives(erasedAt: string, dir = commandDir()): number {
   if (!Number.isFinite(Date.parse(erasedAt))) return 0;
-  // Include already scrubbed shells so a crash between the objective write
-  // and the event-store sweep cannot strand a readable CoS report.
-  const affected = listObjectives(dir).filter(snapshot => snapshot?.id && snapshot.origin
-    && ["chat", "view", "live"].includes(snapshot.origin.surface)
-    && snapshot.createdAt <= erasedAt
-    && (snapshot.responsibilityId || snapshot.words === "(source erased)"));
+  const affected = chatObjectivesErasedBy(erasedAt, dir);
   if (affected.length && existsSync(defaultIntelligenceDbPath())) {
     const store = new IntelligenceEventStore();
     try { store.retractObjectiveDerivedEvidence(affected.map(item => item.id)); }
@@ -147,21 +144,31 @@ export function purgeChatErasedEntourageObjectives(erasedAt: string, dir = comma
   }
   let count = 0;
   for (const snapshot of affected) {
-    if (snapshot.words === "(source erased)") continue;
+    if (snapshot.words === ERASED_WORDS) continue;
     mutateObjective(snapshot.id, (current) => {
-      if (!current?.responsibilityId || !current.origin
-        || !["chat", "view", "live"].includes(current.origin.surface)
-        || current.createdAt > erasedAt || current.words === "(source erased)") return null;
+      if (!current || !chatOrigin(current) || current.createdAt > erasedAt || current.words === ERASED_WORDS) return null;
       count += 1;
       return {
         id: current.id, revision: current.revision, createdAt: current.createdAt,
         updatedAt: current.updatedAt, origin: { surface: current.origin.surface },
-        words: "(source erased)", flydNotes: "", contextRefs: [], status: "cancelled",
+        words: ERASED_WORDS, flydNotes: "", contextRefs: [], status: "cancelled",
         runs: [], reportIds: [],
       };
     }, dir);
   }
   return count;
+}
+
+/** What a scrubbed Objective's words read as. */
+export const ERASED_WORDS = "(source erased)";
+
+function chatOrigin(objective: Objective): boolean {
+  return Boolean(objective.origin && CHAT_ERASED_SURFACES.includes(objective.origin.surface));
+}
+
+/** Objectives asked for in chat, the window or LIVE, or opened by a round, no later than the erasure, scrubbed or not. */
+export function chatObjectivesErasedBy(erasedAt: string, dir = commandDir()): Objective[] {
+  return listObjectives(dir).filter(objective => objective?.id && chatOrigin(objective) && objective.createdAt <= erasedAt);
 }
 
 export function listResponsibilities(dir = commandDir()): StandingResponsibility[] {

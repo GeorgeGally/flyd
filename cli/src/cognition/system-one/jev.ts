@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { ContextEnvelope } from "../../intelligence/context-envelope.js";
 import { EgressPolicyGateway } from "../../intelligence/egress-policy-gateway.js";
+import { eventStoreConsent } from "../../intelligence/event-store.js";
 import { jevHealthScope, recordJevHealth } from "./health.js";
 import type {
   JevFailureKind,
@@ -239,7 +240,7 @@ async function evaluate(
   // sensitive fields without consent scope, a revoked source, or an oversized
   // payload deny the whole call before anything leaves the machine.
   const purpose = egress?.purpose ?? "unspecified";
-  const receipt = new EgressPolicyGateway(opts.consentLookup ?? { isRevoked: () => false }).check(
+  const receipt = new EgressPolicyGateway(opts.consentLookup ?? eventStoreConsent).check(
     jevEnvelope(purpose, projectionHash),
     {
       destination: opts.endpoint,

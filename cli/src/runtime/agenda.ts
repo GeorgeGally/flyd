@@ -280,6 +280,15 @@ export function markInboxItemRead(itemId: string, paths = agendaPaths()): void {
   atomicWrite(paths.inbox, `${entries.map((entry) => JSON.stringify(entry.itemId === itemId ? { ...entry, read: true } : entry)).join("\n")}\n`);
 }
 
+/** Deletes the inbox entries of the given sources (`job-<id>` for a background job); returns how many went. */
+export function dropInboxItems(itemIds: ReadonlySet<string>, paths = agendaPaths()): number {
+  const entries = readInbox(paths);
+  const kept = entries.filter((entry) => !itemIds.has(entry.itemId));
+  if (kept.length === entries.length) return 0;
+  atomicWrite(paths.inbox, kept.length ? `${kept.map((entry) => JSON.stringify(entry)).join("\n")}\n` : "");
+  return entries.length - kept.length;
+}
+
 /** Record a result for George (background jobs use this too). */
 export function recordInbox(entry: Omit<InboxEntry, "id" | "at" | "read">, paths = agendaPaths(), now = new Date()): void {
   appendInbox({ ...entry, id: randomUUID().slice(0, 8), at: now.toISOString(), read: false }, paths);

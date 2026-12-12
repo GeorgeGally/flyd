@@ -28,11 +28,19 @@ const { parseRoom } = await import("../src/runtime/read-the-room.ts");
 let root;
 const originalFetch = globalThis.fetch;
 const originalKey = process.env.TYPESAFE_API_KEY;
-beforeEach(() => { root = mkdtempSync(join(tmpdir(), "flyd-routing-")); delete process.env.TYPESAFE_API_KEY; });
+const originalFlydDir = process.env.FLYD_DIR;
+// Jev's egress check reads source revocation from the event store under FLYD_DIR and refuses when it cannot open it,
+// as it cannot inside the real home under VITEST; each test gets an empty store of its own.
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), "flyd-routing-"));
+  delete process.env.TYPESAFE_API_KEY;
+  process.env.FLYD_DIR = join(root, "flyd");
+});
 afterEach(() => {
   rmSync(root, { recursive: true, force: true });
   globalThis.fetch = originalFetch;
   if (originalKey === undefined) delete process.env.TYPESAFE_API_KEY; else process.env.TYPESAFE_API_KEY = originalKey;
+  if (originalFlydDir === undefined) delete process.env.FLYD_DIR; else process.env.FLYD_DIR = originalFlydDir;
 });
 const now = new Date("2026-10-10T00:00:00Z");
 function sessionFor(split) {

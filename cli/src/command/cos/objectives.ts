@@ -5,6 +5,14 @@ import { commandDir, withFileLock, writeJsonFile } from "../store.js";
 import type { Objective } from "./types.js";
 import { signalWorkChange } from "../work-change.js";
 
+/**
+ * Origins whose Objectives a chat erasure takes: chat, the window and LIVE, and a lead's rounds, which work under a
+ * remit only chat can accept and carry a brief written from his remit words. The sweep scrubs them, and the readers
+ * that check the chat tombstone (original brief sources, the window's CoS reports and the tick's report list) hide
+ * them from the erasure on. People does not check it, so it shows open ones until the sweep scrubs their words.
+ */
+export const CHAT_ERASED_SURFACES: readonly Objective["origin"]["surface"][] = ["chat", "view", "live", "round"];
+
 // Objectives: one JSON file each under ~/.flyd/command/objectives/, written only through the command store's
 // lock (the Phase 2 mutation helper), each write bumping `revision`.
 

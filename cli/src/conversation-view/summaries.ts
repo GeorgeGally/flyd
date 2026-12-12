@@ -8,6 +8,7 @@ import { opencodeEndpoint, opencodeHeaders } from "../runtime/opencode-headers.j
 import { namesBackstage } from "../runtime/honesty-check.js";
 import { plainSaid } from "../lib/backstage.js";
 import { clipAtThought } from "../lib/clip-text.js";
+import { chatCacheEpoch } from "./chat-cache-erasure.js";
 
 // Plain-English summaries of the assistant's replies, so the captain can read
 // the outcome first and open the full reply only when he wants it.
@@ -484,6 +485,8 @@ interface CacheEntry {
   summary: string;
   provider: string;
   at: string;
+  /** Source generation; absent on old cache entries. */
+  sourceEpoch?: string;
 }
 
 /**
@@ -497,8 +500,20 @@ export class ReplySummarizer {
   private readonly failed = new Set<string>();
   private readonly queue: Array<() => void> = [];
   private running = 0;
+  private epoch = chatCacheEpoch();
+
+  /** Drop both in-memory and persisted-era values on source revocation. */
+  private refreshEpoch(): void {
+    const now = chatCacheEpoch();
+    if (this.epoch === now && now !== "source-unavailable") return;
+    this.epoch = now;
+    for (const key of Object.keys(this.cache)) delete this.cache[key];
+    this.failed.clear();
+  }
 
   constructor(private readonly options: { providers: SummaryProvider[]; cacheFile: string }) {
+    // A tombstone may precede this process while a stale cache survived.
+    // Only entries carrying the current source generation may be reopened.
     this.cache = this.load();
   }
 
@@ -508,13 +523,17 @@ export class ReplySummarizer {
 
   private load(): Record<string, CacheEntry> {
     try {
-      return JSON.parse(readFileSync(this.options.cacheFile, "utf8")) as Record<string, CacheEntry>;
+      const data = JSON.parse(readFileSync(this.options.cacheFile, "utf8")) as Record<string, CacheEntry>;
+      return this.epoch === "no-chat-erasure"
+        ? data : Object.fromEntries(Object.entries(data).filter(([, entry]) => entry?.sourceEpoch === this.epoch));
     } catch {
       return {};
     }
   }
 
   private save(): void {
+    this.refreshEpoch();
+    if (this.epoch === "source-unavailable") return;
     mkdirSync(dirname(this.options.cacheFile), { recursive: true });
     const tmp = `${this.options.cacheFile}.${process.pid}.tmp`;
     writeFileSync(tmp, JSON.stringify(this.cache), { mode: 0o600 });
@@ -526,13 +545,15 @@ export class ReplySummarizer {
   }
 
   cached(text: string): string | undefined {
+    this.refreshEpoch();
     return this.cache[ReplySummarizer.key(text)]?.summary;
   }
 
   /** Whether a call for this reply is still worth making. */
   wants(text: string): boolean {
+    this.refreshEpoch();
     const key = ReplySummarizer.key(text);
-    return this.enabled && !this.cache[key] && !this.failed.has(key) && !this.inFlight.has(key);
+    return this.epoch !== "source-unavailable" && this.enabled && !this.cache[key] && !this.failed.has(key) && !this.inFlight.has(key);
   }
 
   /** A call for this reply is under way. */
@@ -542,7 +563,10 @@ export class ReplySummarizer {
 
   /** Resolves with the summary, or undefined when every provider failed. Never rejects. */
   request(text: string): Promise<string | undefined> {
+    this.refreshEpoch();
+    const sourceEpoch = this.epoch;
     const key = ReplySummarizer.key(text);
+    if (this.epoch === "source-unavailable") return Promise.resolve(undefined);
     if (this.cache[key]) return Promise.resolve(this.cache[key].summary);
     if (!this.enabled || this.failed.has(key)) return Promise.resolve(undefined);
     const existing = this.inFlight.get(key);
@@ -555,7 +579,9 @@ export class ReplySummarizer {
           const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
           try {
             const summary = await provider.summarize(input, controller.signal);
-            this.cache[key] = { summary, provider: provider.name, at: new Date().toISOString() };
+            this.refreshEpoch();
+            if (this.epoch !== sourceEpoch || this.epoch === "source-unavailable") return undefined;
+            this.cache[key] = { summary, provider: provider.name, at: new Date().toISOString(), sourceEpoch: this.epoch };
             this.save();
             return summary;
           } catch (error) {

@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { ContextEnvelope } from "../../intelligence/context-envelope.js";
 import { EgressPolicyGateway } from "../../intelligence/egress-policy-gateway.js";
+import { eventStoreConsent } from "../../intelligence/event-store.js";
 import { evaluatePredicates, normalizeAnswer, projectJevState, stateProjectionHash, wireQuestion } from "./jev.js";
 import type { JevOptions, PredicateEgress, PredicateEvaluation, PredicateQuestion, RawJevAnswer } from "./types.js";
 
@@ -78,7 +79,7 @@ export async function evaluateGeminiPredicates(
   }
 
   const purpose = egress?.purpose ?? "unspecified";
-  const receipt = new EgressPolicyGateway(options.consentLookup ?? { isRevoked: () => false }).check(
+  const receipt = new EgressPolicyGateway(options.consentLookup ?? eventStoreConsent).check(
     egressEnvelope(purpose, createHash("sha256").update(projectionHash + purpose).digest("hex")),
     {
       destination: GEMINI_ENDPOINT,

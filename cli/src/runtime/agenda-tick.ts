@@ -255,6 +255,7 @@ export async function defaultTickJobs(options: { now?: () => Date; backoffPath?:
         if (!existsSync(path)) return;
         const cutoff = new Date((options.now?.() ?? new Date()).getTime() - 30 * 86_400_000);
         const store = new IntelligenceEventStore({ path });
+        let retained: string | undefined;
         try {
           const expired = [
             "initiative.curated", "initiative.mandate",
@@ -264,23 +265,11 @@ export async function defaultTickJobs(options: { now?: () => Date; backoffPath?:
           const scrubbed = reconcileInitiativeObjectives({
             store, ...(options.now ? { now: options.now } : {}),
           });
-          const erasedChatAt = store.latestTombstone("chat.cognition")?.erasedAt;
-          let erasedEntourage = 0;
-          if (erasedChatAt) {
-            const [{ purgeChatErasedResponsibilities, purgeChatErasedEntourageObjectives }, { purgeChatErasedEntourageMessages }, { purgeChatErasedRenderReceipts }] = await Promise.all([
-              import("../command/entourage/responsibilities.js"),
-              import("../conversation-view/entourage-chat.js"),
-              import("../conversation-view/render-receipts.js"),
-            ]);
-            erasedEntourage = purgeChatErasedResponsibilities()
-              + purgeChatErasedEntourageMessages(erasedChatAt)
-              + purgeChatErasedEntourageObjectives(erasedChatAt)
-              + purgeChatErasedRenderReceipts(erasedChatAt);
-          }
-          return expired || scrubbed || erasedEntourage
-            ? `Expired ${expired} old initiative records; scrubbed ${scrubbed} invalid CoS objective copies and ${erasedEntourage} erased entourage copies`
-            : undefined;
+          if (expired || scrubbed) retained = `Expired ${expired} old initiative records; scrubbed ${scrubbed} invalid CoS objective copies`;
         } finally { store.close(); }
+        // After this pass's own connection is closed: the sweep ends by compacting the database file.
+        const { sweepErasures, describeSweep } = await import("../intelligence/erasure-sweep.js");
+        return [retained, describeSweep(await sweepErasures())].filter(Boolean).join("; ") || undefined;
       },
     },
     {

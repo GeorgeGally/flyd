@@ -12,6 +12,7 @@ import { inFlydsVoice } from "./flyd-voice.js";
 import { forHim, PA_VOICE } from "../lib/pa-voice.js";
 import { isAcknowledgement, isRoutine } from "./summaries.js";
 import type { ConversationMessage } from "./types.js";
+import { chatCacheEpoch } from "./chat-cache-erasure.js";
 
 // Firstmate's answer to one of George's notes, told to him by Flyd, his chief
 // of staff. Flyd's own model reads the question, firstmate's whole answer, the
@@ -47,6 +48,8 @@ interface Interpretation {
   at: string;
   /** Passed the outgoing checks when it was made; a reading cached before them is screened again before it is shown. */
   screened?: true;
+  /** Source revocation generation, absent in legacy cached readings. */
+  sourceEpoch?: string;
 }
 
 export interface InterpretInput {
@@ -106,12 +109,25 @@ export class AnswerInterpreter {
   private readonly memory: () => string | null;
   private readonly queue: Array<() => void> = [];
   private running = 0;
+  private epoch = chatCacheEpoch();
+
+  private refreshEpoch(): void {
+    const now = chatCacheEpoch();
+    if (this.epoch === now && now !== "source-unavailable") return;
+    this.epoch = now;
+    for (const key of Object.keys(this.cache)) delete this.cache[key];
+    this.failed.clear();
+  }
 
   constructor(private readonly options: { complete: Complete; cacheFile: string; profile?: () => string | null; memory?: () => string | null; timeoutMs?: number }) {
     this.profile = options.profile ?? profileOrNull;
     this.memory = options.memory ?? memoryOrNull;
+    // Legacy persisted readings cannot prove they survived the current
+    // source-erasure boundary; new cache entries carry the exact epoch.
     try {
-      this.cache = JSON.parse(readFileSync(options.cacheFile, "utf8")) as Record<string, Interpretation>;
+      const data = JSON.parse(readFileSync(options.cacheFile, "utf8")) as Record<string, Interpretation>;
+      this.cache = this.epoch === "no-chat-erasure"
+        ? data : Object.fromEntries(Object.entries(data).filter(([, entry]) => entry?.sourceEpoch === this.epoch));
     } catch {
       this.cache = {};
     }
@@ -123,6 +139,7 @@ export class AnswerInterpreter {
 
   /** The reading he is shown: one cached before the outgoing checks is screened first; a held one gives way to the staff's answer when that may lead, else to Flyd's neutral line. */
   cached(answer: string): string | undefined {
+    this.refreshEpoch();
     const entry = this.cache[AnswerInterpreter.key(answer)];
     if (!entry || entry.screened || relayMayShow(entry.text)) return entry?.text;
     return answerMayShow(answer) ? undefined : HELD_READING;
@@ -134,13 +151,17 @@ export class AnswerInterpreter {
 
   /** Whether a call for this answer is still worth making. */
   wants(answer: string): boolean {
+    this.refreshEpoch();
     const key = AnswerInterpreter.key(answer);
-    return !this.cache[key] && !this.failed.has(key) && !this.inFlight.has(key);
+    return this.epoch !== "source-unavailable" && !this.cache[key] && !this.failed.has(key) && !this.inFlight.has(key);
   }
 
   /** Resolves with the interpretation, or undefined when the model failed or only acknowledged. Never rejects. */
   request(input: InterpretInput): Promise<string | undefined> {
+    this.refreshEpoch();
+    const sourceEpoch = this.epoch;
     const key = AnswerInterpreter.key(input.answer);
+    if (this.epoch === "source-unavailable") return Promise.resolve(undefined);
     if (this.cache[key]) return Promise.resolve(this.cached(input.answer));
     if (this.failed.has(key)) return Promise.resolve(undefined);
     const existing = this.inFlight.get(key);
@@ -148,7 +169,9 @@ export class AnswerInterpreter {
     const job = this.slot()
       .then((release) => this.interpret(input).finally(release))
       .then((text) => {
-        this.cache[key] = { text, at: new Date().toISOString(), screened: true };
+        this.refreshEpoch();
+        if (this.epoch !== sourceEpoch || this.epoch === "source-unavailable") return undefined;
+        this.cache[key] = { text, at: new Date().toISOString(), screened: true, sourceEpoch: this.epoch };
         this.save();
         return text;
       })
@@ -201,6 +224,8 @@ export class AnswerInterpreter {
   }
 
   private save(): void {
+    this.refreshEpoch();
+    if (this.epoch === "source-unavailable") return;
     for (const key of Object.keys(this.cache).slice(0, -KEEP)) delete this.cache[key];
     mkdirSync(dirname(this.options.cacheFile), { recursive: true });
     const tmp = `${this.options.cacheFile}.${process.pid}.tmp`;

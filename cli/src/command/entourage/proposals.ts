@@ -72,6 +72,19 @@ export function clearProposal(sessionId: string, dir = commandDir()): void {
   });
 }
 
+/** Drops every proposal made in chat up to the chat erasure: each keeps his words. Returns the proposals dropped. */
+export function purgeChatErasedProposals(erasedAt: string, dir = commandDir()): number {
+  const path = file(dir);
+  let dropped = 0;
+  withFileLock(path, () => {
+    const rows = read(path);
+    const kept = rows.filter((item) => !(Date.parse(item.at) <= Date.parse(erasedAt)));
+    dropped = rows.length - kept.length;
+    if (dropped) writeJsonFile(path, kept);
+  });
+  return dropped;
+}
+
 /** One plain sentence stating the deal. */
 export function proposalSentence(name: string, subject: string, mayDo: MayDo[], watching: string): string {
   const doing = mayDo.includes("prepare")

@@ -1,6 +1,6 @@
 import { createStore, type HybridQueryResult } from "@tobilu/qmd";
 import { mkdir } from "fs/promises";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "os";
 import { join, resolve } from "path";
 import { FLYD_DIR, RAW_DIR, WIKI_DIR } from "./config.js";
@@ -179,6 +179,8 @@ export async function searchLexical(
  * embed newly available contents while completing a deletion-only sweep.
  */
 export async function reconcileErasedMemoryIndexes(): Promise<{ removed: number }> {
+  // With no index nothing was ever indexed, and opening one here would fail the chat erasure sweep on every pass.
+  if (!existsSync(qmdDbPath())) return { removed: 0 };
   const store = await getStore();
   const result = await store.update({ collections: ["flyd-raw", "flyd-wiki"] });
   return { removed: result.removed ?? 0 };

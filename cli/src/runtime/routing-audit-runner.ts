@@ -2,6 +2,7 @@ import { FLYD_DIR } from "../lib/config.js";
 import { evaluatePredicates } from "../cognition/system-one/jev.js";
 import { familyEgress, predicateThreshold, questionFor } from "../cognition/system-one/registry.js";
 import { EgressPolicyGateway } from "../intelligence/egress-policy-gateway.js";
+import { eventStoreConsent } from "../intelligence/event-store.js";
 import { runRoutingAudit, routingHash, type RoutingCase, type RoutingDecision } from "./routing-learning.js";
 import { turnRouteJevModel } from "./turn-plan.js";
 
@@ -35,7 +36,7 @@ export async function defaultRoutingJudge(prompt: string): Promise<string> {
   const model = process.env.FLYD_ROUTING_JUDGE_MODEL?.trim();
   if (!model) throw new Error("Set FLYD_ROUTING_JUDGE_MODEL to the exact judge model ID");
   const hash = routingHash(prompt);
-  const receipt = new EgressPolicyGateway({ isRevoked: () => false }).check({
+  const receipt = new EgressPolicyGateway(eventStoreConsent).check({
     pathKind: "interface", kind: "inferred_belief", sourceId: "routing.audit",
     consent: { grantedAt: new Date(0).toISOString(), scopes: [] }, retentionClass: "ephemeral",
     payloadClassification: "personal", provenance: "flyd.routing.audit", idempotencyKey: hash,
