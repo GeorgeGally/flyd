@@ -7,7 +7,9 @@ import { IntelligenceEventStore, defaultIntelligenceDbPath } from "../intelligen
 import type { CosReport, Objective } from "../command/cos/types.js";
 import type { ConversationMessage } from "./types.js";
 
-const SAFE_SESSION = /^(?:conversation|window:[A-Za-z0-9-]{8,64})$/;
+// The exclusive mobile owner is another authorized surface of the same
+// Objective spine; it may read only its own session, never desktop windows.
+const SAFE_SESSION = /^(?:conversation|mobile|window:[A-Za-z0-9-]{8,64})$/;
 
 function ownsSession(objective: Objective, sessionId: string, activeProject?: string): boolean {
   const origin = objective.origin.sessionId?.replace(/^view:/, "") ?? "conversation";
