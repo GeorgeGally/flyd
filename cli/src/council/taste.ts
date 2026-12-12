@@ -513,9 +513,12 @@ export function filterUnprovenTasteTransfers(profile: TasteProfile, ops: readonl
     const other = op.op === "fold" ? profile.rules.find(item => item.id === op.merge) : undefined;
     const globalPromotion = Boolean(rule &&
       (op.op === "promote" && rule.scope !== PERSONAL ||
-        op.op === "fold" && other && rule.scope !== PERSONAL &&
-          new Set([...rule.projects, ...other.projects,
-            rule.scope, other.scope].filter(value => value !== PERSONAL)).size >= 2));
+        op.op === "fold" && other &&
+          (rule.scope !== other.scope &&
+            (rule.scope === PERSONAL || other.scope === PERSONAL) ||
+           rule.scope !== PERSONAL &&
+            new Set([...rule.projects, ...other.projects,
+              rule.scope, other.scope].filter(value => value !== PERSONAL)).size >= 2)));
     if (globalPromotion) held.push(`${op.op}: [${op.id}] needs independent held-out behavioural proof`);
     else allowed.push(op);
   }
@@ -538,8 +541,11 @@ export async function curateTaste(options: { complete(prompt: string): Promise<s
     const rule = freshProfile.rules.find(item => item.id === op.id);
     const duplicate = op.op === "fold" ? freshProfile.rules.find(item => item.id === op.merge) : undefined;
     const spreading = rule && (op.op === "promote" && rule.scope !== PERSONAL ||
-      op.op === "fold" && duplicate && rule.scope !== PERSONAL && duplicate.scope !== PERSONAL &&
-      new Set([...rule.projects, ...duplicate.projects, rule.scope, duplicate.scope]).size >= 2);
+      op.op === "fold" && duplicate &&
+        (rule.scope !== duplicate.scope &&
+          (rule.scope === PERSONAL || duplicate.scope === PERSONAL) ||
+         rule.scope !== PERSONAL && duplicate.scope !== PERSONAL &&
+          new Set([...rule.projects, ...duplicate.projects, rule.scope, duplicate.scope]).size >= 2));
     if (spreading && rule) {
       let proof: Awaited<ReturnType<NonNullable<typeof options.verifyTransfer>>> | undefined;
       try { proof = await options.verifyTransfer?.(rule); } catch { /* cannot prove transfer */ }
