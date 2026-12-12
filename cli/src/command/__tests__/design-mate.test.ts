@@ -440,7 +440,7 @@ describe("Design Mate", () => {
     expect(boards).toEqual([{ name: "Right column lab", versions: [1, 2, 3], note: "Who is viewing it: A visitor to George's site\nWhere they will see it: On a laptop, at a desk\nWhat they need to understand or do: See what Flyd is\nI'd take V2 · Wall label forward.\n- V1 · Title card: Big type.\n- V2 · Wall label: A framed piece.\n- V3 · Departure board: A dark board.\nPin notes for another round, or mark one as final to settle on it." }]);
     expect(readLab(done.id, labs)!.board).toMatchObject({ key: "labboard02" });
     expect(done.result!.brief).toContain("On the board: http://127.0.0.1:4747/board/labboard02");
-    expect(done.result!.evidence).toEqual(["board http://127.0.0.1:4747/board/labboard02"]);
+    expect(done.result!.evidence).toEqual(["board http://127.0.0.1:4747/board/labboard02", expect.stringMatching(/^design-manifest:[a-f0-9]{64}$/)]);
   });
 
   it("still hands the lab over when the board cannot be opened, and says so", async () => {
