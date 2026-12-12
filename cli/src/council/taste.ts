@@ -284,7 +284,11 @@ export function applyObservations(profile: TasteProfile, observations: Observati
     const evidence: TasteEvidence = { quote: learned.quote.replace(/\s+/g, " ").trim(), source, ...(project ? { project } : {}), date };
     const existing = profile.rules.find((rule) => (learned.sameAs && rule.id === learned.sameAs) || normalizeRule(rule.text) === norm);
     if (!existing) {
-      const scope = learned.scope === "project" && project ? project : PERSONAL;
+      // A first automated inference from one project never confers a
+      // George-wide preference. Even model-suggested "personal" stays scoped
+      // until a held-out transfer evaluation supports promotion.
+      const scope = project && (learned.scope === "project" || options.verifyPromotion !== undefined)
+        ? project : PERSONAL;
       profile.rules.push({ id: ruleId(text), text, scope, count: 1, projects: project ? [project] : [], first: date, last: date, evidence: [evidence] });
       result.added += 1;
       continue;
