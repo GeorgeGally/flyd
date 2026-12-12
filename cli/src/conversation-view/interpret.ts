@@ -48,6 +48,8 @@ interface Interpretation {
   at: string;
   /** Passed the outgoing checks when it was made; a reading cached before them is screened again before it is shown. */
   screened?: true;
+  /** Source revocation generation, absent in legacy cached readings. */
+  sourceEpoch?: string;
 }
 
 export interface InterpretInput {
@@ -120,16 +122,14 @@ export class AnswerInterpreter {
   constructor(private readonly options: { complete: Complete; cacheFile: string; profile?: () => string | null; memory?: () => string | null; timeoutMs?: number }) {
     this.profile = options.profile ?? profileOrNull;
     this.memory = options.memory ?? memoryOrNull;
-    // Legacy cached readings have no source generation. If any chat erasure
-    // already exists, a persisted value cannot prove it was written later.
-    if (this.epoch !== "no-chat-erasure" && this.epoch !== "no-source-database") {
+    // Legacy persisted readings cannot prove they survived the current
+    // source-erasure boundary; new cache entries carry the exact epoch.
+    try {
+      const data = JSON.parse(readFileSync(options.cacheFile, "utf8")) as Record<string, Interpretation>;
+      this.cache = this.epoch === "no-chat-erasure" || this.epoch === "no-source-database"
+        ? data : Object.fromEntries(Object.entries(data).filter(([, entry]) => entry?.sourceEpoch === this.epoch));
+    } catch {
       this.cache = {};
-    } else {
-      try {
-        this.cache = JSON.parse(readFileSync(options.cacheFile, "utf8")) as Record<string, Interpretation>;
-      } catch {
-        this.cache = {};
-      }
     }
   }
 
@@ -171,7 +171,7 @@ export class AnswerInterpreter {
       .then((text) => {
         this.refreshEpoch();
         if (this.epoch !== sourceEpoch || this.epoch === "source-unavailable") return undefined;
-        this.cache[key] = { text, at: new Date().toISOString(), screened: true };
+        this.cache[key] = { text, at: new Date().toISOString(), screened: true, sourceEpoch: this.epoch };
         this.save();
         return text;
       })
