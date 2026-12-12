@@ -76,6 +76,18 @@ if (!file || file.startsWith("-")) {
           permissions: [], serviceWorkers: "block",
         });
         const page = await context.newPage();
+        // Playwright's request routing does not uniformly intercept WebSocket.
+        // For safety, fail closed if this browser lacks the socket route API.
+        if (typeof page.routeWebSocket !== "function") {
+          throw new Error("Browser lacks routeWebSocket: cannot guarantee zero external egress.");
+        }
+        await page.routeWebSocket("**/*", socket => socket.close());
+        await page.addInitScript(() => {
+          // Old long-lived streams are not covered by fetch routing alone.
+          Object.defineProperty(window, "EventSource", { configurable: true,
+            value: class { constructor() { throw new Error("Network streams disabled in Flyd design journeys."); } } });
+          if (navigator.sendBeacon) navigator.sendBeacon = () => false;
+        });
         const attempted = [];
         await page.route("**/*", async (route) => {
           const url = route.request().url();
