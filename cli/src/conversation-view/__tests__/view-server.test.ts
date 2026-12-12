@@ -960,6 +960,34 @@ describe("ConversationViewServer", () => {
     };
     const feedOf = (root: string) => new ArtefactFeed({ home: root, memoryFile: join(root, "none"), newsFile: join(root, "none"), tasteFile: join(root, "none") });
 
+    it("keeps source-fenced actions disabled by default and validates payloads before routing", async () => {
+      const root = home("");
+      const { port, headers } = await serve(feedOf(root));
+      const payload = {
+        session: "conversation", clientId: "typed-client-001",
+        decisionAction: { offerKey: "cos:offer:obj-safe:report-x",
+          actionId: "aaaaaaaaaaaaaaaaaaaaaaaa", expectedRevision: 2 },
+      };
+      const previous = process.env.FLYD_DECISION_LOOP;
+      try {
+        delete process.env.FLYD_DECISION_LOOP;
+        const disabled = await post(port, JSON.stringify(payload), headers);
+        expect(disabled.status).toBe(409);
+        expect(disabled.body).toContain("not enabled");
+        process.env.FLYD_DECISION_LOOP = "1";
+        const malformed = await post(port, JSON.stringify({
+          ...payload, decisionAction: { ...payload.decisionAction, actionId: "not-opaque" },
+        }), headers);
+        expect(malformed.status).toBe(400);
+        const missing = await post(port, JSON.stringify(payload), headers);
+        expect(missing.status).toBe(409);
+        expect(JSON.parse(missing.body)).toMatchObject({ staleDecision: true });
+      } finally {
+        if (previous === undefined) delete process.env.FLYD_DECISION_LOOP;
+        else process.env.FLYD_DECISION_LOOP = previous;
+      }
+    });
+
     it("sends his words and his picture on to the same job as a normal message", async () => {
       const { port, headers } = await serve(feedOf(home("")));
       const sent = await post(port, JSON.stringify({ decision: "gone-call", decisionTask: "cleanx", jobTitle: "CleanX", questionText: "Inspect the server?", text: "for flyd - this is too much text", images: [{ mediaType: "image/png", data: PNG }] }), headers);
