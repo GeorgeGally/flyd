@@ -16,7 +16,7 @@ function setup(status: number) {
   const bin = join(dir, "fake-detector");
   writeFileSync(bin, `#!/usr/bin/env node
 if (process.argv[2] !== "detect" || process.argv[3] !== "--json") process.exit(5);
-process.stdout.write(JSON.stringify({ findings: [{ rule: "sample" }] }));
+process.stdout.write(JSON.stringify({ findings: [{ rule: "sample" }], inheritedSecret: Boolean(process.env.FLYD_TEST_SECRET) }));
 process.exit(${status});
 `);
   chmodSync(bin, 0o700);
@@ -40,7 +40,7 @@ describe("explicit deterministic detector adapter", () => {
     ({ exit, outcome }) => {
       const { dir, target, bin } = setup(exit);
       const result = spawnSync(process.execPath, [tool, target, "--out", join(dir, "out")], {
-        encoding: "utf8", env: { ...process.env, IMPECCABLE_BIN: bin, IMPECCABLE_ALLOW_LOCAL_TOOL: "1" },
+        encoding: "utf8", env: { ...process.env, FLYD_TEST_SECRET: "do-not-leak", IMPECCABLE_BIN: bin, IMPECCABLE_ALLOW_LOCAL_TOOL: "1" },
       });
       expect(result.status).toBe(exit);
       const payload = JSON.parse(result.stdout);
@@ -48,7 +48,9 @@ describe("explicit deterministic detector adapter", () => {
       expect(payload.proof).toMatchObject({ realUser: false, macNative: false });
       if (exit !== 1) {
         expect(payload.rawEvidence.sha256).toMatch(/^[0-9a-f]{64}$/);
-        expect(readFileSync(join(dir, "out", "detector.json"), "utf8")).toContain("findings");
+        const raw = JSON.parse(readFileSync(join(dir, "out", "detector.json"), "utf8"));
+        expect(raw.findings).toHaveLength(1);
+        expect(raw.inheritedSecret).toBe(false);
       } else {
         expect(payload.rawEvidence).toBeNull();
       }
