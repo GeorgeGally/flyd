@@ -1,9 +1,9 @@
 # Flyd Decision & Quality Loop — Product Requirements Document
 
 **Date:** 12 December 2026  
-**Status:** Proposed; research/source-reviewed, **not implemented, committed, deployed or installed-verified**.  
+**Status:** Planning-only GitHub PR #488, adversarially re-reviewed against current main; **not implemented, deployed or installed-verified**.  
 **Product authority:** `docs/product/flyd-personal-intelligence-prd.md`, `AGENTS.md`, `docs/product/flyd-entourage.md`. This PRD is subordinate to those documents where they differ.  
-**Companion implementation contract:** `2026-12-12-flyd-decision-quality-loop-implementation-plan.md`.
+**Companion implementation contract:** `../plans/2026-12-12-flyd-decision-quality-loop-implementation-plan.md`.
 
 ## 1. Executive decision
 
@@ -134,6 +134,36 @@ Once a decision is accepted, atomically or recoverably record its receipt, wake 
 - Keyboard and mobile parity are actual interaction targets, not resized desktop screenshots.
 - Written communication/drafts remain editable before external effects.
 - Make failure useful: what was attempted, where it failed, what Flyd will do next and whether a human choice is required.
+
+## 7A. R2 correction: typed decision offers are read models, never approval authority
+
+**Source finding:** Current `Waiting` in `cli/src/command/cos/types.ts` contains report ID, optional brief revision, run/version, `kind`, free-text question/options and timestamp. `answerDecision` in `cli/src/command/cos/steer.ts` performs receipt/replay and source validity checks. A client button cannot safely guess executable actions from free-text choices.
+
+Implement `DecisionOfferView.v1` as a **pure source-fenced projection** from Objective + current Waiting + CosReport + policy: stable `offerKey` (Objective/report IDs), current brief/run/source versions, title, concise question, `reasonHuman`, optional recommendation, evidence refs, presentation state, and **server-minted** opaque action identifiers with consequence/side-effect classification. `DecisionActionRequest.v1` contains `offerKey`, `actionId`, expected revision, and retry/submission ID; the canonical owner must re-read current source, check source/grant/account/project/session/recipient/scope and resolve the ID through the **existing `answerDecision` or conversational correction path**. The UI owns no executable permission.
+
+First release supports only wait kinds with demonstrated steering semantics. Unknown or ambiguous offers degrade to inspectable text, never pretend buttons. “Refine” is a new user correction through existing conversation/CoS steering; “Not now” uses existing snooze/park behavior. Neither may introduce a new effect or modify the meaning of an existing approval. All stale/erased/revoked/answered/foreign-owner actions fail closed even if the previous card remains visible.
+
+**Invariants:** (1) stable display key distinct from effect authority; (2) exact action identity, not question similarity; (3) no LLM-produced executable action IDs; (4) no opt-in by clicking a preview; (5) one effect cannot inherit approval for another target; (6) revalidation immediately before any external effect; (7) the existing objective state is the only canonical wait; (8) rendered is not read or consent.
+
+## 7B. Product experience: attention, not another operating console
+
+Keep **the smallest sufficient question** in Flyd chat. Multiple legitimate external authorizations may coexist; only compatible non-effectful preferences may share one answer. CoS owns routine recovery and technical decisions. Personal judgments and effect-grant decisions have a concise recommendation, genuinely distinct alternatives, expected consequences, evidence, and a discoverable explanation. A source-owned attempted meeting-prep card remains visible on failure even when no interruptive notification is warranted.
+
+Acceptance scenarios: (A) Design: two *tested* alternatives plus Creative Director recommendation; choosing a visual preference cannot deploy or merge. (B) Communication: editable draft plus exact recipient/effect/attachment disclosure; sends require a separate current grant. (C) Meeting: one Google Calendar occurrence-keyed preparation attempt with sourced/partial/failed states, without assuming title identifies a real attendee. (D) Window closed/restart: decision survives, current authorized client can reopen, foreign project cannot. (E) After erasure: already-rendered card is visually withdrawn on refresh and every click is denied.
+
+## 7C. Quality attaches evidence to current CoS acceptance
+
+Do **not** add a second quality orchestrator/verdict state machine. Existing `doneWhen`, leader review and independent final checker own acceptance. Add bounded evidence attachments: source/commit revision; hard check name and `pass|fail|not_run|unavailable`; authenticated tool receipt; independent reviewer and limitations; task-specific browser journey/replay; provenance/retention. Missing required checks cannot pass, and model critique cannot certify native Mac behavior, actual delivery, effect success or real-user usability. Browser personas find bugs; real users validate the product. The user sees a few relevant facts plus what did not run, not uncalibrated numeric grades.
+
+## 7D. Learning and authority boundaries
+
+Source-linked preference candidates belong within the existing Memory 2.0/taste/episode promotion machinery, not a separate `QualityMemory` or generic new user-profile database. A user preference is neither consent for new data nor a grant for an external effect. Held-out tests must compare a replay baseline and candidate, protect project boundaries, support undo/erasure, and measure actual later behavior. A private CoS decision can suppress a user prompt only when the action was already permitted; track why, scope, current authority and eventual outcome in existing events without a visible activity feed.
+
+## 7E. Operational exit and exclusions
+
+Baseline interruption rates, duplicate asks, distinct open decisions, projected/rendered/read distinctions, continuation latency, verified/short/unverified outcomes, model/provider cost per accepted result and rework. No invented baseline or improvement percentage. Stage canaries and kill switches for optional renderer, quality adapters, persona harness and learning policy. **Never** let a feature flag disable source revocation, identity checks, existing steering receipts, consent or effect-gates. Stop release on wrong-project leaks, lost decisions, duplicate ambiguous external effects, or increased attention without measurable quality gain.
+
+First release excludes a new agent inbox, general-purpose DOM editing engine, paid Impeccable Pro dependency, a global visual-world library, mass personal-source crawling, live collaborative canvas replacement, and cross-host mobile claims without a proven canonical owner.
 
 ## 8. Metrics and acceptance (proposed targets, not existing measurements)
 **Baseline first:** collect existing accepted Objectives by origin, interruption/repeat rates, projected/rendered/seen distinctions, continuation latency p50/p95, source revocations, wrong-client leakage, objective outcomes, costs, user corrections, and installation state. Do not fabricate baseline.
