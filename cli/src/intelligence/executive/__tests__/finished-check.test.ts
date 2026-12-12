@@ -145,6 +145,16 @@ describe("what Flyd reads about a result's pull requests", () => {
     });
   });
 
+  it("treats skipped and neutral checks as not passed, not as green proof", async () => {
+    const cases = ["skipped", "neutral"];
+    for (const status of cases) {
+      const evidence = await pullProof(PR, work, read({ status }));
+      expect(evidence.facts).toContain("1 of 2 checks passed");
+      expect(evidence.facts).toContain("1 skipped or neutral");
+      expect(evidence.facts).not.toContain("all 2 checks passed");
+    }
+  });
+
   it("never says all passed over a failing status or an incomplete list", async () => {
     expect((await pullProof(PR, work, read({ status: "failure" }))).facts).toContain("1 of 2 checks read not passed");
     expect((await pullProof(PR, work, read({ total: 140 }))).facts).toContain("checks could not all be read");
