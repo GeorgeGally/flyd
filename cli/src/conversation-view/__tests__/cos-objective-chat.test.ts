@@ -12,6 +12,7 @@ const previous = {
   command: process.env.FLYD_COMMAND_DIR,
   bridge: process.env.FLYD_COS_BRIDGE,
   home: process.env.FLYD_DIR,
+  decisionLoop: process.env.FLYD_DECISION_LOOP,
 };
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "flyd-obj-chat-"));
@@ -19,6 +20,7 @@ beforeEach(() => {
   process.env.FLYD_DIR = dir;
   new IntelligenceEventStore().close();
   process.env.FLYD_COS_BRIDGE = "1";
+  process.env.FLYD_DECISION_LOOP = "1";
 });
 afterEach(() => {
   if (previous.command === undefined) delete process.env.FLYD_COMMAND_DIR;
@@ -27,6 +29,8 @@ afterEach(() => {
   else process.env.FLYD_COS_BRIDGE = previous.bridge;
   if (previous.home === undefined) delete process.env.FLYD_DIR;
   else process.env.FLYD_DIR = previous.home;
+  if (previous.decisionLoop === undefined) delete process.env.FLYD_DECISION_LOOP;
+  else process.env.FLYD_DECISION_LOOP = previous.decisionLoop;
   rmSync(dir, { recursive: true, force: true });
 });
 
