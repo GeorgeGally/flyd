@@ -14,7 +14,7 @@ describe("decision loop operational counters", () => {
       item("obj-action", {
         status: "needs_george", briefRevision: 0,
         reportIds: ["report-a"], waitingOn: {
-          reportId: "report-a", kind: "retry", question: "Retry?",
+          reportId: "report-a", kind: "accept", question: "Accept the short result?",
           at: "2026-12-12T00:00:00Z", briefRevision: 0,
         },
         decisionReceipts: [
