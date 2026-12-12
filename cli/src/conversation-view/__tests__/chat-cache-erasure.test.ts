@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { IntelligenceEventStore } from "../../intelligence/event-store.js";
 import { ReplySummarizer } from "../summaries.js";
+import { AnswerInterpreter } from "../interpret.js";
 import { chatCacheEpoch, purgeErasedChatViewCaches } from "../chat-cache-erasure.js";
 
 let dir: string;
@@ -31,6 +32,22 @@ describe("erased user-chat cache values", () => {
     expect(existsSync(join(root, "unrelated.json"))).toBe(true);
     for (const file of ["summaries.json", "interpretations.json", "summaries.json.324.tmp"])
       expect(existsSync(join(root, file))).toBe(false);
+  });
+
+  it("withdraws an already-cached interpreted answer immediately after erasure", () => {
+    const cacheFile = join(dir, "view", "interpretations.json");
+    mkdirSync(join(dir, "view"), { recursive: true });
+    const answer = "private old answer";
+    writeFileSync(cacheFile, JSON.stringify({
+      [AnswerInterpreter.key(answer)]: { text: "Sensitive old interpretation", at: new Date().toISOString(), screened: true },
+    }));
+    const reader = new AnswerInterpreter({ complete: async () => "A new result", cacheFile,
+      profile: () => null, memory: () => null });
+    expect(reader.cached(answer)).toBe("Sensitive old interpretation");
+    const store = new IntelligenceEventStore();
+    try { store.eraseSource("chat.cognition"); }
+    finally { store.close(); }
+    expect(reader.cached(answer)).toBeUndefined();
   });
 
   it("does not let an in-flight model completion restore text after chat revocation", async () => {
