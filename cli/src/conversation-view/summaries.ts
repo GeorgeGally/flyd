@@ -524,7 +524,7 @@ export class ReplySummarizer {
   private load(): Record<string, CacheEntry> {
     try {
       const data = JSON.parse(readFileSync(this.options.cacheFile, "utf8")) as Record<string, CacheEntry>;
-      return this.epoch === "no-chat-erasure" || this.epoch === "no-source-database"
+      return this.epoch === "no-chat-erasure"
         ? data : Object.fromEntries(Object.entries(data).filter(([, entry]) => entry?.sourceEpoch === this.epoch));
     } catch {
       return {};
