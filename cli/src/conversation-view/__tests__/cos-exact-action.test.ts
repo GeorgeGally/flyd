@@ -23,6 +23,32 @@ afterEach(() => {
 });
 
 describe("canonical human-decision choice", () => {
+  it("projects only static CoS recovery controls as source-fenced choices", () => {
+    const original = openObjective({ words: "Recover the project", flydNotes: "",
+      origin: { surface: "chat", sessionId: "conversation" },
+    });
+    const reportId = original.id + ":recover";
+    mutateObjective(original.id, current => current && ({
+      ...current, status: "needs_george", reportIds: [reportId],
+      waitingOn: { reportId, kind: "retry", briefRevision: current.briefRevision ?? 0,
+        question: "Should I try another way?", at: new Date().toISOString() },
+    }));
+    const message: ConversationMessage = { id: "cos:offer:" + original.id + ":" + reportId,
+      role: "assistant", text: "A recovery choice is needed", aside: true };
+    const first = new SnapshotDiffer().next({ messages: [message], working: false }).messages[0]?.choice;
+    expect(first?.options).toEqual(["Try another way", "Drop it"]);
+    expect(first?.decisionOffer?.offerKey).toBe(message.id);
+    expect(first?.decisionOffer?.actions.map(x => x.label)).toEqual(first?.options);
+    expect(first?.decisionOffer?.actions[0]?.id).toMatch(/^[a-f0-9]{24}$/);
+    mutateObjective(original.id, current => current && ({
+      ...current, waitingOn: { ...current.waitingOn!, kind: "question",
+        question: "Should I send an external email?", options: ["Yes", "No"] },
+    }));
+    const next = new SnapshotDiffer().next({ messages: [message], working: false }).messages[0]?.choice;
+    expect(next?.options).toEqual([]);
+    expect(next?.decisionOffer).toBeUndefined();
+  });
+
   it("routes via the exact current report but does not turn untyped send options into one-tap approvals", () => {
     const objective = openObjective({ words: "Prepare a supplier proposal",
       flydNotes: "", origin: { surface: "chat", sessionId: "conversation" },
