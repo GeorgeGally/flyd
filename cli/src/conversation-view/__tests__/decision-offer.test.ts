@@ -20,7 +20,7 @@ describe("source-owned decision offer", () => {
     const obj = objective();
     const offer = projectDecisionOffer(obj)!;
     expect(offer.presentationId).toBe("cos:offer:obj-test:report-1");
-    expect(offer.options.map((x) => x.label)).toEqual(["Take it as it is", "Try another way"]);
+    expect(offer.options.map((x) => x.label)).toEqual(["Take it as it is"]);
     expect(resolveDecisionOfferChoice(obj, offer.presentationId, offer.options[0]!.id, 5))
       .toBe("Take it as it is");
   });
@@ -31,6 +31,15 @@ describe("source-owned decision offer", () => {
     }))!;
     expect(offer.canRespond).toBe(false);
     expect(offer.options).toEqual([]);
+  });
+
+  it("never one-taps effectful requeue or worker nudge even with a static label", () => {
+    const accepted = projectDecisionOffer(objective())!;
+    expect(accepted.options.map(action => action.label)).toEqual(["Take it as it is"]);
+    expect(accepted.options.some(action => action.label === "Try another way")).toBe(false);
+    const stuck = projectDecisionOffer(objective({}, { kind: "stuck" }))!;
+    expect(stuck.options.map(action => action.label)).toEqual(["Park it", "It's ongoing"]);
+    expect(stuck.options.some(action => action.label === "Nudge")).toBe(false);
   });
 
   it("never one-taps generic retries or unconfirmed effect replay", () => {
