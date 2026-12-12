@@ -374,6 +374,7 @@ export const REPLIES_SCRIPT = `
       submissionId: crypto.randomUUID(), steps: { at: 0, answers: [] } });
     var state = choiceStates.get(key);
     var card = el("div", "choice");
+    if (choice.decisionOffer) card.classList.add("choice-canonical");
     card.dataset.key = key;
     card.setAttribute("role", "group");
     card.setAttribute("aria-label", choice.question);
