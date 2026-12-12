@@ -12,6 +12,7 @@ import { armedTasteChecks, cssSpacingTrips, SPACING_MEASURE_SCRIPT, spacingCriti
 import { BoardWatcher, putLabOnBoard, type BoardFeedback, type BoardInput, type BoardWatch, type LabBoard } from "./design-board.js";
 import { completeWithClaude, DesignModelError, makeWithClaude } from "./design-claude.js";
 import { inspectDesignPage, type DesignQualityEvidence } from "./design-quality.js";
+import { makeDesignArtifactManifest } from "./design-artifacts.js";
 import { DESIGN_LAB_DONE_WHEN, designLabSkill, designTeamSkills } from "./design.js";
 import { dueReport } from "./report.js";
 import { assessIndependentDesign, type IndependentDesignInput, type IndependentDesignReceipt, type IndependentDesignVerdict } from "./design-independent-acceptance.js";
@@ -1337,6 +1338,24 @@ async function handOver(run: DomainRun, lab: Lab, root: string, deps: DesignMate
   const unseen = contextImages(readContext(run.id, root)).missing;
   const short = ranked.filter((version) => (version.score ?? 0) < TARGET_SCORE);
   const lines = ranked.map((version) => `V${version.n} · ${version.name}: ${version.score}/10. ${version.idea}`);
+  // Manifest only names already-owned local bytes; no copied assets or new
+  // approval store. A missing/modified or symlinked artifact fails closed.
+  let manifest: ReturnType<typeof makeDesignArtifactManifest>;
+  try {
+    manifest = makeDesignArtifactManifest({
+      labFolder: dir, runId: run.id, objectiveId: run.request.objectiveId,
+      sources: run.request.contextRefs,
+      versions: lab.versions.map((version) => {
+        const paths = shotPaths(run.id, version, root);
+        return { n: version.n, name: version.name, page: `v${version.n}.html`,
+          desktop: paths.desktop.slice(dir.length + 1), phone: paths.phone.slice(dir.length + 1) };
+      }),
+      comparison: "index.html",
+    });
+  } catch (error) {
+    return save(run, { status: "failed", phase: "done",
+      failure: stoppedLine(`the design artifact evidence was not verifiable: ${messageOf(error)}`) });
+  }
   const result: DomainResult = {
     format: "structured",
     chat: [`I'd take V${best.n} · ${best.name} forward.`, ...(board ? [`On the board: ${board.url}`] : []), ...lines].join("\n"),
@@ -1361,8 +1380,9 @@ async function handOver(run: DomainRun, lab: Lab, root: string, deps: DesignMate
         .map((version) => `V${version.n}: deterministic browser/Detector quality was ${version.quality!.status}; it is not verified by those tools.`),
     ],
     evidence: [...(board ? [`board ${board.url}`] : []),
+      `design-manifest:${manifest.manifest.contentsDigest}`,
       ...ranked.flatMap((version) => version.quality?.checks.flatMap(check => check.evidenceRef ? [check.evidenceRef] : []) ?? [])],
-    artifacts: [...(board ? [board.url] : []), index, ...shots],
+    artifacts: [...(board ? [board.url] : []), index, manifest.path, ...shots],
     specialistOutputs: ranked.map((version) => ({ specialist: `${CREATIVE_DIRECTOR} on V${version.n}`, outcome: `${version.score}/10`, ...(version.critique ? { raw: version.critique } : {}) })),
     raw: [],
     informationLossRisk: "low",
