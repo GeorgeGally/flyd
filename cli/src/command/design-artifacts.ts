@@ -85,7 +85,15 @@ export function makeDesignArtifactManifest(input: {
     artifacts, contentsDigest,
   };
   const path = join(lab, `manifest-${contentsDigest.slice(0, 24)}.json`);
-  if (!existsSync(path)) writeFileSync(path, JSON.stringify(manifest, null, 2) + "\n", { mode: 0o600, flag: "wx" });
+  if (existsSync(path)) {
+    // Repeated handover after a crash reuses the original immutable receipt.
+    // Never return a newly timestamped in-memory object that disagrees with disk.
+    const existing = inspectDesignArtifactManifest({ path, expectedRunId: input.runId,
+      objectiveId: input.objectiveId, sourceAuthorized: () => true });
+    if (!existing || existing.contentsDigest !== contentsDigest) throw new Error("Existing artifact receipt is invalid.");
+    return { path, manifest: existing };
+  }
+  writeFileSync(path, JSON.stringify(manifest, null, 2) + "\n", { mode: 0o600, flag: "wx" });
   return { path, manifest };
 }
 
