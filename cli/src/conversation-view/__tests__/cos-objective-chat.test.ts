@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, afterEach, describe, expect, it } from "vitest";
 import { openObjective, mutateObjective } from "../../command/cos/objectives.js";
+import { recordCosReport } from "../../command/cos/tick.js";
 import { IntelligenceEventStore } from "../../intelligence/event-store.js";
 import { readCosObjectiveChat } from "../cos-objective-chat.js";
 
@@ -73,6 +74,31 @@ describe("canonical CoS Objective chat projection", () => {
     expect(revised).toHaveLength(1);
     expect(revised[0]?.id).not.toBe(first[0]?.id);
     expect(revised[0]?.text).toContain("DIFFERENT");
+  });
+
+  it("shows only current source-linked report advice and never treats it as authorization", () => {
+    const objective = ask();
+    const reportId = objective.id + ":report1";
+    const store = new IntelligenceEventStore();
+    try {
+      recordCosReport({
+        id: reportId, objectiveId: objective.id, kind: "decision",
+        outcome: "Needs a personal choice", detail: "",
+        recommendation: "Review the supplier's revised terms first.",
+        options: ["Send", "Don't send"],
+        evidenceRefs: ["domain-run:validated-brief"],
+        shape: "words", artefacts: [], urgency: "whenever",
+      }, store);
+    } finally { store.close(); }
+    const messages = readCosObjectiveChat("window:12345678");
+    expect(messages).toHaveLength(1);
+    expect(messages[0]?.text).toContain("Team recommendation (not an approval): Review the supplier");
+    expect(messages[0]?.text).toContain("Evidence records: 1");
+    mutateObjective(objective.id, current => current && ({
+      ...current, pendingReport: { ...current.pendingReport!, id: objective.id + ":another-report" },
+      waitingOn: { ...current.waitingOn!, reportId: objective.id + ":another-report" },
+    }));
+    expect(readCosObjectiveChat("window:12345678")[0]?.text).not.toContain("Team recommendation");
   });
 
   it("withdraws an unchanged-text decision immediately when a correction changes brief revision", () => {
