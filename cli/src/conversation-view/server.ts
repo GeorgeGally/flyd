@@ -16,6 +16,7 @@ import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { recordRenderReceipt, renderRevision } from "./render-receipts.js";
 import { projectDecisionOffer, resolveDecisionOfferChoice } from "./decision-offer.js";
+import { measureDecisionLoop } from "./decision-loop-audit.js";
 import { originalBriefSourcesAuthorized } from "../command/cos/project-attempts.js";
 import { existsSync } from "node:fs";
 import { readFile, realpath } from "node:fs/promises";
@@ -1190,6 +1191,16 @@ export class ConversationViewServer {
         sendJson(res, 403, { error: "missing or wrong token" }); return;
       }
       await this.machineAction(req, res);
+      return;
+    }
+    // Local operational diagnosis only. No transcripts, evidence bodies,
+    // full reports or user-profile content in this response.
+    if (req.method === "GET" && url.pathname === "/api/decision-loop-audit") {
+      if (!sameToken(url.searchParams.get("token") ?? undefined, this.token)) {
+        sendJson(res, 403, { error: "missing or wrong token" }); return;
+      }
+      const work = authorizedNow(listDomainRuns(), listObjectives());
+      sendJson(res, 200, measureDecisionLoop(work.objectives));
       return;
     }
     if (req.method === "GET" && url.pathname === "/api/cos-talk") {
