@@ -35,7 +35,7 @@ export function purgeErasedChatViewCaches(root = join(homedir(), ".flyd", "view"
   const epoch = chatCacheEpoch();
   let removed = 0;
   for (const name of names) {
-    if (!/^(?:summaries|interpretations)\\.json(?:\\.[0-9]+\\.tmp)?$/.test(name)) continue;
+    if (!/^(?:summaries|interpretations)\.json(?:\.[0-9]+\.tmp)?$/.test(name)) continue;
     const path = join(root, name);
     try {
       // Interrupted writes and symlinks never establish durable consent.
