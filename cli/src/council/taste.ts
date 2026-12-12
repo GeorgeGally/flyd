@@ -497,6 +497,26 @@ export function tasteCurationPrompt(profile: TasteProfile): string {
  * store applies what it proposes. Used by the council tick's own path and by
  * `flyd taste curate`; text returned with no usable ops leaves the file alone.
  */
+/** The Librarian may clean project rules, but cannot silently turn a generated
+ * preference into universal policy without an independent behavioural replay.
+ * This is a pure filter over the existing TASTE.md authority, not a new store. */
+export function filterUnprovenTasteTransfers(profile: TasteProfile, ops: readonly TasteOp[]):
+  { allowed: TasteOp[]; held: string[] } {
+  const allowed: TasteOp[] = [], held: string[] = [];
+  for (const op of ops) {
+    const rule = profile.rules.find(item => item.id === op.id);
+    const other = op.op === "fold" ? profile.rules.find(item => item.id === op.merge) : undefined;
+    const globalPromotion = Boolean(rule &&
+      (op.op === "promote" && rule.scope !== PERSONAL ||
+        op.op === "fold" && other && rule.scope !== PERSONAL &&
+          new Set([...rule.projects, ...other.projects,
+            rule.scope, other.scope].filter(value => value !== PERSONAL)).size >= 2));
+    if (globalPromotion) held.push(`${op.op}: [${op.id}] needs independent held-out behavioural proof`);
+    else allowed.push(op);
+  }
+  return { allowed, held };
+}
+
 export async function curateTaste(options: { complete(prompt: string): Promise<string>; path?: string;
   /** Independent held-out behavioural check; without it automatic GLOBAL promotions stay held. */
   verifyTransfer?: (rule: TasteRule) => Promise<{ candidateRuleId: string; status: "pass" | "rejected" | "unverified" }>;
