@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { verifiedTasteTransfer, type TasteReplayEvidence } from "./taste-heldout.js";
 import { createReadStream, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
@@ -523,7 +524,7 @@ export function filterUnprovenTasteTransfers(profile: TasteProfile, ops: readonl
 
 export async function curateTaste(options: { complete(prompt: string): Promise<string>; path?: string;
   /** Independent held-out behavioural check; without it automatic GLOBAL promotions stay held. */
-  verifyTransfer?: (rule: TasteRule) => Promise<{ candidateRuleId: string; status: "pass" | "rejected" | "unverified" }>;
+  verifyTransfer?: (rule: TasteRule) => Promise<TasteReplayEvidence>;
 }): Promise<TasteApplyReceipt> {
   const path = options.path ?? tastePath();
   const profile = readTaste(path);
@@ -542,7 +543,7 @@ export async function curateTaste(options: { complete(prompt: string): Promise<s
     if (spreading && rule) {
       let proof: Awaited<ReturnType<NonNullable<typeof options.verifyTransfer>>> | undefined;
       try { proof = await options.verifyTransfer?.(rule); } catch { /* cannot prove transfer */ }
-      if (proof?.status !== "pass" || proof.candidateRuleId !== rule.id) {
+      if (!verifiedTasteTransfer(proof, rule.id)) {
         held.push(`${op.op}: [${op.id}] needs independent held-out behavioural proof`);
         continue;
       }
