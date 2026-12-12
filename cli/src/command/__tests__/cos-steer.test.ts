@@ -126,6 +126,30 @@ describe("tell_work", () => {
     expect(readObjective(objective)!.flydNotes).not.toContain("go with the serif");
   });
 
+  it("keeps the typed action fingerprint in the canonical receipt and refuses a changed retry", async () => {
+    const objectiveId = underWay("Research a supplier", "knowledge");
+    const runId = `${objectiveId}-r1`;
+    mutateDomainRun(runId, current => current && ({ ...current, status: "needs_decision" }));
+    mutateObjective(objectiveId, current => current && ({
+      ...current, status: "needs_george",
+      waitingOn: { reportId: "source-locked-offer", runId, kind: "run",
+        question: "Which supplier?", at: new Date().toISOString() },
+    }));
+    const { send, sent } = recorder();
+    const decision = {
+      objectiveId, runId, expectedReportId: "source-locked-offer",
+      message: "Use supplier A", kind: "decision" as const,
+      submissionId: "same-submission", actionId: "aaaaaaaaaaaaaaaaaaaaaaaa",
+    };
+    expect(await tellWork(decision, send)).toMatchObject({ delivered: true });
+    expect(readObjective(objectiveId)?.decisionReceipts?.[0]).toMatchObject({
+      submissionId: "same-submission", actionId: decision.actionId, state: "delivered",
+    });
+    expect(await tellWork({ ...decision, actionId: "bbbbbbbbbbbbbbbbbbbbbbbb" }, send))
+      .toMatchObject({ delivered: false, reason: "stale_decision" });
+    expect(sent).toHaveLength(1);
+  });
+
   it("rejects the same report and words after a corrected Objective has invalidated the approval", async () => {
     const objective = underWay("Design the banner", "creative");
     const runId = objective + "-r1";
