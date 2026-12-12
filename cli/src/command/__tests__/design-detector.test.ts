@@ -25,7 +25,7 @@ process.exit(${status});
 
 describe("explicit deterministic detector adapter", () => {
   it("refuses installation or execution without explicit consent", () => {
-    const { dir, target, bin } = setup(0);
+    const { target, bin } = setup(0);
     const result = spawnSync(process.execPath, [tool, target], {
       encoding: "utf8", env: { ...process.env, IMPECCABLE_BIN: bin, IMPECCABLE_ALLOW_LOCAL_TOOL: "0" },
     });
@@ -35,9 +35,9 @@ describe("explicit deterministic detector adapter", () => {
     });
   });
 
-  it.each([[0, "pass"], [2, "findings"], [1, "unavailable"]])(
-    "preserves tool exit %i as %s rather than conflating scan failure and clean",
-    (exit, outcome) => {
+  it.each([{ exit: 0, outcome: "pass" }, { exit: 2, outcome: "findings" }, { exit: 1, outcome: "unavailable" }])(
+    "preserves tool exit $exit as $outcome rather than conflating scan failure and clean",
+    ({ exit, outcome }) => {
       const { dir, target, bin } = setup(exit);
       const result = spawnSync(process.execPath, [tool, target, "--out", join(dir, "out")], {
         encoding: "utf8", env: { ...process.env, IMPECCABLE_BIN: bin, IMPECCABLE_ALLOW_LOCAL_TOOL: "1" },
