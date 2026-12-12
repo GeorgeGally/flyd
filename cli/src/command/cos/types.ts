@@ -107,7 +107,7 @@ export interface Adaptation {
   reason: string;
 }
 
-export type DecisionReceipt = { reportId: string; submissionId: string; digest: string; submittedRunId?: string } & (
+export type DecisionReceipt = { reportId: string; submissionId: string; digest: string; submittedRunId?: string; /** UI action fingerprint, not authorization. */ actionId?: string } & (
   | { state: "pending"; runId: string; sourceVersion: string; message: string; token: string; leaseUntil: number }
   | { state: "delivered"; note?: string; late?: true; source?: { runId: string; version: string } }
   | { state: "refused" }
