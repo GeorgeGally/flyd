@@ -49,7 +49,11 @@ export function projectDecisionOffer(objective: Objective): DecisionOfferView | 
   // Arbitrary model-written options and free-text decisions remain plain text.
   const accepted = WAIT_ANSWERS[waiting.kind];
   const shown = waiting.options?.length ? waiting.options : [...accepted];
-  const consistent = accepted.length > 0 && shown.length === accepted.length &&
+  // Static wording is insufficient authority: unknown hand-off retries can
+  // re-trigger external effects. Limit the first slice to bounded internal
+  // status/acceptance choices. Other wait kinds require a typed effect policy.
+  const safeKind = waiting.kind === "accept" || waiting.kind === "stuck";
+  const consistent = safeKind && accepted.length > 0 && shown.length === accepted.length &&
     shown.every((label, index) => label === accepted[index]);
   const options = consistent
     ? accepted.map((label, index) => ({
