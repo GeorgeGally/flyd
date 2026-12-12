@@ -69,7 +69,8 @@ if (!target || target.startsWith("-") || at >= 0 && (!outDir || outDir.startsWit
     if (![0, 1, 2].includes(result.status)) throw new Error("Detector produced an unrecognized exit status.");
     if (result.status === 1) throw new Error("Detector did not scan every requested target.");
     if (!result.stdout?.trim()) throw new Error("Detector returned no JSON evidence.");
-    JSON.parse(result.stdout);
+    const parsed = JSON.parse(result.stdout);
+    if (!parsed || typeof parsed !== "object") throw new Error("Detector JSON was not a structured scan result.");
     receipt.outcome = result.status === 0 ? "pass" : "findings";
     receipt.reason = result.status === 0 ? "No primary findings reported (advisories may remain)." : "Detector reported primary findings.";
     receipt.rawEvidence = { sha256: createHash("sha256").update(result.stdout).digest("hex"),
