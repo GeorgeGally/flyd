@@ -1,38 +1,37 @@
-# Decision & Quality Loop — source implementation receipt
+# Flyd Decision & Quality Loop — implementation and release receipt
 
-**Date:** 12 December 2026  
-**Plan:** PR #488 (planning-only)  
-**Implementing actor:** assistant through connected GitHub API  
-**Merge/install state:** **not merged; not deployed; no installed Mac/iPhone execution.**
+**Updated:** 12 December 2026  
+**Plan/PRD:** #488 (this branch)  
+**Source of truth:** GitHub PR state and checks, never a model-written completion claim.
 
-## Committed work
+## Already merged into `main`
 
-| Source PR | Shipped into branch | What is explicitly not proven |
-|---|---|---|
-| [#489](https://github.com/GeorgeGally/flyd/pull/489) | source-owned typed CoS offer projection; bounded non-effectful chat options; authenticated server replay through existing steering receipts; exact action fingerprint; disabled-by-default flag; local content-free operational counters; fault tests | real current Mac choice/render/wake; cross-host iPhone; concurrent erasure; 64-process-kill matrix; source PR #478 integration |
-| [#490](https://github.com/GeorgeGally/flyd/pull/490) | check evidence no longer treats neutral/skipped CI runs as green; CoS acceptance prompt requires direct installed/effect proof rather than interpreting merge as product outcome; regression tests | installed Mac/prod effects, independently verified user experience |
-| [#491](https://github.com/GeorgeGally/flyd/pull/491) | opt-in local Playwright browser-persona/structured-journey test harness; explicit local Impeccable Detector wrapper; source/manifest evidence hashes, exit codes, environment key-stripping, safe failure cases, tests | actual Playwright/Chrome on the Mac, OS sandbox, automated Design Mate integration, genuine user tests |
+- **#490** — CoS acceptance now distinguishes code landed/CI checks from installed or user-visible proof. Skipped and neutral GitHub checks are not called passed. GitHub CI passed; squash merge `d04023f0`.
+- **#491** — Opt-in real-Chromium browser persona journeys plus a deterministic Impeccable Detector adapter. Detector needs a preinstalled explicitly approved local executable; no automatic install, and child environment credentials are stripped. GitHub CI passed; squash merge `2b37b9bc`. Local Mac browser execution has **not** been witnessed.
+- **#489** — Source-derived, version-fenced CoS decision offers in chat; only bounded `accept` and `stuck` affordances are one-tap; generic retries, unconfirmed effects and model-generated send options remain text. Exact action receipts and replay, server-side revalidation, source-linked recommendation, authenticated content-free diagnostics, all behind default-OFF `FLYD_DECISION_LOOP=1`. An unrelated memory-test timeout was rerun successfully; all checks passed; squash merge `6659940c`. No evidence of installed Mac or phone acceptance.
 
-## Verification ledger — do not overclaim
+## Open: source erasure integration
 
-- PR #489 older SHA `23bf6bee` CI: **all eight GitHub jobs succeeded**. Later commits tightened action effect classes (only `accept`/`stuck` one-tap; `retry`/`unconfirmed` remains text). Early CI runs before accompanying test corrections failed on **expected test assertions**; current branch/head CI must pass before merge.
-- PR #490 HEAD `246e973785db30513886017221382c0e9d12de07`: two CI runs reported **success**; native installed acceptance is unavailable in this connected environment.
-- PR #491 earlier HEAD `18bec2bd` CI initially passed; later commits added active browser journeys and Detector adapter. Current head CI must pass. The full actual browser suite cannot run in GitHub CI without an explicitly provided Chrome/Playwright installation and appropriate isolation.
-- No actual personal Google Calendar, Gmail, Liesel board, Flyd Mac/Core install, `flyd council memory-audit`, `flyd council status`, remote mobile canonical owner, or real effects were exercised.
-- No external independent reviewer has approved these branches. An adversarial author review caught/repaired undefined receipt identity, async source re-read race, false superseded ACK, ambiguous effect retries and untrusted subprocess environment. That is **not independent review**.
+- **#478** was green on its old baseline but became merge-conflicted as main evolved. Do **not** force-merge it.
+- **#492** was a *rejected provisional reconciliation*: its patch parser silently handled only one line per hunk. Its partial CI result is invalid for completion.
+- **#493** is the corrected 30-file source-revocation reconciliation on the current code. It preserves CoS's post-#478 parent Objective authority, includes explicit decision-card-after-erasure tests, and extends source erasure to summary/interpretation cache files and their in-flight/warm-restart behavior. Only exact-HEAD checks are release evidence. After a green merge, mark #478 and #492 superseded.
 
-## Remaining contract ownership
+## Evidence limitations
 
-1. **P0** Reconcile PR #478 chat-erasure sweep (currently open) and prove current source/permission generation cannot be replayed through previous windows, receipts or secondary stores.
-2. **P0** Run actual source→user ask→exact action→CoS continuation→verified/short/outcome sequence on the installed Mac; use source-backed render receipt and crash/restart tests, never classify rendered as read.
-3. **P0** Build the real process/integration **8×8 fault matrix**, not just the 64 pure stale-state resolver combinations currently in PR #489. Assert provider effects and replay/erasure under actual concurrent stores.
-4. **P1** Provide evidence-rich visual choices (recommendation and artifacts) by projecting current `CosReport` without second permission authority, then validate accessibility and focus.
-5. **P1** Attach Detector/persona evidence to **existing** Design Mate/CoS acceptance only when execution/egress is verified. Do not add a QualityAgent, nor automatically execute generated HTML on a user's Mac without a real isolation proof.
-6. **P1** Establish one canonical owner/authorized transport for mobile; fail closed on foreign iPhone host, and do not call local token checks phone continuity.
-7. **P2** Perform actual user tests and measured baseline/held-out learning/attention evaluations before enabling broader automatic judgment. Memory 2.0 and Entourage are already product authorities, not blank-slate substitutes.
+A passed GitHub action establishes the specific jobs passed on the recorded commit, not that the Mac application is installed, that a user read a card, that a provider accepted an external action, or that the iPhone used the canonical Flyd host. Nothing in these PRs creates a new authorization owner, second ticket queue, or independent Design Agent.
 
-## Mandatory next local pull gate
+No independent external reviewer has signed off; source-level adversarial self-review found and corrected an undefined receipt binding, stale-source race, replay fingerprint ambiguity, false superseded success response, overbroad one-tap retry permission, forged extra action fields, first-line-only patch parser, unswept view caches, in-flight privacy restore, and post-tombstone legacy cache reloading.
 
-Follow current [AGENTS.md](../../AGENTS.md): exact HEAD checkout; `cd cli && npm run lint && npm run build && npm test`; targeted CoS suites; installed Mac build/restart; `flyd council memory-audit` and `flyd council status`; Living Memory R0 read-only coverage/Manolis checks if merged; `flyd accounts check` and `flyd care status`. Record truthful receipts and avoid private-output upload.
+## Remaining R2 acceptance / rollout gates
 
-**Decision:** preserve these three draft PRs until CI is green on exact heads, independent source review, PR #478 reconciliation, and a verifiable release path. A green GitHub job is neither a Mac deployment nor successful personal assistant behavior.
+1. Reconcile #493 against exact current `main`, pass CI and re-run the source-erasure leak and CoS decision suites, then merge only if all required checks succeed.
+2. Run an actual process-level **8×8 fault injection** suite across report claim, send intent, dispatch, receipt ACK, erasure, concurrent correction, restart and repeat delivery. The pure 64-case stale choice matrix in #489 is **not** a process-level substitute.
+3. Run the installed Mac application with `FLYD_DECISION_LOOP=1` under a controlled fixture, prove source→one card→one action→one continuation→verified/short outcome, and verify native accessibility, back/forward, focus, real latency and no stale reply. Core CI is not that proof.
+4. Prove an iPhone talks only to the canonical owner over the actual authorized host/session contract, and cannot create an independent mobile approval store. No cross-device one-tap enablement before this.
+5. Run the real Chrome/Playwright journey and Impeccable Detector on an approved, local Design Mate fixture; integrate their evidence with the existing CoS checker only after proving sandbox/network/no-outside-file access. Avoid autoplaying untrusted HTML.
+6. Exercise actual tasks with real but scoped provider integrations, read real outcome receipts, run `flyd council memory-audit`, `flyd council status`, and current AGENTS.md local pull/release gates.
+7. Benchmark held-out personal taste learning and attention/autonomy outcomes before relaxing a default-off flag. A model preference is not a user result.
+
+### Current recommendation
+
+Land independently verified and reversible source code, **do not** declare the entire plan or product deployed. Keep the decision-loop flag off by default until installed source-erasure, privacy, and real-session acceptance are demonstrated.
