@@ -40,6 +40,40 @@ This is deliberately more conservative than the slogan “reversible means safe.
 
 **Release interpretation:** A green unit suite proves the implemented boundaries and deterministic fixtures, not the user-experience improvement or installed-runtime safety. Reversibility-first safe additive notes may remain within established local-write authority. Broader learned personal/relational policy promotion stays withheld until real usage and independent behavioural evidence meet the mandate.
 
+## Post-pull audit receipts
+
+Aggregate counts only, from the installed Mac. No memory text, names or transcripts leave the machine.
+
+### 2026-12-09: main at `bbce67b56d06580920e184db8f62451f5b6c75ea`
+
+This pull brought in the result-delivery change (#474) plus #475 and #476.
+
+- **Installed Core.** The Mac checkout fast-forwarded to this commit with a clean working tree. `make install` rebuilt `cli/dist` and the app, and Core restarted; its `/health` reported this `buildCommit`. Chief of Staff recovery runs in legacy mode, because the installed Node is 22.23.4 and AgentRun needs 24.22.3 or later.
+- **Tree checks**, in a fresh `npm ci` checkout of the same commit.
+  - `npm run lint` and `npm run build` passed.
+  - The focused CoS, delivery, conversation-view and memory tests passed: 117 files, 2,120 tests, 9 expected failures.
+  - In `npm test`, 5,953 tests passed with 9 expected failures, and 8 failed in `recall-bounded-reads.test.ts` and `artifact-check.test.ts`. Both files depend on where the checkout lives, and that checkout sat under a temporary folder. Unchanged since this commit, both files then passed 26 of 26 in the Mac's own checkout, and CI's full `npm test` passed at this commit.
+  - `mac-adapter/` did not change in this range, so the Swift tests were not run.
+- **`flyd council memory-audit`.**
+  - Historical: 128 entries evaluated. 1 would be added automatically and 127 held: `protected_personal_or_people_page` 102, `insufficient_original_support` 21, `missing_original_source` 4.
+  - Evidence coverage: original event 43, original capture 7, other or missing 78.
+  - Since rollout: 12 evaluated passes, 0 additions, 0 undos. Holds: `not_additive` 2, `protected_personal_or_people_page` 25. Pending evidence-only reviews: 2.
+- **`flyd council status`.** 129 memory entries, 4 of them stale. The Librarian had no waiting turns or captures, and 6 advisories were open.
+- **Holds, provenance and erasure.**
+  - Holds: the People and personal-page protection accounts for most holds, as designed, and no hold falls outside the gate's documented reasons.
+  - Provenance: 78 of 128 entries (61%) cite no original event or capture. Of these, 63 cite `investigator:` references, 9 cite finished commits (`done:`), 2 cite documents (`doc:`) and 4 cite only malformed journal references.
+  - Five entries cite 12 journal references that match neither the event-spine id format nor the legacy journal id format. They look like malformed references, not erased turns.
+  - Erasure: the event store holds no erasure tombstones. No live entry cites an erased, redacted or missing event, or a missing capture.
+- **Result delivery on the installed code.**
+  - The live delivery proof from #474 was run again against the installed checkout's own source and dependencies. It ran in an isolated home with every provider key blanked, and all six scenarios matched.
+  - In the window answer, the conversation view showed one 8,266-character answer: the lead, then all 120 linked items and the sources line.
+  - A failed write stayed untold until its two-minute claim lapsed. The same report was then written once.
+  - Real data after the restart: one window result was written, keyed by its report, with one answer for its turn. There were no failed writes or recovery failures.
+- **Gaps.**
+  - The Mac app was not running when this was checked, so no result was viewed in the running app itself.
+  - The installed `cli/node_modules` predates two lockfile changes: `tar` is 7.5.22 against an 8.1.0 override, and `ws` is 8.21.1 while the lockfile pins 8.23.1. `make install` reinstalls only when a top-level `npm ls` fails, so it missed both. A separate fix is filed.
+  - Main moved to #472 and #473 during these checks, and the Mac pulled them as well. Their own post-pull checks are not part of this receipt. The memory audit gave identical counts on the later build, and the delivery proof passed again on the later checkout.
+
 ## Protected adversarial cases
 
 Regression fixtures include original-event consent/erasure; transcript+QMD nonresurrection; update/People/profile block; past-tense sends; sensitive fields; contradictory values; capture provenance; exact undo versus separately edited memory; explicit correction/pin; enduring memory versus unsolicited old-person detail; restart; and original answer/execution truth distinction; sensitive third-person facts phrased with suffixes (pregnant, political, therapist), named or pronoun-referenced people, and notes that reverse or only partly match the original (negation flips, confirmed→cancelled, words borrowed from two sentences). Before 2026-12-04 the gate auto-added all of these; it now requires every content word of a note in one original sentence with the same negation.
