@@ -1,5 +1,5 @@
-import { basename, dirname } from "node:path";
-import { realpathSync } from "node:fs";
+import { basename, dirname, isAbsolute } from "node:path";
+import { lstatSync, realpathSync } from "node:fs";
 import { readDomainRun, isDomainRunId } from "./store.js";
 import { DESIGN_MATE, labDir } from "./design-mate.js";
 import { readObjective } from "./cos/objectives.js";
@@ -42,9 +42,15 @@ export function readOwnedDesignArtifact(input: {
       const current = readObjective(objective.id);
       if (!current || current.revision !== objective.revision) return null;
       const sources = [...new Set([...(current.contextRefs ?? []), ...(run.request.contextRefs ?? [])])];
+      const localSourcesStillPresent = () => (run.request.contextRefs ?? []).every(ref => {
+        if (!isAbsolute(ref)) return true;
+        // Removing an attached original must revoke its derived local artifact.
+        try { return lstatSync(ref).isFile(); } catch { return false; }
+      });
       const sourceAuthorized = () => {
         const latest = readObjective(current.id);
         return !!latest && latest.revision === current.revision &&
+          localSourcesStillPresent() &&
           originalBriefSourcesAuthorized({ ...latest, contextRefs: sources }, store);
       };
       return readAuthorizedDesignArtifact({

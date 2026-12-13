@@ -41,7 +41,9 @@ describe("canonical Design Mate artifact egress", () => {
     writeFileSync(join(lab, "v1.html"), "<h1>Private</h1>");
     writeFileSync(join(lab, "review", "desktop.png"), "private screenshot");
     writeFileSync(join(lab, "review", "phone.png"), "phone");
-    const sources = ["chat:original"];
+    const sourceFile = join(dir, "user-source.png");
+    writeFileSync(sourceFile, "attached reference");
+    const sources = ["chat:original", sourceFile];
     const manifest = makeDesignArtifactManifest({
       labFolder: lab, runId, objectiveId: objective.id, sources,
       versions: [{ n: 1, name: "One", page: "v1.html",
@@ -65,6 +67,10 @@ describe("canonical Design Mate artifact egress", () => {
     expect(readOwnedDesignArtifact(input)?.bytes.toString()).toBe("private screenshot");
     expect(readOwnedDesignArtifact({ ...input, sessionId: "window:FOREIGN" })).toBeNull();
     expect(readOwnedDesignArtifact({ ...input, artifactId: "unknown" })).toBeNull();
+    rmSync(sourceFile);
+    expect(readOwnedDesignArtifact(input)).toBeNull();
+    writeFileSync(sourceFile, "attached reference");
+    expect(readOwnedDesignArtifact(input)?.bytes.toString()).toBe("private screenshot");
     const store = new IntelligenceEventStore();
     try { store.eraseSource("chat.cognition"); } finally { store.close(); }
     expect(readOwnedDesignArtifact(input)).toBeNull();
