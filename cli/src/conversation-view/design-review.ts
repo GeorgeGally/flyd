@@ -76,10 +76,20 @@ export function projectOwnedDesignReview(input: {
   const variants: DesignReviewView["variants"] = versions.map(version => {
     const desktop = image(manifest.artifacts, version.n, "desktop");
     const phone = image(manifest.artifacts, version.n, "phone");
+    const page = manifest.artifacts.find(item => item.kind === "page" && item.version === version.n);
+    const proof = version.quality;
+    // A "pass" flag without an executed, source-matched check is not proof.
+    // The Creative Director's own numeric score never upgrades it.
+    const quality = version.qualityGate === "findings" || proof?.status === "findings"
+      ? "findings" as const : version.qualityGate === "pass" &&
+          proof?.status === "pass" && proof.sourceDigest === page?.digest &&
+          Array.isArray(proof.checks) && proof.checks.some(check =>
+            check.status === "pass" && check.sourceDigest === page.digest)
+        ? "pass" as const : proof ? "unverified" as const : "not_run" as const;
     return {
       version: version.n, name: line(version.name, 80), idea: line(version.idea, 240),
       ...(version.critique ? { critique: line(version.critique, 380) } : {}),
-      quality: version.qualityGate ?? (version.quality ? "unverified" : "not_run"),
+      quality,
       ...(desktop ? { desktop } : {}),
       ...(phone ? { phone } : {}),
     };

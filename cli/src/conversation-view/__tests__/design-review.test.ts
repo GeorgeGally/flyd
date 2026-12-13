@@ -49,11 +49,18 @@ function setup(project?: string) {
   const sources = ["chat:original", source];
   const receipt = makeDesignArtifactManifest({ labFolder: folder, runId,
     objectiveId: objective.id, sources, versions });
+  const evidence = (n: number) => {
+    const digest = receipt.manifest.artifacts.find(item => item.kind === "page" && item.version === n)!.digest;
+    return { schema: "flyd.design-quality.v1" as const, sourceDigest: digest,
+      status: "pass" as const, independentHumanProof: false as const,
+      checks: [{ method: "browser-journeys" as const, sourceDigest: digest,
+        status: "pass" as const, reason: "Executed against the exact HTML" }] };
+  };
   writeLab(runId, {
     brief: "Make the checkout calmer", round: 1, images: [], log: [], pick: 2,
     versions: [
-      { n: 1, name: "Quiet", idea: "Editorial calm", seed: "a", score: 8, critique: "Reduces noise", qualityGate: "pass" },
-      { n: 2, name: "Expressive", idea: "Bolder art direction", seed: "b", score: 9, critique: "A strong accent", qualityGate: "pass" },
+      { n: 1, name: "Quiet", idea: "Editorial calm", seed: "a", score: 8, critique: "Reduces noise", qualityGate: "pass", quality: evidence(1) },
+      { n: 2, name: "Expressive", idea: "Bolder art direction", seed: "b", score: 9, critique: "A strong accent", qualityGate: "pass", quality: evidence(2) },
     ],
   }, join(dir, "labs"));
   const run: DomainRun = {
