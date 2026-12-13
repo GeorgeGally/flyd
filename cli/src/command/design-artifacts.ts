@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, lstatSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, sep } from "node:path";
 
 /**
@@ -7,7 +7,7 @@ import { basename, dirname, join, relative, sep } from "node:path";
  * files. These are NOT an artifact database, permission grant or public URL.
  * Use the owning Objective and its source policy before exposing bytes.
  */
-export type DesignArtifactKind = "page" | "screenshot" | "comparison";
+export type DesignArtifactKind = "page" | "screenshot" | "comparison" | "asset";
 export interface DesignArtifactEntry {
   artifactId: string;
   version: number;
@@ -38,6 +38,28 @@ function canonicalFile(lab: string, child: string): string {
   if (!resolved.startsWith(lab + sep)) throw new Error("Artifact escaped the lab.");
   return resolved;
 }
+/** Hash copied local dependencies too: an unchanged HTML wrapper with mutated
+ * img/ content is not the same rendered design. Never follow symlink trees. */
+function labAssetPaths(lab: string): string[] {
+  const root = join(lab, "img");
+  if (!existsSync(root)) return [];
+  if (!lstatSync(root).isDirectory()) throw new Error("Design asset root is not a directory.");
+  const files: string[] = [];
+  const visit = (dir: string, depth: number): void => {
+    if (depth > 4) throw new Error("Design asset hierarchy is too deep.");
+    for (const entry of readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+      const full = join(dir, entry.name);
+      if (entry.isSymbolicLink()) throw new Error("Design assets may not contain symlinks.");
+      if (entry.isDirectory()) visit(full, depth + 1);
+      else if (entry.isFile()) files.push(relative(lab, full));
+      else throw new Error("Design asset is not a regular file.");
+      if (files.length > 48) throw new Error("Too many design assets for one evidence manifest.");
+    }
+  };
+  visit(root, 0);
+  return files;
+}
+
 export function makeDesignArtifactManifest(input: {
   labFolder: string;
   runId: string;
@@ -76,6 +98,16 @@ export function makeDesignArtifactManifest(input: {
       relativePath: relative(lab, full), digest, bytes: bytes.length, sourceScope: "private-local" });
   }
   // Ownership and consent-derived source references are part of the receipt.
+  for (const path of labAssetPaths(lab)) {
+    const bytes = readFileSync(canonicalFile(lab, path));
+    if (!bytes.length || bytes.length > 40_000_000) throw new Error("Design asset is empty or too large.");
+    const digest = sha(bytes);
+    artifacts.push({
+      artifactId: `${input.runId}:asset:${sha(path).slice(0, 12)}:${digest.slice(0, 16)}`,
+      version: 0, kind: "asset", label: `Design asset · ${basename(path).slice(0, 80)}`,
+      relativePath: path, digest, bytes: bytes.length, sourceScope: "private-local",
+    });
+  }
   const sourceRefDigests = [...new Set((input.sources ?? []).map(ref => sha(ref)).slice(0, 32))];
   const contentsDigest = sha(JSON.stringify({
     runId: input.runId, objectiveId: input.objectiveId ?? null, sourceRefDigests, artifacts,

@@ -41,6 +41,18 @@ describe("Design Mate artifact manifest is evidence, not approval", () => {
     expect(read(path, false)).toBeNull();
   });
 
+  it("includes local image assets and refuses an image changed after review", () => {
+    mkdirSync(join(dir, "img"), { recursive: true });
+    writeFileSync(join(dir, "img", "inspiration.png"), "original pixel bytes");
+    const { path, manifest } = make();
+    expect(manifest.artifacts.map(item => item.kind)).toEqual([
+      "page", "screenshot", "screenshot", "comparison", "asset",
+    ]);
+    expect(read(path)).not.toBeNull();
+    writeFileSync(join(dir, "img", "inspiration.png"), "swapped after the screenshots");
+    expect(read(path)).toBeNull();
+  });
+
   it("ties the receipt to Objective identity and exact source lineage", () => {
     const first = make();
     const tampered = JSON.parse(readFileSync(first.path, "utf8"));

@@ -1345,6 +1345,10 @@ async function handOver(run: DomainRun, lab: Lab, root: string, deps: DesignMate
         ? "the selected direction still has deterministic design defects; see the local quality receipts"
         : "required design verification did not pass; resolve the missing or unavailable checks before handover") });
   }
+  if (best.quality && createHash("sha256").update(readFileSync(join(dir, `v${best.n}.html`))).digest("hex") !== best.quality.sourceDigest) {
+    return save(run, { status: "failed", phase: "done",
+      failure: stoppedLine("the selected design bytes changed after quality verification") });
+  }
   // His review surface: every version as a desktop, iPad and phone frame he can pin notes on or mark final.
   let boardProblem: string | undefined;
   if (!lab.board) {
@@ -1384,6 +1388,13 @@ async function handOver(run: DomainRun, lab: Lab, root: string, deps: DesignMate
   } catch (error) {
     return save(run, { status: "failed", phase: "done",
       failure: stoppedLine(`the design artifact evidence was not verifiable: ${messageOf(error)}`) });
+  }
+  // Liesel's board setup can take time or involve another writer. Revalidate
+  // that the immutable manifest attests the EXACT page the checker inspected.
+  const chosenPage = manifest.manifest.artifacts.find(item => item.kind === "page" && item.version === best.n);
+  if (best.quality && (!chosenPage || chosenPage.digest !== best.quality.sourceDigest)) {
+    return save(run, { status: "failed", phase: "done",
+      failure: stoppedLine("the selected design bytes changed after quality verification") });
   }
   const result: DomainResult = {
     format: "structured",
