@@ -21,6 +21,33 @@ export interface DesignQualityEvidence {
   /** An absent or unexecuted check can never make an Objective verified. */
   independentHumanProof: false;
 }
+/**
+ * A mandatory check cannot be silently treated as optional just because the
+ * adapter was unavailable. The gate is distinct from the tool's diagnostic
+ * summary because disabled optional detectors may be legitimately not_run.
+ */
+export function assessDesignQualityGate(
+  evidence: DesignQualityEvidence,
+  required: readonly DesignQualityCheck["method"][],
+): "pass" | "findings" | "unverified" {
+  if (evidence.schema !== "flyd.design-quality.v1" ||
+      !/^[0-9a-f]{64}$/.test(evidence.sourceDigest) ||
+      !Array.isArray(evidence.checks) || required.length === 0) return "unverified";
+  const found = new Set<DesignQualityCheck["method"]>();
+  for (const check of evidence.checks) {
+    if (found.has(check.method) || check.sourceDigest !== evidence.sourceDigest ||
+        !["pass", "findings", "unavailable", "not_run"].includes(check.status))
+      return "unverified";
+    found.add(check.method);
+  }
+  // Actual defects take precedence over an unavailable independent check.
+  if (evidence.checks.some(check => check.status === "findings")) return "findings";
+  if (evidence.checks.some(check => check.status === "unavailable") ||
+      required.some(method => !evidence.checks.some(check => check.method === method && check.status === "pass")))
+    return "unverified";
+  return "pass";
+}
+
 type RunTool = (script: string, args: string[], env: NodeJS.ProcessEnv) =>
   { status: number | null; stdout: string; error?: Error };
 

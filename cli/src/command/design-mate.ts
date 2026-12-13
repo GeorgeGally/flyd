@@ -11,7 +11,7 @@ import { readTaste } from "../council/taste.js";
 import { armedTasteChecks, cssSpacingTrips, SPACING_MEASURE_SCRIPT, spacingCritique, spacingTrips, snappingCritique, snappingTrips, ULTRAWIDE, ultrawideCritique, ultrawideTrips, type SpacingMetrics, type SpacingTrip } from "../council/taste-checks.js";
 import { BoardWatcher, putLabOnBoard, type BoardFeedback, type BoardInput, type BoardWatch, type LabBoard } from "./design-board.js";
 import { completeWithClaude, DesignModelError, makeWithClaude } from "./design-claude.js";
-import { inspectDesignPage, type DesignQualityEvidence } from "./design-quality.js";
+import { inspectDesignPage, assessDesignQualityGate, type DesignQualityCheck, type DesignQualityEvidence } from "./design-quality.js";
 import { makeDesignArtifactManifest } from "./design-artifacts.js";
 import { DESIGN_LAB_DONE_WHEN, designLabSkill, designTeamSkills } from "./design.js";
 import { dueReport } from "./report.js";
@@ -76,8 +76,11 @@ export interface LabVersion {
   best?: number;
   bestCritique?: string;
   bestQuality?: DesignQualityEvidence;
+  bestQualityGate?: "pass" | "findings" | "unverified";
   /** Independent deterministic browser/source tools, not a model quality score. */
   quality?: DesignQualityEvidence;
+  /** Persisted with each version: a later restart or flag change cannot bypass the check. */
+  qualityGate?: "pass" | "findings" | "unverified";
 }
 
 /** The three questions every design job answers before it begins. */
@@ -251,6 +254,7 @@ function keepLastBuild(run: DomainRun, lab: Lab, version: LabVersion, root: stri
   version.score = version.best;
   version.critique = version.bestCritique;
   version.quality = version.bestQuality;
+  version.qualityGate = version.bestQualityGate;
   version.built = true;
   version.judged = true;
   lab.log.push(`V${version.n} kept its ${version.best}/10 build.`);
@@ -342,11 +346,18 @@ async function judgeVersion(run: DomainRun, lab: Lab, version: LabVersion, taste
         sourceDigest: actualDigest };
       lab.log.push(`V${version.n}: checker evidence did not match the current page bytes.`);
     }
-    if (version.quality.status === "findings") {
+    const required: DesignQualityCheck["method"][] = deps.inspectQuality
+      ? version.quality.checks.filter(check => check.status !== "not_run").map(check => check.method)
+      : [
+          ...(process.env.FLYD_ALLOW_LOCAL_BROWSER === "1" ? ["browser-journeys" as const] : []),
+          ...(process.env.IMPECCABLE_ALLOW_LOCAL_TOOL === "1" ? ["impeccable-detector" as const] : []),
+        ];
+    version.qualityGate = assessDesignQualityGate(version.quality, required);
+    if (version.qualityGate === "findings") {
       failRound(version, [], () => "Deterministic browser/source quality checks found defects. Inspect the local quality receipts; correct them before acceptance.");
     }
-    if (version.quality.status !== "pass") {
-      lab.log.push(`V${version.n}: independent deterministic quality ${version.quality.status} (never counted as passed).`);
+    if (version.qualityGate !== "pass") {
+      lab.log.push(`V${version.n}: required design verification was unverified (no accepted quality proof).`);
     }
   }
   version.judged = true;
@@ -355,6 +366,7 @@ async function judgeVersion(run: DomainRun, lab: Lab, version: LabVersion, taste
     version.best = version.score;
     version.bestCritique = version.critique;
     version.bestQuality = version.quality;
+    version.bestQualityGate = version.qualityGate;
     keepBest(run.id, version, root);
   } else {
     // A rebuild that scored lower is undone: the better page and its shots come back.
@@ -363,6 +375,7 @@ async function judgeVersion(run: DomainRun, lab: Lab, version: LabVersion, taste
     version.score = version.best;
     version.critique = version.bestCritique;
     version.quality = version.bestQuality;
+    version.qualityGate = version.bestQualityGate;
   }
   return undefined;
 }
@@ -1326,9 +1339,11 @@ async function handOver(run: DomainRun, lab: Lab, root: string, deps: DesignMate
     return save(run, { status: "failed", phase: "done", failure: stoppedLine(`${missing.length} of its file(s) are missing: ${missing.map((path) => basename(path)).join(", ")}`) });
   }
   const best = ranked.find((version) => version.n === lab.pick) ?? ranked[0]!;
-  if (best.quality?.status === "findings") {
+  if (best.quality && best.qualityGate !== "pass") {
     return save(run, { status: "failed", phase: "done",
-      failure: stoppedLine("the selected direction still has deterministic design defects; see the local quality receipts") });
+      failure: stoppedLine(best.qualityGate === "findings"
+        ? "the selected direction still has deterministic design defects; see the local quality receipts"
+        : "required design verification did not pass; resolve the missing or unavailable checks before handover") });
   }
   // His review surface: every version as a desktop, iPad and phone frame he can pin notes on or mark final.
   let boardProblem: string | undefined;

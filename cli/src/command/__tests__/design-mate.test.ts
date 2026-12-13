@@ -139,10 +139,10 @@ describe("Design Mate", () => {
     });
     const run = start();
     const result = await driveDesignRun(run, deps);
-    expect(result.status).toBe("completed");
+    expect(result.status).toBe("failed");
+    expect(result.failure).toMatch(/required design verification did not pass/);
     const lab = readLab(run.id, labs)!;
     expect(lab.versions.every(version => version.quality?.status === "unavailable")).toBe(true);
-    expect(result.result?.risks.some(risk => risk.includes("not verified"))).toBe(true);
   });
 
   it("briefs, builds, shoots and has a critic who sees only the screenshots, then hands over a lab whose files exist", async () => {
