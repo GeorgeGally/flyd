@@ -426,7 +426,7 @@ export const REPLIES_SCRIPT = `
             if (input.disabled) return;
             var lead = "Regarding V" + version.version + " · " + version.name + ": ";
             if (!input.value.includes(lead)) input.value = input.value.trim()
-              ? input.value.trimEnd() + "\n\n" + lead : lead;
+              ? input.value.trimEnd() + "\\n\\n" + lead : lead;
             input.dispatchEvent(new Event("input", { bubbles: true }));
             input.focus();
           });
