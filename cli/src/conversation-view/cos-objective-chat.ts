@@ -87,7 +87,7 @@ export function readCosObjectiveChat(sessionId: string, dir = commandDir(),
         // of evidence records. Only the SAME committed report may supply facts.
         // Never turn report-written options into automatically executable ones.
         const singleLine = (value: string, limit: number) =>
-          value.replace(/\\s+/g, " ").trim().slice(0, limit);
+          value.replace(/\s+/g, " ").trim().slice(0, limit);
         const context = groundedReport?.outcome?.trim() && groundedReport.outcome.trim() !== waiting.question.trim()
           ? "\n\nResult: " + singleLine(groundedReport.outcome, 220) : "";
         const why = groundedReport?.detail?.trim()
