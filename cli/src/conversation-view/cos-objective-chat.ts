@@ -82,16 +82,27 @@ export function readCosObjectiveChat(sessionId: string, dir = commandDir(),
         const report = reports.get(waiting.reportId);
         // Model advice is displayed as opinion, never an effect grant.
         // Absent or mismatched reports cannot invent certainty.
-        const recommendation = report?.objectiveId === objective.id && report.recommendation?.trim()
-          ? "\n\nTeam recommendation (not an approval): " + report.recommendation.replace(/\\s+/g, " ").trim().slice(0, 280)
+        const groundedReport = report?.objectiveId === objective.id ? report : undefined;
+        // The decision must explain its stakes, not merely display a number
+        // of evidence records. Only the SAME committed report may supply facts.
+        // Never turn report-written options into automatically executable ones.
+        const singleLine = (value: string, limit: number) =>
+          value.replace(/\\s+/g, " ").trim().slice(0, limit);
+        const context = groundedReport?.outcome?.trim() && groundedReport.outcome.trim() !== waiting.question.trim()
+          ? "\n\nResult: " + singleLine(groundedReport.outcome, 220) : "";
+        const why = groundedReport?.detail?.trim()
+          ? "\n\nWhy: " + singleLine(groundedReport.detail, 440) : "";
+        const recommendation = groundedReport?.recommendation?.trim()
+          ? "\n\nTeam recommendation (not an approval): " + singleLine(groundedReport.recommendation, 280)
           : "";
-        const evidence = report?.objectiveId === objective.id && report.evidenceRefs?.length
-          ? "\n\nEvidence records: " + report.evidenceRefs.length + " (inspect the source report for details)."
+        const evidence = groundedReport?.evidenceRefs?.length
+          ? "\n\nEvidence records: " + groundedReport.evidenceRefs.length + " (inspect the source report for details)."
           : "";
         messages.push({
           id: "cos:offer:" + objective.id + ":" + waiting.reportId,
           role: "assistant", aside: true,
-          text: (waiting.question + recommendation + choices + evidence).slice(0, 3000), timestamp: waiting.at,
+          text: (waiting.question + context + why + recommendation + choices + evidence).slice(0, 3000),
+          timestamp: waiting.at,
         });
         continue;
       }
