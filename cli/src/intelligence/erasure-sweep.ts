@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { FLYD_DIR } from "../lib/config.js";
 import { IntelligenceEventStore, defaultIntelligenceDbPath } from "./event-store.js";
@@ -158,6 +158,27 @@ const CHAT_STEPS: Step[] = [
   {
     name: "deferred answers",
     run: async (sweep) => (await import("../conversation-view/deferred-answer.js")).purgeChatErasedDeferredAnswers(sweep.erasedAt, sweep.runs),
+  },
+  {
+    // The Liesel board is served from the same lab's board/ directory, whose
+    // HTML and image copies otherwise outlive Objective/report erasure.
+    // Repeat every pass to catch late writers; fail the sweep if bytes remain.
+    name: "design lab artifacts",
+    run: async (sweep) => {
+      const { readDomainRun } = await import("../command/store.js");
+      const { labDir, DESIGN_MATE } = await import("../command/design-mate.js");
+      let removed = 0;
+      for (const id of sweep.runs) {
+        const run = readDomainRun(id);
+        if (run?.owner !== DESIGN_MATE || run.request.domain !== "creative") continue;
+        const folder = labDir(id);
+        if (!existsSync(folder)) continue;
+        rmSync(folder, { recursive: true, force: true });
+        if (existsSync(folder)) throw new Error("An erased Design Mate lab remained accessible.");
+        removed++;
+      }
+      return removed;
+    },
   },
   {
     // cos.report and work-learning events of each Objective; the objectives step repeats it harmlessly.
