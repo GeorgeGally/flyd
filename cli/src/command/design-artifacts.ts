@@ -75,13 +75,17 @@ export function makeDesignArtifactManifest(input: {
       version: 0, kind: "comparison", label: "Design alternatives",
       relativePath: relative(lab, full), digest, bytes: bytes.length, sourceScope: "private-local" });
   }
-  const contentsDigest = sha(JSON.stringify(artifacts));
+  // Ownership and consent-derived source references are part of the receipt.
+  const sourceRefDigests = [...new Set((input.sources ?? []).map(ref => sha(ref)).slice(0, 32))];
+  const contentsDigest = sha(JSON.stringify({
+    runId: input.runId, objectiveId: input.objectiveId ?? null, sourceRefDigests, artifacts,
+  }));
   const manifest: DesignArtifactManifest = {
     schema: "flyd.design-artifacts.v1",
     runId: input.runId,
     ...(input.objectiveId ? { objectiveId: input.objectiveId } : {}),
     createdAt: (input.now ?? (() => new Date()))().toISOString(),
-    sourceRefDigests: [...new Set((input.sources ?? []).map(ref => sha(ref)).slice(0, 32))],
+    sourceRefDigests,
     artifacts, contentsDigest,
   };
   const path = join(lab, `manifest-${contentsDigest.slice(0, 24)}.json`);
@@ -89,7 +93,7 @@ export function makeDesignArtifactManifest(input: {
     // Repeated handover after a crash reuses the original immutable receipt.
     // Never return a newly timestamped in-memory object that disagrees with disk.
     const existing = inspectDesignArtifactManifest({ path, expectedRunId: input.runId,
-      objectiveId: input.objectiveId, sourceAuthorized: () => true });
+      objectiveId: input.objectiveId, sources: input.sources, sourceAuthorized: () => true });
     if (!existing || existing.contentsDigest !== contentsDigest) throw new Error("Existing artifact receipt is invalid.");
     return { path, manifest: existing };
   }
@@ -106,6 +110,8 @@ export function inspectDesignArtifactManifest(input: {
   path: string;
   expectedRunId: string;
   objectiveId?: string;
+  /** Expected original DomainRun sources, never client-supplied. */
+  sources?: readonly string[];
   sourceAuthorized: () => boolean;
 }): DesignArtifactManifest | null {
   if (!input.sourceAuthorized()) return null;
@@ -116,9 +122,16 @@ export function inspectDesignArtifactManifest(input: {
     const value = JSON.parse(readFileSync(file, "utf8")) as DesignArtifactManifest;
     if (value.schema !== "flyd.design-artifacts.v1" || value.runId !== input.expectedRunId
       || (input.objectiveId && value.objectiveId !== input.objectiveId)
-      || !Array.isArray(value.artifacts) || value.artifacts.length > 64) return null;
-    if (sha(JSON.stringify(value.artifacts)) !== value.contentsDigest
-      || !basename(file).includes(value.contentsDigest.slice(0, 24))) return null;
+      || !Array.isArray(value.artifacts) || value.artifacts.length > 64
+      || !Array.isArray(value.sourceRefDigests) || value.sourceRefDigests.length > 32
+      || value.sourceRefDigests.some(digest => !/^[0-9a-f]{64}$/.test(digest))) return null;
+    const expectedSources = input.sources === undefined ? undefined :
+      [...new Set(input.sources.map(source => sha(source)).slice(0, 32))];
+    if (expectedSources && JSON.stringify(value.sourceRefDigests) !== JSON.stringify(expectedSources)) return null;
+    if (sha(JSON.stringify({
+      runId: value.runId, objectiveId: value.objectiveId ?? null,
+      sourceRefDigests: value.sourceRefDigests, artifacts: value.artifacts,
+    })) !== value.contentsDigest || !basename(file).includes(value.contentsDigest.slice(0, 24))) return null;
     for (const item of value.artifacts) {
       if (!item || !/^[0-9a-f]{64}$/.test(item.digest)) return null;
       const full = canonicalFile(lab, item.relativePath);
@@ -126,5 +139,36 @@ export function inspectDesignArtifactManifest(input: {
       if (sha(bytes) !== item.digest || bytes.length !== item.bytes) return null;
     }
     return input.sourceAuthorized() ? value : null;
+  } catch { return null; }
+}
+
+/**
+ * Only a source-authorized owning server should expose these bytes. It accepts
+ * an artifact ID from an owned manifest, never an arbitrary client file path.
+ * Recheck source authorization after the read, too.
+ */
+export function readAuthorizedDesignArtifact(input: {
+  manifestPath: string;
+  runId: string;
+  objectiveId: string;
+  artifactId: string;
+  sources: readonly string[];
+  sourceAuthorized: () => boolean;
+}): { entry: DesignArtifactEntry; bytes: Buffer } | null {
+  const manifest = inspectDesignArtifactManifest({
+    path: input.manifestPath, expectedRunId: input.runId,
+    objectiveId: input.objectiveId, sources: input.sources,
+    sourceAuthorized: input.sourceAuthorized,
+  });
+  if (!manifest || manifest.objectiveId !== input.objectiveId) return null;
+  const entry = manifest.artifacts.find(item => item.artifactId === input.artifactId);
+  if (!entry) return null;
+  try {
+    const lab = dirname(realpathSync(input.manifestPath));
+    const file = canonicalFile(lab, entry.relativePath);
+    const bytes = readFileSync(file);
+    if (bytes.length !== entry.bytes || sha(bytes) !== entry.digest ||
+        !input.sourceAuthorized()) return null;
+    return { entry, bytes };
   } catch { return null; }
 }

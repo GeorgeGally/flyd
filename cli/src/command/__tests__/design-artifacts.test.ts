@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { inspectDesignArtifactManifest, makeDesignArtifactManifest } from "../design-artifacts.js";
+import { inspectDesignArtifactManifest, makeDesignArtifactManifest, readAuthorizedDesignArtifact } from "../design-artifacts.js";
 
 let dir: string;
 beforeEach(() => {
@@ -24,7 +24,7 @@ const make = () => makeDesignArtifactManifest({
 });
 const read = (path: string, authorized = true) => inspectDesignArtifactManifest({
   path, expectedRunId: "run-art-1", objectiveId: "obj-1",
-  sourceAuthorized: () => authorized,
+  sources: ["chat:original", "email:private"], sourceAuthorized: () => authorized,
 });
 
 describe("Design Mate artifact manifest is evidence, not approval", () => {
@@ -39,6 +39,42 @@ describe("Design Mate artifact manifest is evidence, not approval", () => {
     expect(path).toMatch(/manifest-[a-f0-9]{24}\.json$/);
     expect(read(path)).toMatchObject({ runId: "run-art-1", objectiveId: "obj-1" });
     expect(read(path, false)).toBeNull();
+  });
+
+  it("ties the receipt to Objective identity and exact source lineage", () => {
+    const first = make();
+    const tampered = JSON.parse(readFileSync(first.path, "utf8"));
+    tampered.sourceRefDigests[0] = "a".repeat(64);
+    writeFileSync(first.path, JSON.stringify(tampered));
+    expect(read(first.path)).toBeNull();
+    rmSync(first.path);
+    const replay = make();
+    const changed = makeDesignArtifactManifest({
+      labFolder: dir, runId: "run-art-1", objectiveId: "obj-1",
+      sources: ["chat:original", "email:new"],
+      versions: [{ n: 1, name: "Version one", page: "v1.html",
+        desktop: "review/desktop.png", phone: "review/phone.png" }],
+      comparison: "index.html",
+    });
+    expect(changed.path).not.toBe(replay.path);
+    expect(read(changed.path)).toBeNull();
+    expect(inspectDesignArtifactManifest({
+      path: changed.path, expectedRunId: "run-art-1", objectiveId: "obj-1",
+      sources: ["chat:original", "email:new"], sourceAuthorized: () => true,
+    })).not.toBeNull();
+    const entry = replay.manifest.artifacts.find(item => item.kind === "screenshot")!;
+    const access = (allowed: boolean) => readAuthorizedDesignArtifact({
+      manifestPath: replay.path, runId: "run-art-1", objectiveId: "obj-1",
+      sources: ["chat:original", "email:private"],
+      artifactId: entry.artifactId, sourceAuthorized: () => allowed,
+    });
+    expect(access(true)?.bytes.toString()).toBe("desktop screenshot");
+    expect(access(false)).toBeNull();
+    expect(readAuthorizedDesignArtifact({
+      manifestPath: replay.path, runId: "run-art-1", objectiveId: "obj-other",
+      sources: ["chat:original", "email:private"],
+      artifactId: entry.artifactId, sourceAuthorized: () => true,
+    })).toBeNull();
   });
 
   it("fails closed on tampered screenshots and symlinked replacements", () => {
