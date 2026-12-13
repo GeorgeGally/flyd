@@ -33,6 +33,8 @@ export function assessDesignQualityGate(
   if (evidence.schema !== "flyd.design-quality.v1" ||
       !/^[0-9a-f]{64}$/.test(evidence.sourceDigest) ||
       !Array.isArray(evidence.checks) || required.length === 0) return "unverified";
+  if (evidence.status === "findings") return "findings";
+  if (evidence.status === "unavailable") return "unverified";
   const found = new Set<DesignQualityCheck["method"]>();
   for (const check of evidence.checks) {
     if (found.has(check.method) || check.sourceDigest !== evidence.sourceDigest ||

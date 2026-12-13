@@ -1416,8 +1416,8 @@ async function handOver(run: DomainRun, lab: Lab, root: string, deps: DesignMate
       ...(unseen.length ? [`${unseen.length} image${unseen.length === 1 ? "" : "s"} George supplied could not be read, so the team worked without ${unseen.length === 1 ? "it" : "them"}: ${unseen.join("; ")}.`] : []),
       ...(lab.independentAcceptance?.status === "unverified"
         ? ["Independent cross-family visual acceptance was not verified; the Creative Director's review is not a second-family check."] : []),
-      ...ranked.filter((version) => version.quality && version.quality.status !== "pass")
-        .map((version) => `V${version.n}: deterministic browser/Detector quality was ${version.quality!.status}; it is not verified by those tools.`),
+      ...ranked.filter((version) => version.quality && version.qualityGate !== "pass")
+        .map((version) => `V${version.n}: required browser/Detector checks remain ${version.qualityGate ?? "unverified"}.`),
     ],
     evidence: [...(board ? [`board ${board.url}`] : []),
       `design-manifest:${manifest.manifest.contentsDigest}`,

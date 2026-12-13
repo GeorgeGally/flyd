@@ -32,6 +32,8 @@ describe("Design Mate's deterministic quality evidence", () => {
       status: "not_run",
     };
     expect(assessDesignQualityGate(base, ["browser-journeys"])).toBe("pass");
+    expect(assessDesignQualityGate({ ...base, status: "unavailable" }, ["browser-journeys"]))
+      .toBe("unverified");
     expect(assessDesignQualityGate(base, ["browser-journeys", "impeccable-detector"])).toBe("unverified");
     expect(assessDesignQualityGate(base, [])).toBe("unverified");
     expect(assessDesignQualityGate({ ...base, checks: [{ ...base.checks[0]!, status: "unavailable" }] },
