@@ -1434,6 +1434,41 @@ export class ConversationViewServer {
       sendJson(res, 200, outcome.state === "ready" ? { ...outcome, ...boardUrls(key) } : outcome);
       return;
     }
+    if (url.pathname === "/api/design-review") {
+      // Read-only, opt-in metadata about actual versioned designs. The
+      // authenticated source determines project scope; the caller cannot
+      // nominate a project, manifest or path.
+      if (process.env.FLYD_EXPERIENCE_REVIEW !== "1") {
+        sendJson(res, 404, { error: "not found" }); return;
+      }
+      if (req.method !== "GET") {
+        sendJson(res, 405, { error: "method not allowed" }); return;
+      }
+      if (!sameToken(req.headers["x-flyd-view-token"], this.token)) {
+        sendJson(res, 403, { error: "missing or wrong token" }); return;
+      }
+      const sessionId = url.searchParams.get("session") ?? "";
+      const objectiveId = url.searchParams.get("objectiveId") ?? "";
+      if (!/^(?:conversation|window:[A-Za-z0-9-]{8,64})$/.test(sessionId) ||
+          !/^obj-[A-Za-z0-9-]{1,80}$/.test(objectiveId)) {
+        sendJson(res, 400, { error: "invalid design review request" }); return;
+      }
+      let activeProject: string | undefined;
+      try {
+        const visible = await this.source.read(sessionId);
+        activeProject = visible.project;
+      } catch {
+        sendJson(res, 404, { error: "design review unavailable" }); return;
+      }
+      const { projectOwnedDesignReview } = await import("./design-review.js");
+      const review = projectOwnedDesignReview({ sessionId, objectiveId, activeProject });
+      if (!review) { sendJson(res, 404, { error: "design review unavailable" }); return; }
+      res.setHeader("Cache-Control", "no-store");
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      res.setHeader("Content-Security-Policy", "default-src 'none'");
+      sendJson(res, 200, review);
+      return;
+    }
     if (url.pathname === "/api/design-artifact") {
       // Local authenticated reading, not a proxy for arbitrary filesystem
       // paths or a second artifact store. HTML is always downloaded rather
@@ -1460,6 +1495,12 @@ export class ConversationViewServer {
       const item = readOwnedDesignArtifact({ runId, artifactId, sessionId, activeProject });
       if (!item) { sendJson(res, 404, { error: "artifact unavailable" }); return; }
       const screenshot = item.entry.kind === "screenshot";
+      // The manifest authenticates bytes; the MIME must still match them.
+      // A mislabeled script/text blob must never be served as image/png.
+      if (screenshot && (item.bytes.length < 8 ||
+          !item.bytes.subarray(0, 8).equals(Buffer.from([137,80,78,71,13,10,26,10])))) {
+        sendJson(res, 404, { error: "artifact unavailable" }); return;
+      }
       res.writeHead(200, {
         "content-type": screenshot ? "image/png" : "application/octet-stream",
         "content-disposition": screenshot ? "inline; filename=design-shot.png" : "attachment; filename=design-artifact.html",
