@@ -1,6 +1,8 @@
 import { readDomainRun } from "../command/store.js";
 import { readObjective } from "../command/cos/objectives.js";
-import { DESIGN_MATE, readLab } from "../command/design-mate.js";
+import { DESIGN_MATE, labDir, readLab } from "../command/design-mate.js";
+import { isBoardKey } from "./liesel.js";
+import { join } from "node:path";
 import { readOwnedDesignManifest } from "../command/design-artifact-access.js";
 import type { DesignArtifactEntry } from "../command/design-artifacts.js";
 
@@ -17,6 +19,8 @@ export interface DesignReviewView {
   title: string;
   state: "reviewable" | "no_preview" | "short" | "unverified";
   recommendation?: { version: number; reason: string; provenance: "creative-director" };
+  /** Current existing Liesel board; not a second approval route. */
+  board?: { key: string; label: "Open review" };
   variants: Array<{
     version: number;
     name: string;
@@ -102,6 +106,9 @@ export function projectOwnedDesignReview(input: {
     briefRevision: objective.briefRevision ?? 0,
     ...(sameWait ? { reportId: objective.waitingOn!.reportId } : {}),
     title: line(run.request.intendedOutcome, 120), state, variants,
+    ...(lab.board && !lab.board.ended && isBoardKey(lab.board.key) &&
+      lab.board.dir === join(labDir(run.id), "board")
+      ? { board: { key: lab.board.key, label: "Open review" as const } } : {}),
     ...(selected ? { recommendation: {
       version: selected.version, reason: line(selected.critique || selected.idea, 200),
       provenance: "creative-director" as const,
