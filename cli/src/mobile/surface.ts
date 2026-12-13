@@ -145,28 +145,44 @@ function setText(node,text){if(node.textContent!==text)node.textContent=text}
 function setHidden(node,hidden){if(node.hidden!==hidden)node.hidden=hidden}
 // Unsent words survive a visit to Mail or People, and a reload. Storage may be unavailable.
 const KEEP='flyd.chat', DECISION_KEEP='flyd.decision.pending';
-let decisionIntent=null, decisionReceiptChecked=false;
-try{const saved=JSON.parse(localStorage.getItem(DECISION_KEEP)||'null');if(saved&&Date.now()-saved.at<86400000)decisionIntent=saved}catch{}
-function clearDecisionIntent(){decisionIntent=null;decisionReceiptChecked=false;try{localStorage.removeItem(DECISION_KEEP)}catch{}}
+let decisionIntent=null, decisionChecking=false, decisionLastCheckedAt=0, decisionReceiptStatus='unknown';
+try{
+  const saved=JSON.parse(localStorage.getItem(DECISION_KEEP)||'null');
+  if(saved&&typeof saved.offerKey==='string'&&typeof saved.actionId==='string'&&
+     typeof saved.submissionId==='string'&&Number.isSafeInteger(saved.expectedRevision))decisionIntent=saved;
+}catch{}
+function clearDecisionIntent(){
+  decisionIntent=null;decisionChecking=false;decisionLastCheckedAt=0;decisionReceiptStatus='unknown';
+  try{localStorage.removeItem(DECISION_KEEP)}catch{}
+}
 function decisionIntentFor(row,option){
-  if(!decisionIntent||decisionIntent.offerKey!==row.id||decisionIntent.actionId!==option.id||decisionIntent.expectedRevision!==row.revision){
-    decisionIntent={offerKey:row.id,actionId:option.id,expectedRevision:row.revision,
-      submissionId:crypto.randomUUID(),at:Date.now()};
-    decisionReceiptChecked=false;
-    try{localStorage.setItem(DECISION_KEEP,JSON.stringify(decisionIntent))}catch{}
+  if(decisionIntent){
+    if(decisionIntent.offerKey===row.id&&decisionIntent.actionId===option.id&&decisionIntent.expectedRevision===row.revision)
+      return decisionIntent;
+    notice('A previous choice is unresolved. Review its status before choosing something else.');
+    void reconcileDecision(true);
+    return null;
   }
+  decisionIntent={offerKey:row.id,actionId:option.id,expectedRevision:row.revision,
+    submissionId:crypto.randomUUID(),at:Date.now()};
+  decisionLastCheckedAt=0;decisionReceiptStatus='unknown';
+  try{localStorage.setItem(DECISION_KEEP,JSON.stringify(decisionIntent))}catch{}
   return decisionIntent;
 }
-async function reconcileDecision(){
-  if(!decisionIntent||decisionReceiptChecked||!csrf)return;
-  decisionReceiptChecked=true;
+async function reconcileDecision(force=false){
+  if(!decisionIntent||decisionChecking||!csrf||(!force&&Date.now()-decisionLastCheckedAt<2500))return;
+  const intent=decisionIntent;
+  decisionChecking=true;decisionLastCheckedAt=Date.now();
   try{
-    const response=await call('/api/decision-status',decisionIntent);
+    const response=await call('/api/decision-status',intent);
+    if(decisionIntent?.submissionId!==intent.submissionId)return;
+    decisionReceiptStatus=response.status;
     if(response.status==='delivered'){clearDecisionIntent();notice('Choice received. Flyd is continuing.')}
     else if(response.status==='stale'){clearDecisionIntent();notice('That decision changed or was withdrawn.')}
     else if(response.status==='pending')notice('Your earlier choice is pending. No new action was sent.');
-    else notice('Your earlier choice was not recorded. The same option can be tried again.');
-  }catch{decisionReceiptChecked=false}
+    else if(response.status==='missing')notice('Your earlier choice was not recorded. Retry uses its original identity.');
+    else notice('Flyd could not confirm the choice.');
+  }catch{decisionReceiptStatus='unknown'}finally{decisionChecking=false}
 }
 function save(){try{sessionStorage.setItem(KEEP,JSON.stringify({text:$('message').value,pending,unconfirmed}))}catch{}}
 // A shortcut adds to what is written; it never replaces it.
@@ -178,7 +194,7 @@ function action(actions,label,onclick){const button=document.createElement('butt
 function tick(){for(const row of latest?latest.requests:[]){const time=document.getElementById('request-'+row.id)?.children[1].children[1];if(time)setText(time,elapsed(row))}}
 // Each message keeps its element; an element moves only when its place changes,
 // and changes only when its row changes, so a still chat never redraws.
-function draw(rows){const root=$('results'),ordered=[...rows].sort((a,b)=>String(a.at||'').localeCompare(String(b.at||''))),keep=new Set(rows.map(row=>'request-'+row.id));setHidden($('hello'),rows.length>0);for(const node of [...root.children])if(!keep.has(node.id))node.remove();for(const [index,row] of ordered.entries()){let article=document.getElementById('request-'+row.id);if(!article){article=document.createElement('article');article.id='request-'+row.id;const me=document.createElement('p');me.className='me';const state=document.createElement('p');const time=document.createElement('span');time.setAttribute('aria-hidden','true');state.append(document.createElement('span'),time);const answer=document.createElement('div');answer.className='answer';const actions=document.createElement('div');actions.className='actions';article.append(me,state,answer,actions)}if(root.children[index]!==article)root.insertBefore(article,root.children[index]||null);setText(article.children[1].children[1],elapsed(row));const signature=JSON.stringify(row);if(article.dataset.signature===signature)continue;article.dataset.signature=signature;article.className='turn'+((row.kind==='meeting'||row.kind==='decision')?' meeting':'');setText(article.children[0],row.text);const state=article.children[1],words=WORDS[row.status]||'';state.className='state '+row.status;setText(state.children[0],words);setHidden(state,!words);if(row.html){if(article.children[2].innerHTML!==row.html)article.children[2].innerHTML=row.html}else if(article.children[2].childNodes.length)article.children[2].replaceChildren();const actions=article.children[3];actions.replaceChildren();if(row.kind==='meeting')action(actions,'Ask Flyd ↗',()=>add('About the meeting preparation for '+(row.target||row.text)+': '));if(row.kind==='decision'){for(const option of row.actions||[]){action(actions,option.label,async()=>{const intent=decisionIntentFor(row,option);const buttons=[...actions.querySelectorAll('button')];buttons.forEach(button=>button.disabled=true);try{const answer=await call('/api/decision',intent);if(answer.status==='delivered')clearDecisionIntent();await refresh();if(answer.status==='pending')notice('Choice pending. No duplicate action was sent.');else notice('')}catch(e){notice(e.message+' The current decision must be refreshed.');lastRaw='';await refresh()}finally{buttons.forEach(button=>button.disabled=false)}})}action(actions,'Explain / change ↗',()=>add('Regarding '+row.text+': '))}if(row.status==='accepted')action(actions,'Remove',async()=>{try{await call('/api/cancel',{id:row.id});await refresh()}catch(e){notice(e.message)}});if(row.status==='unknown'||row.status==='unconfirmed')action(actions,'Edit and resend',()=>add(row.text));if(row.status==='unconfirmed')action(actions,'Dismiss',()=>{unconfirmed=unconfirmed.filter(item=>item.id!==row.id);save();render()})}const newest=ordered[ordered.length-1];setHidden($('copy'),!(newest&&newest.html&&(newest.status==='succeeded'||newest.status==='ready'||newest.status==='partial')));$('copy').dataset.id=newest?newest.id:''}
+function draw(rows){const root=$('results'),ordered=[...rows].sort((a,b)=>String(a.at||'').localeCompare(String(b.at||''))),keep=new Set(rows.map(row=>'request-'+row.id));setHidden($('hello'),rows.length>0);for(const node of [...root.children])if(!keep.has(node.id))node.remove();for(const [index,row] of ordered.entries()){let article=document.getElementById('request-'+row.id);if(!article){article=document.createElement('article');article.id='request-'+row.id;const me=document.createElement('p');me.className='me';const state=document.createElement('p');const time=document.createElement('span');time.setAttribute('aria-hidden','true');state.append(document.createElement('span'),time);const answer=document.createElement('div');answer.className='answer';const actions=document.createElement('div');actions.className='actions';article.append(me,state,answer,actions)}if(root.children[index]!==article)root.insertBefore(article,root.children[index]||null);setText(article.children[1].children[1],elapsed(row));const signature=JSON.stringify(row);if(article.dataset.signature===signature)continue;article.dataset.signature=signature;article.className='turn'+((row.kind==='meeting'||row.kind==='decision')?' meeting':'');setText(article.children[0],row.text);const state=article.children[1],words=WORDS[row.status]||'';state.className='state '+row.status;setText(state.children[0],words);setHidden(state,!words);if(row.html){if(article.children[2].innerHTML!==row.html)article.children[2].innerHTML=row.html}else if(article.children[2].childNodes.length)article.children[2].replaceChildren();const actions=article.children[3];actions.replaceChildren();if(row.kind==='meeting')action(actions,'Ask Flyd ↗',()=>add('About the meeting preparation for '+(row.target||row.text)+': '));if(row.kind==='decision'){for(const option of row.actions||[]){action(actions,option.label,async()=>{const intent=decisionIntentFor(row,option);if(!intent)return;if(decisionReceiptStatus==='pending'){void reconcileDecision(true);return}const buttons=[...actions.querySelectorAll('button')];buttons.forEach(button=>button.disabled=true);try{const answer=await call('/api/decision',intent);if(answer.status==='delivered')clearDecisionIntent();else decisionReceiptStatus=answer.status;await refresh();if(answer.status==='pending')notice('Choice pending. No duplicate action was sent.');else notice('')}catch(e){notice(e.offline?'Connection lost. Your original choice ID is saved.':'Could not confirm that choice. Checking the original receipt.');decisionReceiptStatus='unknown';lastRaw='';await refresh();void reconcileDecision(true)}finally{buttons.forEach(button=>button.disabled=false)}})}action(actions,'Explain / change ↗',()=>add('Regarding '+row.text+': '))}if(row.status==='accepted')action(actions,'Remove',async()=>{try{await call('/api/cancel',{id:row.id});await refresh()}catch(e){notice(e.message)}});if(row.status==='unknown'||row.status==='unconfirmed')action(actions,'Edit and resend',()=>add(row.text));if(row.status==='unconfirmed')action(actions,'Dismiss',()=>{unconfirmed=unconfirmed.filter(item=>item.id!==row.id);save();render()})}const newest=ordered[ordered.length-1];setHidden($('copy'),!(newest&&newest.html&&(newest.status==='succeeded'||newest.status==='ready'||newest.status==='partial')));$('copy').dataset.id=newest?newest.id:''}
 $('copy').onclick=async()=>{const answer=document.getElementById('request-'+$('copy').dataset.id)?.querySelector('.answer');try{await navigator.clipboard.writeText(answer?answer.textContent:'');notice('Answer copied.')}catch{notice('Select the answer text to copy it.')}};
 function sendState(){const send=$('send'),disabled=!csrf||submitting;if(send.disabled!==disabled)send.disabled=disabled;send.classList.toggle('ready',!!$('message').value.trim()||!!pending)}
 function resize(){const input=$('message');input.style.height='auto';input.style.height=Math.min(input.scrollHeight,150)+'px';sendState();follow()}

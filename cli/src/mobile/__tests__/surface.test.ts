@@ -11,7 +11,7 @@ let stateFails = false;
 function json(data: unknown): Response { return new Response(JSON.stringify(data)); }
 async function flush(): Promise<void> { for (let i=0;i<15;i++) await Promise.resolve(); }
 beforeEach(() => {
-  sessionStorage.clear(); calls = []; state.requests = []; state.confirm = undefined; refreshTick = undefined; stateFails = false;
+  sessionStorage.clear(); localStorage.clear(); calls = []; state.requests = []; state.confirm = undefined; refreshTick = undefined; stateFails = false;
   sendResult = Promise.resolve(json({ status: "accepted" })); resumeAudio = Promise.resolve(); stopped = vi.fn(); closed.mockClear();
   document.body.innerHTML = MOBILE_PAGE.match(/<body>([\s\S]*)<\/body>/)![1];
   vi.stubGlobal("fetch", vi.fn(async (url: string, options?: { body?: string }) => {
@@ -30,7 +30,7 @@ beforeEach(() => {
     createMediaStreamSource() { throw new Error("Capture must not be installed after backgrounding"); }
   });
 });
-afterEach(() => { vi.unstubAllGlobals(); document.body.innerHTML = ""; });
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); document.body.innerHTML = ""; });
 
 describe("phone reconnect and microphone lifecycle", () => {
   // Ask (phone hosted on a PC): say where it runs and that phone memories stay there.
@@ -318,4 +318,61 @@ it("does not claim a message is kept when an offline action had none", async () 
   vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("Failed to fetch"); }));
   document.getElementById("logout")!.click(); await flush();
   expect(document.getElementById("notice")!.textContent).toBe("Offline.");
+});
+
+describe("mobile decision receipt continuity", () => {
+  const card = (id: string, actions = [{ id: "a".repeat(24), label: "Take it as it is" }]) => ({
+    id, kind: "decision", status: "ready", at: "2026-12-13T00:00:00Z",
+    text: "Take it as it is?", revision: 4, actions,
+  });
+  it("rechecks a pending receipt on later polls, never sends it twice, and clears only on delivery", async () => {
+    let now = 100_000, receiptStatus = "pending";
+    vi.spyOn(Date, "now").mockImplementation(() => now);
+    const item = card("cos:offer:obj-mobile:report-one");
+    state.requests = [item];
+    vi.stubGlobal("fetch", vi.fn(async (url: string, options?: { body?: string }) => {
+      calls.push({ url, ...(options?.body ? { body: JSON.parse(options.body) } : {}) });
+      return json(url === "/api/decision" ? { status: "pending" } :
+        url === "/api/decision-status" ? { status: receiptStatus } : state);
+    }));
+    new Function(MOBILE_SCRIPT)(); await flush();
+    (document.querySelector("#results .actions button") as HTMLButtonElement).click(); await flush();
+    const first = calls.find(call => call.url === "/api/decision")!.body!;
+    expect(first.submissionId).toMatch(/^[\w-]{8,100}$/);
+    now += 3000; refreshTick?.(); await flush();
+    expect(calls.filter(call => call.url === "/api/decision-status").length).toBeGreaterThanOrEqual(1);
+    (document.querySelector("#results .actions button") as HTMLButtonElement).click(); await flush();
+    expect(calls.filter(call => call.url === "/api/decision")).toHaveLength(1);
+    expect(JSON.parse(localStorage.getItem("flyd.decision.pending")!).submissionId).toBe(first.submissionId);
+    receiptStatus = "delivered"; now += 3000; refreshTick?.(); await flush();
+    expect(localStorage.getItem("flyd.decision.pending")).toBeNull();
+    expect(calls.filter(call => call.url === "/api/decision")).toHaveLength(1);
+  });
+  it("keeps an exact retry identity across reload and blocks a different choice while unresolved", async () => {
+    const item = card("cos:offer:obj-mobile:report-two", [
+      { id: "a".repeat(24), label: "Take it as it is" },
+      { id: "b".repeat(24), label: "Park it" },
+    ]);
+    state.requests = [item];
+    let loseAck = true;
+    vi.stubGlobal("fetch", vi.fn(async (url: string, options?: { body?: string }) => {
+      calls.push({ url, ...(options?.body ? { body: JSON.parse(options.body) } : {}) });
+      if (url === "/api/decision" && loseAck) { loseAck = false; throw new TypeError("ACK lost"); }
+      return json(url === "/api/decision-status" ? { status: "missing" } :
+        url === "/api/decision" ? { status: "delivered" } : state);
+    }));
+    new Function(MOBILE_SCRIPT)(); await flush();
+    (document.querySelector("#results .actions button") as HTMLButtonElement).click(); await flush();
+    const original = calls.find(call => call.url === "/api/decision")!.body!;
+    document.body.innerHTML = MOBILE_PAGE.match(/<body>([\s\S]*)<\/body>/)![1];
+    new Function(MOBILE_SCRIPT)(); await flush();
+    const actions = [...document.querySelectorAll<HTMLButtonElement>("#results .actions button")];
+    actions[1]!.click(); await flush();
+    expect(calls.filter(call => call.url === "/api/decision")).toHaveLength(1);
+    actions[0]!.click(); await flush();
+    const submissions = calls.filter(call => call.url === "/api/decision").map(call => call.body!);
+    expect(submissions).toHaveLength(2);
+    expect(submissions[1]!.submissionId).toBe(original.submissionId);
+    expect(submissions[1]!.actionId).toBe(original.actionId);
+  });
 });
