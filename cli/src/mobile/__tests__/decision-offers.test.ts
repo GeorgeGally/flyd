@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { openObjective, mutateObjective, readObjective } from "../../command/cos/objectives.js";
 import { IntelligenceEventStore } from "../../intelligence/event-store.js";
-import { mobileDecisionAction, mobileDecisionCards } from "../decision-offers.js";
+import { mobileDecisionAction, mobileDecisionCards, mobileDecisionReceipt } from "../decision-offers.js";
 
 let dir: string;
 const previous = {
@@ -67,7 +67,9 @@ describe("same-owner mobile CoS choices",()=>{
       expectedRevision:card.revision,submissionId:"mobile-once-12345"};
     expect(await mobileDecisionAction({...request,actionId:"f".repeat(24)})).toBe("stale");
     expect(await mobileDecisionAction({...request,expectedRevision:card.revision-1})).toBe("stale");
+    expect(mobileDecisionReceipt(request)).toBe("missing");
     expect(await mobileDecisionAction(request)).toBe("delivered");
+    expect(mobileDecisionReceipt(request)).toBe("delivered");
     expect(mobileDecisionCards()).toEqual([]);
     const saved=readObjective(objectiveId)!;
     expect(saved.decisionReceipts).toHaveLength(1);
@@ -83,6 +85,7 @@ describe("same-owner mobile CoS choices",()=>{
     try{store.eraseSource("chat.cognition");}finally{store.close();}
     expect(mobileDecisionCards()).toEqual([]);
     expect(await mobileDecisionAction(request)).toBe("stale");
+    expect(mobileDecisionReceipt(request)).toBe("stale");
     process.env.FLYD_MOBILE_DECISIONS="0";
     expect(await mobileDecisionAction(request)).toBe("stale");
   });

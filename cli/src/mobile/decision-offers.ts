@@ -50,6 +50,38 @@ export function mobileDecisionCards(): MobileDecisionCard[] {
 }
 
 /** Single-owner, authenticated caller only. No arbitrary words/effects. */
+export type MobileDecisionReceiptStatus = "delivered" | "pending" | "missing" | "stale";
+export interface MobileDecisionIntent {
+  offerKey: string;
+  actionId: string;
+  expectedRevision: number;
+  submissionId: string;
+}
+/** Exact-read reconciliation is NEVER a dispatch. A lost HTTP ACK may be
+ * checked repeatedly without sending even a status-only action again. */
+export function mobileDecisionReceipt(input: MobileDecisionIntent): MobileDecisionReceiptStatus {
+  if (!enabled() || !/^cos:offer:obj-[a-zA-Z0-9-]{1,80}:.{1,200}$/.test(input.offerKey)
+      || !/^[0-9a-f]{24}$/.test(input.actionId)
+      || !Number.isSafeInteger(input.expectedRevision)
+      || !/^[A-Za-z0-9_-]{8,100}$/.test(input.submissionId)) return "stale";
+  const objective = listObjectives().find(item => input.offerKey.startsWith(`cos:offer:${item.id}:`));
+  if (!objective || objective.origin.sessionId?.replace(/^view:/, "") !== "mobile" ||
+      !objective.general && (objective.project?.name || objective.project?.root)) return "stale";
+  try {
+    const store = new IntelligenceEventStore();
+    try { if (!originalBriefSourcesAuthorized(objective, store)) return "stale"; }
+    finally { store.close(); }
+  } catch { return "stale"; }
+  const receipt = objective.decisionReceipts?.find(item => item.submissionId === input.submissionId);
+  if (!receipt) return readCosObjectiveChat("mobile").some(message => message.id === input.offerKey)
+    ? "missing" : "stale";
+  const reportId = input.offerKey.slice(("cos:offer:" + objective.id + ":").length);
+  if (receipt.reportId !== reportId || receipt.actionId !== input.actionId) return "stale";
+  const status = decisionDeliveryStatus(objective, receipt);
+  return status === "delivered" || status === "delivered_late" ? "delivered" :
+    status === "pending" ? "pending" : "stale";
+}
+
 export async function mobileDecisionAction(input: {
   offerKey: string;
   actionId: string;

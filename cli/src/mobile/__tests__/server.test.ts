@@ -92,13 +92,14 @@ describe("remote boundary", () => {
   it("projects only canonical decisions and requires paired CSRF + exact action schema", async () => {
     const id = "cos:offer:obj-demo-123:report-one";
     const decide = vi.fn(async () => "delivered" as const);
+    const decisionReceipt = vi.fn(() => "missing" as const);
     const decisionCards = vi.fn(() => [{
       id, kind: "decision" as const, status: "ready" as const,
       at: "2026-12-12T00:00:00.000Z",
       text: "Accept the reviewed result?", html: "<p>Accept the reviewed result?</p>",
       revision: 6, actions: [{id:"a".repeat(24),label:"Take it as it is"}],
     }]);
-    await start({ decisionCards, decide });
+    await start({ decisionCards, decide, decisionReceipt });
     expect((await request("/api/state", undefined, { Cookie: "" })).status).toBe(401);
     const snapshot = await (await request("/api/state")).json();
     expect(decisionCards).toHaveBeenCalled();
@@ -109,6 +110,10 @@ describe("remote boundary", () => {
     expect((await request("/api/decision", body, { Origin: "https://attacker.test" })).status).toBe(403);
     expect((await request("/api/decision", body, { "x-flyd-view-token": "wrong" })).status).toBe(403);
     expect((await request("/api/decision", { ...body, actionId: "Deploy!" })).status).toBe(400);
+    expect(decide).not.toHaveBeenCalled();
+    expect((await request("/api/decision-status", body, { Origin: "https://attacker.test" })).status).toBe(403);
+    expect(await (await request("/api/decision-status", body)).json()).toEqual({ status: "missing" });
+    expect(decisionReceipt).toHaveBeenCalledOnce();
     expect(decide).not.toHaveBeenCalled();
     const accepted = await request("/api/decision", body);
     expect(accepted.status).toBe(200);
