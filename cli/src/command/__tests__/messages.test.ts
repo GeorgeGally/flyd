@@ -102,7 +102,8 @@ describe("domain manager messages", () => {
     expect(first).toMatchObject({ delivered: false, reason: "delivery_failed" });
     const afterDrop = listDomainRuns()[0]!;
     expect(afterDrop.messages).toHaveLength(1);
-    expect(afterDrop.messages![0]).toMatchObject({ deliveredAt: undefined });
+    expect(afterDrop.messages![0]!.deliveredAt).toBeUndefined();
+    expect(afterDrop.messages![0]!.id).toBe(messageId(original, "decision", input.body, "report-once"));
     const replay = await sendRunMessage({ ...input, run: afterDrop });
     expect(replay.delivered).toBe(true);
     expect(attempted).toEqual([
