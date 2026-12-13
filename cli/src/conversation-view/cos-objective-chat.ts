@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { commandDir } from "../command/store.js";
 import { listObjectives } from "../command/cos/objectives.js";
+import { readDomainRun } from "../command/store.js";
 import { cosBridgeEnabled } from "../command/cos/enabled.js";
 import { originalBriefSourcesAuthorized } from "../command/cos/project-attempts.js";
 import { IntelligenceEventStore, defaultIntelligenceDbPath } from "../intelligence/event-store.js";
@@ -98,11 +99,21 @@ export function readCosObjectiveChat(sessionId: string, dir = commandDir(),
         const evidence = groundedReport?.evidenceRefs?.length
           ? "\n\nEvidence records: " + groundedReport.evidenceRefs.length + " (inspect the source report for details)."
           : "";
+        // An inert hint only. The browser must still ask the canonical,
+        // authenticated owner for current real version metadata/PNG bytes.
+        const hasDesignReview = process.env.FLYD_EXPERIENCE_REVIEW === "1" &&
+          objective.runs.some(id => {
+            const run = readDomainRun(id);
+            return run?.owner === "Design Mate" && run.status === "completed" &&
+              run.request.objectiveId === objective.id &&
+              run.result?.artifacts.some(path => /manifest-[a-f0-9]{24}\.json$/.test(path));
+          });
         messages.push({
           id: "cos:offer:" + objective.id + ":" + waiting.reportId,
           role: "assistant", aside: true,
           text: (waiting.question + context + why + recommendation + choices + evidence).slice(0, 3000),
           timestamp: waiting.at,
+          ...(hasDesignReview ? { designReview: { objectiveId: objective.id } } : {}),
         });
         continue;
       }

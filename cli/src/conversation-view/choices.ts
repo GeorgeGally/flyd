@@ -34,6 +34,8 @@ export interface ReplyChoice {
   multiple?: boolean;
   objectiveId?: string;
   expectedReportId?: string;
+  /** Inert pointer to current rendered design evidence, not an option grant. */
+  designReview?: { objectiveId: string };
   /** Source-fenced deterministic actions; a client label has no effect authority. */
   decisionOffer?: {
     offerKey: string;

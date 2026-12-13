@@ -388,4 +388,24 @@ body.can-send .jump { bottom: calc(110px + max(72px, 9vh)); font-size: 14px; }
 }
 .composer .unread::before { content: ""; flex: none; width: 0.42em; height: 0.42em; margin-top: 0.52em; border-radius: 50%; background: currentColor; }
 .composer .unread[hidden] { display: none; }
+
+/* Opt-in source-backed design review: no fake placeholders, no motion, no
+   second decision UI. The real Liesel board continues to own selections. */
+.choice .design-review { margin: 1em 0; padding: 0.9em 0; border-top: 1px solid var(--faint); border-bottom: 1px solid var(--faint); }
+.design-review-status, .design-review-explain { color: var(--muted); font: 0.86em/1.5 var(--sans); margin: 0 0 0.6em; }
+.design-review-pick { font: 500 0.95em/1.5 var(--sans); color: var(--strong); margin: 0.25em 0 0.8em; }
+.design-review-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); gap: 0.85em; }
+.design-review-variant { margin: 0; min-width: 0; }
+.design-review-variant img { display: block; width: 100%; height: auto; max-height: 280px; object-fit: contain; border-radius: 6px; background: var(--tint); }
+.design-review-variant img[hidden], .design-review-placeholder[hidden] { display: none; }
+.design-review-placeholder { padding: 1.4em 0.75em; background: var(--tint); border-radius: 6px; color: var(--muted); text-align: center; }
+.design-review-variant figcaption { display: grid; gap: 0.25em; padding: 0.5em 0.1em; color: var(--fg); }
+.design-review-variant strong { font: 600 0.93em/1.3 var(--sans); color: var(--strong); }
+.design-review-variant span { font: 0.85em/1.45 var(--sans); color: var(--fg); }
+.design-review-variant small { font: 0.77em/1.35 var(--mono); color: var(--muted); }
+.design-review-discuss { justify-self: start; margin-top: 0.4em; background: transparent; border: 0; padding: 0; color: var(--link); cursor: pointer; font: 500 0.85em var(--sans); }
+.design-review-board { display: inline-block; margin: 0.7em 0; color: var(--link); text-decoration: underline; text-underline-offset: 3px; }
+.design-review-discuss:focus-visible, .design-review-board:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+@media (max-width: 520px) { .design-review-grid { grid-template-columns: 1fr; } }
+
 `;
