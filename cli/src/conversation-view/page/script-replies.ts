@@ -356,15 +356,133 @@ export const REPLIES_SCRIPT = `
   // the way a reply to an answer does. Drawn from its state alone, so a redraw
   // keeps what he typed and what was sent.
   var choiceStates = new Map();
+  // Blob URLs live only as long as the current source-owned choice card. The
+  // server revalidates every request; the client never carries file paths.
+  var designPreviewUrls = new Map();
+  function releaseDesignPreviews(node) {
+    var urls = designPreviewUrls.get(node);
+    if (!urls) return;
+    urls.forEach(function (url) { URL.revokeObjectURL(url); });
+    designPreviewUrls.delete(node);
+  }
+  var designPreviewObserver = new MutationObserver(function () {
+    designPreviewUrls.forEach(function (_, node) { if (!node.isConnected) releaseDesignPreviews(node); });
+  });
+  designPreviewObserver.observe(document.body, { childList: true, subtree: true });
+  window.addEventListener("pagehide", function () {
+    designPreviewUrls.forEach(function (_, node) { releaseDesignPreviews(node); });
+  });
+  function fillDesignReview(card, choice, input) {
+    var ref = choice.designReview;
+    if (!ref || !choice.session || ref.objectiveId !== choice.objectiveId) return;
+    var panel = el("section", "design-review");
+    panel.setAttribute("aria-label", "Actual design alternatives");
+    var status = el("p", "design-review-status", "Checking actual visual evidence…");
+    panel.appendChild(status);
+    card.insertBefore(panel, card.children[1] || null);
+    var path = "/api/design-review?session=" + encodeURIComponent(choice.session) +
+      "&objectiveId=" + encodeURIComponent(ref.objectiveId);
+    authed(path, { method: "GET", cache: "no-store" }, true)
+      .then(function (response) {
+        if (!response.ok) throw new Error("no review");
+        return response.json();
+      })
+      .then(function (review) {
+        if (!card.isConnected || review.schema !== "flyd.design-review.v1" ||
+            review.objectiveId !== ref.objectiveId || !Array.isArray(review.variants) ||
+            !review.variants.length || review.variants.length > 3 ||
+            review.reportId !== choice.expectedReportId ||
+            (choice.expectedBriefRevision !== undefined &&
+              review.briefRevision !== choice.expectedBriefRevision)) return;
+        status.textContent = review.state === "reviewable"
+          ? "Actual versions · review the evidence before choosing."
+          : review.state === "no_preview" ? "The screenshots are not available."
+          : "Actual versions · quality is not fully verified.";
+        if (review.recommendation) panel.appendChild(el("p", "design-review-pick",
+          "Creative Director recommends V" + review.recommendation.version +
+          (review.recommendation.reason ? " · " + review.recommendation.reason : "")));
+        var gallery = el("div", "design-review-grid");
+        review.variants.forEach(function (version) {
+          if (!version || !Number.isSafeInteger(version.version) || typeof version.name !== "string") return;
+          var frame = document.createElement("figure");
+          frame.className = "design-review-variant";
+          var image = document.createElement("img");
+          image.alt = "Actual V" + version.version + " — " + version.name;
+          image.loading = "lazy";
+          image.hidden = true;
+          var placeholder = el("p", "design-review-placeholder", "Preview unavailable");
+          var caption = document.createElement("figcaption");
+          caption.appendChild(el("strong", "", "V" + version.version + " · " + version.name));
+          if (typeof version.idea === "string" && version.idea)
+            caption.appendChild(el("span", "", version.idea));
+          caption.appendChild(el("small", "",
+            version.quality === "pass" ? "Checks passed" :
+            version.quality === "findings" ? "Quality findings" :
+            "Quality unverified"));
+          var discuss = document.createElement("button");
+          discuss.type = "button"; discuss.className = "design-review-discuss";
+          discuss.textContent = "Refine V" + version.version;
+          discuss.addEventListener("click", function () {
+            if (input.disabled) return;
+            var lead = "Regarding V" + version.version + " · " + version.name + ": ";
+            if (!input.value.includes(lead)) input.value = input.value.trim()
+              ? input.value.trimEnd() + "\n\n" + lead : lead;
+            input.dispatchEvent(new Event("input", { bubbles: true }));
+            input.focus();
+          });
+          caption.appendChild(discuss);
+          frame.appendChild(image);
+          frame.appendChild(placeholder);
+          frame.appendChild(caption);
+          gallery.appendChild(frame);
+          if (version.desktop && typeof version.desktop.artifactId === "string" &&
+              Number.isSafeInteger(version.desktop.bytes) && version.desktop.bytes > 0 &&
+              version.desktop.bytes <= 40000000) {
+            var artifact = "/api/design-artifact?session=" + encodeURIComponent(choice.session) +
+              "&runId=" + encodeURIComponent(review.runId) +
+              "&artifactId=" + encodeURIComponent(version.desktop.artifactId);
+            authed(artifact, { method: "GET", cache: "no-store" }, true)
+              .then(function (response) {
+                if (!response.ok || (response.headers.get("content-type") || "").split(";")[0] !== "image/png")
+                  throw new Error("preview unavailable");
+                return response.blob();
+              })
+              .then(function (blob) {
+                if (!card.isConnected || blob.size !== version.desktop.bytes || typeof URL.createObjectURL !== "function") return;
+                var url = URL.createObjectURL(blob);
+                if (!designPreviewUrls.has(card)) designPreviewUrls.set(card, []);
+                designPreviewUrls.get(card).push(url);
+                image.src = url;
+                image.hidden = false;
+                placeholder.hidden = true;
+              }).catch(function () { /* "Preview unavailable" stays honest. */ });
+          }
+        });
+        panel.appendChild(gallery);
+        if (review.board && /^[A-Za-z0-9_-]{6,64}$/.test(review.board.key)) {
+          var board = document.createElement("a");
+          board.className = "design-review-board";
+          board.href = "/open-board/" + encodeURIComponent(review.board.key);
+          board.target = "_blank"; board.rel = "noopener noreferrer";
+          board.textContent = "Open actual review board ↗";
+          panel.appendChild(board);
+        }
+        panel.appendChild(el("p", "design-review-explain",
+          "Refine writes a reply; choosing a final version and pinning annotations happen in the existing review board."));
+      })
+      .catch(function () {
+        if (card.isConnected) status.textContent = "Visual comparison unavailable. The original decision remains open.";
+      });
+  }
   function choiceKey(choice) {
-    return "choice:" + choice.replyTo + ":" + (choice.objectiveId || "") + ":" + (choice.expectedReportId || "") + ":" + (choice.expectedBriefRevision ?? "") + ":" + choice.question + ":" + choice.options.join("|") + ":" + (choice.decisionOffer ? JSON.stringify(choice.decisionOffer) : "") + (choice.multiple ? ":multi" : "") + (choice.steps ? ":" + JSON.stringify(choice.steps) : "");
+    return "choice:" + choice.replyTo + ":" + (choice.objectiveId || "") + ":" + (choice.expectedReportId || "") + ":" + (choice.expectedBriefRevision ?? "") + ":" + choice.question + ":" + choice.options.join("|") + ":" + (choice.decisionOffer ? JSON.stringify(choice.decisionOffer) : "") + (choice.designReview ? JSON.stringify(choice.designReview) : "") + (choice.multiple ? ":multi" : "") + (choice.steps ? ":" + JSON.stringify(choice.steps) : "");
   }
   function wireChoice(target, message) {
     var choice = SEND_TOKEN ? message.choice : null;
     var key = choice ? choiceKey(choice) : "";
     var old = target.querySelector(":scope > .choice");
     target.classList.toggle("asks", !!choice);
-    if (old && old.dataset.key !== key) { old.remove(); old = null; }
+    if (old && old.dataset.key !== key) { releaseDesignPreviews(old); old.remove(); old = null; }
     if (!choice) return;
     if (!old) old = choiceCard(choice, key);
     if (target.lastElementChild !== old) target.appendChild(old);
@@ -433,6 +551,7 @@ export const REPLIES_SCRIPT = `
     note.setAttribute("role", "status");
     note.hidden = !state.note;
     card.appendChild(note);
+    fillDesignReview(card, choice, input);
     function say(text) { state.note = text; note.textContent = text; note.hidden = !text; }
     function settle() {
       buttons.forEach(function (button) { button.disabled = state.sent || state.sending; });
