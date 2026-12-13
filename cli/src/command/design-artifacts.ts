@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, sep } from "node:path";
 
 /**
@@ -82,8 +82,9 @@ export function makeDesignArtifactManifest(input: {
       ["screenshot", version.phone, "phone"],
     ] as const) {
       const full = canonicalFile(lab, child);
+      if (!statSync(full).size || statSync(full).size > 40_000_000)
+        throw new Error("Artifact is empty or too large.");
       const bytes = readFileSync(full);
-      if (!bytes.length || bytes.length > 40_000_000) throw new Error("Artifact is empty or too large.");
       const digest = sha(bytes);
       const rel = relative(lab, full);
       artifacts.push({ artifactId: `${input.runId}:v${version.n}:${suffix}:${digest.slice(0, 16)}`,
@@ -93,6 +94,8 @@ export function makeDesignArtifactManifest(input: {
   }
   if (input.comparison) {
     const full = canonicalFile(lab, input.comparison);
+    if (!statSync(full).size || statSync(full).size > 40_000_000)
+      throw new Error("Comparison is empty or too large.");
     const bytes = readFileSync(full), digest = sha(bytes);
     artifacts.push({ artifactId: `${input.runId}:comparison:${digest.slice(0, 16)}`,
       version: 0, kind: "comparison", label: "Design alternatives",
@@ -100,8 +103,10 @@ export function makeDesignArtifactManifest(input: {
   }
   // Ownership and consent-derived source references are part of the receipt.
   for (const path of labAssetPaths(lab)) {
-    const bytes = readFileSync(canonicalFile(lab, path));
-    if (!bytes.length || bytes.length > 40_000_000) throw new Error("Design asset is empty or too large.");
+    const full = canonicalFile(lab, path);
+    if (!statSync(full).size || statSync(full).size > 40_000_000)
+      throw new Error("Design asset is empty or too large.");
+    const bytes = readFileSync(full);
     const digest = sha(bytes);
     artifacts.push({
       artifactId: `${input.runId}:asset:${sha(path).slice(0, 12)}:${digest.slice(0, 16)}`,
@@ -167,8 +172,10 @@ export function inspectDesignArtifactManifest(input: {
       sourceRefDigests: value.sourceRefDigests, artifacts: value.artifacts,
     })) !== value.contentsDigest || !basename(file).includes(value.contentsDigest.slice(0, 24))) return null;
     for (const item of value.artifacts) {
-      if (!item || !/^[0-9a-f]{64}$/.test(item.digest)) return null;
+      if (!item || !/^[0-9a-f]{64}$/.test(item.digest) ||
+          !Number.isSafeInteger(item.bytes) || item.bytes < 1 || item.bytes > 40_000_000) return null;
       const full = canonicalFile(lab, item.relativePath);
+      if (statSync(full).size !== item.bytes) return null;
       const bytes = readFileSync(full);
       if (sha(bytes) !== item.digest || bytes.length !== item.bytes) return null;
     }
@@ -200,6 +207,8 @@ export function readAuthorizedDesignArtifact(input: {
   try {
     const lab = dirname(realpathSync(input.manifestPath));
     const file = canonicalFile(lab, entry.relativePath);
+    if (!Number.isSafeInteger(entry.bytes) || entry.bytes < 1 ||
+        entry.bytes > 40_000_000 || statSync(file).size !== entry.bytes) return null;
     const bytes = readFileSync(file);
     if (bytes.length !== entry.bytes || sha(bytes) !== entry.digest ||
         !input.sourceAuthorized()) return null;
