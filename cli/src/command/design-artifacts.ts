@@ -71,6 +71,7 @@ export function makeDesignArtifactManifest(input: {
 }): { path: string; manifest: DesignArtifactManifest } {
   const lab = realpathSync(input.labFolder);
   if (!lstatSync(lab).isDirectory()) throw new Error("Artifact lab is not a directory.");
+  if ((input.sources?.length ?? 0) > 32) throw new Error("Too many source references to verify completely.");
   if (!/^[A-Za-z0-9._-]{1,160}$/.test(input.runId)) throw new Error("Invalid design run.");
   const artifacts: DesignArtifactEntry[] = [];
   for (const version of input.versions) {
@@ -108,7 +109,8 @@ export function makeDesignArtifactManifest(input: {
       relativePath: path, digest, bytes: bytes.length, sourceScope: "private-local",
     });
   }
-  const sourceRefDigests = [...new Set((input.sources ?? []).map(ref => sha(ref)).slice(0, 32))];
+  const sourceRefDigests = [...new Set((input.sources ?? []).map(ref => sha(ref)))];
+  if (artifacts.length > 64) throw new Error("Too many artifacts for one evidence manifest.");
   const contentsDigest = sha(JSON.stringify({
     runId: input.runId, objectiveId: input.objectiveId ?? null, sourceRefDigests, artifacts,
   }));
@@ -158,7 +160,7 @@ export function inspectDesignArtifactManifest(input: {
       || !Array.isArray(value.sourceRefDigests) || value.sourceRefDigests.length > 32
       || value.sourceRefDigests.some(digest => !/^[0-9a-f]{64}$/.test(digest))) return null;
     const expectedSources = input.sources === undefined ? undefined :
-      [...new Set(input.sources.map(source => sha(source)).slice(0, 32))];
+      [...new Set(input.sources.map(source => sha(source)))];
     if (expectedSources && JSON.stringify(value.sourceRefDigests) !== JSON.stringify(expectedSources)) return null;
     if (sha(JSON.stringify({
       runId: value.runId, objectiveId: value.objectiveId ?? null,

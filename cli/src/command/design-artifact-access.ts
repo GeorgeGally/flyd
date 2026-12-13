@@ -42,8 +42,11 @@ export function readOwnedDesignArtifact(input: {
       const current = readObjective(objective.id);
       if (!current || current.revision !== objective.revision) return null;
       const sources = [...new Set([...(current.contextRefs ?? []), ...(run.request.contextRefs ?? [])])];
-      const sourceAuthorized = () => originalBriefSourcesAuthorized(
-        { ...current, contextRefs: sources }, store);
+      const sourceAuthorized = () => {
+        const latest = readObjective(current.id);
+        return !!latest && latest.revision === current.revision &&
+          originalBriefSourcesAuthorized({ ...latest, contextRefs: sources }, store);
+      };
       return readAuthorizedDesignArtifact({
         manifestPath: path, runId: run.id, objectiveId: current.id,
         artifactId: input.artifactId, sources: run.request.contextRefs ?? [],

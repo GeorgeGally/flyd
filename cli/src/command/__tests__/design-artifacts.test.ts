@@ -89,6 +89,15 @@ describe("Design Mate artifact manifest is evidence, not approval", () => {
     })).toBeNull();
   });
 
+  it("rejects overflow sources instead of silently omitting provenance", () => {
+    expect(() => makeDesignArtifactManifest({
+      labFolder: dir, runId: "run-art-1", objectiveId: "obj-1",
+      sources: Array.from({ length: 33 }, (_, n) => `event:${n}`),
+      versions: [{ n: 1, name: "Version one", page: "v1.html",
+        desktop: "review/desktop.png", phone: "review/phone.png" }],
+    })).toThrow(/Too many source references/);
+  });
+
   it("fails closed on tampered screenshots and symlinked replacements", () => {
     const { path } = make();
     writeFileSync(join(dir, "review", "phone.png"), "tampered");
