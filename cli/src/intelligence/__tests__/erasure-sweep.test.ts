@@ -148,6 +148,28 @@ beforeEach(() => {
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
 describe("sweepErasures", () => {
+  it("deletes erased Design Mate lab and copied Liesel board bytes, not only metadata", async () => {
+    const { objectiveId } = seedChatWork();
+    const id = "erased-design-lab-1";
+    const at = new Date().toISOString();
+    createDomainRun({
+      id, owner: "Design Mate", status: "completed", createdAt: at, updatedAt: at,
+      request: { id, domain: "creative", createdAt: at, objectiveId,
+        originalMessage: PHRASE, intendedOutcome: PHRASE, doneWhen: ["reviewed"] },
+      transport: { kind: "native", requestId: id },
+    });
+    const page = write(join(flyd, "labs", id, "v1.html"), PHRASE);
+    const board = write(join(flyd, "labs", id, "board", "v1.html"), PHRASE);
+    const other = write(join(flyd, "labs", "unrelated-lab", "v1.html"), "Still allowed");
+    erase();
+    const first = await sweepErasures({ send });
+    expect(first.failed).toEqual([]);
+    expect(first.removed["design lab artifacts"]).toBe(1);
+    expect(existsSync(page)).toBe(false);
+    expect(existsSync(board)).toBe(false);
+    expect(existsSync(other)).toBe(true);
+  });
+
   it("removes the erased words and closes the sweep rows, and a second sweep changes nothing", async () => {
     seedChatWork();
     erase();

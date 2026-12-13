@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FirstmateDomainTransport, type FirstmateExec } from "../firstmate.js";
-import { activeDomainRuns, sendDomainMessage } from "../messages.js";
+import { activeDomainRuns, sendDomainMessage, sendRunMessage, messageId } from "../messages.js";
 import { listDomainRuns, saveDomainRun } from "../store.js";
 import type { DomainRun } from "../types.js";
 
@@ -78,6 +78,43 @@ describe("domain manager messages", () => {
     expect((await sendDomainMessage(input)).delivered).toBe(true);
     expect((await sendDomainMessage(input)).delivered).toBe(true);
     expect(sends).toBe(1);
+  });
+
+  it("reuses the exact durable inbox request ID after an accepted-but-ACK-lost reply", async () => {
+    // This simulates the FirstMate inbox's idempotent note contract, NOT a
+    // general external payment/provider exactly-once guarantee.
+    const original = run();
+    saveDomainRun(original);
+    const accepted = new Map<string, string>();
+    const attempted: string[] = [];
+    let loseAck = true;
+    const exec: FirstmateExec = async (_script, args) => {
+      const id = args[args.indexOf("--request-id") + 1]!;
+      attempted.push(id);
+      if (!accepted.has(id)) accepted.set(id, "note-accepted-once");
+      if (loseAck) { loseAck = false; throw new Error("provider saved before HTTP acknowledgement was lost"); }
+      return { stdout: JSON.stringify({ id: accepted.get(id), saved: true }), stderr: "" };
+    };
+    const transport = new FirstmateDomainTransport({ script: "/fake/fm-inbox.sh", exec });
+    const input = { run: original, kind: "decision" as const,
+      body: "Take it as it is", idempotencyKey: "report-once", transport };
+    const first = await sendRunMessage(input);
+    expect(first).toMatchObject({ delivered: false, reason: "delivery_failed" });
+    const afterDrop = listDomainRuns()[0]!;
+    expect(afterDrop.messages).toHaveLength(1);
+    expect(afterDrop.messages![0]!.deliveredAt).toBeUndefined();
+    expect(afterDrop.messages![0]!.id).toBe(messageId(original, "decision", input.body, "report-once"));
+    const replay = await sendRunMessage({ ...input, run: afterDrop });
+    expect(replay.delivered).toBe(true);
+    expect(attempted).toEqual([
+      messageId(original, "decision", input.body, "report-once"),
+      messageId(original, "decision", input.body, "report-once"),
+    ]);
+    expect(accepted.size).toBe(1);
+    const finished = listDomainRuns()[0]!;
+    expect(finished.messages?.filter(m => m.deliveredAt)).toHaveLength(1);
+    expect((await sendRunMessage({ ...input, run: finished })).delivered).toBe(true);
+    expect(attempted).toHaveLength(2);
   });
 
   it("cancels the FirstMate run once George's cancel is delivered", async () => {

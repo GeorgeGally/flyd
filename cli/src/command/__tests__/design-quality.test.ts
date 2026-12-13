@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { inspectDesignPage } from "../design-quality.js";
+import { assessDesignQualityGate, inspectDesignPage, type DesignQualityEvidence } from "../design-quality.js";
 
 let dir: string;
 const envKeys = ["FLYD_DESIGN_QUALITY", "FLYD_ALLOW_LOCAL_BROWSER", "IMPECCABLE_ALLOW_LOCAL_TOOL",
@@ -23,6 +23,26 @@ afterEach(() => {
 });
 
 describe("Design Mate's deterministic quality evidence", () => {
+  it("fails required checks closed while permitting explicitly optional skipped tools", () => {
+    const digest = "f".repeat(64);
+    const base: DesignQualityEvidence = {
+      schema: "flyd.design-quality.v1", sourceDigest: digest, independentHumanProof: false,
+      checks: [{ method: "browser-journeys", status: "pass", sourceDigest: digest, reason: "checked" },
+        { method: "impeccable-detector", status: "not_run", sourceDigest: digest, reason: "opted out" }],
+      status: "not_run",
+    };
+    expect(assessDesignQualityGate(base, ["browser-journeys"])).toBe("pass");
+    expect(assessDesignQualityGate({ ...base, status: "unavailable" }, ["browser-journeys"]))
+      .toBe("unverified");
+    expect(assessDesignQualityGate(base, ["browser-journeys", "impeccable-detector"])).toBe("unverified");
+    expect(assessDesignQualityGate(base, [])).toBe("unverified");
+    expect(assessDesignQualityGate({ ...base, checks: [{ ...base.checks[0]!, status: "unavailable" }] },
+      ["browser-journeys"])).toBe("unverified");
+    expect(assessDesignQualityGate({ ...base, checks: [{ ...base.checks[0]!, status: "findings" }] },
+      ["browser-journeys"])).toBe("findings");
+    expect(assessDesignQualityGate({ ...base, checks: [{ ...base.checks[0]!, sourceDigest: "a".repeat(64) }] },
+      ["browser-journeys"])).toBe("unverified");
+  });
   it("stays off without opt-in and never runs external tools", () => {
     const run = () => { throw Error("An external tool was called without opt-in."); };
     const result = inspectDesignPage({ page: join(dir, "v1.html"), labFolder: dir, version: 1, run });

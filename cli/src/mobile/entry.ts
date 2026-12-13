@@ -46,7 +46,8 @@ export async function runMobile(args: string[] = []): Promise<void> {
       ? await import("./decision-offers.js") : undefined;
     const server = new MobileServer({
       origin, auth, requests, hostLabel: process.env.FLYD_MOBILE_HOST_LABEL?.trim(),
-      ...(decisions ? { decisionCards: decisions.mobileDecisionCards, decide: decisions.mobileDecisionAction } : {}),
+      ...(decisions ? { decisionCards: decisions.mobileDecisionCards, decide: decisions.mobileDecisionAction,
+        decisionReceipt: decisions.mobileDecisionReceipt } : {}),
       // A canonical-owner's Google meeting attempts also appear in mobile Flyd chat.
       // On a separate remote host with no synchronized authority, this is empty rather than fake.
       meetingCards: () => {

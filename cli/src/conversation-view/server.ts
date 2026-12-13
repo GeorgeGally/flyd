@@ -1434,6 +1434,41 @@ export class ConversationViewServer {
       sendJson(res, 200, outcome.state === "ready" ? { ...outcome, ...boardUrls(key) } : outcome);
       return;
     }
+    if (url.pathname === "/api/design-artifact") {
+      // Local authenticated reading, not a proxy for arbitrary filesystem
+      // paths or a second artifact store. HTML is always downloaded rather
+      // than executed under the privileged view origin.
+      if (!sameToken(req.headers["x-flyd-view-token"], this.token)) {
+        sendJson(res, 403, { error: "missing or wrong token" }); return;
+      }
+      const sessionId = url.searchParams.get("session") ?? "";
+      const runId = url.searchParams.get("runId") ?? "";
+      const artifactId = url.searchParams.get("artifactId") ?? "";
+      if (!/^(?:conversation|window:[A-Za-z0-9-]{8,64})$/.test(sessionId) ||
+          !/^[A-Za-z0-9._-]{1,160}$/.test(runId) ||
+          !/^[A-Za-z0-9._:-]{1,240}$/.test(artifactId)) {
+        sendJson(res, 400, { error: "invalid artifact request" }); return;
+      }
+      let activeProject: string | undefined;
+      try {
+        const visible = await this.source.read(sessionId);
+        activeProject = visible.project;
+      } catch {
+        sendJson(res, 404, { error: "artifact unavailable" }); return;
+      }
+      const { readOwnedDesignArtifact } = await import("../command/design-artifact-access.js");
+      const item = readOwnedDesignArtifact({ runId, artifactId, sessionId, activeProject });
+      if (!item) { sendJson(res, 404, { error: "artifact unavailable" }); return; }
+      const screenshot = item.entry.kind === "screenshot";
+      res.writeHead(200, {
+        "content-type": screenshot ? "image/png" : "application/octet-stream",
+        "content-disposition": screenshot ? "inline; filename=design-shot.png" : "attachment; filename=design-artifact.html",
+        "cache-control": "no-store", "x-content-type-options": "nosniff",
+        "content-security-policy": "default-src 'none'; sandbox",
+      });
+      res.end(item.bytes);
+      return;
+    }
     if (url.pathname === "/report") {
       const report = readFullReport(url.searchParams.get("id") ?? "");
       if (report === null) { sendJson(res, 404, { error: "no such report" }); return; }

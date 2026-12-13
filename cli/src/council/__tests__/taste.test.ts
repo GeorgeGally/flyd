@@ -97,13 +97,13 @@ describe("applyObservations", () => {
     expect(profile.rules[0]!.evidence.map((item) => item.quote)).toEqual(["eyebrows again", "why are the eyebrows different", "same eyebrow everywhere"]);
   });
 
-  it("promotes a project rule to Everywhere once it shows up in a second project", () => {
+  it("does not promote a project rule just because a second project mentions it", () => {
     const profile = empty();
     applyObservations(profile, [observe("Bold words turn blue.", "project", "capfive-client-work")]);
     expect(profile.rules[0]!.scope).toBe("capfive-client-work");
     const result = applyObservations(profile, [observe("Bold words turn blue.", "project", "flyd")]);
-    expect(result.promoted).toBe(1);
-    expect(profile.rules[0]).toMatchObject({ scope: "personal", projects: ["capfive-client-work", "flyd"], count: 2 });
+    expect(result.promoted).toBe(0);
+    expect(profile.rules[0]).toMatchObject({ scope: "capfive-client-work", projects: ["capfive-client-work", "flyd"], count: 2 });
   });
 
   it("keeps automatic taste corrections scoped until independently evaluated", () => {

@@ -129,6 +129,25 @@ describe("Design Mate", () => {
     expect(result.failure).toMatch(/deterministic design defects/);
   });
 
+  it("rejects a selected page changed after checking but before immutable handoff", async () => {
+    const deps = staff([10, 10, 10]);
+    deps.inspectQuality = ({ page }) => {
+      const digest = createHash("sha256").update(readFileSync(page)).digest("hex");
+      return { schema: "flyd.design-quality.v1", sourceDigest: digest,
+        checks: [{ method: "browser-journeys", status: "pass",
+          sourceDigest: digest, reason: "Checked same source." }],
+        status: "pass", independentHumanProof: false };
+    };
+    const makeBoard = deps.board!;
+    deps.board = async input => {
+      writeFileSync(join(input.labDir, "v2.html"), "<h1>Changed after check</h1>");
+      return makeBoard(input);
+    };
+    const done = await driveDesignRun(start(), deps);
+    expect(done.status).toBe("failed");
+    expect(done.failure).toMatch(/changed after quality verification/);
+  });
+
   it("cannot certify the version if checker bytes refer to a different source", async () => {
     const deps = staff([10, 10, 10]);
     deps.inspectQuality = () => ({
@@ -139,10 +158,10 @@ describe("Design Mate", () => {
     });
     const run = start();
     const result = await driveDesignRun(run, deps);
-    expect(result.status).toBe("completed");
+    expect(result.status).toBe("failed");
+    expect(result.failure).toMatch(/required design verification did not pass/);
     const lab = readLab(run.id, labs)!;
     expect(lab.versions.every(version => version.quality?.status === "unavailable")).toBe(true);
-    expect(result.result?.risks.some(risk => risk.includes("not verified"))).toBe(true);
   });
 
   it("briefs, builds, shoots and has a critic who sees only the screenshots, then hands over a lab whose files exist", async () => {

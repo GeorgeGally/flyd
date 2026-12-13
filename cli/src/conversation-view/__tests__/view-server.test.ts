@@ -761,6 +761,27 @@ describe("ConversationViewServer", () => {
 
   const tokenOf = (page: string): string => /data-send-token="([0-9a-f]+)"/.exec(page)?.[1] ?? "";
 
+  it("never serves a design artifact without an authenticated, authorized canonical run", async () => {
+    const port = await start();
+    const path = "/api/design-artifact?session=conversation&runId=unknown-run&artifactId=unknown";
+    const download = (withToken: boolean): Promise<{ status: number; type?: string }> =>
+      new Promise((resolve, reject) => {
+        const req = request({
+          host: "127.0.0.1", port, path,
+          headers: { host: `127.0.0.1:${port}`,
+            ...(withToken ? { "x-flyd-view-token": viewToken! } : {}) },
+        }, (res) => {
+          res.resume();
+          res.on("end", () => resolve({ status: res.statusCode ?? 0, type: res.headers["content-type"] }));
+        });
+        req.on("error", reject);
+        req.end();
+      });
+    expect((await download(false)).status).toBe(403);
+    expect((await download(true)).status).toBe(404);
+    expect((await get(port, "/api/design-artifact?session=conversation&runId=../../etc/passwd&artifactId=x")).status).toBe(403);
+  });
+
   it("requires the local view token for source-derived decision-loop diagnostics", async () => {
     const port = await start();
     expect((await get(port, "/api/decision-loop-audit")).status).toBe(403);

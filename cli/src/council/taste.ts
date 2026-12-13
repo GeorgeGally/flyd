@@ -267,7 +267,7 @@ const EVIDENCE_KEPT = 3;
 /**
  * Fold learned rules into the profile: a repeat (same id, or the same words)
  * strengthens the rule and keeps the newest evidence; a project rule seen in
- * a second project is promoted to Everywhere; anything George vetoed is dropped.
+ * a second project is a candidate for independent held-out promotion; anything George vetoed is dropped.
  */
 export function applyObservations(profile: TasteProfile, observations: Observation[], options: { verifyPromotion?: (rule: TasteRule) => boolean } = {}): ApplyResult {
   const result: ApplyResult = { added: 0, strengthened: 0, promoted: 0, ignored: 0 };
@@ -288,8 +288,7 @@ export function applyObservations(profile: TasteProfile, observations: Observati
       // A first automated inference from one project never confers a
       // George-wide preference. Even model-suggested "personal" stays scoped
       // until a held-out transfer evaluation supports promotion.
-      const scope = project && (learned.scope === "project" || options.verifyPromotion !== undefined)
-        ? project : PERSONAL;
+      const scope = project ?? PERSONAL;
       profile.rules.push({ id: ruleId(text), text, scope, count: 1, projects: project ? [project] : [], first: date, last: date, evidence: [evidence] });
       result.added += 1;
       continue;
@@ -300,7 +299,7 @@ export function applyObservations(profile: TasteProfile, observations: Observati
     if (!existing.evidence.some((item) => item.quote === evidence.quote)) existing.evidence = [evidence, ...existing.evidence].slice(0, EVIDENCE_KEPT);
     if (project && !existing.projects.includes(project)) existing.projects.push(project);
     if (existing.scope !== PERSONAL && (existing.projects.length >= 2 || learned.scope === "personal" && !project)
-        && (options.verifyPromotion === undefined || options.verifyPromotion(existing))) {
+        && options.verifyPromotion?.(existing) === true) {
       existing.scope = PERSONAL;
       result.promoted += 1;
     }
