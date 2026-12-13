@@ -705,6 +705,8 @@ export class SnapshotDiffer {
           offerKey: typedOffer.presentationId, objectiveRevision: typedOffer.objectiveRevision,
           actions: typedOffer.options.map((option) => ({ id: option.id, label: option.label })),
         } } : {}),
+        ...(message.designReview?.objectiveId === origin.id &&
+          process.env.FLYD_EXPERIENCE_REVIEW === "1" ? { designReview: { objectiveId: origin.id } } : {}),
         replyTo: message.id, objectiveId: origin.id,
         expectedReportId: origin.waitingOn.reportId,
         ...(origin.waitingOn.briefRevision !== undefined ? {

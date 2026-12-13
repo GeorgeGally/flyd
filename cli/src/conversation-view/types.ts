@@ -48,6 +48,9 @@ export interface ConversationMessage {
   aside?: boolean;
   /** An assistant reply to firstmate's supervision (a watcher wake, an operational input) rather than to anything the captain said. */
   wake?: boolean;
+  /** Inert, source-owned invitation to inspect existing Design Mate variants.
+   * The read endpoint rechecks authorization; this is never an action grant. */
+  designReview?: { objectiveId: string };
   /** Inbox notes (by note id) the turn behind this reply handled, read from firstmate's own tool lines. */
   notes?: string[];
   /** On his note to firstmate: the Flyd domain run it opened (its request id), whose formal reply is its answer. */
