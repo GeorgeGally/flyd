@@ -470,14 +470,20 @@ export class BoardWatcher {
             pending.push({ receipt, replied: false, abandoned: false, failures: 0, replyFailures: 0 });
           }
           if (answer.delivery_id) {
-            try {
-              await ack(watch.board.dir, answer.delivery_id, signal);
-              this.report(watch, "ready", "Liesel feedback journaled and acknowledged");
-            } catch (error) {
-              this.report(watch, "ack_retry", error instanceof Error ? error.message : String(error));
-              await pause(retryMs);
-              continue;
+            // Retry this exact ACK before handling *any* journaled note. Going
+            // around the poll loop on ACK failure would process pending work
+            // without confirmation, or take later feedback out of order.
+            while (!signal.aborted) {
+              try {
+                await ack(watch.board.dir, answer.delivery_id, signal);
+                this.report(watch, "ready", "Liesel feedback journaled and acknowledged");
+                break;
+              } catch (error) {
+                this.report(watch, "ack_retry", error instanceof Error ? error.message : String(error));
+                await pause(retryMs);
+              }
             }
+            if (signal.aborted) break;
           } else {
             // Test/legacy injected polls have no durable delivery guarantee.
             this.report(watch, "legacy_unconfirmed", "No server receipt; crash-safe feedback cannot be guaranteed");

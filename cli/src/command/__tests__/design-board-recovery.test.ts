@@ -239,6 +239,30 @@ describe("board feedback survives a crash and a restart", () => {
     watcher.stop();
   });
 
+  it("does not act on a leased note while acknowledgement is unconfirmed", async () => {
+    const leased: PollAnswer = { ...NOTE, delivery_id: "d".repeat(48) };
+    let attempts = 0;
+    let acted = 0;
+    let permitAck!: () => void;
+    const gate = new Promise<void>((resolve) => { permitAck = resolve; });
+    let polled = 0;
+    const replies: string[] = [];
+    const watcher = new BoardWatcher({
+      poll: async () => (++polled === 1 ? leased : forever()),
+      ack: async () => { attempts += 1; if (attempts === 1) throw new Error("ACK lost"); await gate; },
+      cli: async (args) => { replies.push(args[3]!); return ""; },
+      retryMs: 1,
+    });
+    watcher.sync([watchOf(async () => { acted += 1; return "Handled."; })]);
+    await until(() => attempts >= 2, "ACK remains in flight on retry");
+    expect(acted).toBe(0);
+    expect(polled).toBe(1);
+    permitAck();
+    await until(() => replies.length === 1, "lease acknowledged and handled");
+    expect(acted).toBe(1);
+    watcher.stop();
+  });
+
   it("replays a journaled but unACKed lease after a crash without duplicating the action", async () => {
     const leased: PollAnswer = { ...NOTE, delivery_id: "b".repeat(48) };
     let firstAcks = 0;
