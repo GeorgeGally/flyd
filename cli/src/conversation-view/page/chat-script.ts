@@ -163,7 +163,12 @@ var __name = function (f) { return f; };
     box.setAttribute("aria-label", choice.question);
     if (choiceSent.has(key)) { box.appendChild(el("p", "choice-done", "Sent: " + choiceSent.get(key))); return box; }
     box.appendChild(el("p", "choice-q", choice.question));
-    if (choice.designReview && window.flydAttachDesignStudio) window.flydAttachDesignStudio(box, choice);
+    // One visual decision, not a parallel generic form that would route
+    // completed Creative work through an unsupported domain inbox.
+    if (choice.designReview && window.flydAttachDesignStudio) {
+      window.flydAttachDesignStudio(box, choice);
+      return box;
+    }
     var buttons = [];
     var submissionId = choiceClientIds.get(key) || crypto.randomUUID();
     choiceClientIds.set(key, submissionId);

@@ -91,6 +91,21 @@ export function readCosObjectiveChat(sessionId: string, dir = commandDir(),
           objective.responsibilityId || !ownsSession(objective, sessionId, activeProject) ||
           (store && !originalBriefSourcesAuthorized(objective, store))) continue;
       const waiting = objective.waitingOn;
+      // Native first-party design feedback is already an accepted user answer
+      // on the canonical Objective. Never show the old "choose" controls again
+      // or invite a second route while the child Creative run is being made.
+      const nativeAnswer = objective.nativeDesignFeedback;
+      if (waiting && nativeAnswer?.reportId === waiting.reportId) {
+        if (nativeAnswer.state === "pending") {
+          messages.push({
+            id: "cos:native-review:" + objective.id + ":" + waiting.reportId,
+            role: "assistant", aside: true,
+            text: "Your visual feedback is saved. The next design round has not been confirmed yet.",
+            timestamp: nativeAnswer.at,
+          });
+        }
+        continue;
+      }
       if (objective.status === "needs_george" && waiting && !objective.snooze &&
           !continuing.has(objective.id) &&
           (waiting.briefRevision === undefined || waiting.briefRevision === (objective.briefRevision ?? 0))) {
