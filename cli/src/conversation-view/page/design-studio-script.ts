@@ -290,6 +290,7 @@ export const DESIGN_STUDIO_SCRIPT = `
         pending.appendChild(button("Add pin", "flyd-design-pin-add", function () {
           var text = field.value.trim();
           if (!text) { field.focus(); return; }
+          if (state.notes.length >= 12) { say("This review can contain at most 12 pins."); return; }
           state.notes.push(Object.assign({}, entry, { text: text }));
           entry = null; draw();
         }));
@@ -309,7 +310,7 @@ export const DESIGN_STUDIO_SCRIPT = `
       noteZone.appendChild(list);
       var free = node("textarea", "flyd-design-free");
       free.rows = 2;
-      free.maxLength = 4000;
+      free.maxLength = 3000;
       free.placeholder = "Or describe a change without pinning it…";
       free.setAttribute("aria-label", "Additional feedback");
       free.value = state.draft;
@@ -323,8 +324,8 @@ export const DESIGN_STUDIO_SCRIPT = `
       if (kind === "revise" && !state.notes.length && !state.draft.trim()) {
         say("Add a pin or describe what you want to change."); return;
       }
-      if (outgoing(state, review, kind).length > 4000) {
-        say("Shorten the annotations to 4,000 characters before sending."); return;
+      if (state.notes.reduce(function (sum, note) { return sum + note.text.length; }, state.draft.trim().length) > 3500) {
+        say("Shorten the annotations to 3,500 characters before sending."); return;
       }
       state.sending = true; drawButtons(); say("Checking that this is still the current decision…");
       liveReview(state.choice).then(function (latest) {
@@ -332,16 +333,19 @@ export const DESIGN_STUDIO_SCRIPT = `
             latest.labRound !== review.labRound) throw Error("The versions changed. Reopen the current review.");
         var body = {
           session: state.choice.session,
-          text: outgoing(state, review, kind),
-          replyTo: state.choice.replyTo,
-          questionText: state.choice.question,
-          domainRun: state.choice.objectiveId,
-          expectedReportId: state.choice.expectedReportId,
-          clientId: state.submissionId
+          objectiveId: state.choice.objectiveId,
+          reportId: state.choice.expectedReportId,
+          briefRevision: state.choice.expectedBriefRevision || 0,
+          runId: review.runId, manifestDigest: review.manifestDigest,
+          labRound: review.labRound, submissionId: state.submissionId,
+          kind: kind, version: selectedVersion(state, review).version,
+          notes: state.notes.map(function (note) {
+            return { version: note.version, device: note.device,
+              x: note.x, y: note.y, text: note.text };
+          }),
+          draft: state.draft.trim()
         };
-        if (state.choice.expectedBriefRevision !== undefined)
-          body.expectedBriefRevision = state.choice.expectedBriefRevision;
-        return authed("/api/send", {
+        return authed("/api/design-feedback", {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify(body)
@@ -352,9 +356,10 @@ export const DESIGN_STUDIO_SCRIPT = `
           return answer;
         });
       }).then(function (answer) {
-        state.sent = true; say(answer.decisionStatus === "pending"
-          ? "Flyd has accepted this decision. Delivery to the team is pending."
-          : "Your decision is recorded in Flyd. The Chief of Staff owns the continuation.");
+        state.sent = true;
+        say(answer.status === "accepted"
+          ? "Flyd recorded your notes. The next design round is awaiting continuation."
+          : (answer.message || "Flyd recorded the design decision."));
         drawButtons();
       }).catch(function (error) {
         say(error.message || "The decision could not be delivered.");

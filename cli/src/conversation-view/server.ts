@@ -1438,6 +1438,41 @@ export class ConversationViewServer {
       sendJson(res, 200, outcome.state === "ready" ? { ...outcome, ...boardUrls(key) } : outcome);
       return;
     }
+    if (url.pathname === "/api/design-feedback") {
+      if (process.env.FLYD_EXPERIENCE_REVIEW === "0" || !this.source.canSend) {
+        sendJson(res, 404, { error: "not found" }); return;
+      }
+      if (req.method !== "POST") { sendJson(res, 405, { error: "method not allowed" }); return; }
+      const origin = req.headers.origin;
+      if ((origin !== undefined && !isLoopbackHost(origin.replace(/^http:\/\//, ""), this.port)) ||
+          !sameToken(req.headers["x-flyd-view-token"], this.token)) {
+        sendJson(res, 403, { error: "forbidden" }); return;
+      }
+      if (!(req.headers["content-type"] ?? "").startsWith("application/json")) {
+        sendJson(res, 415, { error: "expected application/json" }); return;
+      }
+      try {
+        const payload = JSON.parse(await readBody(req, 20 * 1024)) as import("./native-design-feedback.js").NativeDesignFeedbackInput;
+        // Session and project scope always come from Flyd's current source,
+        // never from the action body. A cross-window replay is not authority.
+        if (!payload || typeof payload.session !== "string") {
+          sendJson(res, 400, { error: "invalid design feedback" }); return;
+        }
+        const visible = await this.source.read(payload.session);
+        if (!visible || !Array.isArray(visible.messages) ||
+            !visible.messages.some(m => m.id === "cos:offer:" + payload.objectiveId + ":" + payload.reportId)) {
+          sendJson(res, 409, { error: "That design choice is no longer in this conversation" }); return;
+        }
+        const { submitNativeDesignFeedback } = await import("./native-design-feedback.js");
+        const outcome = await submitNativeDesignFeedback(payload, visible.project);
+        const status = outcome.status === "completed" ? 200 :
+          outcome.status === "accepted" ? 202 : outcome.status === "invalid" ? 400 : 409;
+        sendJson(res, status, outcome);
+      } catch {
+        sendJson(res, 409, { error: "Visual review unavailable; your notes were not accepted" });
+      }
+      return;
+    }
     if (url.pathname === "/api/design-review") {
       // Read-only, opt-in metadata about actual versioned designs. The
       // authenticated source determines project scope; the caller cannot
