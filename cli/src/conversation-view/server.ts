@@ -1414,6 +1414,7 @@ export class ConversationViewServer {
       return;
     }
     if (url.pathname.startsWith("/open-board/")) {
+      if (process.env.FLYD_LEGACY_LIESEL !== "1") { sendJson(res, 404, { error: "not found" }); return; }
       // The "Open board" button's page: a calm loader while Flyd makes sure Liesel serves the board.
       let key = "";
       try { key = decodeURIComponent(url.pathname.slice("/open-board/".length)); } catch { /* not a key */ }
@@ -1423,6 +1424,7 @@ export class ConversationViewServer {
       return;
     }
     if (url.pathname === "/api/open-board") {
+      if (process.env.FLYD_LEGACY_LIESEL !== "1") { sendJson(res, 404, { error: "not found" }); return; }
       if (!sameToken(url.searchParams.get("token") ?? undefined, this.token)) {
         sendJson(res, 403, { error: "missing or wrong token" });
         return;
