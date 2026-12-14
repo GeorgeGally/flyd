@@ -12,7 +12,7 @@ export const DESIGN_STUDIO_STYLE = `
 .flyd-design-dialog { width: min(1400px,100%); min-width: 0; display: flex; flex-direction: column; border-radius: 15px; background: var(--bg); color: var(--fg); border: 1px solid var(--faint); overflow: hidden; box-shadow: 0 22px 110px rgba(0,0,0,.25); }
 .flyd-design-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 20px 26px 12px; }
 .flyd-design-head h2 { margin: 3px 0 0; font: 500 clamp(20px,2.1vw,27px)/1.18 var(--sans); color: var(--strong); }
-.flyd-design-eyebrow { font: 600 10px/1.4 var(--mono); letter-spacing: .07em; color: var(--muted); }
+.flyd-design-eyebrow { font: 500 12px/1.4 var(--sans); color: var(--muted); }
 .flyd-design-close { flex: none; cursor: pointer; border: 1px solid var(--faint); border-radius: 8px; padding: 8px 12px; background: transparent; font: 500 13px var(--sans); }
 .flyd-design-toolbar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; padding: 9px 26px 13px; border-bottom: 1px solid var(--faint); }
 .flyd-design-tabs { display: flex; flex-wrap: wrap; gap: 5px; }

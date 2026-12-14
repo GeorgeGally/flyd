@@ -177,7 +177,7 @@ export const DESIGN_STUDIO_SCRIPT = `
 
     var top = node("header", "flyd-design-head");
     var label = node("div", "");
-    label.appendChild(node("small", "flyd-design-eyebrow", "FLYD / CREATIVE REVIEW"));
+    label.appendChild(node("small", "flyd-design-eyebrow", "Flyd · Creative review"));
     label.appendChild(node("h2", "", review.title || "Visual directions"));
     top.appendChild(label);
     top.appendChild(button("Close", "flyd-design-close", close));
@@ -227,7 +227,7 @@ export const DESIGN_STUDIO_SCRIPT = `
       var photo = node("div", "flyd-design-photo");
       holder.appendChild(photo);
       var img = document.createElement("img");
-      img.alt = "Source-verified " + state.device + " screenshot of V" + v.version;
+      img.alt = "source-verified " + state.device + " screenshot of V" + v.version;
       img.draggable = false;
       photo.appendChild(img);
       photo.appendChild(node("p", "flyd-design-loading", "Loading verified screenshot…"));

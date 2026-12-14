@@ -782,11 +782,10 @@ describe("ConversationViewServer", () => {
     expect((await get(port, "/api/design-artifact?session=conversation&runId=../../etc/passwd&artifactId=x")).status).toBe(403);
   });
 
-  it("offers no real visual comparison without an opted-in, authenticated, current Objective", async () => {
+  it("offers no real visual comparison without an authenticated, current Objective", async () => {
     const port = await start();
     const path = "/api/design-review?session=conversation&objectiveId=obj-not-present";
-    expect((await get(port, path)).status).toBe(404);
-    vi.stubEnv("FLYD_EXPERIENCE_REVIEW", "1");
+    // Native review is enabled by default, but inaccessible without a token.
     expect((await get(port, path)).status).toBe(403);
     const withToken = () => new Promise<{ status: number; body: string }>((resolve, reject) => {
       const req = request({ host: "127.0.0.1", port, path,

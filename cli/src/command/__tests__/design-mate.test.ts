@@ -664,14 +664,14 @@ describe("Design Mate", () => {
     }
   });
 
-  it("leaves the presenting to the board: designers build only the page, and Flyd's review never asks them for board controls or file lists", () => {
+  it("keeps design review controls in Flyd, never in generated HTML", () => {
     const run = dispatchDesignMate({ originalMessage: "a lab", intendedOutcome: "A lab", doneWhen: ["three versions", ...DESIGN_LAB_DONE_WHEN] }, labs);
     const page = buildPrompt(run, { brief: "b", versions: [], round: 1, images: [], log: [] }, { n: 1, name: "Title card", idea: "Big type.", seed: "ab" }, "(none)");
-    expect(page).toContain("never add a version label, a lab caption, a 'Mark as final' control");
+    expect(page).toContain("Never add version labels, lab captions, final-selection buttons");
     const review = flydReviewPrompt(run, "V1 is the one.", "(none)", "A lab of 3 versions");
     expect(review).toContain("Done when: three versions\n");
     expect(review).not.toContain("listed in artifacts");
-    expect(review).toContain("Never ask the designers for those board features");
+    expect(review).toContain("Keep design controls outside generated HTML");
   });
 
   it("tells the whole team that all animation uses GSAP", () => {
