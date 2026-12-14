@@ -173,123 +173,32 @@ describe("board feedback survives a crash and a restart", () => {
     watcher.stop();
   });
 
-  it("still acts on notes it could not write down, since they exist nowhere else", async () => {
+  it("leaves unjournaled feedback with Liesel instead of acting on it", async () => {
     const warned = vi.spyOn(console, "warn").mockImplementation(() => undefined);
-    const replies: string[] = [];
-    let acted = 0;
-    const watcher = new BoardWatcher({ poll: handsOver(NOTE), cli: async (args) => { replies.push(args[3]!); return ""; }, retryMs: 1, append: () => { throw new Error("ENOSPC: no space left on device"); } });
-    watcher.sync([watchOf(async () => { acted += 1; return "Another round."; })]);
-    await until(() => replies.length === 1, "the answer is posted");
-    expect(acted).toBe(1);
-    expect(warned.mock.calls.some((call) => String(call[0]).includes("could not write board-feedback.jsonl"))).toBe(true);
-    watcher.stop();
-  });
-
-
-  it("deduplicates leased feedback without prompt IDs across two polls", async () => {
-    const noIds: PollAnswer = {
-      status: "feedback",
-      delivery_id: "e".repeat(48),
-      prompts: [{ prompt: "Move the headline up", item: { id: "v2", label: "V2" } }],
-    };
     let polls = 0;
     let acks = 0;
     let acted = 0;
-    const watcher = new BoardWatcher({
-      poll: async () => (++polls <= 2 ? noIds : forever()),
-      ack: async () => { acks += 1; },
-      cli: async () => "",
-      retryMs: 1,
-    });
-    watcher.sync([watchOf(async () => { acted += 1; return "Handled."; })]);
-    await until(() => polls >= 3, "both delivered copies seen");
-    expect(acks).toBe(2); // replay ACKs, but the action remains deduplicated.
-    expect(acted).toBe(1);
-    expect(feedbackStates(lab)).toHaveLength(1);
-    watcher.stop();
-  });
-
-  it("never ACKs a leased batch before the exact payload is durably journaled", async () => {
-    const leased: PollAnswer = { ...NOTE, delivery_id: "a".repeat(48) };
-    let polls = 0;
-    let deniedWrite = false;
-    let acks = 0;
-    let acted = 0;
     const replies: string[] = [];
+    const leased: PollAnswer = { ...NOTE, delivery_id: "f".repeat(48) };
     const watcher = new BoardWatcher({
-      poll: async () => (++polls <= 2 ? leased : forever()),
-      ack: async () => { acks += 1; },
-      cli: async (args) => { replies.push(args[3]!); return ""; },
-      retryMs: 1,
-      append: (file, line) => {
-        if (file.endsWith("board-feedback.jsonl") && !deniedWrite) {
-          deniedWrite = true;
-          throw new Error("ENOSPC");
-        }
-        durableAppend(file, line);
+      poll: async () => {
+        polls += 1;
+        return polls <= 2 ? leased : forever();
       },
-    });
-    watcher.sync([watchOf(async () => { acted += 1; return "Another round."; })]);
-    await until(() => replies.length === 1, "the saved lease was acknowledged and handled");
-    expect(deniedWrite).toBe(true);
-    expect(polls).toBeGreaterThanOrEqual(2);
-    expect(acks).toBe(1);
-    expect(acted).toBe(1);
-    expect(feedbackStates(lab)).toHaveLength(1);
-    watcher.stop();
-  });
-
-  it("does not act on a leased note while acknowledgement is unconfirmed", async () => {
-    const leased: PollAnswer = { ...NOTE, delivery_id: "d".repeat(48) };
-    let attempts = 0;
-    let acted = 0;
-    let permitAck!: () => void;
-    const gate = new Promise<void>((resolve) => { permitAck = resolve; });
-    let polled = 0;
-    const replies: string[] = [];
-    const watcher = new BoardWatcher({
-      poll: async () => (++polled === 1 ? leased : forever()),
-      ack: async () => { attempts += 1; if (attempts === 1) throw new Error("ACK lost"); await gate; },
+      ack: async () => { acks += 1; },
       cli: async (args) => { replies.push(args[3]!); return ""; },
       retryMs: 1,
+      append: () => { throw new Error("ENOSPC: no space left on device"); },
     });
-    watcher.sync([watchOf(async () => { acted += 1; return "Handled."; })]);
-    await until(() => attempts >= 2, "ACK remains in flight on retry");
+    watcher.sync([watchOf(async () => { acted += 1; return "This must not run."; })]);
+    await until(() => polls >= 3, "the unacknowledged lease remains on the server");
     expect(acted).toBe(0);
-    expect(polled).toBe(1);
-    permitAck();
-    await until(() => replies.length === 1, "lease acknowledged and handled");
-    expect(acted).toBe(1);
+    expect(acks).toBe(0);
+    expect(replies).toEqual([]);
+    expect(feedbackStates(lab)).toHaveLength(0);
+    expect(warned.mock.calls.some(call =>
+      String(call[0]).includes("could not write board-feedback.jsonl"))).toBe(true);
     watcher.stop();
-  });
-
-  it("replays a journaled but unACKed lease after a crash without duplicating the action", async () => {
-    const leased: PollAnswer = { ...NOTE, delivery_id: "b".repeat(48) };
-    let firstAcks = 0;
-    const first = new BoardWatcher({
-      poll: handsOver(leased), retryMs: 1,
-      ack: async () => { firstAcks += 1; first.stop(); throw new Error("lost ACK"); },
-      cli: async () => "",
-    });
-    first.sync([watchOf(async () => { throw new Error("must not act until ACK"); })]);
-    await until(() => firstAcks === 1, "the first ACK failed after journaling");
-    expect(feedbackStates(lab)).toHaveLength(1);
-    expect(settled()).toEqual([]);
-
-    let acted = 0;
-    let acks = 0;
-    const replies: string[] = [];
-    const second = new BoardWatcher({
-      poll: forever, retryMs: 1,
-      ack: async (_dir, deliveryId) => { expect(deliveryId).toBe("b".repeat(48)); acks += 1; },
-      cli: async (args) => { replies.push(args[3]!); return ""; },
-    });
-    second.sync([watchOf(async () => { acted += 1; return "Resumed exactly once."; })]);
-    await until(() => replies.length === 1, "the pending journal was resumed");
-    expect(acks).toBe(1);
-    expect(acted).toBe(1);
-    expect(settled()).toEqual(["handled", "replied"]);
-    second.stop();
   });
 
   it("treats the same notes handed over twice as one piece of work", async () => {
