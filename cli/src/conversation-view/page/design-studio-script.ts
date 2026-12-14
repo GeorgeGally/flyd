@@ -323,6 +323,9 @@ export const DESIGN_STUDIO_SCRIPT = `
       if (kind === "revise" && !state.notes.length && !state.draft.trim()) {
         say("Add a pin or describe what you want to change."); return;
       }
+      if (outgoing(state, review, kind).length > 4000) {
+        say("Shorten the annotations to 4,000 characters before sending."); return;
+      }
       state.sending = true; drawButtons(); say("Checking that this is still the current decision…");
       liveReview(state.choice).then(function (latest) {
         if (latest.runId !== review.runId || latest.manifestDigest !== review.manifestDigest ||
@@ -348,8 +351,10 @@ export const DESIGN_STUDIO_SCRIPT = `
           if (!response.ok) throw Error(answer.error || "Flyd could not accept that decision.");
           return answer;
         });
-      }).then(function () {
-        state.sent = true; say("Sent to Flyd. The design team continues from this decision.");
+      }).then(function (answer) {
+        state.sent = true; say(answer.decisionStatus === "pending"
+          ? "Flyd has accepted this decision. Delivery to the team is pending."
+          : "Your decision is recorded in Flyd. The Chief of Staff owns the continuation.");
         drawButtons();
       }).catch(function (error) {
         say(error.message || "The decision could not be delivered.");

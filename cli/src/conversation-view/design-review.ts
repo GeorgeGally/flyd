@@ -18,6 +18,8 @@ export interface DesignReviewView {
   briefRevision: number;
   reportId?: string;
   title: string;
+  /** A user pick is not permission to write: this only tells the UI whether a project root exists. */
+  canBuild: boolean;
   /** Current board feedback delivery status, never an action authority. */
   feedbackDelivery?: { status: string; message: string };
   state: "reviewable" | "no_preview" | "short" | "unverified";
@@ -118,7 +120,7 @@ export function projectOwnedDesignReview(input: {
     labRound: lab.round, manifestDigest: manifest.contentsDigest,
     briefRevision: objective.briefRevision ?? 0,
     ...(sameWait ? { reportId: objective.waitingOn!.reportId } : {}),
-    title: line(run.request.intendedOutcome, 120), state, variants,
+    title: line(run.request.intendedOutcome, 120), canBuild: !!run.request.project?.root, state, variants,
     ...(process.env.FLYD_LEGACY_LIESEL === "1" ? feedbackDeliveryForLab(labDir(run.id), {
       runUpdatedAt: run.updatedAt, boardPresent: Boolean(lab.board && !lab.board.ended),
       reopenedAt: boardOpenedAt(run.id),
