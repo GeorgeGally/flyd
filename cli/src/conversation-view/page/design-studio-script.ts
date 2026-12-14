@@ -243,17 +243,28 @@ export const DESIGN_STUDIO_SCRIPT = `
         img.src = url;
         if (editable) {
           img.classList.add("flyd-design-pin-source");
-          img.title = "Click the screenshot to place a note.";
+          img.title = "Click the screenshot or press Enter to place a note.";
+          img.tabIndex = 0;
+          img.setAttribute("role", "button");
+          img.setAttribute("aria-label", "Pin feedback on V" + v.version + " " + sourceDevice + " screenshot");
+          function placePin(x, y) {
+            entry = { version: v.version, device: sourceDevice, x: x, y: y };
+            drawNotes();
+            var field = foot.querySelector(".flyd-design-pin-draft");
+            if (field) field.focus();
+          }
+          img.addEventListener("keydown", function (event) {
+            if ((event.key === "Enter" || event.key === " ") && !state.sent && !state.sending) {
+              event.preventDefault(); placePin(50, 50);
+            }
+          });
           img.addEventListener("click", function (event) {
             if (state.sent || state.sending) return;
             var r = img.getBoundingClientRect();
             if (!r.width || !r.height) return;
             var x = Math.round(100 * Math.max(0, Math.min(1, (event.clientX - r.left) / r.width)));
             var y = Math.round(100 * Math.max(0, Math.min(1, (event.clientY - r.top) / r.height)));
-            entry = { version: v.version, device: sourceDevice, x: x, y: y };
-            drawNotes();
-            var field = foot.querySelector(".flyd-design-pin-draft");
-            if (field) field.focus();
+            placePin(x, y);
           });
         }
         state.notes.filter(function (note) {
