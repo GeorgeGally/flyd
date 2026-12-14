@@ -422,7 +422,8 @@ export class BoardWatcher {
       // On a restart, ACK a journaled lease before replaying its work. If
       // Liesel is offline the payload stays there and work does not race ACK.
       for (const state of onRecord) {
-        if (!state.receipt.deliveryId) continue;
+        // Settled receipts cannot be re-ACKed after a later lease completed.
+        if (!state.receipt.deliveryId || state.replied || state.abandoned) continue;
         while (!signal.aborted) {
           try {
             await ack(watch.board.dir, state.receipt.deliveryId, signal);
