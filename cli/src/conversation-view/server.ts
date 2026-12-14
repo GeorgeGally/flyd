@@ -1409,35 +1409,6 @@ export class ConversationViewServer {
       await this.todoAction(req, res);
       return;
     }
-    if (req.method !== "GET") {
-      sendJson(res, 405, { error: "method not allowed" });
-      return;
-    }
-    if (url.pathname.startsWith("/open-board/")) {
-      if (process.env.FLYD_LEGACY_LIESEL !== "1") { sendJson(res, 404, { error: "not found" }); return; }
-      // The "Open board" button's page: a calm loader while Flyd makes sure Liesel serves the board.
-      let key = "";
-      try { key = decodeURIComponent(url.pathname.slice("/open-board/".length)); } catch { /* not a key */ }
-      if (!isBoardKey(key)) { sendJson(res, 404, { error: "not found" }); return; }
-      res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'", "referrer-policy": "no-referrer" });
-      res.end(renderOpenBoardPage(key, this.token, readViewTheme(this.themeFile)));
-      return;
-    }
-    if (url.pathname === "/api/open-board") {
-      if (process.env.FLYD_LEGACY_LIESEL !== "1") { sendJson(res, 404, { error: "not found" }); return; }
-      if (!sameToken(url.searchParams.get("token") ?? undefined, this.token)) {
-        sendJson(res, 403, { error: "missing or wrong token" });
-        return;
-      }
-      const key = url.searchParams.get("board") ?? "";
-      const outcome = await this.lieselBoards.open(key);
-      // Opening a lab's board through Flyd is what makes Core listen to an old one again, on its next tick.
-      if (outcome.state === "ready") {
-        try { (await import("../command/design-mate.js")).noteBoardOpened(key); } catch { /* The board still opens. */ }
-      }
-      sendJson(res, 200, outcome.state === "ready" ? { ...outcome, ...boardUrls(key) } : outcome);
-      return;
-    }
     if (url.pathname === "/api/design-feedback") {
       if (process.env.FLYD_EXPERIENCE_REVIEW === "0" || !this.source.canSend) {
         sendJson(res, 404, { error: "not found" }); return;
@@ -1471,6 +1442,35 @@ export class ConversationViewServer {
       } catch {
         sendJson(res, 409, { error: "Visual review unavailable; your notes were not accepted" });
       }
+      return;
+    }
+    if (req.method !== "GET") {
+      sendJson(res, 405, { error: "method not allowed" });
+      return;
+    }
+    if (url.pathname.startsWith("/open-board/")) {
+      if (process.env.FLYD_LEGACY_LIESEL !== "1") { sendJson(res, 404, { error: "not found" }); return; }
+      // The "Open board" button's page: a calm loader while Flyd makes sure Liesel serves the board.
+      let key = "";
+      try { key = decodeURIComponent(url.pathname.slice("/open-board/".length)); } catch { /* not a key */ }
+      if (!isBoardKey(key)) { sendJson(res, 404, { error: "not found" }); return; }
+      res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'", "referrer-policy": "no-referrer" });
+      res.end(renderOpenBoardPage(key, this.token, readViewTheme(this.themeFile)));
+      return;
+    }
+    if (url.pathname === "/api/open-board") {
+      if (process.env.FLYD_LEGACY_LIESEL !== "1") { sendJson(res, 404, { error: "not found" }); return; }
+      if (!sameToken(url.searchParams.get("token") ?? undefined, this.token)) {
+        sendJson(res, 403, { error: "missing or wrong token" });
+        return;
+      }
+      const key = url.searchParams.get("board") ?? "";
+      const outcome = await this.lieselBoards.open(key);
+      // Opening a lab's board through Flyd is what makes Core listen to an old one again, on its next tick.
+      if (outcome.state === "ready") {
+        try { (await import("../command/design-mate.js")).noteBoardOpened(key); } catch { /* The board still opens. */ }
+      }
+      sendJson(res, 200, outcome.state === "ready" ? { ...outcome, ...boardUrls(key) } : outcome);
       return;
     }
     if (url.pathname === "/api/design-review") {
