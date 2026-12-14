@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { beforeEach, afterEach, describe, expect, it } from "vitest";
+import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 import { followupObjectiveId, openObjective, mutateObjective, readObjective } from "../../command/cos/objectives.js";
 import { createDomainRun, listDomainRuns } from "../../command/store.js";
 import { submitNativeDesignFeedback, replayNativeDesignFeedback } from "../native-design-feedback.js";
@@ -129,6 +129,8 @@ describe("source-authorized real version comparison", () => {
 
 
 describe("native visual feedback moves a real Design Mate objective forward", () => {
+  beforeEach(() => { vi.stubEnv("FLYD_COS", "1"); });
+  afterEach(() => { vi.unstubAllEnvs(); });
   const submitted = (objectiveId: string, runId: string, manifestDigest: string) => ({
     session: "window:12345678", objectiveId, reportId: "report-one", runId,
     briefRevision: 0, manifestDigest, labRound: 1,

@@ -1220,7 +1220,7 @@ describe("Flyd-owned visual design decisions", () => {
       briefRevision: 0, version: 1, kind: "revise",
       notes: [{ version: 1, device: "desktop", x: 25, y: 25, text: "Tighten this headline" }],
     });
-    expect(String(sent[0]!.submissionId)).toMatch(/^[\\w-]{8,}$/);
+    expect(String(sent[0]!.submissionId)).toMatch(/^[\w-]{8,}$/);
     expect(document.querySelectorAll("a[href*='4747']")).toHaveLength(0);
   });
 

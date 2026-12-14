@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ArtefactFeed, underwayItems } from "../artefact.js";
 import { ClaudeCodeTranscriptSource } from "../claude-code-source.js";
 import { BoardNames, boardKeyOf, boardTitle, boardUrls, LieselLauncher, lieselCommand, openBoardHref, ProjectBoards, viaOpener, type BoardAnswer } from "../liesel.js";
@@ -143,11 +143,13 @@ describe("a project's own board", () => {
   });
 });
 
-describe("the open-board page", () => {
+describe("the legacy open-board page (only with explicit Liesel opt-in)", () => {
+  beforeEach(() => { vi.stubEnv("FLYD_LEGACY_LIESEL", "1"); });
   let server: ConversationViewServer | undefined;
   afterEach(async () => {
     await server?.close();
     server = undefined;
+    vi.unstubAllEnvs();
   });
 
   async function serve(launcher: LieselLauncher): Promise<{ port: number; token: string }> {
