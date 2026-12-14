@@ -1167,6 +1167,10 @@ describe("Flyd-owned visual design decisions", () => {
     const fallback = globalThis.fetch;
     vi.stubGlobal("fetch", vi.fn((url: string, init?: RequestInit) => {
       if (String(url).startsWith("/api/design-review?")) return Promise.resolve(json(live()));
+      if (String(url) === "/api/design-feedback") {
+        sent.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+        return Promise.resolve(json({ status: "completed", message: "A new design round is now under Flyd." }));
+      }
       if (String(url).startsWith("/api/design-artifact?")) return Promise.resolve(
         new Response(tinyPng, { headers: { "content-type": "image/png" } }));
       return fallback(url, init);
@@ -1211,14 +1215,12 @@ describe("Flyd-owned visual design decisions", () => {
     await settle();
     expect(sent).toHaveLength(1);
     expect(sent[0]).toMatchObject({
-      session: choice.session, replyTo: choice.replyTo,
-      domainRun: choice.objectiveId,
-      expectedReportId: choice.expectedReportId,
-      expectedBriefRevision: 0,
+      session: choice.session, objectiveId: choice.objectiveId,
+      reportId: choice.expectedReportId, runId: "lab-design",
+      briefRevision: 0, version: 1, kind: "revise",
+      notes: [{ version: 1, device: "desktop", x: 25, y: 25, text: "Tighten this headline" }],
     });
-    expect(String(sent[0]!.text)).toContain("25% across, 25% down: Tighten this headline");
-    expect(String(sent[0]!.text)).toContain("Please refine V1");
-    expect(String(sent[0]!.clientId)).toMatch(/^[\w-]{8,}$/);
+    expect(String(sent[0]!.submissionId)).toMatch(/^[\\w-]{8,}$/);
     expect(document.querySelectorAll("a[href*='4747']")).toHaveLength(0);
   });
 
