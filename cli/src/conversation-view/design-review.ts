@@ -119,11 +119,11 @@ export function projectOwnedDesignReview(input: {
     briefRevision: objective.briefRevision ?? 0,
     ...(sameWait ? { reportId: objective.waitingOn!.reportId } : {}),
     title: line(run.request.intendedOutcome, 120), state, variants,
-    ...feedbackDeliveryForLab(labDir(run.id), {
+    ...(process.env.FLYD_LEGACY_LIESEL === "1" ? feedbackDeliveryForLab(labDir(run.id), {
       runUpdatedAt: run.updatedAt, boardPresent: Boolean(lab.board && !lab.board.ended),
       reopenedAt: boardOpenedAt(run.id),
-    }),
-    ...(lab.board && !lab.board.ended && isBoardKey(lab.board.key) &&
+    }) : {}),
+    ...(process.env.FLYD_LEGACY_LIESEL === "1" && lab.board && !lab.board.ended && isBoardKey(lab.board.key) &&
       lab.board.dir === join(labDir(run.id), "board")
       ? { board: { key: lab.board.key, label: "Open review" as const } } : {}),
     ...(selected ? { recommendation: {

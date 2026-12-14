@@ -706,7 +706,7 @@ export class SnapshotDiffer {
           actions: typedOffer.options.map((option) => ({ id: option.id, label: option.label })),
         } } : {}),
         ...(message.designReview?.objectiveId === origin.id &&
-          process.env.FLYD_EXPERIENCE_REVIEW === "1" ? { designReview: { objectiveId: origin.id } } : {}),
+          process.env.FLYD_EXPERIENCE_REVIEW !== "0" ? { designReview: { objectiveId: origin.id } } : {}),
         replyTo: message.id, objectiveId: origin.id,
         expectedReportId: origin.waitingOn.reportId,
         ...(origin.waitingOn.briefRevision !== undefined ? {
@@ -1440,7 +1440,7 @@ export class ConversationViewServer {
       // Read-only, opt-in metadata about actual versioned designs. The
       // authenticated source determines project scope; the caller cannot
       // nominate a project, manifest or path.
-      if (process.env.FLYD_EXPERIENCE_REVIEW !== "1") {
+      if (process.env.FLYD_EXPERIENCE_REVIEW === "0") {
         sendJson(res, 404, { error: "not found" }); return;
       }
       if (req.method !== "GET") {

@@ -808,8 +808,8 @@ export function pageOf(text: string): string | null {
  * final or pin notes. Without saying so, Flyd's review asked designers for those, and they put fake "Mark as final"
  * buttons and captions into the pages.
  */
-const REVIEW_SURFACE_FOR_DESIGNERS = "Build the page itself only. George reviews the versions on a board that already shows each version's name side by side and lets him mark one final or pin notes, so never add a version label, a lab caption, a 'Mark as final' control or any other review control to the page.";
-const REVIEW_SURFACE_FOR_FLYD = "Once you accept, the team puts the versions on George's review board: side by side, each named, with a way to mark one final or pin notes, and the files listed for him. Judge each version as the page it is. Never ask the designers for those board features, for captions or controls about the lab, or for file lists. The screenshots show each whole page down to a readable height.";
+const REVIEW_SURFACE_FOR_DESIGNERS = "Build the page itself only. Flyd presents source-backed version screenshots, comparison and pin notes inside the conversation. Never add version labels, lab captions, final-selection buttons or other review controls to the generated page.";
+const REVIEW_SURFACE_FOR_FLYD = "Once you accept, Flyd shows the actual versions in his own chat: side-by-side source-backed screenshots, desktop/phone views, pinned feedback, an explicit version choice and quality evidence. No separate review app. Judge the page itself, not fabricated review UI. Keep design controls outside generated HTML.";
 
 /** George's grid method, distilled from a grid-systems talk he shared: every brief, build and judgement works from it. */
 const GRID_FINAL_CHECK = "with guides hidden, at the intended size: is the main message clear, can the audience find the information and the action, does it carry the brand's character, and what does a fresh viewer notice first?";
@@ -1383,7 +1383,10 @@ async function handOver(run: DomainRun, lab: Lab, root: string, deps: DesignMate
   }
   // His review surface: every version as a desktop, iPad and phone frame he can pin notes on or mark final.
   let boardProblem: string | undefined;
-  if (!lab.board) {
+  // Flyd now presents and annotates source-backed versions in its own chat.
+  // External Liesel is a manually opted-in compatibility adapter, never a
+  // production precondition or a second UI George must open.
+  if (!lab.board && (deps.board || process.env.FLYD_LEGACY_LIESEL === "1")) {
     try {
       lab.board = await (deps.board ?? putLabOnBoard)({
         labDir: dir,
@@ -1821,6 +1824,7 @@ export async function answerFromBoard(run: DomainRun, feedback: BoardFeedback): 
 /** The scheduler's tick: listens to the board of every recent finished lab that George has not ended. */
 export function syncDesignBoards(options: { watcher?: BoardWatcher; now?: Date } = {}): string[] {
   if (process.env.VITEST && !options.watcher) return [];
+  if (!options.watcher && process.env.FLYD_LEGACY_LIESEL !== "1") return [];
   const watcher = options.watcher ?? boards;
   const since = (options.now ?? new Date()).getTime() - BOARD_WATCH_DAYS * 86_400_000;
   const watches: BoardWatch[] = [];
