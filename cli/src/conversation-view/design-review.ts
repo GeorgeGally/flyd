@@ -1,6 +1,6 @@
 import { readDomainRun } from "../command/store.js";
 import { readObjective } from "../command/cos/objectives.js";
-import { DESIGN_MATE, labDir, readLab } from "../command/design-mate.js";
+import { DESIGN_MATE, boardOpenedAt, labDir, readLab } from "../command/design-mate.js";
 import { isBoardKey } from "./liesel.js";
 import { join } from "node:path";
 import { readOwnedDesignManifest } from "../command/design-artifact-access.js";
@@ -119,7 +119,10 @@ export function projectOwnedDesignReview(input: {
     briefRevision: objective.briefRevision ?? 0,
     ...(sameWait ? { reportId: objective.waitingOn!.reportId } : {}),
     title: line(run.request.intendedOutcome, 120), state, variants,
-    ...feedbackDeliveryForLab(labDir(run.id)),
+    ...feedbackDeliveryForLab(labDir(run.id), {
+      runUpdatedAt: run.updatedAt, boardPresent: Boolean(lab.board && !lab.board.ended),
+      reopenedAt: boardOpenedAt(run.id),
+    }),
     ...(lab.board && !lab.board.ended && isBoardKey(lab.board.key) &&
       lab.board.dir === join(labDir(run.id), "board")
       ? { board: { key: lab.board.key, label: "Open review" as const } } : {}),
@@ -131,7 +134,10 @@ export function projectOwnedDesignReview(input: {
 }
 
 /** Only stable user-facing words: never leak filesystem paths from transport errors. */
-function feedbackDeliveryForLab(dir: string): Pick<DesignReviewView, "feedbackDelivery"> {
+function feedbackDeliveryForLab(
+  dir: string,
+  board: { runUpdatedAt: string; boardPresent: boolean; reopenedAt: number },
+): Pick<DesignReviewView, "feedbackDelivery"> {
   const state = boardDeliveryHealth(dir)?.status;
   const messages: Record<string, string> = {
     requires_upgrade: "Liesel needs an upgrade before Flyd can safely receive your feedback.",
@@ -141,6 +147,16 @@ function feedbackDeliveryForLab(dir: string): Pick<DesignReviewView, "feedbackDe
     legacy_unconfirmed: "Feedback delivery was not confirmed by Liesel.",
     render_failed: "The review board reported a rendering failure.",
   };
-  return state && messages[state]
-    ? { feedbackDelivery: { status: state, message: messages[state] } } : {};
+  if (state && messages[state]) {
+    return { feedbackDelivery: { status: state, message: messages[state] } };
+  }
+  const cutoff = Date.now() - 21 * 86_400_000;
+  if (board.boardPresent && Date.parse(board.runUpdatedAt) < cutoff &&
+      !(board.reopenedAt >= cutoff)) {
+    return { feedbackDelivery: {
+      status: "expired",
+      message: "This board is no longer actively listened to. Open review to resume its listener before sending notes.",
+    } };
+  }
+  return {};
 }

@@ -1760,7 +1760,7 @@ export const BOARD_WATCH_DAYS = 21;
 const BOARD_OPENED = "board-opened";
 
 /** When he last opened a lab's board through Flyd, if he has. */
-function boardOpenedAt(runId: string): number {
+export function boardOpenedAt(runId: string): number {
   try { return Date.parse(readFileSync(join(labDir(runId), BOARD_OPENED), "utf8").trim()); } catch { return NaN; }
 }
 
