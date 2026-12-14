@@ -50,16 +50,13 @@ describe("real desk image lineage into two design rounds", () => {
     expect(paths.map((path) => readFileSync(path))).toEqual([PNG, PNG]);
 
     const first = dispatchDesignMate({
-      originalMessage: "Redesign this with the two supplied images",
+      originalMessage: "Redesign this. The first is my inspiration; the second is the current screen.",
       intendedOutcome: "New checkout design", doneWhen: ["two tested directions"],
       contextRefs: paths,
-      context: { references: [
-        { path: paths[0]!, role: "inspiration" },
-        { path: paths[1]!, role: "current" },
-      ] },
     });
     const firstSeen = contextImages(readContext(first.id));
     expect(firstSeen.missing).toEqual([]);
+    expect(readContext(first.id).references?.map((item) => item.role)).toEqual(["inspiration", "current"]);
     expect(firstSeen.images).toHaveLength(2);
     expect(firstSeen.lines).toEqual(expect.arrayContaining([
       expect.stringContaining("inspiration George supplied"),

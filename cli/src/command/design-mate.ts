@@ -599,6 +599,34 @@ export function contextImages(context: LabContext, imagesDir?: string): { images
 }
 
 /** A design request becomes Design Mate's own run, with its own folder. Refuses without done_when. */
+/**
+ * Only explicit ordinal instructions can label plain chat images. This never
+ * guesses that an unlabelled inspiration picture is the screen to be replaced.
+ * Workspace's own typed marker still takes precedence for its selected set.
+ */
+export function explicitChatImageRoles(words: string, count: number): ReferenceRole[] {
+  const roles: ReferenceRole[] = Array.from({ length: count }, () => "unspecified");
+  const ordinal = [
+    /\b(?:(?:the\s+)?(?:first|1st)\s*(?:(?:image|picture|photo|reference|screenshot)\s*)?(?:is|shows|as|:|=)|(?:image|picture|photo|reference|screenshot)\s*#?\s*1\s*(?:is|shows|as|:|=))/gi,
+    /\b(?:(?:the\s+)?(?:second|2nd)\s*(?:(?:image|picture|photo|reference|screenshot)\s*)?(?:is|shows|as|:|=)|(?:image|picture|photo|reference|screenshot)\s*#?\s*2\s*(?:is|shows|as|:|=))/gi,
+    /\b(?:(?:the\s+)?(?:third|3rd)\s*(?:(?:image|picture|photo|reference|screenshot)\s*)?(?:is|shows|as|:|=)|(?:image|picture|photo|reference|screenshot)\s*#?\s*3\s*(?:is|shows|as|:|=))/gi,
+    /\b(?:(?:the\s+)?(?:fourth|4th)\s*(?:(?:image|picture|photo|reference|screenshot)\s*)?(?:is|shows|as|:|=)|(?:image|picture|photo|reference|screenshot)\s*#?\s*4\s*(?:is|shows|as|:|=))/gi,
+  ];
+  const instructions = ordinal.slice(0, count).flatMap((re, index) =>
+    [...words.matchAll(re)].map(match => ({ index, start: match.index!, end: match.index! + match[0].length })))
+    .sort((a, b) => a.start - b.start);
+  for (let i = 0; i < instructions.length; i += 1) {
+    const item = instructions[i]!;
+    // One label cannot swallow the next ordinal or an unrelated sentence.
+    const next = instructions[i + 1]?.start ?? words.length;
+    const tail = words.slice(item.end, Math.min(next, item.end + 75)).split(/[;,\n.!?]/, 1)[0]!;
+    const inspiration = /\b(?:inspiration|inspo|mood|style reference)\b/i.test(tail);
+    const current = /\b(?:current|existing|before shot|before screen)\b/i.test(tail);
+    if (inspiration !== current) roles[item.index] = inspiration ? "inspiration" : "current";
+  }
+  return roles;
+}
+
 export function dispatchDesignMate(input: DesignMateDispatchInput, root = labsDir()): DomainRun {
   if (!input.doneWhen.length) throw new Error("A lab needs done_when before it starts");
   if (input.build && !input.project?.root) throw new Error("A build needs the project folder it changes");
@@ -646,7 +674,11 @@ export function dispatchDesignMate(input: DesignMateDispatchInput, root = labsDi
     // Only as the message's own first line, where the Workspace puts it: the same words quoted further down are his text.
     const said = /^\s*\[From my board: [^\]]{0,80}, as (inspiration|the current design)\]/.exec(input.originalMessage)?.[1];
     const role: ReferenceRole = said === "inspiration" ? "inspiration" : said ? "current" : "unspecified";
-    const attached = (input.contextRefs ?? []).filter((ref) => isAbsolute(ref) && IMAGE_NAME.test(ref)).map((path): LabReference => ({ path, role }));
+    const paths = (input.contextRefs ?? []).filter((ref) => isAbsolute(ref) && IMAGE_NAME.test(ref));
+    const explicitlyLabeled = explicitChatImageRoles(input.originalMessage, paths.length);
+    const attached = paths.map((path, index): LabReference => ({
+      path, role: said ? role : explicitlyLabeled[index] ?? "unspecified",
+    }));
     const { references, unreadable } = admitReferences([...(input.context?.references ?? []), ...attached]);
     const stillUnreadable = [...new Set([...(input.context?.unreadable ?? []), ...unreadable])];
     const context: LabContext = {
