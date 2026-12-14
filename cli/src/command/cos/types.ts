@@ -183,6 +183,24 @@ export interface Objective {
   adaptations?: Adaptation[];
   /** Decisions accepted against a specific displayed report, retained for submission replay. */
   decisionReceipts?: DecisionReceipt[];
+  /** User-authored, source-linked screenshot choice, in the Objective itself. */
+  nativeDesignFeedback?: {
+    session: string;
+    reportId: string;
+    runId: string;
+    briefRevision: number;
+    manifestDigest: string;
+    labRound: number;
+    submissionId: string;
+    digest: string;
+    kind: "revise" | "pick";
+    version: number;
+    notes: Array<{ version: number; device: "desktop" | "phone"; x: number; y: number; text: string }>;
+    draft: string;
+    state: "pending" | "completed";
+    at: string;
+    result?: string;
+  };
   /** Accepted correction messages awaiting idempotent delivery to their domain runs. */
   pendingCorrections?: Array<{ revision: number; runId: string; text: string }>;
   /** What it waits on George for, once asked (v8 Phase 7): every wait carries a question, and his reply resumes it. */

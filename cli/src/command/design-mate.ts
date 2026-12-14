@@ -1715,6 +1715,13 @@ export const liveDesignDeps: DesignMateDeps = {
 /** The scheduler's tick: start (or, after a restart, resume) every unfinished lab. Never waits on one. */
 export async function syncDesignMateRuns(options: { onChanged?: (run: DomainRun) => Promise<void> | void; deps?: DesignMateDeps } = {}): Promise<DomainRun[]> {
   if (process.env.VITEST && !options.deps) return [];
+  // Restore accepted, not-yet-dispatched native review notes after a crash.
+  // Their deterministic request IDs make replay safe even if the first
+  // process died after creating the follow-up but before recording success.
+  if (!process.env.VITEST) {
+    const { resumeNativeDesignFeedback } = await import("../conversation-view/native-design-feedback.js");
+    await resumeNativeDesignFeedback();
+  }
   const open = listDomainRuns().filter((run) => run.owner === DESIGN_MATE && !terminal(run));
   for (const run of open) void drive(run, options.deps ?? liveDesignDeps, options.onChanged);
   return open;
