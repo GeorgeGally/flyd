@@ -121,7 +121,7 @@ export function readCosObjectiveChat(sessionId: string, dir = commandDir(),
           : "";
         // An inert hint only. The browser must still ask the canonical,
         // authenticated owner for current real version metadata/PNG bytes.
-        const hasDesignReview = process.env.FLYD_EXPERIENCE_REVIEW === "1" &&
+        const hasDesignReview = process.env.FLYD_EXPERIENCE_REVIEW !== "0" &&
           objective.runs.some(id => {
             const run = readDomainRun(id);
             return run?.owner === "Design Mate" && run.status === "completed" &&
