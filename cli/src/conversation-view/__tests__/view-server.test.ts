@@ -783,7 +783,7 @@ describe("ConversationViewServer", () => {
   });
 
   it("routes native design POST before the GET-only guard and refuses foreign writers", async () => {
-    const port = await start();
+    const port = await start(new MemoryInbox());
     const body = JSON.stringify({
       session: "conversation", objectiveId: "obj-not-present",
       reportId: "report-one", runId: "lab-not-present", briefRevision: 0,
