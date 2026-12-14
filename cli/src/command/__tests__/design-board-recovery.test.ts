@@ -185,6 +185,66 @@ describe("board feedback survives a crash and a restart", () => {
     watcher.stop();
   });
 
+
+  it("never ACKs a leased batch before the exact payload is durably journaled", async () => {
+    const leased: PollAnswer = { ...NOTE, delivery_id: "a".repeat(48) };
+    let polls = 0;
+    let deniedWrite = false;
+    let acks = 0;
+    let acted = 0;
+    const replies: string[] = [];
+    const watcher = new BoardWatcher({
+      poll: async () => (++polls <= 2 ? leased : forever()),
+      ack: async () => { acks += 1; },
+      cli: async (args) => { replies.push(args[3]!); return ""; },
+      retryMs: 1,
+      append: (file, line) => {
+        if (file.endsWith("board-feedback.jsonl") && !deniedWrite) {
+          deniedWrite = true;
+          throw new Error("ENOSPC");
+        }
+        durableAppend(file, line);
+      },
+    });
+    watcher.sync([watchOf(async () => { acted += 1; return "Another round."; })]);
+    await until(() => replies.length === 1, "the saved lease was acknowledged and handled");
+    expect(deniedWrite).toBe(true);
+    expect(polls).toBeGreaterThanOrEqual(2);
+    expect(acks).toBe(1);
+    expect(acted).toBe(1);
+    expect(feedbackStates(lab)).toHaveLength(1);
+    watcher.stop();
+  });
+
+  it("replays a journaled but unACKed lease after a crash without duplicating the action", async () => {
+    const leased: PollAnswer = { ...NOTE, delivery_id: "b".repeat(48) };
+    let firstAcks = 0;
+    const first = new BoardWatcher({
+      poll: handsOver(leased), retryMs: 1,
+      ack: async () => { firstAcks += 1; first.stop(); throw new Error("lost ACK"); },
+      cli: async () => "",
+    });
+    first.sync([watchOf(async () => { throw new Error("must not act until ACK"); })]);
+    await until(() => firstAcks === 1, "the first ACK failed after journaling");
+    expect(feedbackStates(lab)).toHaveLength(1);
+    expect(settled()).toEqual([]);
+
+    let acted = 0;
+    let acks = 0;
+    const replies: string[] = [];
+    const second = new BoardWatcher({
+      poll: forever, retryMs: 1,
+      ack: async (_dir, deliveryId) => { expect(deliveryId).toBe("b".repeat(48)); acks += 1; },
+      cli: async (args) => { replies.push(args[3]!); return ""; },
+    });
+    second.sync([watchOf(async () => { acted += 1; return "Resumed exactly once."; })]);
+    await until(() => replies.length === 1, "the pending journal was resumed");
+    expect(acks).toBe(1);
+    expect(acted).toBe(1);
+    expect(settled()).toEqual(["handled", "replied"]);
+    second.stop();
+  });
+
   it("treats the same notes handed over twice as one piece of work", async () => {
     let acted = 0;
     const replies: string[] = [];
