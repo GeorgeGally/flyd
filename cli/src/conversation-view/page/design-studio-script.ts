@@ -398,7 +398,7 @@ export const DESIGN_STUDIO_SCRIPT = `
   window.flydAttachDesignStudio = function (card, choice) {
     if (!choice || !choice.designReview || !choice.session ||
         choice.designReview.objectiveId !== choice.objectiveId ||
-        !choice.expectedReportId || !card || !card.isConnected) return;
+        !choice.expectedReportId || !card) return;
     var state = stateFor(choice);
     state.card = card;
     var block = node("section", "flyd-design-inline");

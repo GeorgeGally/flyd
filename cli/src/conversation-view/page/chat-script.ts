@@ -160,6 +160,7 @@ var __name = function (f) { return f; };
     box.setAttribute("aria-label", choice.question);
     if (choiceSent.has(key)) { box.appendChild(el("p", "choice-done", "Sent: " + choiceSent.get(key))); return box; }
     box.appendChild(el("p", "choice-q", choice.question));
+    if (choice.designReview && window.flydAttachDesignStudio) window.flydAttachDesignStudio(box, choice);
     var buttons = [];
     function deliver(text) {
       text = String(text || "").trim();

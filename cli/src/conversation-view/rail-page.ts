@@ -30,6 +30,8 @@ import { SHOW_STYLE } from "./page/show-style.js";
 import { THREAD_STYLE } from "./page/thread-style.js";
 import { TODO_STYLE } from "./page/todo-style.js";
 import { WEEK_STYLE } from "./page/week-style.js";
+import { DESIGN_STUDIO_STYLE } from "./page/design-studio-style.js";
+import { DESIGN_STUDIO_SCRIPT } from "./page/design-studio-script.js";
 
 // The secondary pages' shell: one flat column, the captain's words and the replies, a
 // slim header. Everything is inline (see the CSP in server.ts); the page
@@ -44,7 +46,7 @@ function joined(parts: string[]): string {
   return "\n" + parts.map((part) => part.replace(/^\n/, "")).join("");
 }
 
-const STYLE = BASE_STYLE + joined([CHROME_STYLE, MESSAGE_STYLE, COMPOSER_STYLE]) + LEFT_STYLE + SHOW_STYLE + FRONT_STYLE + THREAD_STYLE + MACHINE_STYLE + TODO_STYLE + TODAY_STYLE + WEEK_STYLE + PICTURE_STYLE;
+const STYLE = BASE_STYLE + joined([CHROME_STYLE, MESSAGE_STYLE, COMPOSER_STYLE]) + LEFT_STYLE + SHOW_STYLE + FRONT_STYLE + THREAD_STYLE + MACHINE_STYLE + TODO_STYLE + TODAY_STYLE + WEEK_STYLE + PICTURE_STYLE + DESIGN_STUDIO_STYLE;
 
 const SCRIPT_PARTS = [
   CORE_SCRIPT,
@@ -82,5 +84,5 @@ const PLACE_SCRIPT = `
 
 /** The secondary pages: News, Week, Machines, Projects and the rest of the old rail, served at /more. */
 export function renderRailPage(options: RailPageOptions): string {
-  return pageMarkup(options, STYLE, joined([...SCRIPT_PARTS, PLACE_SCRIPT, BOOT_SCRIPT]));
+  return pageMarkup(options, STYLE, joined([...SCRIPT_PARTS, PLACE_SCRIPT, BOOT_SCRIPT]) + "\n" + DESIGN_STUDIO_SCRIPT);
 }
