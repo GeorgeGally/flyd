@@ -1709,7 +1709,7 @@ export const liveDesignDeps: DesignMateDeps = {
   shoot: shootWithChrome,
   measure: measureWithChrome,
   make: (cwd, prompt) => makeWithClaude(cwd, prompt),
-  board: (input) => putLabOnBoard(input),
+  // Flyd is the review surface; legacy Liesel starts only with FLYD_LEGACY_LIESEL=1.
 };
 
 /** The scheduler's tick: start (or, after a restart, resume) every unfinished lab. Never waits on one. */
