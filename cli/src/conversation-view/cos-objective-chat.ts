@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { commandDir } from "../command/store.js";
-import { listObjectives } from "../command/cos/objectives.js";
+import { followupObjectiveId, listObjectives } from "../command/cos/objectives.js";
 import { readDomainRun } from "../command/store.js";
 import { cosBridgeEnabled } from "../command/cos/enabled.js";
 import { originalBriefSourcesAuthorized } from "../command/cos/project-attempts.js";
@@ -62,7 +62,26 @@ export function readCosObjectiveChat(sessionId: string, dir = commandDir(),
         if (report?.id && report?.objectiveId) reports.set(report.id, report);
       }
     }
-    for (const objective of listObjectives(dir)) {
+    const objectives = listObjectives(dir);
+    // A real board response already launched a source-linked follow-up. Don't
+    // keep showing the earlier decision as unanswered while CoS is handling
+    // the new version; this is one conversation, not two requests for approval.
+    // Restrict suppression to a genuinely adopted, same-owner board child.
+    const continuing = new Set<string>();
+    for (const child of objectives) {
+      if (child.origin.surface !== "view" ||
+          !["working", "needs_george", "done"].includes(child.status) ||
+          !child.id.startsWith("obj-followup-") ||
+          !child.runs.some(id => followupObjectiveId(id) === child.id) ||
+          !ownsSession(child, sessionId, activeProject) ||
+          (chatErasedAt && child.createdAt <= chatErasedAt) ||
+          !originalBriefSourcesAuthorized(child, store)) continue;
+      for (const ref of child.contextRefs) {
+        const parent = /^objective:(obj-[A-Za-z0-9-]{1,80})$/.exec(ref)?.[1];
+        if (parent) continuing.add(parent);
+      }
+    }
+    for (const objective of objectives) {
       // Source-erased chat must not reappear through a newly derived card,
       // even if the Objective file or an old rendering receipt survived.
       if (chatErasedAt && ["chat", "view", "live"].includes(objective.origin.surface) &&
@@ -73,6 +92,7 @@ export function readCosObjectiveChat(sessionId: string, dir = commandDir(),
           (store && !originalBriefSourcesAuthorized(objective, store))) continue;
       const waiting = objective.waitingOn;
       if (objective.status === "needs_george" && waiting && !objective.snooze &&
+          !continuing.has(objective.id) &&
           (waiting.briefRevision === undefined || waiting.briefRevision === (objective.briefRevision ?? 0))) {
         const offerIsRecorded = objective.reportIds.includes(waiting.reportId) ||
           objective.pendingReport?.id === waiting.reportId;

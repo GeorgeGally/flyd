@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, afterEach, describe, expect, it } from "vitest";
-import { openObjective, mutateObjective } from "../../command/cos/objectives.js";
+import { adoptFollowupRun, followupObjectiveId, openObjective, mutateObjective, readObjective } from "../../command/cos/objectives.js";
 import { recordCosReport } from "../../command/cos/tick.js";
 import { IntelligenceEventStore } from "../../intelligence/event-store.js";
 import { readCosObjectiveChat } from "../cos-objective-chat.js";
@@ -78,6 +78,43 @@ describe("canonical CoS Objective chat projection", () => {
     expect(revised).toHaveLength(1);
     expect(revised[0]?.id).not.toBe(first[0]?.id);
     expect(revised[0]?.text).toContain("DIFFERENT");
+  });
+
+  it("keeps one decision in the original chat when Liesel starts the reviewed follow-up", () => {
+    const parent = ask("window:12345678", "Project A");
+    const parentCards = readCosObjectiveChat("window:12345678", undefined, "Project A");
+    expect(parentCards).toHaveLength(1);
+    const runId = "lab-board-child-1";
+    const childId = followupObjectiveId(runId);
+    adoptFollowupRun({
+      objectiveId: childId, parentObjectiveId: parent.id, parentRunId: "lab-board-1",
+      runId, words: "Refine the chosen version",
+      brief: {
+        team: "creative", outcome: "A calmer second direction",
+        doneWhen: ["Rendered and independently reviewed"],
+        decisions: { comesBack: [], settledByPolicy: [] },
+      },
+    });
+    const child = readObjective(childId)!;
+    expect(child.origin).toMatchObject({ surface: "view", sessionId: "window:12345678" });
+    expect(child.project).toEqual({ name: "Project A" });
+    expect(child.contextRefs).toContain("objective:" + parent.id);
+    expect(readCosObjectiveChat("window:12345678", undefined, "Project A")).toEqual([]);
+    // Foreign chat and project cannot suppress or see this work.
+    expect(readCosObjectiveChat("window:87654321", undefined, "Project A")).toEqual([]);
+    expect(readCosObjectiveChat("window:12345678", undefined, "Project B")).toEqual([]);
+
+    mutateObjective(childId, current => current && ({
+      ...current, status: "done",
+      reportIds: ["child-result"], finalOutcome: {
+        state: "short", reportId: "child-result", briefRevision: 0,
+        at: new Date().toISOString(), evidenceRefs: [],
+      },
+      told: [{ id: "report:child-result", at: new Date().toISOString(),
+        kind: "done", line: "Second direction is ready for review." }],
+    }));
+    const delivered = readCosObjectiveChat("window:12345678", undefined, "Project A");
+    expect(delivered.map(item => item.id)).toEqual(["cos:outcome:" + childId]);
   });
 
   it("shows only current source-linked report advice and never treats it as authorization", () => {
