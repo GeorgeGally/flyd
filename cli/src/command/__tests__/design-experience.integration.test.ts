@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FlydDesk } from "../../conversation-view/flyd-desk.js";
 import { contextImages, dispatchDesignMate, readContext } from "../design-mate.js";
 import { designFollowup } from "../followup.js";
+import { IntelligenceEventStore } from "../../intelligence/event-store.js";
+import { writeFileSync } from "node:fs";
 
 const PNG = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
@@ -76,5 +78,10 @@ describe("real desk image lineage into two design rounds", () => {
 
     rmSync(paths[0]!);
     await expect(designFollowup(second, "One more round")).rejects.toThrow(/missing or revoked/);
+    // Restoring file bytes is not permission to resurrect erased source context.
+    writeFileSync(paths[0]!, PNG);
+    const store = new IntelligenceEventStore();
+    try { store.eraseSource("chat.cognition"); } finally { store.close(); }
+    await expect(designFollowup(second, "After erasure")).rejects.toThrow(/sources were revoked/);
   });
 });

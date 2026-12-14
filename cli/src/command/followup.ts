@@ -1,5 +1,8 @@
 import { join, isAbsolute } from "node:path";
 import { lstatSync } from "node:fs";
+import { readObjective } from "./cos/objectives.js";
+import { originalBriefSourcesAuthorized } from "./cos/project-attempts.js";
+import { IntelligenceEventStore } from "../intelligence/event-store.js";
 import { dispatchCodingDomain, type CodingDomainDispatch } from "./coding.js";
 import { dispatchKnowledgeDomain } from "./librarian.js";
 import { readDomainRun } from "./store.js";
@@ -95,6 +98,21 @@ export async function designFollowup(parent: DomainRun, question: string, option
   if (sourceMissing || missingImages.length || missingCurrentShots) {
     throw new Error("Original design references are missing or revoked. Reattach them before another round.");
   }
+  // File existence is not source consent: an erased chat/event also invalidates
+  // the original. A retained Liesel board cannot resurrect revoked evidence.
+  const sourceStore = new IntelligenceEventStore();
+  try {
+    const objective = parent.request.objectiveId
+      ? readObjective(parent.request.objectiveId) : null;
+    const trace = objective ?? {
+      origin: { surface: "view" as const },
+      createdAt: parent.createdAt,
+      contextRefs: originals,
+    };
+    if (!originalBriefSourcesAuthorized(trace, sourceStore)) {
+      throw new Error("Original design sources were revoked; reattach your references before another round.");
+    }
+  } finally { sourceStore.close(); }
   const lab = readLab(parent.id);
   const named = options.pick !== undefined ? null
     : question.match(/\bv(?:ersion)?\s*([1-9])\b/i) ?? question.match(/\b(?:build|go with|pick)\s+([1-9])(?=\s*(?:$|[.,!?;:]|\s(?:into|in|to|for|on)\b))/i);
