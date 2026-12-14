@@ -398,6 +398,10 @@ export const REPLIES_SCRIPT = `
           ? "Actual versions · review the evidence before choosing."
           : review.state === "no_preview" ? "The screenshots are not available."
           : "Actual versions · quality is not fully verified.";
+        if (review.feedbackDelivery && review.feedbackDelivery.status !== "ready" &&
+            typeof review.feedbackDelivery.message === "string") {
+          panel.appendChild(el("p", "design-review-status", review.feedbackDelivery.message));
+        }
         if (review.recommendation) panel.appendChild(el("p", "design-review-pick",
           "Creative Director recommends V" + review.recommendation.version +
           (review.recommendation.reason ? " · " + review.recommendation.reason : "")));
