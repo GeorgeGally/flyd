@@ -1135,3 +1135,103 @@ describe("the status line under each of Flyd's replies", () => {
     expect(document.querySelector(".reply-status")).toBeNull();
   });
 });
+
+
+describe("Flyd-owned visual design decisions", () => {
+  const tinyPng = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
+    "base64",
+  );
+  const choice = {
+    question: "Which direction should the team take?",
+    options: [], session: "window:12345678",
+    replyTo: "cos:offer:obj-design:report-one",
+    objectiveId: "obj-design", expectedReportId: "report-one",
+    expectedBriefRevision: 0,
+    designReview: { objectiveId: "obj-design" },
+  };
+  const review = {
+    schema: "flyd.design-review.v1", objectiveId: "obj-design",
+    runId: "lab-design", labRound: 1, manifestDigest: "b".repeat(64),
+    briefRevision: 0, reportId: "report-one", canBuild: true,
+    title: "Checkout design", state: "reviewable",
+    variants: [1, 2].map(n => ({
+      version: n, name: n === 1 ? "Quiet" : "Expressive",
+      idea: "Actual rendered markup", quality: "pass",
+      desktop: { artifactId: "lab-design:v" + n + ":desktop:abcd", bytes: tinyPng.length },
+      phone: { artifactId: "lab-design:v" + n + ":phone:abcd", bytes: tinyPng.length },
+    })),
+  };
+
+  function studioFetch(live: () => typeof review = () => review): void {
+    const fallback = globalThis.fetch;
+    vi.stubGlobal("fetch", vi.fn((url: string, init?: RequestInit) => {
+      if (String(url).startsWith("/api/design-review?")) return Promise.resolve(json(live()));
+      if (String(url).startsWith("/api/design-artifact?")) return Promise.resolve(
+        new Response(tinyPng, { headers: { "content-type": "image/png" } }));
+      return fallback(url, init);
+    }));
+    Object.defineProperty(URL, "createObjectURL", {
+      configurable: true, value: vi.fn(() => "blob:flyd-review"),
+    });
+    Object.defineProperty(URL, "revokeObjectURL", {
+      configurable: true, value: vi.fn(),
+    });
+  }
+  const offer = () => ({
+    id: choice.replyTo, role: "assistant", html: "<p>Make a real choice</p>", choice,
+  });
+
+  it("shows the actual PNG choices inside the main Flyd chat and sends a source-bound annotated correction", async () => {
+    studioFetch();
+    load();
+    await settle();
+    open("window:12345678", [offer()]);
+    await settle();
+    expect(texts(".flyd-design-inline-status")).toContain("Real design alternatives · checks passed");
+    expect(document.querySelectorAll(".flyd-design-inline-item img")).toHaveLength(2);
+    (document.querySelector(".flyd-design-open") as HTMLButtonElement).click();
+    await settle();
+    expect(document.querySelector(".flyd-design-dialog")).not.toBeNull();
+    expect(document.querySelectorAll(".flyd-design-tab")).toHaveLength(5);
+    const image = document.querySelector(".flyd-design-photo img") as HTMLImageElement;
+    expect(image.alt).toContain("source-verified desktop");
+    Object.defineProperty(image, "getBoundingClientRect", {
+      configurable: true, value: () => ({ left: 0, top: 0, width: 200, height: 400 }),
+    });
+    image.dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: 50, clientY: 100 }));
+    const note = document.querySelector(".flyd-design-pin-draft") as HTMLTextAreaElement;
+    expect(note).not.toBeNull();
+    note.value = "Tighten this headline";
+    (document.querySelector(".flyd-design-pin-add") as HTMLButtonElement).click();
+    await settle();
+    expect(texts(".flyd-design-notes")).toContain(
+      "V1 / desktop / 25% across, 25% down: Tighten this headlineRemove");
+    (document.querySelector(".flyd-design-revise") as HTMLButtonElement).click();
+    await settle();
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({
+      session: choice.session, replyTo: choice.replyTo,
+      domainRun: choice.objectiveId,
+      expectedReportId: choice.expectedReportId,
+      expectedBriefRevision: 0,
+    });
+    expect(String(sent[0]!.text)).toContain("25% across, 25% down: Tighten this headline");
+    expect(String(sent[0]!.text)).toContain("Please refine V1");
+    expect(String(sent[0]!.clientId)).toMatch(/^[\w-]{8,}$/);
+    expect(document.querySelectorAll("a[href*='4747']")).toHaveLength(0);
+  });
+
+  it("will not send an old decision when the artifact digest changes", async () => {
+    let reads = 0;
+    studioFetch(() => ({ ...review, manifestDigest: (++reads === 3 ? "c" : "b").repeat(64) }));
+    load(); await settle();
+    open("window:12345678", [offer()]); await settle();
+    (document.querySelector(".flyd-design-open") as HTMLButtonElement).click();
+    await settle();
+    (document.querySelector(".flyd-design-choose") as HTMLButtonElement).click();
+    await settle();
+    expect(sent).toEqual([]);
+    expect(document.querySelector(".flyd-design-notice")!.textContent).toContain("versions changed");
+  });
+});

@@ -96,6 +96,7 @@ describe("source-authorized real version comparison", () => {
       variants: [{ version: 1, name: "Quiet" }, { version: 2, name: "Expressive" }],
       reportId: "report-one",
     });
+    expect(review?.canBuild).toBe(false);
     expect(review?.variants[0]?.desktop?.artifactId).toContain(":v1:desktop:");
     const json = JSON.stringify(review);
     expect(json).not.toContain(created.folder);

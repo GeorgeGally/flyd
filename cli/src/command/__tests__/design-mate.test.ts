@@ -98,6 +98,16 @@ describe("Design Mate", () => {
     expect(() => dispatchDesignMate({ originalMessage: "a lab", intendedOutcome: "a lab", doneWhen: [] }, labs)).toThrow(/done_when/);
   });
 
+  it("completes a native Flyd review when no external Liesel app is installed", async () => {
+    const deps = staff([10, 10, 10]);
+    delete deps.board;
+    const run = await driveDesignRun(start(), deps);
+    expect(run.status).toBe("completed");
+    expect(run.result?.artifacts.some(path => /manifest-[a-f0-9]{24}\.json$/.test(path))).toBe(true);
+    expect(run.result?.evidence.some(value => value.startsWith("board http"))).toBe(false);
+    expect(readLab(run.id, labs)?.board).toBeUndefined();
+  });
+
   it("hands over an immutable, source-backed manifest of actual versions without a second approval store", async () => {
     const done = await driveDesignRun(start(), staff([10, 10, 10]));
     expect(done.status).toBe("completed");
