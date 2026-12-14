@@ -1,4 +1,8 @@
-import { join } from "node:path";
+import { join, isAbsolute } from "node:path";
+import { lstatSync } from "node:fs";
+import { readObjective } from "./cos/objectives.js";
+import { originalBriefSourcesAuthorized } from "./cos/project-attempts.js";
+import { IntelligenceEventStore } from "../intelligence/event-store.js";
 import { dispatchCodingDomain, type CodingDomainDispatch } from "./coding.js";
 import { dispatchKnowledgeDomain } from "./librarian.js";
 import { readDomainRun } from "./store.js";
@@ -77,7 +81,38 @@ export async function dispatchDomainFollowup(input: {
  * replayed answer the same run, not a second one. `objectiveId` is the objective that adopts the run.
  */
 export async function designFollowup(parent: DomainRun, question: string, options: { pick?: number | null; requestId?: string; project?: { name?: string; root?: string }; objectiveId?: string } = {}): Promise<DomainRun> {
-  const { dispatchDesignMate, labDir, labsDir, readContext, readLab, shotPaths, writeLab } = await import("./design-mate.js");
+  const { dispatchDesignMate, labDir, labsDir, readContext, readLab, shotPaths, writeLab, contextImages } = await import("./design-mate.js");
+  // The original references and their consent lineage remain part of EVERY
+  // derivative, including a picked-version build. A domain:parent reference
+  // alone is insufficient to revoke derivatives when an attachment is erased.
+  const originals = parent.request.contextRefs ?? [];
+  const sourceMissing = originals.some((ref) => {
+    if (!isAbsolute(ref)) return false;
+    try { return !lstatSync(ref).isFile(); } catch { return true; }
+  });
+  const shown = readContext(parent.id);
+  const missingImages = contextImages(shown).missing;
+  const missingCurrentShots = (shown.shots ?? []).some((path) => {
+    try { return !lstatSync(path).isFile(); } catch { return true; }
+  });
+  if (sourceMissing || missingImages.length || missingCurrentShots) {
+    throw new Error("Original design references are missing or revoked. Reattach them before another round.");
+  }
+  // File existence is not source consent: an erased chat/event also invalidates
+  // the original. A retained Liesel board cannot resurrect revoked evidence.
+  const sourceStore = new IntelligenceEventStore();
+  try {
+    const objective = parent.request.objectiveId
+      ? readObjective(parent.request.objectiveId) : null;
+    const trace = objective ?? {
+      origin: { surface: "view" as const },
+      createdAt: parent.createdAt,
+      contextRefs: originals,
+    };
+    if (!originalBriefSourcesAuthorized(trace, sourceStore)) {
+      throw new Error("Original design sources were revoked; reattach your references before another round.");
+    }
+  } finally { sourceStore.close(); }
   const lab = readLab(parent.id);
   const named = options.pick !== undefined ? null
     : question.match(/\bv(?:ersion)?\s*([1-9])\b/i) ?? question.match(/\b(?:build|go with|pick)\s+([1-9])(?=\s*(?:$|[.,!?;:]|\s(?:into|in|to|for|on)\b))/i);
@@ -89,7 +124,7 @@ export async function designFollowup(parent: DomainRun, question: string, option
   const common = {
     originalMessage: question,
     parentRequestId: parent.id,
-    contextRefs: [`domain:${parent.id}`],
+    contextRefs: [...new Set([`domain:${parent.id}`, ...originals])],
     ...(options.requestId ? { requestId: options.requestId } : {}),
     ...(options.objectiveId ? { objectiveId: options.objectiveId } : {}),
   };
@@ -106,7 +141,6 @@ export async function designFollowup(parent: DomainRun, question: string, option
   }
   // Another round works from what the first was shown: the screenshots of what exists, the images George
   // supplied and the real content. Each image is checked again as the new lab is made.
-  const shown = readContext(parent.id);
   return dispatchDesignMate({
     ...common,
     ...(shown.shots?.length || shown.references?.length || shown.unreadable?.length || shown.content ? { context: shown } : {}),

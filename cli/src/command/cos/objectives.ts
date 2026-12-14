@@ -158,14 +158,28 @@ export function adoptFollowupRun(input: {
   // Adopting the same run again (his board notes taken up a second time after a restart) is the adoption already made.
   const adopted = readObjective(input.objectiveId, dir);
   if (adopted?.runs.includes(input.runId)) return adopted;
+  // A board belongs to the original conversation/project/source. A child
+  // Objective with default "conversation" can leak the derived design into
+  // the wrong Flyd window and lose the original erasure boundary.
+  const parent = readObjective(input.parentObjectiveId, dir);
+  const origin: Objective["origin"] = {
+    surface: "view",
+    ...(parent?.origin.sessionId ? { sessionId: parent.origin.sessionId } : {}),
+  };
+  const sourceRefs = [...new Set([
+    `objective:${input.parentObjectiveId}`, `domain-run:${input.parentRunId}`,
+    ...(parent?.contextRefs ?? []),
+  ])];
+  const project = input.project ?? parent?.project;
   const saved = mutateObjective(input.objectiveId, (existing) => {
     if (existing) return null;
     const at = now.toISOString();
     return {
-      id: input.objectiveId, revision: 0, createdAt: at, updatedAt: at, origin: { surface: "view" },
+      id: input.objectiveId, revision: 0, createdAt: at, updatedAt: at, origin,
       words: input.words, flydNotes: `George's follow-up on the team's own surface to earlier work (objective ${input.parentObjectiveId}).`,
-      contextRefs: [`objective:${input.parentObjectiveId}`, `domain-run:${input.parentRunId}`],
-      ...(input.project ? { project: input.project } : {}),
+      contextRefs: sourceRefs,
+      ...(project ? { project } : {}),
+      ...(parent?.general ? { general: true } : {}),
       brief: input.brief, status: "working", runs: [input.runId], reportIds: [], progressAt: at,
     };
   }, dir);

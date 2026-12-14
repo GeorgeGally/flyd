@@ -1,9 +1,10 @@
 import { readDomainRun } from "../command/store.js";
 import { readObjective } from "../command/cos/objectives.js";
-import { DESIGN_MATE, labDir, readLab } from "../command/design-mate.js";
+import { DESIGN_MATE, boardOpenedAt, labDir, readLab } from "../command/design-mate.js";
 import { isBoardKey } from "./liesel.js";
 import { join } from "node:path";
 import { readOwnedDesignManifest } from "../command/design-artifact-access.js";
+import { boardDeliveryHealth } from "../command/design-board.js";
 import type { DesignArtifactEntry } from "../command/design-artifacts.js";
 
 /** Only source-backed, versioned existing work; never a second decision or
@@ -17,6 +18,8 @@ export interface DesignReviewView {
   briefRevision: number;
   reportId?: string;
   title: string;
+  /** Current board feedback delivery status, never an action authority. */
+  feedbackDelivery?: { status: string; message: string };
   state: "reviewable" | "no_preview" | "short" | "unverified";
   recommendation?: { version: number; reason: string; provenance: "creative-director" };
   /** Current existing Liesel board; not a second approval route. */
@@ -116,6 +119,10 @@ export function projectOwnedDesignReview(input: {
     briefRevision: objective.briefRevision ?? 0,
     ...(sameWait ? { reportId: objective.waitingOn!.reportId } : {}),
     title: line(run.request.intendedOutcome, 120), state, variants,
+    ...feedbackDeliveryForLab(labDir(run.id), {
+      runUpdatedAt: run.updatedAt, boardPresent: Boolean(lab.board && !lab.board.ended),
+      reopenedAt: boardOpenedAt(run.id),
+    }),
     ...(lab.board && !lab.board.ended && isBoardKey(lab.board.key) &&
       lab.board.dir === join(labDir(run.id), "board")
       ? { board: { key: lab.board.key, label: "Open review" as const } } : {}),
@@ -124,4 +131,32 @@ export function projectOwnedDesignReview(input: {
       provenance: "creative-director" as const,
     } } : {}),
   };
+}
+
+/** Only stable user-facing words: never leak filesystem paths from transport errors. */
+function feedbackDeliveryForLab(
+  dir: string,
+  board: { runUpdatedAt: string; boardPresent: boolean; reopenedAt: number },
+): Pick<DesignReviewView, "feedbackDelivery"> {
+  const state = boardDeliveryHealth(dir)?.status;
+  const messages: Record<string, string> = {
+    requires_upgrade: "Liesel needs an upgrade before Flyd can safely receive your feedback.",
+    offline: "The review board is offline. Your feedback has not reached Flyd.",
+    ack_retry: "Your notes are retained by Liesel, but Flyd could not confirm receipt yet.",
+    journal_blocked: "Your notes are retained by Liesel; Flyd could not save a durable copy.",
+    legacy_unconfirmed: "Feedback delivery was not confirmed by Liesel.",
+    render_failed: "The review board reported a rendering failure.",
+  };
+  if (state && messages[state]) {
+    return { feedbackDelivery: { status: state, message: messages[state] } };
+  }
+  const cutoff = Date.now() - 21 * 86_400_000;
+  if (board.boardPresent && Date.parse(board.runUpdatedAt) < cutoff &&
+      !(board.reopenedAt >= cutoff)) {
+    return { feedbackDelivery: {
+      status: "expired",
+      message: "This board is no longer actively listened to. Open review to resume its listener before sending notes.",
+    } };
+  }
+  return {};
 }

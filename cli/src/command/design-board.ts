@@ -158,13 +158,47 @@ export interface BoardWatch {
   onEnded?: () => void;
 }
 
-export interface PollAnswer { status?: string; code?: string; prompts?: BoardPrompt[]; session_ended?: boolean }
+export interface PollAnswer {
+  status?: string;
+  code?: string;
+  prompts?: BoardPrompt[];
+  session_ended?: boolean;
+  delivery_id?: string;
+  artifact_failures?: unknown[];
+}
 
-/** One long poll of a board on loopback Liesel. A dropped poll leaves the feedback queued in Liesel. */
+/** Refuse old, destructive Liesel servers BEFORE asking them for feedback. */
 export async function pollBoard(dir: string, signal: AbortSignal): Promise<PollAnswer> {
+  const capability = await fetch(`${LIESEL_LOCAL_ORIGIN}/api/feedback/capabilities`, {
+    signal, cache: "no-store",
+  });
+  if (!capability.ok || (await capability.json() as { lease_ack?: boolean }).lease_ack !== true) {
+    throw new Error("Liesel needs an upgrade for durable board feedback");
+  }
   const file = realpathSync(join(dir, "board.json"));
-  const response = await fetch(`${LIESEL_LOCAL_ORIGIN}/api/poll?${new URLSearchParams({ file, owner: "Flyd" })}`, { signal });
-  return await response.json() as PollAnswer;
+  const response = await fetch(`${LIESEL_LOCAL_ORIGIN}/api/poll?${new URLSearchParams({
+    file, owner: "Flyd", delivery: "lease",
+  })}`, { signal, cache: "no-store" });
+  if (!response.ok) throw new Error(`Liesel feedback poll failed (${response.status})`);
+  const answer = await response.json() as PollAnswer;
+  if (answer.status === "feedback" && !/^[a-f0-9]{48}$/.test(answer.delivery_id ?? "")) {
+    throw new Error("Liesel returned feedback without a durable delivery ID");
+  }
+  return answer;
+}
+
+/** Call only after the exact leased payload has been flushed to the lab journal. */
+export async function ackBoard(dir: string, deliveryId: string, signal: AbortSignal): Promise<void> {
+  if (!/^[a-f0-9]{48}$/.test(deliveryId)) throw new Error("Invalid Liesel feedback delivery ID");
+  const file = realpathSync(join(dir, "board.json"));
+  const response = await fetch(`${LIESEL_LOCAL_ORIGIN}/api/feedback/ack`, {
+    method: "POST", signal, cache: "no-store",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ file, delivery_id: deliveryId }),
+  });
+  if (!response.ok || (await response.json() as { status?: string }).status !== "acknowledged") {
+    throw new Error(`Liesel did not confirm feedback receipt (${response.status})`);
+  }
 }
 
 /**
@@ -185,6 +219,8 @@ export interface FeedbackReceipt {
   id: string;
   at: string;
   prompts: BoardPrompt[];
+  /** Lease ID survives Flyd restarts and must be ACKed before acting. */
+  deliveryId?: string;
 }
 
 interface SettledLine { id: string; at: string; state: "handled" | "replied" | "failed" | "abandoned"; line?: string; error?: string }
@@ -246,6 +282,14 @@ export function feedbackStates(labDir: string): ReceiptState[] {
   return [...states.values()];
 }
 
+/** Latest durable delivery state, safe to project into the owned design card. */
+export function boardDeliveryHealth(labDir: string): { status: string; detail: string } | null {
+  const lines = jsonLines<{ status?: string; detail?: string }>(join(labDir, "board-feedback-health.jsonl"));
+  const latest = lines.at(-1);
+  return latest && typeof latest.status === "string" && typeof latest.detail === "string"
+    ? { status: latest.status.slice(0, 40), detail: latest.detail.slice(0, 180) } : null;
+}
+
 /**
  * Keeps one poll open per board Flyd is listening to. What arrives is flushed to the lab's
  * board-feedback.jsonl before anything acts on it, then handed to the lab's handler, and the
@@ -255,8 +299,20 @@ export class BoardWatcher {
   private readonly open = new Map<string, AbortController>();
   /** The last listening loop per lab. A new one waits for it to end, so two never act on the same notes at once. */
   private readonly loops = new Map<string, Promise<void>>();
+  private readonly health = new Map<string, string>();
 
-  constructor(private readonly options: { poll?: typeof pollBoard; cli?: LieselCli; retryMs?: number; append?: JournalAppend } = {}) {}
+  constructor(private readonly options: {
+    poll?: typeof pollBoard; ack?: typeof ackBoard;
+    cli?: LieselCli; retryMs?: number; append?: JournalAppend;
+  } = {}) {}
+
+  private report(watch: BoardWatch, status: string, detail: string): void {
+    if (this.health.get(watch.runId) === status) return;
+    this.health.set(watch.runId, status);
+    this.write(watch, "board-feedback-health.jsonl", {
+      status, detail: detail.slice(0, 180), at: new Date().toISOString(),
+    });
+  }
 
   watching(): string[] {
     return [...this.open.keys()];
@@ -332,6 +388,7 @@ export class BoardWatcher {
     const { signal } = controller;
     this.open.set(watch.runId, controller);
     const poll = this.options.poll ?? pollBoard;
+    const ack = this.options.ack ?? ackBoard;
     const retryMs = this.options.retryMs ?? 60_000;
     // A wait ends at once when listening is stopped, so a new listener for the same board is not kept behind it.
     const pause = (ms: number) => new Promise<void>((resolve) => {
@@ -362,14 +419,31 @@ export class BoardWatcher {
       const onRecord = feedbackStates(watch.labDir);
       pending.push(...onRecord.filter((state) => !state.replied && !state.abandoned));
       for (const state of onRecord) known.add(state.receipt.id);
+      // On a restart, ACK a journaled lease before replaying its work. If
+      // Liesel is offline the payload stays there and work does not race ACK.
+      for (const state of onRecord) {
+        // Settled receipts cannot be re-ACKed after a later lease completed.
+        if (!state.receipt.deliveryId || state.replied || state.abandoned) continue;
+        while (!signal.aborted) {
+          try {
+            await ack(watch.board.dir, state.receipt.deliveryId, signal);
+            this.report(watch, "ready", "Liesel feedback journaled and acknowledged");
+            break;
+          } catch (error) {
+            this.report(watch, "ack_retry", error instanceof Error ? error.message : String(error));
+            await pause(retryMs);
+          }
+        }
+      }
       while (!signal.aborted) {
         await work();
         if (signal.aborted) break;
         let answer: PollAnswer;
         try {
           answer = await poll(watch.board.dir, signal);
-        } catch {
-          // Liesel is down or busy: George cannot send anything until it is up again, so ask again later.
+        } catch (error) {
+          const detail = error instanceof Error ? error.message : String(error);
+          this.report(watch, detail.includes("needs an upgrade") ? "requires_upgrade" : "offline", detail);
           if (!signal.aborted) await pause(retryMs);
           continue;
         }
@@ -377,17 +451,55 @@ export class BoardWatcher {
         if (answer.code) { await pause(retryMs); continue; }
         if (answer.status === "feedback" && answer.prompts?.length) {
           const at = new Date().toISOString();
-          const receipt: FeedbackReceipt = { id: receiptId(watch.runId, answer.prompts, at), at, prompts: answer.prompts };
-          // The same notes handed over twice are the work already on record, not new work.
+          const receipt: FeedbackReceipt = {
+            id: answer.delivery_id
+              ? createHash("sha256").update(`${watch.runId}\0${answer.delivery_id}`).digest("hex").slice(0, 32)
+              : receiptId(watch.runId, answer.prompts, at),
+            at, prompts: answer.prompts,
+            ...(answer.delivery_id ? { deliveryId: answer.delivery_id } : {}),
+          };
+          // Duplicate lease after lost ACK: the original journal, not a new run.
           if (!known.has(receipt.id)) {
+            // Fail closed on ENOSPC: Liesel still owns this unacked payload.
+            if (!this.write(watch, RECEIVED, receipt)) {
+              this.report(watch, "journal_blocked", "Feedback remains with Liesel; Flyd could not persist it");
+              await pause(retryMs);
+              continue;
+            }
             known.add(receipt.id);
-            // Flushed before anything acts on it. If it cannot be written the notes are still acted on now:
-            // they exist nowhere else, so declining them would lose them for certain.
-            this.write(watch, RECEIVED, receipt);
             pending.push({ receipt, replied: false, abandoned: false, failures: 0, replyFailures: 0 });
+          }
+          if (answer.delivery_id) {
+            // Retry this exact ACK before handling *any* journaled note. Going
+            // around the poll loop on ACK failure would process pending work
+            // without confirmation, or take later feedback out of order.
+            while (!signal.aborted) {
+              try {
+                await ack(watch.board.dir, answer.delivery_id, signal);
+                this.report(watch, "ready", "Liesel feedback journaled and acknowledged");
+                break;
+              } catch (error) {
+                this.report(watch, "ack_retry", error instanceof Error ? error.message : String(error));
+                await pause(retryMs);
+              }
+            }
+            if (signal.aborted) break;
+          } else {
+            // Test/legacy injected polls have no durable delivery guarantee.
+            this.report(watch, "legacy_unconfirmed", "No server receipt; crash-safe feedback cannot be guaranteed");
           }
           await work();
           if (signal.aborted) break;
+        } else if (answer.status === "feedback" && answer.delivery_id) {
+          // Fatal render errors have no human notes; record the failure rather
+          // than inventing an annotation or silently looping the same lease.
+          const saved = this.write(watch, "board-feedback-health.jsonl", {
+            status: "render_failed", detail: "Liesel reported an artifact failure",
+            at: new Date().toISOString(), failures: answer.artifact_failures ?? [],
+          });
+          if (!saved) { await pause(retryMs); continue; }
+          try { await ack(watch.board.dir, answer.delivery_id, signal); }
+          catch { await pause(retryMs); continue; }
         }
         if (answer.session_ended || answer.status === "ended") {
           watch.onEnded?.();

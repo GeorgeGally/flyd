@@ -173,15 +173,31 @@ describe("board feedback survives a crash and a restart", () => {
     watcher.stop();
   });
 
-  it("still acts on notes it could not write down, since they exist nowhere else", async () => {
+  it("leaves unjournaled feedback with Liesel instead of acting on it", async () => {
     const warned = vi.spyOn(console, "warn").mockImplementation(() => undefined);
-    const replies: string[] = [];
+    let polls = 0;
+    let acks = 0;
     let acted = 0;
-    const watcher = new BoardWatcher({ poll: handsOver(NOTE), cli: async (args) => { replies.push(args[3]!); return ""; }, retryMs: 1, append: () => { throw new Error("ENOSPC: no space left on device"); } });
-    watcher.sync([watchOf(async () => { acted += 1; return "Another round."; })]);
-    await until(() => replies.length === 1, "the answer is posted");
-    expect(acted).toBe(1);
-    expect(warned.mock.calls.some((call) => String(call[0]).includes("could not write board-feedback.jsonl"))).toBe(true);
+    const replies: string[] = [];
+    const leased: PollAnswer = { ...NOTE, delivery_id: "f".repeat(48) };
+    const watcher = new BoardWatcher({
+      poll: async () => {
+        polls += 1;
+        return polls <= 2 ? leased : forever();
+      },
+      ack: async () => { acks += 1; },
+      cli: async (args) => { replies.push(args[3]!); return ""; },
+      retryMs: 1,
+      append: () => { throw new Error("ENOSPC: no space left on device"); },
+    });
+    watcher.sync([watchOf(async () => { acted += 1; return "This must not run."; })]);
+    await until(() => polls >= 3, "the unacknowledged lease remains on the server");
+    expect(acted).toBe(0);
+    expect(acks).toBe(0);
+    expect(replies).toEqual([]);
+    expect(feedbackStates(lab)).toHaveLength(0);
+    expect(warned.mock.calls.some(call =>
+      String(call[0]).includes("could not write board-feedback.jsonl"))).toBe(true);
     watcher.stop();
   });
 
