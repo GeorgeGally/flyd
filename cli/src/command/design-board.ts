@@ -452,7 +452,10 @@ export class BoardWatcher {
         if (answer.status === "feedback" && answer.prompts?.length) {
           const at = new Date().toISOString();
           const receipt: FeedbackReceipt = {
-            id: receiptId(watch.runId, answer.prompts, at), at, prompts: answer.prompts,
+            id: answer.delivery_id
+              ? createHash("sha256").update(`${watch.runId}\0${answer.delivery_id}`).digest("hex").slice(0, 32)
+              : receiptId(watch.runId, answer.prompts, at),
+            at, prompts: answer.prompts,
             ...(answer.delivery_id ? { deliveryId: answer.delivery_id } : {}),
           };
           // Duplicate lease after lost ACK: the original journal, not a new run.

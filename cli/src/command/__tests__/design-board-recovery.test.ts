@@ -186,6 +186,29 @@ describe("board feedback survives a crash and a restart", () => {
   });
 
 
+  it("deduplicates leased feedback without prompt IDs across two polls", async () => {
+    const noIds: PollAnswer = {
+      status: "feedback",
+      delivery_id: "e".repeat(48),
+      prompts: [{ prompt: "Move the headline up", item: { id: "v2", label: "V2" } }],
+    };
+    let polls = 0;
+    let acks = 0;
+    let acted = 0;
+    const watcher = new BoardWatcher({
+      poll: async () => (++polls <= 2 ? noIds : forever()),
+      ack: async () => { acks += 1; },
+      cli: async () => "",
+      retryMs: 1,
+    });
+    watcher.sync([watchOf(async () => { acted += 1; return "Handled."; })]);
+    await until(() => polls >= 3, "both delivered copies seen");
+    expect(acks).toBe(2); // replay ACKs, but the action remains deduplicated.
+    expect(acted).toBe(1);
+    expect(feedbackStates(lab)).toHaveLength(1);
+    watcher.stop();
+  });
+
   it("never ACKs a leased batch before the exact payload is durably journaled", async () => {
     const leased: PollAnswer = { ...NOTE, delivery_id: "a".repeat(48) };
     let polls = 0;
