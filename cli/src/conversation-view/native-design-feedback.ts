@@ -91,9 +91,6 @@ export async function replayNativeDesignFeedback(objectiveId: string): Promise<N
   const objective = readObjective(objectiveId);
   const receipt = objective?.nativeDesignFeedback;
   if (!objective || !receipt) return { status: "stale", message: "No current review receipt" };
-  if (receipt.state === "completed") {
-    return { status: "completed", message: receipt.result ?? "Previously accepted", receiptId: receipt.submissionId };
-  }
   if (inProgress.has(objectiveId)) {
     return { status: "accepted", message: "Feedback is already being delivered", receiptId: receipt.submissionId };
   }
@@ -110,6 +107,9 @@ export async function replayNativeDesignFeedback(objectiveId: string): Promise<N
         !review.variants.some(v => v.version === receipt.version) ||
         receipt.notes.some(n => !review.variants.some(v => v.version === n.version))) {
       return { status: "stale", message: "The original design source is no longer current" };
+    }
+    if (receipt.state === "completed") {
+      return { status: "completed", message: receipt.result ?? "Previously accepted", receiptId: receipt.submissionId };
     }
     const run = readDomainRun(receipt.runId);
     if (!run || run.status !== "completed" || run.request.objectiveId !== objectiveId)
@@ -152,6 +152,16 @@ export async function submitNativeDesignFeedback(
   if (same) {
     if (same.reportId !== input.reportId || same.submissionId !== input.submissionId ||
         same.digest !== hash) return { status: "busy", message: "This design already has an accepted answer" };
+    // Even a successful ACK is no authority to resurface erased or foreign
+    // project data. Replay through current source authorization first.
+    const authorized = projectOwnedDesignReview({
+      objectiveId: input.objectiveId, sessionId: input.session,
+      ...(activeProject ? { activeProject } : {}),
+    });
+    if (!authorized || authorized.reportId !== same.reportId ||
+        authorized.manifestDigest !== same.manifestDigest) {
+      return { status: "stale", message: "The original design is no longer authorized" };
+    }
     return replayNativeDesignFeedback(input.objectiveId);
   }
   const review = projectOwnedDesignReview({

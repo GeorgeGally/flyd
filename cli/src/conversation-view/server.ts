@@ -1430,8 +1430,16 @@ export class ConversationViewServer {
           sendJson(res, 400, { error: "invalid design feedback" }); return;
         }
         const visible = await this.source.read(payload.session);
-        if (!visible || !Array.isArray(visible.messages) ||
-            !visible.messages.some(m => m.id === "cos:offer:" + payload.objectiveId + ":" + payload.reportId)) {
+        const originalOffer = Array.isArray(visible?.messages) &&
+          visible.messages.some(m => m.id === "cos:offer:" + payload.objectiveId + ":" + payload.reportId);
+        const saved = typeof payload.objectiveId === "string" ? readObjective(payload.objectiveId)?.nativeDesignFeedback : undefined;
+        // A network reply may be lost AFTER acceptance and the old offer was
+        // withdrawn. Allow only the original exact receipt to be replayed.
+        // The helper still checks current source/project/erasure on every read.
+        const exactReplay = saved?.session === payload.session &&
+          saved?.submissionId === payload.submissionId &&
+          saved?.reportId === payload.reportId;
+        if (!originalOffer && !exactReplay) {
           sendJson(res, 409, { error: "That design choice is no longer in this conversation" }); return;
         }
         const { submitNativeDesignFeedback } = await import("./native-design-feedback.js");
