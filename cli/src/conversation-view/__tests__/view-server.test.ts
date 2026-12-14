@@ -782,11 +782,33 @@ describe("ConversationViewServer", () => {
     expect((await get(port, "/api/design-artifact?session=conversation&runId=../../etc/passwd&artifactId=x")).status).toBe(403);
   });
 
-  it("offers no real visual comparison without an opted-in, authenticated, current Objective", async () => {
+  it("routes native design POST before the GET-only guard and refuses foreign writers", async () => {
+    const port = await start(new MemoryInbox());
+    const body = JSON.stringify({
+      session: "conversation", objectiveId: "obj-not-present",
+      reportId: "report-one", runId: "lab-not-present", briefRevision: 0,
+      manifestDigest: "a".repeat(64), labRound: 1,
+      submissionId: "note-unique-1234", kind: "revise", version: 1,
+      notes: [{ version: 1, device: "desktop", x: 25, y: 30, text: "More breathing room" }],
+    });
+    const path = "/api/design-feedback";
+    const headers = { "content-type": "application/json" };
+    expect((await post(port, body, headers, path)).status).toBe(403);
+    expect((await post(port, body, { ...headers,
+      "x-flyd-view-token": viewToken!, origin: "http://not-local.example" }, path)).status).toBe(403);
+    // Authentication passes and the original Objective session lookup
+    // rejects this ungrounded candidate (not an unreachable 405 route).
+    expect((await post(port, body, { ...headers,
+      "x-flyd-view-token": viewToken! }, path)).status).toBe(409);
+    vi.stubEnv("FLYD_EXPERIENCE_REVIEW", "0");
+    expect((await post(port, body, { ...headers,
+      "x-flyd-view-token": viewToken! }, path)).status).toBe(404);
+  });
+
+  it("offers no real visual comparison without an authenticated, current Objective", async () => {
     const port = await start();
     const path = "/api/design-review?session=conversation&objectiveId=obj-not-present";
-    expect((await get(port, path)).status).toBe(404);
-    vi.stubEnv("FLYD_EXPERIENCE_REVIEW", "1");
+    // Native review is enabled by default, but inaccessible without a token.
     expect((await get(port, path)).status).toBe(403);
     const withToken = () => new Promise<{ status: number; body: string }>((resolve, reject) => {
       const req = request({ host: "127.0.0.1", port, path,

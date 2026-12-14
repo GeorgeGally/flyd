@@ -706,7 +706,7 @@ export class SnapshotDiffer {
           actions: typedOffer.options.map((option) => ({ id: option.id, label: option.label })),
         } } : {}),
         ...(message.designReview?.objectiveId === origin.id &&
-          process.env.FLYD_EXPERIENCE_REVIEW === "1" ? { designReview: { objectiveId: origin.id } } : {}),
+          process.env.FLYD_EXPERIENCE_REVIEW !== "0" ? { designReview: { objectiveId: origin.id } } : {}),
         replyTo: message.id, objectiveId: origin.id,
         expectedReportId: origin.waitingOn.reportId,
         ...(origin.waitingOn.briefRevision !== undefined ? {
@@ -1409,11 +1409,55 @@ export class ConversationViewServer {
       await this.todoAction(req, res);
       return;
     }
+    if (url.pathname === "/api/design-feedback") {
+      if (process.env.FLYD_EXPERIENCE_REVIEW === "0" || !this.source.canSend) {
+        sendJson(res, 404, { error: "not found" }); return;
+      }
+      if (req.method !== "POST") { sendJson(res, 405, { error: "method not allowed" }); return; }
+      const origin = req.headers.origin;
+      if ((origin !== undefined && !isLoopbackHost(origin.replace(/^http:\/\//, ""), this.port)) ||
+          !sameToken(req.headers["x-flyd-view-token"], this.token)) {
+        sendJson(res, 403, { error: "forbidden" }); return;
+      }
+      if (!(req.headers["content-type"] ?? "").startsWith("application/json")) {
+        sendJson(res, 415, { error: "expected application/json" }); return;
+      }
+      try {
+        const payload = JSON.parse(await readBody(req, 20 * 1024)) as import("./native-design-feedback.js").NativeDesignFeedbackInput;
+        // Session and project scope always come from Flyd's current source,
+        // never from the action body. A cross-window replay is not authority.
+        if (!payload || typeof payload.session !== "string") {
+          sendJson(res, 400, { error: "invalid design feedback" }); return;
+        }
+        const visible = await this.source.read(payload.session);
+        const originalOffer = Array.isArray(visible?.messages) &&
+          visible.messages.some(m => m.id === "cos:offer:" + payload.objectiveId + ":" + payload.reportId);
+        const saved = typeof payload.objectiveId === "string" ? readObjective(payload.objectiveId)?.nativeDesignFeedback : undefined;
+        // A network reply may be lost AFTER acceptance and the old offer was
+        // withdrawn. Allow only the original exact receipt to be replayed.
+        // The helper still checks current source/project/erasure on every read.
+        const exactReplay = saved?.session === payload.session &&
+          saved?.submissionId === payload.submissionId &&
+          saved?.reportId === payload.reportId;
+        if (!originalOffer && !exactReplay) {
+          sendJson(res, 409, { error: "That design choice is no longer in this conversation" }); return;
+        }
+        const { submitNativeDesignFeedback } = await import("./native-design-feedback.js");
+        const outcome = await submitNativeDesignFeedback(payload, visible.project);
+        const status = outcome.status === "completed" ? 200 :
+          outcome.status === "accepted" ? 202 : outcome.status === "invalid" ? 400 : 409;
+        sendJson(res, status, outcome);
+      } catch {
+        sendJson(res, 409, { error: "Visual review unavailable; your notes were not accepted" });
+      }
+      return;
+    }
     if (req.method !== "GET") {
       sendJson(res, 405, { error: "method not allowed" });
       return;
     }
     if (url.pathname.startsWith("/open-board/")) {
+      if (process.env.FLYD_LEGACY_LIESEL !== "1") { sendJson(res, 404, { error: "not found" }); return; }
       // The "Open board" button's page: a calm loader while Flyd makes sure Liesel serves the board.
       let key = "";
       try { key = decodeURIComponent(url.pathname.slice("/open-board/".length)); } catch { /* not a key */ }
@@ -1423,6 +1467,7 @@ export class ConversationViewServer {
       return;
     }
     if (url.pathname === "/api/open-board") {
+      if (process.env.FLYD_LEGACY_LIESEL !== "1") { sendJson(res, 404, { error: "not found" }); return; }
       if (!sameToken(url.searchParams.get("token") ?? undefined, this.token)) {
         sendJson(res, 403, { error: "missing or wrong token" });
         return;
@@ -1440,7 +1485,7 @@ export class ConversationViewServer {
       // Read-only, opt-in metadata about actual versioned designs. The
       // authenticated source determines project scope; the caller cannot
       // nominate a project, manifest or path.
-      if (process.env.FLYD_EXPERIENCE_REVIEW !== "1") {
+      if (process.env.FLYD_EXPERIENCE_REVIEW === "0") {
         sendJson(res, 404, { error: "not found" }); return;
       }
       if (req.method !== "GET") {

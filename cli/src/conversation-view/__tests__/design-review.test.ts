@@ -1,9 +1,10 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { beforeEach, afterEach, describe, expect, it } from "vitest";
-import { openObjective, mutateObjective } from "../../command/cos/objectives.js";
-import { createDomainRun } from "../../command/store.js";
+import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
+import { followupObjectiveId, openObjective, mutateObjective, readObjective } from "../../command/cos/objectives.js";
+import { createDomainRun, listDomainRuns } from "../../command/store.js";
+import { submitNativeDesignFeedback, replayNativeDesignFeedback } from "../native-design-feedback.js";
 import { writeLab } from "../../command/design-mate.js";
 import { makeDesignArtifactManifest } from "../../command/design-artifacts.js";
 import { readOwnedDesignArtifact } from "../../command/design-artifact-access.js";
@@ -96,6 +97,7 @@ describe("source-authorized real version comparison", () => {
       variants: [{ version: 1, name: "Quiet" }, { version: 2, name: "Expressive" }],
       reportId: "report-one",
     });
+    expect(review?.canBuild).toBe(false);
     expect(review?.variants[0]?.desktop?.artifactId).toContain(":v1:desktop:");
     const json = JSON.stringify(review);
     expect(json).not.toContain(created.folder);
@@ -122,5 +124,64 @@ describe("source-authorized real version comparison", () => {
     const store = new IntelligenceEventStore();
     try { store.eraseSource("chat.cognition"); } finally { store.close(); }
     expect(read("window:12345678", "Client A")).toBeNull();
+  });
+});
+
+
+describe("native visual feedback moves a real Design Mate objective forward", () => {
+  beforeEach(() => { vi.stubEnv("FLYD_COS", "1"); });
+  afterEach(() => { vi.unstubAllEnvs(); });
+  const submitted = (objectiveId: string, runId: string, manifestDigest: string) => ({
+    session: "window:12345678", objectiveId, reportId: "report-one", runId,
+    briefRevision: 0, manifestDigest, labRound: 1,
+    submissionId: "review-note-001", version: 2, kind: "revise" as const,
+    notes: [{ version: 2, device: "desktop" as const, x: 25, y: 50, text: "Simplify the header" }],
+    draft: "Keep the original type scale",
+  });
+
+  it("accepts one real annotated correction, opens one CoS-owned follow-up and survives replay", async () => {
+    const created = setup();
+    const actual = projectOwnedDesignReview({ objectiveId: created.objectiveId, sessionId: "window:12345678" })!;
+    const payload = submitted(created.objectiveId, created.runId, actual.manifestDigest);
+    const first = await submitNativeDesignFeedback(payload);
+    expect(first.status).toBe("completed");
+    expect(readObjective(created.objectiveId)?.nativeDesignFeedback?.state).toBe("completed");
+    const newRuns = listDomainRuns().filter(run => run.request.parentRequestId === created.runId);
+    expect(newRuns).toHaveLength(1);
+    expect(newRuns[0]?.request.originalMessage).toContain("Simplify the header");
+    expect(newRuns[0]?.request.originalMessage).toContain("V2");
+    const child = readObjective(followupObjectiveId(newRuns[0]!.id))!;
+    expect(child).toMatchObject({
+      status: "working", runs: [newRuns[0]!.id],
+      origin: { sessionId: "window:12345678" },
+    });
+    const same = await submitNativeDesignFeedback(payload);
+    expect(same.status).toBe("completed");
+    expect(listDomainRuns().filter(run => run.request.parentRequestId === created.runId)).toHaveLength(1);
+    const competing = await submitNativeDesignFeedback({ ...payload,
+      submissionId: "review-note-002" });
+    expect(competing.status).toBe("busy");
+    // A crash after the follow-up was created but before the receipt was
+    // settled must not create another lab on recovery.
+    mutateObjective(created.objectiveId, current => current && current.nativeDesignFeedback ? ({
+      ...current, nativeDesignFeedback: { ...current.nativeDesignFeedback, state: "pending" },
+    }) : null);
+    expect((await replayNativeDesignFeedback(created.objectiveId)).status).toBe("completed");
+    expect(listDomainRuns().filter(run => run.request.parentRequestId === created.runId)).toHaveLength(1);
+  });
+
+  it("never writes for a foreign session, changed manifest, invalid annotation or erased source", async () => {
+    const created = setup();
+    const actual = projectOwnedDesignReview({ objectiveId: created.objectiveId, sessionId: "window:12345678" })!;
+    const payload = submitted(created.objectiveId, created.runId, actual.manifestDigest);
+    expect((await submitNativeDesignFeedback({ ...payload, session: "window:abcdefgh" })).status).toBe("stale");
+    expect((await submitNativeDesignFeedback({ ...payload, manifestDigest: "e".repeat(64) })).status).toBe("stale");
+    expect((await submitNativeDesignFeedback({ ...payload,
+      notes: [{ ...payload.notes[0]!, x: 120 }] })).status).toBe("invalid");
+    const store = new IntelligenceEventStore();
+    try { store.eraseSource("chat.cognition"); } finally { store.close(); }
+    expect((await submitNativeDesignFeedback(payload)).status).toBe("stale");
+    expect(listDomainRuns().filter(run => run.request.parentRequestId === created.runId)).toHaveLength(0);
+    expect(readObjective(created.objectiveId)?.nativeDesignFeedback).toBeUndefined();
   });
 });

@@ -152,7 +152,10 @@ var __name = function (f) { return f; };
   document.addEventListener("keydown", function (event) { if (event.key === "Escape" && !lightbox.hidden) lightbox.hidden = true; });
 
   var choiceSent = new Map();
-  function choiceKey(choice) { return [choice.session || "", choice.replyTo || "", choice.question].join(String.fromCharCode(0)); }
+  var choiceClientIds = new Map();
+  function choiceKey(choice) { return [choice.session || "", choice.replyTo || "",
+    choice.objectiveId || "", choice.expectedReportId || "", choice.expectedBriefRevision === undefined ? "" : choice.expectedBriefRevision,
+    choice.question].join(String.fromCharCode(0)); }
   function choiceBlock(choice) {
     var key = choiceKey(choice);
     var box = el("div", "choice");
@@ -160,12 +163,31 @@ var __name = function (f) { return f; };
     box.setAttribute("aria-label", choice.question);
     if (choiceSent.has(key)) { box.appendChild(el("p", "choice-done", "Sent: " + choiceSent.get(key))); return box; }
     box.appendChild(el("p", "choice-q", choice.question));
+    // One visual decision, not a parallel generic form that would route
+    // completed Creative work through an unsupported domain inbox.
+    if (choice.designReview && window.flydAttachDesignStudio) {
+      window.flydAttachDesignStudio(box, choice);
+      return box;
+    }
     var buttons = [];
-    function deliver(text) {
+    var submissionId = choiceClientIds.get(key) || crypto.randomUUID();
+    choiceClientIds.set(key, submissionId);
+    function deliver(text, actionId) {
       text = String(text || "").trim();
       if (!text || !choice.session) return;
       buttons.forEach(function (b) { b.disabled = true; });
-      post({ session: choice.session, text: text, replyTo: choice.replyTo, questionText: choice.question })
+      post({ session: choice.session, text: text, replyTo: choice.replyTo,
+        questionText: choice.question,
+        ...(choice.objectiveId && choice.expectedReportId ? {
+          domainRun: choice.objectiveId, expectedReportId: choice.expectedReportId,
+          ...(choice.expectedBriefRevision !== undefined ? { expectedBriefRevision: choice.expectedBriefRevision } : {}),
+          clientId: submissionId
+        } : {}),
+        ...(actionId && choice.decisionOffer ? { decisionAction: {
+          offerKey: choice.decisionOffer.offerKey, actionId: actionId,
+          expectedRevision: choice.decisionOffer.objectiveRevision
+        } } : {})
+      })
         .then(function () { choiceSent.set(key, text); box.replaceChildren(el("p", "choice-done", "Sent: " + text)); })
         .catch(function (error) { buttons.forEach(function (b) { b.disabled = false; }); problem.textContent = "Not sent: " + (error.message || "try again"); });
     }
@@ -214,7 +236,10 @@ var __name = function (f) { return f; };
           button.setAttribute("aria-pressed", String(at < 0));
           send.disabled = picked.length === 0;
         });
-      } else button.addEventListener("click", function () { deliver(option); });
+      } else button.addEventListener("click", function () {
+        var action = choice.decisionOffer && choice.decisionOffer.actions && choice.decisionOffer.actions[index];
+        deliver(option, action && action.label === option ? action.id : undefined);
+      });
       buttons.push(button);
       row.appendChild(button);
     });
