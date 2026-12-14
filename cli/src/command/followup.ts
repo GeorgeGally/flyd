@@ -89,7 +89,10 @@ export async function designFollowup(parent: DomainRun, question: string, option
   });
   const shown = readContext(parent.id);
   const missingImages = contextImages(shown).missing;
-  if (sourceMissing || missingImages.length) {
+  const missingCurrentShots = (shown.shots ?? []).some((path) => {
+    try { return !lstatSync(path).isFile(); } catch { return true; }
+  });
+  if (sourceMissing || missingImages.length || missingCurrentShots) {
     throw new Error("Original design references are missing or revoked. Reattach them before another round.");
   }
   const lab = readLab(parent.id);
