@@ -1390,12 +1390,15 @@ export async function respondToConversation(
     catch { /* Missing or revoked scope never prevents an ordinary answer. */ }
   }
   let liveWork = "";
+  let shelvedWork = "";
   let statusQuestion = false;
   if (!mobile && !unattended && cosEnabled()) {
-    const { asksAboutWork, workStatusForQuestion } = await import("../command/cos/steer.js");
+    const { asksAboutWork, workStatusForQuestion, shelvedWorkForChat } = await import("../command/cos/steer.js");
     const recentChat = input.history.slice(-6).map((turn) => turn.content).join("\n");
-    statusQuestion = asksAboutWork(input.message, recentChat, input.now?.() ?? new Date());
-    if (statusQuestion) liveWork = workStatusForQuestion(input.message, recentChat, input.now?.() ?? new Date());
+    const now = input.now?.() ?? new Date();
+    statusQuestion = asksAboutWork(input.message, recentChat, now);
+    if (statusQuestion) liveWork = workStatusForQuestion(input.message, recentChat, now);
+    shelvedWork = shelvedWorkForChat(input.message, recentChat, input.sessionId ?? input.source?.sessionId, now);
   }
   const statusReading = reading ?? (statusQuestion ? { route: "answer" as const, source: "llm" as const } : null);
   const answerReading = preparationNote && statusReading ? { ...statusReading, route: "answer" as const } : statusReading;
@@ -1450,7 +1453,9 @@ export async function respondToConversation(
     domainDeliveryNote,
     preparationNote,
     selfSetup ? `He's asking about you, Flyd. This is your setup, looked up from this process now. Answer the question from the relevant facts below, and distinguish the intended chain from the enabled state. For anything it doesn't cover, read your own code at the path it gives, pass the question on, or say what you cannot verify.\n\n${selfSetup}` : "",
-    liveWork ? `He may be asking how handed-off work stands or what became of work he asked for earlier, including days ago. These records were read just now and carry his original request, the delegated jobs and their results, and any standing part that did not land. If he is asking about this work, answer from the whole record, not from the agenda, earlier replies or screenshots; otherwise ignore them and answer what he asked. Use schedule(action=list) only for Flyd's own agenda, never as the answer to what became of handed-off work. Call work_status with an objective id for detail. Never say nothing is being worked on while one is under way. A result or baseline recorded days ago is historical, not current: say so, and check live sources with your tools when current state matters. If something never started, say what actually blocks it and the one decision or step he needs. For each piece he asks about, say where it stands in plain words — done, working, or not started — and what happens next in one or two short sentences, with no ids. This is a status answer only: do not start, hand off, or ask anyone to look into work that already has a record.\n\n${liveWork}` : "",  ].filter(Boolean).join("\n\n");
+    liveWork ? `He may be asking how handed-off work stands or what became of work he asked for earlier, including days ago. These records were read just now and carry his original request, the delegated jobs and their results, and any standing part that did not land. If he is asking about this work, answer from the whole record, not from the agenda, earlier replies or screenshots; otherwise ignore them and answer what he asked. Use schedule(action=list) only for Flyd's own agenda, never as the answer to what became of handed-off work. Call work_status with an objective id for detail. Never say nothing is being worked on while one is under way. A result or baseline recorded days ago is historical, not current: say so, and check live sources with your tools when current state matters. If something never started, say what actually blocks it and the one decision or step he needs. For each piece he asks about, say where it stands in plain words — done, working, or not started — and what happens next in one or two short sentences, with no ids. This is a status answer only: do not start, hand off, or ask anyone to look into work that already has a record.\n\n${liveWork}` : "",
+    shelvedWork ? `Earlier work for this request was shelved or failed and never delivered. Do not answer that request from taste or memory instead: say plainly it was shelved or failed and point at the retry.\n\n${shelvedWork}` : "",
+  ].filter(Boolean).join("\n\n");
   // What his own documents say about whoever he is asking about, on turns he types. The phone surface has no local files.
   let documents = { text: "", quotes: false };
   if (owner === "george" && !dependencies.readOnly && input.surface !== "mobile" && !input.article) {

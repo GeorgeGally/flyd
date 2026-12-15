@@ -244,6 +244,8 @@ export interface Objective {
   standingGap?: { part: string; blocker: string; next: string; at: string };
   /** Follow-up objective carrying on the standing part when no concrete blocker was named. */
   standingFollowUp?: string;
+  /** This shelved objective has already used its one automatic re-run after a fixed evidence-gap or tool refusal. */
+  shelvedRerun?: { at: string; reason: string };
   /** Intake taken by a process, so two ticks never brief it twice; a claim older than the lease is taken over. */
   claim?: { pid: number; at: string };
   /** Intake attempts that failed; one retry, then the objective is closed with `intakeFailed` rather than asking George. */
