@@ -217,9 +217,19 @@ program
   .option("--at <when>", "local YYYY-MM-DD HH:MM (add)")
   .option("--repeat <repeat>", "none, hourly, daily, weekdays, weekly (add)")
   .option("--until <date>", "local YYYY-MM-DD [HH:MM]: last day a repeating item runs (add)")
-  .action(async (action: string | undefined, args: string[] = [], opts: { at?: string; repeat?: string; until?: string }) => {
+  .option("--command <name>", "deterministic built-in runner instead of a model turn: polybot (add)")
+  .action(async (action: string | undefined, args: string[] = [], opts: { at?: string; repeat?: string; until?: string; command?: string }) => {
     const { runAgendaCommand } = await import("./commands/agenda.js");
     await runAgendaCommand(action, args, opts);
+  });
+
+program
+  .command("polybot")
+  .description("Read-only Polybot trading report from the PC: wallet cash, 1h/24h change, settled fills, open positions, liveness")
+  .argument("[action]", "report")
+  .action(async (action?: string) => {
+    const { runPolybotCommand } = await import("./commands/polybot.js");
+    await runPolybotCommand(action);
   });
 
 program
