@@ -538,7 +538,7 @@ export function peopleSummaryKey(): string {
   if (existsSync(defaultIntelligenceDbPath())) {
     try { const store = new IntelligenceEventStore(); erased = store.erasureMark(); store.close(); } catch { erased = Date.now(); }
   }
-  return [...stamps, commandDir(), objectives, erased].join("|");
+  return [...stamps, commandDir(), objectives, erased, localDay(new Date())].join("|");
 }
 
 let peopleSummary: { key: string; view: PeopleView } | null = null;

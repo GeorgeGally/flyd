@@ -325,7 +325,7 @@ export function refreshLetterWriters(): Promise<LetterRead> {
       if (name) writers.push({ name, source, stamp });
     }
     writers.sort((a, b) => a.source.localeCompare(b.source));
-    const letters = [...found].filter(([source]) => !unread.has(source)).map(([source, stamp]) => ({ source, stamp })).sort((a, b) => a.source.localeCompare(b.source));
+    const letters = [...found].map(([source, stamp]) => ({ source, stamp })).sort((a, b) => a.source.localeCompare(b.source));
     const next: DocumentIndex = { ...index, writers, letters, roots: deep ? letterRoots([...found.keys()]) : roots, ...(deep ? { walkedAt: new Date().toISOString() } : {}) };
     if (deep || JSON.stringify(letters) !== JSON.stringify(index.letters ?? []) || JSON.stringify(writers) !== JSON.stringify(index.writers ?? [])) writeDocumentIndex(next);
     return { scanned: found.size, read: changed.length, ms: Date.now() - started };

@@ -189,13 +189,13 @@ describe("a repeat visit", () => {
 });
 
 describe("a read that failed", () => {
-  it("is tried again on the next visit instead of being remembered as read", async () => {
+  it("is attempted once across visits and again only after the file changes", async () => {
     put("letters/one.txt", letter("Tomas Vale"));
     put("letters/broken.pdf", "not a real word file");
-    const first = await refreshLetterWriters();
-    expect(first.read).toBe(2);
-    const second = await refreshLetterWriters();
-    expect(second.read).toBe(1);
+    expect((await refreshLetterWriters()).read).toBe(2);
+    expect((await refreshLetterWriters()).read).toBe(0);
+    put("letters/broken.pdf", "still not a real word file, now longer");
+    expect((await refreshLetterWriters()).read).toBe(1);
     expect(letterWriters().map((writer) => writer.name)).toEqual(["Tomas Vale"]);
   });
 
