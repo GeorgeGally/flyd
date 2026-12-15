@@ -240,6 +240,10 @@ export interface Objective {
   finalOutcome?: { state: "verified" | "short" | "unverified" | "accepted_as_is"; reportId: string; briefRevision: number; at: string; evidenceRefs: string[] };
   /** Bounded delayed retry when the final reviewer cannot answer; never a false completed state. */
   verificationRetry?: { reportId: string; after: string; attempts: number };
+  /** The ongoing part of George's ask that the finished work did not set up, with its one concrete blocker and next step. */
+  standingGap?: { part: string; blocker: string; next: string; at: string };
+  /** Follow-up objective carrying on the standing part when no concrete blocker was named. */
+  standingFollowUp?: string;
   /** Intake taken by a process, so two ticks never brief it twice; a claim older than the lease is taken over. */
   claim?: { pid: number; at: string };
   /** Intake attempts that failed; one retry, then the objective is closed with `intakeFailed` rather than asking George. */

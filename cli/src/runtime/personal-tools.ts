@@ -85,7 +85,7 @@ export const personalTools: AgentTool[] = [
   },
   {
     name: "schedule",
-    description: "Flyd's own agenda — make Flyd do something later, on its own, and notify George with the result. Use it proactively for follow-ups (\"check tomorrow 9am whether the PR merged\"), recurring briefings (\"every weekday 08:00 brief me\"), and anything George says he wants to know later. action=create needs task + when; list shows the agenda, stopped repeating items included; cancel needs id; renew needs id and starts a stopped repeating item again. A repeating reminder about one project stops by itself after four weeks, or once the project is paused or done, and tells George once; renew it only when he says he wants it back.",
+    description: "Flyd's own agenda — make Flyd do something later, on its own, and notify George with the result. Use it proactively for follow-ups (\"check tomorrow 9am whether the PR merged\"), recurring briefings (\"every weekday 08:00 brief me\"), and anything George says he wants to know later. action=create needs task + when; list shows the agenda, stopped repeating items included; cancel needs id; renew needs id and starts a stopped repeating item again. A repeating reminder about one project stops by itself after four weeks, or once the project is paused or done, and tells George once; renew it only when he says he wants it back. This is only Flyd's own schedule, not the record of work George handed off: use work_status for what happened to a request from days ago instead of answering from this list alone.",
     input_schema: {
       type: "object",
       properties: {

@@ -14,6 +14,7 @@ import { listDomainRuns, mutateDomainRun, readDomainRun } from "../store.js";
 import { judgeOperationalQuestion, operationalQuestionKey, type OperationalQuestion, type OperationalDisposition } from "./operational-judgment.js";
 import { outcomeOf } from "./outcome.js";
 import { followUpPlan, openQuestionsNote } from "./librarian-follow-up.js";
+import { standingAskOf, standingBlockerFrom, standingNextStep, standingNoteOf, standingSatisfied } from "./standing-ask.js";
 import { canRecoverInternally, judgeRecovery, maxAutonomousAttempts, type RecoveryInput, type RecoveryDisposition } from "./recovery.js";
 import { recordDslRollout } from "./decision-workflows/rollout-audit.js";
 import { resolveStrategicQuestion, type StrategicDecision } from "./strategic-judgment.js";
@@ -269,11 +270,14 @@ async function report(objective: Objective, made: CosReport, deps: CosTickDeps, 
       if (!latest || latest.status === "cancelled" ||
           (latest.briefRevision ?? 0) !== (objective.briefRevision ?? 0)) return;
       const refs = planOf(objective).filter((run) => run.ref).map((run) => run.ref!);
-      const worded = await answerFrom(objective, resultOf(), deps, finalOutcome === "verified" && mayStartFix(objective), Boolean(answer?.gap));
+      const standing = standingNoteOf(latest);
+      const rawResult = [standing, resultOf()].filter(Boolean).join("\n\n");
+      const worded = await answerFrom(objective, rawResult, deps, finalOutcome === "verified" && mayStartFix(objective), Boolean(answer?.gap));
       if (!stillCurrent()) return; // Source changed while the wording model ran.
       const body = worded.long ? decided(objective, worded, deps) : worded.text;
+      const standingLine = standing && !body.toLowerCase().includes(standing.split(".")[0]!.toLowerCase()) ? standing : "";
       // The answer comes first and once; what it is short of follows in a line, never an echo of his question.
-      const said = (answer?.gap ? [body, answer.gap] : [bareNames(caveat), body]).filter(Boolean).join("\n\n");
+      const said = (answer?.gap ? [body, answer.gap, standingLine] : [bareNames(caveat), body, standingLine]).filter(Boolean).join("\n\n");
       receipt = await deliver({ to: "window", dir: deps.answerDir, answer: {
         reportId: made.id, runId: refs.at(-1) ?? objective.id, sessionId: objective.origin.sessionId!.replace(/^view:/, ""),
         turnId: objective.origin.turnId!, text: said, at: now.toISOString(),
@@ -1283,6 +1287,45 @@ function rerouteShortKnowledge(objective: Objective, retry: PlannedRun, missing:
   })));
 }
 
+function withStanding(made: CosReport, objective: Objective): CosReport {
+  const note = standingNoteOf(objective);
+  if (!note || made.outcome.includes(note)) return made;
+  return { ...made, outcome: `${made.outcome}\n${note}` };
+}
+
+async function settleStandingAsk(objective: Objective, result: string, missing: string, now: Date): Promise<Objective> {
+  const ask = standingAskOf(objective);
+  if (!ask || objective.standingGap || objective.standingFollowUp) return objective;
+  if (standingSatisfied(objective, ask)) return objective;
+  const blocker = standingBlockerFrom(result, missing);
+  if (blocker) {
+    const next = standingNextStep(blocker, ask.cadence);
+    const saved = mutateObjective(objective.id, (current) => current && !current.standingGap && !current.standingFollowUp
+      ? { ...current, standingGap: { part: ask.part, blocker, next, at: now.toISOString() } } : null);
+    return saved ?? readObjective(objective.id) ?? objective;
+  }
+  if (objective.followsFrom) {
+    const blockerLine = `The ${ask.cadence === "regular" ? "regular" : ask.cadence} updates still aren't set up.`;
+    const next = `Tell me whether you still want the ${ask.cadence === "regular" ? "regular" : ask.cadence} updates.`;
+    const saved = mutateObjective(objective.id, (current) => current && !current.standingGap && !current.standingFollowUp
+      ? { ...current, standingGap: { part: ask.part, blocker: blockerLine, next, at: now.toISOString() } } : null);
+    return saved ?? readObjective(objective.id) ?? objective;
+  }
+  const followUp = openObjective({
+    words: `George asked: ${objective.words}\n\nThis ongoing part of his request was left undone: ${ask.part}\nFinish that standing part: set it up so it actually runs and verify it, or find and report the one concrete blocker and the one step or decision George needs. Check live sources; never treat an old baseline as the current state.`,
+    flydNotes: `Started by Flyd because the earlier work finished without the ongoing part George asked for (${ask.part}). The earlier result is context, not the answer; do not repeat it as if the standing part were done.`,
+    origin: objective.origin,
+    contextRefs: [`objective:${objective.id}`, ...objective.contextRefs],
+    followsFrom: objective.id,
+    ...(objective.urgency ? { urgency: objective.urgency } : {}),
+    ...(objective.project ? { project: objective.project } : {}),
+    ...(objective.general ? { general: true } : {}),
+  }, undefined, now, `standing:${objective.id}`);
+  const saved = mutateObjective(objective.id, (current) => current && !current.standingGap && !current.standingFollowUp
+    ? { ...current, standingFollowUp: followUp.id } : null);
+  return saved ?? readObjective(objective.id) ?? objective;
+}
+
 /** Work already closed short in the shape above is picked up again; the run is coding's afterwards, so only once. */
 function resumeShort(id: string): void {
   const objective = readObjective(id);
@@ -1340,6 +1383,11 @@ async function finish(id: string, deps: CosTickDeps, store: IntelligenceEventSto
     await report(objective, made, deps, store, async () => told ? undefined : (deps.say ?? defaultSay)(made), "done", undefined, { caveat: note, result: said, gap: "I couldn't check this against what you asked." }, "unverified");
     return;
   }
+  const { listJobs: listStandingJobs } = await import("../../runtime/background-jobs.js");
+  const standingJobs = finals.some((run) => run.ref?.startsWith("job:")) ? listStandingJobs() : [];
+  const standingCrew = await crewTasks(finals);
+  const standingResult = finals.map((run) => run.ref ? resultText(run.ref, standingJobs, standingCrew, true) : "").filter(Boolean).join("\n\n");
+  const standingObjective = await settleStandingAsk(objective, standingResult, verdict.missing || "", now);
   if (!verdict.met) {
     const missing = verdict.missing || "it does not yet meet what done means";
     const retry = retryable(finals);
@@ -1373,13 +1421,13 @@ async function finish(id: string, deps: CosTickDeps, store: IntelligenceEventSto
     // objective sits `working`.
     const said = await heldResult(finals);
     const note = `${workOf(objective)} came back short of what you asked for: ${fitToShow(missing) ? missing : "it does not yet meet what done means"}.`;
-    const made: CosReport = {
+    const made: CosReport = withStanding({
       ...plainReport(objective, "blocked", withResult(objective, said, note, store), shortKey),
       detail: said, evidenceRefs: finals.map((run) => linkOf(run.ref!)),
-    };
+    }, standingObjective);
     // He is told, not asked: the result is his, the shortfall is stated in it, and the objective is closed with the
     // shortfall kept (`parked`) rather than left `working` for ever.
-    await report(objective, made, deps, store, async () => (deps.say ?? defaultSay)(made), "done", undefined, { caveat: note, result: said, gap: verdict.missing && fitToShow(missing) ? `Still missing: ${missing.replace(/\.+$/, "")}.` : "This only partly answers it." }, "short");
+    await report(standingObjective, made, deps, store, async () => (deps.say ?? defaultSay)(made), "done", undefined, { caveat: note, result: said, gap: verdict.missing && fitToShow(missing) ? `Still missing: ${missing.replace(/\.+$/, "")}.` : "This only partly answers it." }, "short");
     mutateObjective(id, (current) => current && ({
       ...current, parked: { at: new Date().toISOString(), reason: SHORTFALL + missing, failure: true },
     }));
@@ -1390,23 +1438,26 @@ async function finish(id: string, deps: CosTickDeps, store: IntelligenceEventSto
     // Told already (before a restart could record it): recorded as told, never said again.
     const shown = shownLine(final);
     if (shown) {
-      const made = { ...plainReport(objective, "done", shown, ""), id: reportId, evidenceRefs: [`domain-run:${final.id}`] };
-      return report(objective, made, deps, store, async () => undefined, "done", undefined, undefined, taken ? "accepted_as_is" : "verified");
+      const made = withStanding({ ...plainReport(objective, "done", shown, ""), id: reportId, evidenceRefs: [`domain-run:${final.id}`] }, standingObjective);
+      return report(standingObjective, made, deps, store, async () => undefined, "done", undefined, undefined, taken ? "accepted_as_is" : "verified");
     }
     const decision = decisions.get(final.id) ?? await (deps.decide ?? defaultDecide)(final);
-    const made = runReport(objective, final, decision, reportId);
-    return report(objective, made, deps, store, async () => (deps.tell ?? defaultTell)(final, decision, `cos:${reportId}`), "done", undefined, undefined, taken ? "accepted_as_is" : "verified");
+    const made = withStanding(runReport(objective, final, decision, reportId), standingObjective);
+    const tellFinal = async () => standingNoteOf(standingObjective)
+      ? (deps.say ?? defaultSay)(made)
+      : (deps.tell ?? defaultTell)(final, decision, `cos:${reportId}`);
+    return report(standingObjective, made, deps, store, tellFinal, "done", undefined, undefined, taken ? "accepted_as_is" : "verified");
   }
   const { listJobs } = await import("../../runtime/background-jobs.js");
   const jobs = finals.some((run) => run.ref?.startsWith("job:")) ? listJobs() : [];
   const crew = await crewTasks(finals);
-  const made: CosReport = {
+  const made: CosReport = withStanding({
     ...plainReport(objective, "done", `${workOf(objective)} is done.`, ""), id: reportId,
     detail: finals.map((run) => resultText(run.ref!, jobs, crew)).filter(Boolean).join("\n\n"), evidenceRefs: finals.map((run) => linkOf(run.ref!)),
-  };
+  }, standingObjective);
   // Only a legacy crew task can have told him its work is ready itself.
   const toldItself = finals.every((run) => run.ref?.startsWith("crew:") && crew.some((task) => task.id === run.ref?.slice(5) && !task.objectiveId));
-  await report(objective, made, deps, store, async () => toldItself ? undefined : (deps.say ?? defaultSay)(made), "done", undefined, undefined, taken ? "accepted_as_is" : "verified");
+  await report(standingObjective, made, deps, store, async () => toldItself ? undefined : (deps.say ?? defaultSay)(made), "done", undefined, undefined, taken ? "accepted_as_is" : "verified");
 }
 
 /** The crew tasks behind any of these runs, for their results. */
