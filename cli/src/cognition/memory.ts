@@ -9,6 +9,8 @@ import type { UnifiedMemoryResult } from "./types.js";
 import { knowledgeVersion, groundedProperty } from "./curator/knowledge-repair.js";
 import { effectiveLegacyBlock } from "./effective-knowledge.js";
 import type { EffectiveKnowledge } from "./effective-knowledge.js";
+import { isRepoState, isTopic } from "./context-format.js";
+import { queryTerms } from "../context/candidates.js";
 
 export interface MemoryQuery {
   text: string;
@@ -48,6 +50,34 @@ export function clearSharedRecalls(): void {
   recalls.clear();
 }
 
+/** Whether a question shares a subject word with a claim: its name, its attribute or what it says. */
+export function sharesWord(question: string, claim: { entityId: string; attribute: string; value?: string }): boolean {
+  const said = new Set(queryTerms(`${claim.entityId.replace(/^\w+:/, "")} ${claim.attribute.replace(/_/g, " ")} ${claim.value ?? ""}`));
+  return queryTerms(question).some((term) => said.has(term));
+}
+
+/**
+ * Current claims for a question: the ones about what is in play, then the ones
+ * that share a word with it. A fact George corrected always comes along, past
+ * any limit, because older copies of it are rewritten from this list. When
+ * nothing matches, everything known is returned rather than an empty list,
+ * except repo state (branch, commit): no project in play means no checkout's
+ * git state is offered.
+ */
+function currentFor<T extends { entityId: string; attribute: string; value: string; repairId?: string }>(
+  claims: T[], question: string, inScope: (claim: T) => boolean, limit: number,
+): T[] {
+  const scoped = claims.filter(inScope);
+  // Another checkout's branch or commit comes last: "branch" alone would name one in every repository.
+  const named = claims.filter((claim) => !scoped.includes(claim) && sharesWord(question, claim))
+    .sort((a, b) => Number(isRepoState(a)) - Number(isRepoState(b)));
+  const matched = [...scoped, ...named];
+  const corrected = claims.filter((claim) => claim.repairId && !matched.includes(claim));
+  const found = matched.length || corrected.length ? [...matched, ...corrected] : claims.filter((claim) => !isRepoState(claim));
+  let room = limit;
+  return found.filter((claim) => claim.repairId || room-- > 0);
+}
+
 export async function queryMemory(input: MemoryQuery, snapshot?: EffectiveKnowledge): Promise<UnifiedMemoryResult> {
   const store = new IntelligenceEventStore();
   let derived: DerivedWorldState;
@@ -77,11 +107,13 @@ export async function queryMemory(input: MemoryQuery, snapshot?: EffectiveKnowle
 
   const includeHistorical = input.includeHistorical ?? input.temporalFrame === "past";
   const entitySet = new Set([...(input.entities ?? []), ...(input.projectIds ?? [])].map((x) => x.toLowerCase()));
-  const matchesScope = (c: { entityId: string; parentEntityId?: string }) => entitySet.size === 0 ||
+  const inPlay = (c: { entityId: string; parentEntityId?: string }) =>
     [...entitySet].some(e => [c.entityId, c.parentEntityId ?? ""].some(id => id.toLowerCase().includes(e.replace(/^project:/, ""))));
-  const canonicalCurrent = derived.current.filter(matchesScope);
+  const matchesScope = (c: { entityId: string; parentEntityId?: string }) => entitySet.size === 0 || inPlay(c);
+  const canonicalCurrent = currentFor(derived.current.filter((c) => !isTopic(c.entityId)), input.text, inPlay, input.limit ?? 20);
   const canonicalHistorical = includeHistorical
     ? derived.historical.filter((c) => {
+        if (isTopic(c.entityId)) return false;
         if (!input.includeExpired && c.temporalStatus === "expired" && input.temporalFrame !== "past") return false;
         if (!input.includeSuperseded && c.temporalStatus === "superseded" && input.temporalFrame !== "past") return false;
         return matchesScope(c);
@@ -134,17 +166,19 @@ export async function queryMemory(input: MemoryQuery, snapshot?: EffectiveKnowle
     .map((item) => archiveItems.has(item) ? relevant[archiveIndex++]! : item);
 
   return {
-    current: canonicalCurrent.slice(0, input.limit ?? 20),
+    current: canonicalCurrent,
     relevant: interleaved.slice(0, relevantLimit),
     historical: canonicalHistorical.slice(0, input.limit ?? 20),
-    conflicts: derived.conflicts.filter((c) => matchesScope(c.active) && (entitySet.size > 0 || input.text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((word) => word.length > 2).some((word) => `${c.entityId} ${c.attribute}`.toLowerCase().includes(word)))).map((c) => ({
+    // A disagreement is raised only when the question is about it, never because
+    // of the project in play: one old dispute marked every chat turn "conflicting".
+    conflicts: derived.conflicts.filter((c) => !isTopic(c.entityId) && sharesWord(input.text, { entityId: c.entityId, attribute: c.attribute })).map((c) => ({
       entityId: c.entityId, attribute: c.attribute,
       scopeId: c.scopeId, status: c.status ?? "unresolved",
       claimIds: [c.active.claimId, ...c.conflicting.map((x) => x.claim.claimId)],
       evidenceRefs: [...new Set([ ...c.active.evidenceRefs, ...c.conflicting.flatMap((x) => x.claim.evidenceRefs)])],
       claims: [c.active.value, ...c.conflicting.map((x) => x.claim.value)],
     })),
-    gaps: derived.unresolvedEntityIds.map((id) => `unresolved_dependency:${id}`),
+    gaps: derived.unresolvedEntityIds.filter((id) => !isTopic(id)).map((id) => `unresolved_dependency:${id}`),
     relations: derived.relations,
     knowledgeVersion: version,
     governedScopeHashes: derived.governedScopeHashes,

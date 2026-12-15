@@ -40,6 +40,20 @@ describe("buildConversationPrompt", () => {
       expect(capture).not.toHaveBeenCalled();
     } finally { capture.mockRestore(); }
   });
+  it.each([["agenda-morning", 0], ["job-0a1b2c3d", 0], ["view:window:a", 1]])("stores a %s message as his words %i time(s)", async (sessionId, times) => {
+    const capture = vi.spyOn(CognitiveCurator.prototype, "recordConversationTurn").mockImplementation(() => undefined as never);
+    try {
+      await respondToConversation({
+        message: "Gather kayak rental prices for the harbour.", sessionId, turnNumber: 1, history: [],
+        memory: { verdict: "insufficient", matches: [] }, situation: null, onToken: () => undefined,
+      }, {
+        routeTurn: async () => ({ route: "answer", source: "jev", confidence: 1, decided: true, needsCode: false }),
+        runAgentLoop: async () => "<final>Twelve an hour.</final>",
+        persistReceipt: async (input) => input as never,
+      });
+      expect(capture).toHaveBeenCalledTimes(times);
+    } finally { capture.mockRestore(); }
+  });
   it("records a conversation turn's planned expectation and the observed tool results on its correlated transition", async () => {
     const root = mkdtempSync(join(tmpdir(), "flyd-turn-transition-"));
     const dbPath = join(root, "intelligence.sqlite");

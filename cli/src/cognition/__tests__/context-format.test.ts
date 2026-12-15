@@ -123,3 +123,42 @@ describe("one current value", () => {
     expect(text).not.toContain("[background;");
   });
 });
+
+describe("topic scraps and git state stay out of the prompt", () => {
+  const now = new Date("2026-10-17T12:00:00Z");
+  const seen = "current observed 2026-10-16; evidence:7";
+  const full = {
+    ...context,
+    interpretation: { temporalFrame: "past" },
+    user: { ...context.user, profile: `# PROFILE\n- [inferred; ${seen}] topic:aa · fact:seat_preference: the awning is striped\n- [user_confirmed; ${seen}] person:osric · trade: binds books` },
+    present: { projection: `## Active now\n- [inferred; ${seen}] topic:aa · constraint: the oars need varnish\n- [observed; ${seen}] project:kite · branch: kelp-sorting`, activeProjects: [], gaps: [] },
+    projects: [{ id: "project:kite", projection: [
+      "# project:kite", "", "## Current state",
+      `- [inferred; ${seen}] topic:aa · decision: use the tin whistle`, "at noon, then at dusk",
+      `- [user_confirmed; ${seen}] project:kite · sail: red`,
+      "", "## Relations", "- topic:aa --part_of--> project:kite [1.00]", "- project:kite --requires--> topic:bb [1.00]", "- project:kite --part_of--> project:sky [1.00]",
+    ].join("\n") }],
+    memory: { ...context.memory, historical: [
+      { entityId: "project:kite", attribute: "latest_commit", value: "sort the kelp", temporalStatus: "superseded" },
+      { entityId: "project:kite", attribute: "sail", value: "yellow", temporalStatus: "superseded" },
+    ] },
+  } as unknown as CompiledContext;
+
+  it("drops every line about a topic, and what it runs on to, from the profile, NOW and project views", () => {
+    const text = formatCompiledContext(full, { now });
+    expect(text).not.toContain("topic:");
+    expect(text).not.toContain("at noon, then at dusk");
+    expect(text).toContain("person:osric · trade: binds books");
+    expect(text).toContain("project:kite · branch: kelp-sorting");
+    expect(text).toContain("project:kite · sail: red");
+    expect(text).toContain("project:kite --part_of--> project:sky");
+  });
+
+  it("leaves past commits and branches out of a turn that is not about code", () => {
+    const personal = formatCompiledContext(full, { now, includeProjects: false });
+    expect(personal).not.toContain("sort the kelp");
+    expect(personal).not.toContain("kelp-sorting");
+    expect(personal).toContain("project:kite · sail: yellow");
+    expect(formatCompiledContext(full, { now })).toContain("sort the kelp");
+  });
+});
