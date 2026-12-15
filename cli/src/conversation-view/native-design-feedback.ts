@@ -2,6 +2,8 @@ import { createHash } from "node:crypto";
 import { listObjectives, mutateObjective, readObjective } from "../command/cos/objectives.js";
 import { readDomainRun } from "../command/store.js";
 import { answerFromBoard } from "../command/design-mate.js";
+import { readProjects } from "../council/projects.js";
+import { projectNamed } from "./flyd-brief.js";
 import { projectOwnedDesignReview } from "./design-review.js";
 import type { Objective } from "../command/cos/types.js";
 
@@ -25,7 +27,7 @@ export interface NativeDesignFeedbackInput {
 }
 export type NativeFeedbackReceipt = NonNullable<Objective["nativeDesignFeedback"]>;
 export type NativeFeedbackResult =
-  | { status: "accepted" | "completed"; message: string; receiptId: string }
+  | { status: "accepted" | "completed" | "failed" | "needs_project"; message: string; receiptId: string }
   | { status: "stale" | "invalid" | "busy"; message: string };
 
 const inProgress = new Set<string>();
@@ -82,6 +84,42 @@ function wordsOf(receipt: NativeFeedbackReceipt, review: NonNullable<ReturnType<
   return notes;
 }
 
+/** A delivery that keeps throwing is given back to him after this many tries. */
+const MAX_ATTEMPTS = 3;
+
+/** Writes onto the receipt, only while it is still the same answer. */
+function settle(objectiveId: string, receipt: NativeFeedbackReceipt, change: Partial<NativeFeedbackReceipt>): void {
+  mutateObjective(objectiveId, current => {
+    const now = current?.nativeDesignFeedback;
+    if (!current || !now || now.submissionId !== receipt.submissionId || now.digest !== receipt.digest) return null;
+    return { ...current, nativeDesignFeedback: { ...now, ...change } };
+  });
+}
+
+/** His pick has nowhere to be built: the same decision now asks him where. */
+function askForProject(objectiveId: string, receipt: NativeFeedbackReceipt, name: string): string {
+  const question = `You picked V${receipt.version} · ${name}. Which project should I build it into?`;
+  const choices = readProjects().filter(project => project.repos.length).slice(0, 6).map(project => project.name);
+  mutateObjective(objectiveId, current => {
+    const now = current?.nativeDesignFeedback;
+    if (!current?.waitingOn || !now || now.submissionId !== receipt.submissionId) return null;
+    return { ...current,
+      waitingOn: { ...current.waitingOn, question, options: choices },
+      nativeDesignFeedback: { ...now, state: "needs_project", result: question } };
+  });
+  return question;
+}
+
+/** His answer to "which project?": builds the version he picked there. Null when his words name no project of his. */
+export async function chooseNativeProject(objectiveId: string, text: string): Promise<NativeFeedbackResult | null> {
+  const receipt = readObjective(objectiveId)?.nativeDesignFeedback;
+  if (receipt?.state !== "needs_project") return null;
+  const found = projectNamed(text, readProjects().filter(project => project.repos.length));
+  if (!found) return null;
+  settle(objectiveId, receipt, { state: "pending", attempts: 0, project: { name: found.name, root: found.repos[0]! } });
+  return replayNativeDesignFeedback(objectiveId);
+}
+
 /**
  * Reconcile one accepted record. This may be repeated after process death:
  * Design Mate's deterministic followup ID, domain-run replay and objective
@@ -95,6 +133,7 @@ export async function replayNativeDesignFeedback(objectiveId: string): Promise<N
     return { status: "accepted", message: "Feedback is already being delivered", receiptId: receipt.submissionId };
   }
   inProgress.add(objectiveId);
+  const fail = (reason: string) => settle(objectiveId, receipt, { state: "failed", result: reason.slice(0, 400) });
   try {
     const review = projectOwnedDesignReview({
       sessionId: receipt.session, objectiveId,
@@ -106,33 +145,43 @@ export async function replayNativeDesignFeedback(objectiveId: string): Promise<N
         review.runId !== receipt.runId || review.labRound !== receipt.labRound ||
         !review.variants.some(v => v.version === receipt.version) ||
         receipt.notes.some(n => !review.variants.some(v => v.version === n.version))) {
+      if (receipt.state === "pending") fail("The original design source is no longer current");
       return { status: "stale", message: "The original design source is no longer current" };
     }
-    if (receipt.state === "completed") {
-      return { status: "completed", message: receipt.result ?? "Previously accepted", receiptId: receipt.submissionId };
+    if (receipt.state !== "pending") {
+      return { status: receipt.state, message: receipt.result ?? "Previously accepted", receiptId: receipt.submissionId };
     }
     const run = readDomainRun(receipt.runId);
-    if (!run || run.status !== "completed" || run.request.objectiveId !== objectiveId)
+    if (!run || run.status !== "completed" || run.request.objectiveId !== objectiveId) {
+      fail("The original design run is no longer available");
       return { status: "stale", message: "The original design run is no longer available" };
-    const notes = wordsOf(receipt, review);
-    const outcome = await answerFromBoard(run, {
-      ...(receipt.kind === "pick" ? { final: receipt.version } : {}),
-      notes, ids: [receipt.submissionId],
-    });
-    if (/^I couldn't start that:/.test(outcome)) {
-      return { status: "accepted", message: outcome, receiptId: receipt.submissionId };
     }
-    mutateObjective(objectiveId, current => {
-      if (!current || current.nativeDesignFeedback?.submissionId !== receipt.submissionId ||
-          current.nativeDesignFeedback.digest !== receipt.digest) return null;
-      return { ...current, nativeDesignFeedback: {
-        ...receipt, state: "completed", result: outcome.slice(0, 400),
-      } };
-    });
+    const notes = wordsOf(receipt, review);
+    const target = receipt.project?.root ? { ...run, request: { ...run.request, project: receipt.project } } : run;
+    if (receipt.kind === "pick" && !notes.length && !target.request.project?.root) {
+      const name = review.variants.find(v => v.version === receipt.version)!.name;
+      return { status: "needs_project", message: askForProject(objectiveId, receipt, name), receiptId: receipt.submissionId };
+    }
+    const outcome = await answerFromBoard(target, {
+      ...(receipt.kind === "pick" ? { final: receipt.version } : {}),
+      // A new answer after a failure is a new request; a replay of this one is not.
+      notes, ids: [`${receipt.submissionId}:${receipt.at}`],
+    }, { adoptFailure: false });
+    if (/^I couldn't start that:/.test(outcome)) {
+      fail(outcome);
+      return { status: "failed", message: outcome, receiptId: receipt.submissionId };
+    }
+    settle(objectiveId, receipt, { state: "completed", result: outcome.slice(0, 400) });
     return { status: "completed", message: outcome, receiptId: receipt.submissionId };
-  } catch {
-    // The source remains on the Objective. Core's next scheduler pass can
-    // replay the same deterministic receipt. Never claim a new lab ran.
+  } catch (error) {
+    // Core's next scheduler pass replays the same deterministic receipt, a few times only.
+    const attempts = (receipt.attempts ?? 0) + 1;
+    if (attempts >= MAX_ATTEMPTS) {
+      const message = `I couldn't start that: ${error instanceof Error ? error.message : "it kept failing"}`;
+      settle(objectiveId, receipt, { state: "failed", attempts, result: message.slice(0, 400) });
+      return { status: "failed", message, receiptId: receipt.submissionId };
+    }
+    settle(objectiveId, receipt, { attempts });
     return { status: "accepted", message: "Feedback recorded; design continuation is awaiting retry", receiptId: receipt.submissionId };
   } finally {
     inProgress.delete(objectiveId);
@@ -147,7 +196,9 @@ export async function submitNativeDesignFeedback(
   if (!input) return { status: "invalid", message: "Invalid or oversized visual feedback" };
   const old = readObjective(input.objectiveId);
   if (!old) return { status: "stale", message: "The design decision is no longer available" };
-  const same = old.nativeDesignFeedback;
+  // A failed answer is no answer: he may give a new one.
+  const prior = old.nativeDesignFeedback;
+  const same = prior?.state === "failed" && prior.submissionId !== input.submissionId ? undefined : prior;
   const hash = digest(input);
   if (same) {
     if (same.reportId !== input.reportId || same.submissionId !== input.submissionId ||
@@ -185,7 +236,7 @@ export async function submitNativeDesignFeedback(
   };
   let accepted = false;
   const recorded = mutateObjective(input.objectiveId, current => {
-    if (!current || current.nativeDesignFeedback ||
+    if (!current || (current.nativeDesignFeedback && current.nativeDesignFeedback.state !== "failed") ||
         current.status !== "needs_george" ||
         current.waitingOn?.reportId !== input.reportId ||
         (current.briefRevision ?? 0) !== input.briefRevision) return null;

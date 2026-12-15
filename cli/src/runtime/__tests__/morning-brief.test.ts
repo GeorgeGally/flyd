@@ -3,7 +3,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { formatLocalDateTime } from "../agenda.js";
-import { agendaTaskMessage } from "../agenda-runner.js";
+import { agendaTaskMessage, briefSince } from "../agenda-runner.js";
+import { withHiddenApp } from "../personal-tools.js";
+import { COULD_NOT_READ_MAIL, mailLines, WHATSAPP_NOT_LINKED, whatsappLines } from "../waiting-messages.js";
+import { WhatsAppStore } from "../../connectors/whatsapp-store.js";
 import { carriesUntoldNews, composeMorning, isMorningBriefTask, markNewsTold, UNTOLD_NEWS } from "../session-briefing.js";
 import type { Edition } from "../../council/scout.js";
 
@@ -43,7 +46,7 @@ describe("the morning brief agenda job", () => {
   it("writes the brief from the composed morning and always carries the untold news", async () => {
     const now = new Date();
     writeEdition(now);
-    const morning = await composeMorning({ now: () => now, peek: true, loadReminders: async () => [], loadCalendar: async () => ["10:00 Call with Sam"], readProfile: () => FULL_PROFILE });
+    const morning = await composeMorning({ now: () => now, peek: true, loadCalendar: async () => ["10:00 Call with Sam"], readProfile: () => FULL_PROFILE });
     expect(carriesUntoldNews(morning)).toBe(true);
     const message = agendaTaskMessage("Morning brief: today's news, calendar and reminders", { repeat: "weekdays" }, morning);
     expect(message).toContain("His morning, already gathered");
@@ -53,6 +56,66 @@ describe("the morning brief agenda job", () => {
     expect(message).toContain("Include today's news");
     // Gathering it told him nothing yet.
     expect(existsSync(join(dir, "briefed-date"))).toBe(false);
+  });
+
+  it("leaves news out of a brief that did not ask for it", async () => {
+    const now = new Date();
+    writeEdition(now);
+    const morning = await composeMorning({ now: () => now, peek: true, news: false, loadCalendar: async () => [], readProfile: () => FULL_PROFILE });
+    expect(carriesUntoldNews(morning)).toBe(false);
+  });
+
+  it("lists who is waiting on him in WhatsApp and Mail", async () => {
+    const since = new Date("2026-12-13T00:00:00Z");
+    const morning = await composeMorning({
+      peek: true, messagesSince: since, loadCalendar: async () => [], readProfile: () => FULL_PROFILE,
+      loadWhatsApp: (from) => whatsappLines(from, async () => [{ name: "Sam", text: "are we on\nfor Friday?", timestamp: 1 }]),
+      loadMail: (from) => mailLines(from, async () => "Ana <ana@example.com>\tInvoice question\n"),
+    });
+    expect(morning).toEqual(expect.arrayContaining([
+      "WhatsApp waiting on his reply (1):", "  • Sam: are we on for Friday?",
+      "Mail not yet answered (1):", "  • Ana <ana@example.com>: Invoice question",
+    ]));
+  });
+
+  it("says when WhatsApp is not linked or Mail cannot be read", async () => {
+    expect(await whatsappLines(new Date(), async () => null)).toEqual([WHATSAPP_NOT_LINKED]);
+    expect(await mailLines(new Date(), async () => { throw new Error("denied"); })).toEqual([COULD_NOT_READ_MAIL]);
+  });
+
+  it("counts a chat as waiting only while the last word is theirs", () => {
+    const store = new WhatsAppStore(join(dir, "wa"));
+    const now = Date.now();
+    const say = (chat: string, id: string, fromMe: boolean, at: number) =>
+      store.message({ chat, id, text: id, kind: "text", sender: chat, fromMe, timestamp: at });
+    say("1@s.whatsapp.net", "asked", false, now - 1000);
+    say("2@s.whatsapp.net", "theirs", false, now - 2000);
+    say("2@s.whatsapp.net", "my reply", true, now - 1000);
+    say("3@g.us", "group chatter", false, now - 1000);
+    expect(store.waiting(now - 60_000).map((chat) => chat.text)).toEqual(["asked"]);
+    store.close();
+  });
+
+  it("starts a closed app hidden for the read and quits it, and leaves an open one alone", async () => {
+    const calls: string[] = [];
+    const deps = (open: boolean) => ({
+      running: async () => open,
+      launch: async () => { calls.push("launch"); },
+      quit: async () => { calls.push("quit"); },
+    });
+    await withHiddenApp("Reminders", async () => { calls.push("read"); }, deps(false));
+    await expect(withHiddenApp("Reminders", async () => { throw new Error("boom"); }, deps(false))).rejects.toThrow("boom");
+    await withHiddenApp("Reminders", async () => { calls.push("read open"); }, deps(true));
+    expect(calls).toEqual(["launch", "read", "quit", "launch", "quit", "read open"]);
+  });
+
+  it("counts repo changes from the last run, between one and four days back", () => {
+    const now = new Date("2026-12-14T00:00:00Z");
+    const back = (lastRunAt?: string) => (now.getTime() - briefSince({ lastRunAt }, now).getTime()) / 86_400_000;
+    expect(back()).toBe(1);
+    expect(back("2026-12-13T23:00:00Z")).toBe(1);
+    expect(back("2026-12-11T00:00:00Z")).toBe(3);
+    expect(back("2026-11-01T00:00:00Z")).toBe(4);
   });
 
   it("leaves other agenda tasks as they were", () => {
@@ -67,7 +130,7 @@ describe("the morning brief agenda job", () => {
     await markNewsTold(now);
     expect(readFileSync(join(dir, "briefed-date"), "utf8")).toBe(now.toISOString());
     const later = new Date(now.getTime() + 60_000);
-    const lines = await composeMorning({ now: () => later, peek: true, loadReminders: async () => [], loadCalendar: async () => [], readProfile: () => FULL_PROFILE });
+    const lines = await composeMorning({ now: () => later, peek: true, loadCalendar: async () => [], readProfile: () => FULL_PROFILE });
     expect(carriesUntoldNews(lines)).toBe(false);
     expect(lines.some((line) => line.startsWith("News he already heard"))).toBe(true);
   });

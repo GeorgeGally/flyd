@@ -41,6 +41,13 @@ export class WhatsAppStore {
       WHERE instr(lower(c.name),lower(?))>0 OR instr(c.id,?)>0 OR EXISTS(SELECT 1 FROM messages x WHERE x.chat=c.id AND instr(lower(x.text),lower(?))>0)
       GROUP BY c.id ORDER BY latest DESC LIMIT ?`).all(query, query, query, limit);
   }
+  /** One-to-one chats whose latest message is someone else's, newer than `since`. */
+  waiting(since: number): { name: string; text: string; timestamp: number }[] {
+    return this.db.prepare(`SELECT c.name, m.text, m.timestamp FROM chats c JOIN messages m ON m.chat=c.id
+      WHERE c.id NOT LIKE '%@g.us' AND m.fromMe=0 AND m.timestamp>?
+        AND m.timestamp=(SELECT MAX(timestamp) FROM messages x WHERE x.chat=c.id)
+      GROUP BY c.id ORDER BY m.timestamp DESC`).all(since) as { name: string; text: string; timestamp: number }[];
+  }
   read(chat: string, limit = 30): unknown[] {
     if (!this.db.prepare("SELECT id FROM chats WHERE id=?").get(chat)) throw new Error("WhatsApp chat must come from whatsapp_search");
     return this.db.prepare("SELECT * FROM (SELECT * FROM messages WHERE chat=? ORDER BY timestamp DESC LIMIT ?) ORDER BY timestamp").all(chat, limit);

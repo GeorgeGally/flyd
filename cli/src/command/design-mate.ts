@@ -1795,7 +1795,7 @@ export function noteBoardOpened(key: string, now = new Date()): boolean {
  * George's answer on a lab's board: a version marked final is built (with any notes he sent with it),
  * notes alone go to another round. Both go through the lab's follow-up path, once per board message.
  */
-export async function answerFromBoard(run: DomainRun, feedback: BoardFeedback): Promise<string> {
+export async function answerFromBoard(run: DomainRun, feedback: BoardFeedback, options: { adoptFailure?: boolean } = {}): Promise<string> {
   const lab = readLab(run.id);
   const version = feedback.final !== undefined ? lab?.versions.find((item) => item.n === feedback.final) : undefined;
   if (!version && !feedback.notes.length) return "Nothing to act on in that.";
@@ -1815,7 +1815,7 @@ export async function answerFromBoard(run: DomainRun, feedback: BoardFeedback): 
   const objectiveId = owned && id ? followupObjectiveId(id) : undefined;
   const next = await designFollowup(run, words, { pick: version?.n ?? null, ...(id ? { requestId: id } : {}), ...(objectiveId ? { objectiveId } : {}) });
   // The Chief of Staff reviews and reports the follow-up once; it never reaches George around the objective.
-  if (objectiveId && next.request.objectiveId === objectiveId) {
+  if (objectiveId && next.request.objectiveId === objectiveId && (next.status !== "failed" || options.adoptFailure !== false)) {
     adoptFollowupRun({
       objectiveId, parentObjectiveId: run.request.objectiveId!, parentRunId: run.id, runId: next.id, words,
       brief: { team: "creative", outcome: next.request.intendedOutcome, doneWhen: next.request.doneWhen, decisions: next.request.decisions ?? { comesBack: [], settledByPolicy: [] }, ...(next.request.project ? { project: next.request.project } : {}) },

@@ -51,7 +51,7 @@ describe("fleet followups", () => {
   it("keeps stalled fleet work out of George's briefing and every chat prompt", async () => {
     syncFleetFollowups([STALLED], paths);
     expect(unreadInbox(paths)).toEqual([]);
-    expect(await composeMorning({ paths, loadReminders: async () => [], readProfile: () => FULL_PROFILE })).toEqual([]);
+    expect(await composeMorning({ paths, readProfile: () => FULL_PROFILE })).toEqual([]);
     expect(agendaPromptBlock(paths)).toBe("");
     const input = (message: string) => ({ message, history: [], memory: { verdict: "insufficient" as const, matches: [] }, situation: null });
     for (const message of ["How was your day?", "what's on my plate", "Fix the island filter in flyd"]) {

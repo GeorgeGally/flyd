@@ -95,7 +95,9 @@ export function readCosObjectiveChat(sessionId: string, dir = commandDir(),
       // on the canonical Objective. Never show the old "choose" controls again
       // or invite a second route while the child Creative run is being made.
       const nativeAnswer = objective.nativeDesignFeedback;
-      if (waiting && nativeAnswer?.reportId === waiting.reportId) {
+      // A failed round, or a pick still waiting for its project, leaves the question with him.
+      if (waiting && nativeAnswer?.reportId === waiting.reportId &&
+          nativeAnswer.state !== "failed" && nativeAnswer.state !== "needs_project") {
         if (nativeAnswer.state === "pending") {
           messages.push({
             id: "cos:native-review:" + objective.id + ":" + waiting.reportId,
@@ -136,7 +138,10 @@ export function readCosObjectiveChat(sessionId: string, dir = commandDir(),
           : "";
         // An inert hint only. The browser must still ask the canonical,
         // authenticated owner for current real version metadata/PNG bytes.
+        const failed = nativeAnswer?.reportId === waiting.reportId && nativeAnswer.state === "failed"
+          ? "The next design round didn't start, so your choice is still here. " + (nativeAnswer.result ?? "") + "\n\n" : "";
         const hasDesignReview = process.env.FLYD_EXPERIENCE_REVIEW !== "0" &&
+          !(nativeAnswer?.reportId === waiting.reportId && nativeAnswer.state === "needs_project") &&
           objective.runs.some(id => {
             const run = readDomainRun(id);
             return run?.owner === "Design Mate" && run.status === "completed" &&
@@ -146,7 +151,7 @@ export function readCosObjectiveChat(sessionId: string, dir = commandDir(),
         messages.push({
           id: "cos:offer:" + objective.id + ":" + waiting.reportId,
           role: "assistant", aside: true,
-          text: (waiting.question + context + why + recommendation + choices + evidence).slice(0, 3000),
+          text: (failed + waiting.question + context + why + recommendation + choices + evidence).slice(0, 3000),
           timestamp: waiting.at,
           ...(hasDesignReview ? { designReview: { objectiveId: objective.id } } : {}),
         });

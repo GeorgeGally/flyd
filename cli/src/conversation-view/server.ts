@@ -1444,7 +1444,7 @@ export class ConversationViewServer {
         }
         const { submitNativeDesignFeedback } = await import("./native-design-feedback.js");
         const outcome = await submitNativeDesignFeedback(payload, visible.project);
-        const status = outcome.status === "completed" ? 200 :
+        const status = outcome.status === "completed" || outcome.status === "failed" || outcome.status === "needs_project" ? 200 :
           outcome.status === "accepted" ? 202 : outcome.status === "invalid" ? 400 : 409;
         sendJson(res, status, outcome);
       } catch {
@@ -2643,6 +2643,16 @@ export class ConversationViewServer {
           return;
         }
         if (typeof reportId !== "string" || !reportId) { stale(); return; }
+        // His answer to "which project should I build it into?" starts the build itself.
+        if (waiting?.reportId === reportId && objective.nativeDesignFeedback?.state === "needs_project") {
+          const { chooseNativeProject } = await import("./native-design-feedback.js");
+          const chosen = await chooseNativeProject(objective.id, payload.text);
+          if (chosen) {
+            if (chosen.status === "completed" || chosen.status === "accepted") sendJson(res, 200, { id: chosen.receiptId, message: chosen.message });
+            else sendJson(res, 409, { error: chosen.message });
+            return;
+          }
+        }
         const saved = objective.decisionReceipts?.find((item) => item.reportId === reportId &&
           (payload.clientId ? item.submissionId === payload.clientId : item.state !== "refused"));
         if (!saved && (waiting?.reportId !== reportId ||

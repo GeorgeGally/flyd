@@ -4,7 +4,8 @@ import { join } from "node:path";
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 import { followupObjectiveId, openObjective, mutateObjective, readObjective } from "../../command/cos/objectives.js";
 import { createDomainRun, listDomainRuns } from "../../command/store.js";
-import { submitNativeDesignFeedback, replayNativeDesignFeedback } from "../native-design-feedback.js";
+import { submitNativeDesignFeedback, replayNativeDesignFeedback, chooseNativeProject } from "../native-design-feedback.js";
+import { readCosObjectiveChat } from "../cos-objective-chat.js";
 import { writeLab } from "../../command/design-mate.js";
 import { makeDesignArtifactManifest } from "../../command/design-artifacts.js";
 import { readOwnedDesignArtifact } from "../../command/design-artifact-access.js";
@@ -183,5 +184,38 @@ describe("native visual feedback moves a real Design Mate objective forward", ()
     expect((await submitNativeDesignFeedback(payload)).status).toBe("stale");
     expect(listDomainRuns().filter(run => run.request.parentRequestId === created.runId)).toHaveLength(0);
     expect(readObjective(created.objectiveId)?.nativeDesignFeedback).toBeUndefined();
+  });
+
+  it("keeps the decision and asks where to build when the pick has no project", async () => {
+    const created = setup();
+    const actual = projectOwnedDesignReview({ objectiveId: created.objectiveId, sessionId: "window:12345678" })!;
+    const pick = { ...submitted(created.objectiveId, created.runId, actual.manifestDigest), kind: "pick" as const, notes: [], draft: "" };
+    const answer = await submitNativeDesignFeedback(pick);
+    expect(answer.status).toBe("needs_project");
+    const waiting = readObjective(created.objectiveId)!;
+    expect(waiting.waitingOn?.question).toContain("You picked V2 · Expressive. Which project");
+    expect(readCosObjectiveChat("window:12345678").some(m => m.id === "cos:offer:" + created.objectiveId + ":report-one" && !m.designReview)).toBe(true);
+    expect(await chooseNativeProject(created.objectiveId, "no idea yet")).toBeNull();
+    expect(listDomainRuns().filter(run => run.request.parentRequestId === created.runId)).toHaveLength(0);
+  });
+
+  it("gives the choice back after a failure and takes a new answer", async () => {
+    const created = setup();
+    const actual = projectOwnedDesignReview({ objectiveId: created.objectiveId, sessionId: "window:12345678" })!;
+    const payload = submitted(created.objectiveId, created.runId, actual.manifestDigest);
+    // A round that did not start leaves the receipt and no follow-up.
+    mutateObjective(created.objectiveId, current => current && ({
+      ...current, nativeDesignFeedback: {
+        session: payload.session, reportId: payload.reportId, runId: payload.runId,
+        briefRevision: 0, manifestDigest: payload.manifestDigest, labRound: 1,
+        submissionId: payload.submissionId, digest: "0".repeat(64), kind: "revise", version: 2,
+        notes: payload.notes, draft: "", at: new Date().toISOString(),
+        state: "failed", result: "I couldn't start that: no login",
+      },
+    }));
+    const offer = readCosObjectiveChat("window:12345678").find(m => m.id === "cos:offer:" + created.objectiveId + ":report-one");
+    expect(offer?.text).toContain("didn't start");
+    const again = await submitNativeDesignFeedback({ ...payload, submissionId: "review-note-002" });
+    expect(again.status).toBe("completed");
   });
 });

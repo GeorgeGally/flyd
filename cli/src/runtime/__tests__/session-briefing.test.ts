@@ -20,68 +20,40 @@ describe("composeMorning", () => {
 
   it("puts today's calendar in the briefing, and survives a denied Calendar", async () => {
     const lines = await composeMorning({
-      paths, loadReminders: async () => [], readProfile: () => FULL_PROFILE,
+      paths, readProfile: () => FULL_PROFILE,
       loadCalendar: async () => ["Monday, 28 September 2026 at 11:00:00 | Call with Sam [Work]"],
     });
     expect(lines).toEqual(["Calendar today: Monday, 28 September 2026 at 11:00:00 | Call with Sam [Work]"]);
     expect(await composeMorning({
-      paths, loadReminders: async () => [], readProfile: () => FULL_PROFILE, loadCalendar: async () => { throw new Error("not authorized"); },
+      paths, readProfile: () => FULL_PROFILE, loadCalendar: async () => { throw new Error("not authorized"); },
     })).toEqual([]);
   });
 
   it("can gather ahead of time without marking the inbox read", async () => {
     addAgendaItem({ task: "Check whether the PR merged", when: "2026-09-26 08:00" }, paths, at("2026-09-26 07:00"));
     await runDueAgenda({ paths, now: () => at("2026-09-26 08:01"), runTask: async () => "Merged.", notify: async () => {} });
-    const peeked = await composeMorning({ paths, peek: true, readProfile: () => FULL_PROFILE, loadReminders: async () => [] });
+    const peeked = await composeMorning({ paths, peek: true, readProfile: () => FULL_PROFILE });
     expect(peeked.join("\n")).toContain("While you were away (1 update)");
     expect(unreadInbox(paths)).toHaveLength(1);
   });
 
   it("says nothing when there is nothing to say", async () => {
-    expect(await composeMorning({ paths, loadReminders: async () => [], readProfile: () => FULL_PROFILE })).toEqual([]);
-  });
-
-  it("leads with what happened while George was away, then due items, then Flyd's plans", async () => {
-    addAgendaItem({ task: "Check whether the PR merged", when: "2026-09-26 08:00" }, paths, at("2026-09-26 07:00"));
-    await runDueAgenda({ paths, now: () => at("2026-09-26 08:01"), runTask: async () => "- Merged at 07:45 by Sam.", notify: async () => {} });
-    addAgendaItem({ task: "Morning brief", when: "2026-09-27 08:00", repeat: "weekdays" }, paths, at("2026-09-26 07:00"));
-    const lines = await composeMorning({
-      paths,
-      readProfile: () => FULL_PROFILE,
-      now: () => at("2026-09-26 09:00"),
-      loadReminders: async () => [
-        { title: "Pay rent", due: at("2026-09-24 09:00") },
-        { title: "Call mom", due: at("2026-09-26 17:00") },
-      ],
-    });
-    expect(lines).toEqual([
-      "While you were away (1 update):",
-      "  • Check whether the PR merged → Merged at 07:45 by Sam.",
-      "Overdue: Pay rent",
-      "Due today: Call mom 17:00",
-      "Later I'll: 08:00 Morning brief",
-    ]);
-    // Shown once: the inbox is marked read.
-    expect(unreadInbox(paths)).toEqual([]);
+    expect(await composeMorning({ paths, readProfile: () => FULL_PROFILE })).toEqual([]);
   });
 
   it("previews Flyd's next 24 hours and feeds the agenda to the prompt", async () => {
     addAgendaItem({ task: "Morning brief", when: "2026-09-27 08:00", repeat: "weekdays" }, paths, at("2026-09-26 09:00"));
-    const lines = await composeMorning({ paths, now: () => at("2026-09-26 20:00"), loadReminders: async () => [], readProfile: () => FULL_PROFILE });
+    const lines = await composeMorning({ paths, now: () => at("2026-09-26 20:00"), readProfile: () => FULL_PROFILE });
     expect(lines).toEqual(["Later I'll: 08:00 Morning brief"]);
     expect(agendaPromptBlock(paths)).toContain("(weekdays)");
-  });
-
-  it("survives Reminders being unavailable", async () => {
-    expect(await composeMorning({ paths, loadReminders: async () => { throw new Error("denied"); }, readProfile: () => FULL_PROFILE })).toEqual([]);
   });
 
   it("nudges George to /onboard for the profile gaps that matter", async () => {
     expect(profileGaps(FULL_PROFILE)).toEqual([]);
     expect(profileGaps("## About me\n- Lives in Canggu\n## People\n- \n## Goals\n- Ship")).toEqual(["People", "Routines"]);
-    const lines = await composeMorning({ paths, loadReminders: async () => [], readProfile: () => null });
+    const lines = await composeMorning({ paths, readProfile: () => null });
     expect(lines).toEqual(["I don't know much about you yet — type /onboard and I'll ask a few questions."]);
-    const partial = await composeMorning({ paths, loadReminders: async () => [], readProfile: () => "## About me\n- x\n## Routines\n- y\n## Goals\n- z" });
+    const partial = await composeMorning({ paths, readProfile: () => "## About me\n- x\n## Routines\n- y\n## Goals\n- z" });
     expect(partial).toEqual(["I don't know the people in your life yet — type /onboard and I'll ask a few questions."]);
   });
 });
@@ -122,7 +94,7 @@ describe("opening news briefing", () => {
     const edition: Edition = { date, generatedAt: now.toISOString(), topics: ["Bitcoin and crypto art", "Creative tech and AI art", "Everything else", "Rabbit hole"], items };
     writeFileSync(join(dir, "edition-latest.json"), JSON.stringify(edition));
 
-    const lines = await composeMorning({ now: () => now, loadReminders: async () => [], readProfile: () => FULL_PROFILE, loadCalendar: async () => [] });
+    const lines = await composeMorning({ now: () => now, readProfile: () => FULL_PROFILE, loadCalendar: async () => [] });
 
     expect(lines).toEqual([
       "Today's news, not yet told him (/more N, /less N):",
@@ -160,7 +132,7 @@ describe("one voice", () => {
       confidence: "high", urgency: "normal", topics: ["sam"], createdAt: new Date().toISOString(),
       expires: "2999-01-01", status: "open",
     })}\n`);
-    const lines = await composeMorning({ loadReminders: async () => [], readProfile: () => "## About me\n- x\n## People\n- x\n## Routines\n- x\n## Goals\n- x\n" });
+    const lines = await composeMorning({ readProfile: () => "## About me\n- x\n## People\n- x\n## Routines\n- x\n## Goals\n- x\n" });
     expect(lines).toContain("On my mind: Sam's deadline moved to Friday.");
     expect(lines.join("\n")).not.toMatch(/Critic|Strategist|Muse|Scout|Crew|crewmate/);
   });

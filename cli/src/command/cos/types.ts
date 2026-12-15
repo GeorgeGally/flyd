@@ -197,7 +197,10 @@ export interface Objective {
     version: number;
     notes: Array<{ version: number; device: "desktop" | "phone"; x: number; y: number; text: string }>;
     draft: string;
-    state: "pending" | "completed";
+    /** "failed" gives the choice back to him; "needs_project" waits for where to build his pick. */
+    state: "pending" | "completed" | "failed" | "needs_project";
+    attempts?: number;
+    project?: { name?: string; root?: string };
     at: string;
     result?: string;
   };

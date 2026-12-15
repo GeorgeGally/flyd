@@ -1,5 +1,5 @@
 import type { AgendaItem } from "./agenda.js";
-import { carriesUntoldNews, composeMorning, isMorningBriefTask, markNewsTold, morningBriefFacts } from "./session-briefing.js";
+import { carriesUntoldNews, composeMorning, isMorningBriefTask, markNewsTold, morningBriefFacts, repoChanges } from "./session-briefing.js";
 import { startCommandScheduler, stopCommandScheduler } from "../command/scheduler.js";
 import { startStaffMonitor, stopStaffMonitor } from "../command/fleet-monitor.js";
 
@@ -13,9 +13,14 @@ export async function runAgendaTask(task: string, item: AgendaItem, onTool?: (na
   const situation = await loadAgentSituation().catch(() => null);
   const crossRepo = await refreshRepoRegistry(situation?.projectRoot).catch(() => []);
   const memory = await retrieveAgentMemory(task).catch(() => ({ verdict: "insufficient" as const, matches: [] }));
-  // His morning brief is written from the one composed morning (session-briefing.ts), news included.
-  const morning = isMorningBriefTask(task)
-    ? await composeMorning({ peek: true, background: true }).catch(() => [])
+  // His morning brief is written from the one composed morning (session-briefing.ts) plus what changed
+  // in his repos, all gathered here so the turn needs no tools. News only when his brief asks for it.
+  const brief = isMorningBriefTask(task);
+  const morning = brief
+    ? [
+      ...await composeMorning({ peek: true, background: true, messagesSince: briefSince(item), news: /\bnews\b/i.test(task) }).catch(() => []),
+      ...await repoChanges(crossRepo, briefSince(item)).catch(() => []),
+    ]
     : [];
   const answer = await respondToConversation({
     sessionId: `agenda-${item.id}`,
@@ -27,10 +32,18 @@ export async function runAgendaTask(task: string, item: AgendaItem, onTool?: (na
     crossRepo,
     onToken: () => {},
     ...(onTool ? { onTool } : {}),
-  });
+  }, morning.length ? { toolProfile: { offer: () => [] } } : {});
   // The brief reaches him as a notification: the news in it has now been told.
   if (carriesUntoldNews(morning)) await markNewsTold().catch(() => undefined);
   return answer;
+}
+
+/** Changes are counted from the last run, at least a day back and at most four (a long weekend). */
+export function briefSince(item: Pick<AgendaItem, "lastRunAt">, now = new Date()): Date {
+  const day = 86_400_000;
+  const last = item.lastRunAt ? Date.parse(item.lastRunAt) : NaN;
+  const since = Number.isNaN(last) ? now.getTime() - day : last;
+  return new Date(Math.max(Math.min(since, now.getTime() - day), now.getTime() - 4 * day));
 }
 
 /** The unattended turn's instructions; a morning brief carries the composed morning as its facts. */
@@ -39,7 +52,7 @@ export function agendaTaskMessage(task: string, item: Pick<AgendaItem, "repeat">
     `Scheduled task George set up earlier (${item.repeat === "none" ? "one-off" : item.repeat}): ${task}`,
     "Do it now. George is not at the keyboard: anything needing his approval, describe instead of doing.",
     ...morningBriefFacts(morning),
-    `Report the outcome in at most ${morning.length ? 8 : 6} short lines, most important first. If nothing needs his attention, say so in one line.`,
+    `Report the outcome in at most ${morning.length ? 10 : 6} short lines, most important first. If nothing needs his attention, say so in one line.`,
   ].join("\n");
 }
 

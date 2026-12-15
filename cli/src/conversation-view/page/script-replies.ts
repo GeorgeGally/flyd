@@ -385,10 +385,6 @@ export const REPLIES_SCRIPT = `
     card.setAttribute("role", "group");
     card.setAttribute("aria-label", choice.question);
     card.appendChild(el("p", "choice-q", choice.question));
-    if (choice.designReview && window.flydAttachDesignStudio) {
-      fillDesignReview(card, choice, null);
-      return card;
-    }
     if (choice.steps && choice.steps.length) { card.firstChild.classList.add("choice-lead"); return stepsCard(card, choice, state); }
     var buttons = [];
     var multiple = choice.multiple === true;

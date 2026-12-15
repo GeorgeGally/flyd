@@ -163,12 +163,6 @@ var __name = function (f) { return f; };
     box.setAttribute("aria-label", choice.question);
     if (choiceSent.has(key)) { box.appendChild(el("p", "choice-done", "Sent: " + choiceSent.get(key))); return box; }
     box.appendChild(el("p", "choice-q", choice.question));
-    // One visual decision, not a parallel generic form that would route
-    // completed Creative work through an unsupported domain inbox.
-    if (choice.designReview && window.flydAttachDesignStudio) {
-      window.flydAttachDesignStudio(box, choice);
-      return box;
-    }
     var buttons = [];
     var submissionId = choiceClientIds.get(key) || crypto.randomUUID();
     choiceClientIds.set(key, submissionId);
@@ -251,6 +245,21 @@ var __name = function (f) { return f; };
       send.addEventListener("click", function () { deliver(picked.map(function (i) { return choice.options[i]; }).join(", ")); });
       buttons.push(send);
       box.appendChild(send);
+    }
+    // The screenshots sit above the plain controls, which stay until they have loaded.
+    if (choice.designReview && window.flydAttachDesignStudio) {
+      var form = el("form", "choice-free");
+      var own = el("input");
+      own.placeholder = "Your answer…";
+      own.setAttribute("aria-label", "Answer: " + choice.question);
+      var submit = el("button", "choice-go", "Send");
+      submit.type = "submit";
+      form.appendChild(own);
+      form.appendChild(submit);
+      form.addEventListener("submit", function (event) { event.preventDefault(); deliver(own.value); });
+      buttons.push(submit);
+      box.appendChild(form);
+      window.flydAttachDesignStudio(box, choice);
     }
     return box;
   }

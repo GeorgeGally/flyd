@@ -211,6 +211,29 @@ export async function appRunning(app: string, byId = false): Promise<boolean> {
   return stdout.trim() === "true";
 }
 
+/**
+ * Runs a read with its app available: one George has closed is started hidden
+ * (no window, no focus) and quit again afterwards.
+ */
+export async function withHiddenApp<T>(
+  app: string,
+  read: () => Promise<T>,
+  deps: {
+    running?: (app: string) => Promise<boolean>;
+    launch?: (app: string) => Promise<void>;
+    quit?: (app: string) => Promise<void>;
+  } = {},
+): Promise<T> {
+  if (await (deps.running ?? appRunning)(app)) return read();
+  await (deps.launch ?? (async (name) => { await execFileAsync("open", ["-g", "-j", "-a", name], { timeout: 15_000 }); }))(app);
+  try {
+    return await read();
+  } finally {
+    await (deps.quit ?? (async (name) => { await runOsascriptOnce(`tell application "${name}" to quit`, []); }))(app)
+      .catch(() => undefined);
+  }
+}
+
 async function defaultOsascript(script: string, args: string[], background = false): Promise<string> {
   if (process.env.VITEST) throw new Error("AppleScript is disabled in tests");
   if (process.platform !== "darwin") throw new Error("Apple apps are only available on macOS");

@@ -177,7 +177,6 @@ export const DESIGN_STUDIO_SCRIPT = `
 
     var top = node("header", "flyd-design-head");
     var label = node("div", "");
-    label.appendChild(node("small", "flyd-design-eyebrow", "Flyd · Creative review"));
     label.appendChild(node("h2", "", review.title || "Visual directions"));
     top.appendChild(label);
     top.appendChild(button("Close", "flyd-design-close", close));
@@ -367,7 +366,8 @@ export const DESIGN_STUDIO_SCRIPT = `
           return answer;
         });
       }).then(function (answer) {
-        state.sent = true;
+        state.sent = answer.status !== "failed";
+        if (answer.status === "failed") state.submissionId = crypto.randomUUID();
         say(answer.status === "accepted"
           ? "Flyd recorded your notes. The next design round is awaiting continuation."
           : (answer.message || "Flyd recorded the design decision."));
@@ -443,6 +443,7 @@ export const DESIGN_STUDIO_SCRIPT = `
       status.textContent = review.state === "reviewable" ? "Real design alternatives · checks passed" :
         "Real design alternatives · quality not fully verified";
       var grid = node("div", "flyd-design-inline-grid");
+      var pictures = [];
       review.variants.forEach(function (v) {
         var item = node("div", "flyd-design-inline-item");
         var image = document.createElement("img");
@@ -451,9 +452,14 @@ export const DESIGN_STUDIO_SCRIPT = `
         item.appendChild(image);
         item.appendChild(node("small", "", "V" + v.version + " · " + v.name));
         grid.appendChild(item);
-        imageUrl(state, review, v, "desktop").then(function (url) {
+        pictures.push(imageUrl(state, review, v, "desktop").then(function (url) {
           if (url && item.isConnected) image.src = url;
-        }).catch(function () { item.appendChild(node("small", "", "Preview unavailable")); });
+          return Boolean(url);
+        }).catch(function () { item.appendChild(node("small", "", "Preview unavailable")); return false; }));
+      });
+      // The plain reply controls stay until every screenshot is really on screen.
+      Promise.all(pictures).then(function (shown) {
+        if (shown.every(Boolean) && card.isConnected) card.classList.add("design-loaded");
       });
       block.insertBefore(grid, open);
       open.disabled = false;
