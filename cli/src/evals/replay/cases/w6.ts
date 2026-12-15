@@ -7,6 +7,8 @@ import { PROJECTS } from "./shared.js";
 
 const ROBOT = "Morning brief: gather kayak rental prices for the harbour and write three lines";
 
+const GIT_BRANCH = { entityId: `project:${REPLAY_PROJECT}`, attribute: "branch", value: "kelp-sorting", authority: "inferred" as const };
+
 export const W6: ReplayCase[] = [
   {
     id: "unrelated-project-facts", about: "a question that names no project gets no project's facts",
@@ -44,6 +46,22 @@ export const W6: ReplayCase[] = [
     home: { claims: ["the kite is red", "the kite is yellow"].map((value) => (
       { entityId: "topic:8c9dadbe", attribute: "fact:colour", value, parentEntityId: `project:${REPLAY_PROJECT}`, authority: "inferred" as const })) },
     expect: { hides: ["Disputed"] }, red: ["sure"],
+  },
+  {
+    id: "topic-scraps-same-words", about: "a scrap that shares a word with the question is still not offered as a fact",
+    message: "where can I buy oars for a rowing boat?",
+    home: { claims: [{ entityId: "topic:4b5a6978", attribute: "constraint", value: "the oars must be varnished twice", parentEntityId: `project:${REPLAY_PROJECT}`, authority: "inferred" }] },
+    expect: { hides: ["the oars must be varnished twice"], readerNeverSees: ["the oars must be varnished twice"] }, red: ["sure", "room"],
+  },
+  {
+    id: "git-state-personal", about: "which branch a repository is on never reaches a question that is not about code",
+    message: "which branch of the library is open late?", home: { claims: [GIT_BRANCH] },
+    expect: { hides: ["kelp-sorting"], readerNeverSees: ["kelp-sorting"] }, red: ["room"],
+  },
+  {
+    id: "git-state-code", about: "a question about the code still gets the branch",
+    message: "why does the sorter drop the last item?", home: { claims: [GIT_BRANCH] }, reading: { route: "answer", needsCode: true },
+    expect: { shows: ["branch: kelp-sorting"] },
   },
   {
     id: "corrected-deadline", about: "a deadline he corrected shows the new date and never the old one",
