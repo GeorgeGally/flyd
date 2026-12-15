@@ -275,7 +275,7 @@ describe("the Chief of Staff tab", () => {
     talkEntries = [];
   });
 
-  it("names FirstMate apart from the Chief of Staff, heads a hand-off with its brief, and names Flyd's direct talk with FirstMate", async () => {
+  it("names FirstMate apart from the Chief of Staff, heads a hand-off with its brief, and names direct work as the Chief of Staff's talk with FirstMate", async () => {
     talkEntries = [{
       at: stamp(40), lastAt: stamp(30), project: "flyd", direct: true,
       turns: [{ who: "flyd", at: stamp(40), words: { text: "Tidy the settings page." } },
@@ -297,7 +297,7 @@ describe("the Chief of Staff tab", () => {
     // George's short words are not a topic; the brief's outcome is.
     expect(texts(".talk-topic")).toEqual(["flyd — Tidy the settings page", "flyd — Review the Flyd mobile app and report on usability"]);
     expect(texts("#talk .msg .talk-name")).toEqual([
-      "Flyd → FirstMate", "FirstMate → Flyd",
+      "Chief of Staff → FirstMate", "FirstMate → Chief of Staff",
       "Flyd → Chief of Staff", "Chief of Staff → Flyd", "FirstMate → Chief of Staff", "FirstMate → Chief of Staff", "Chief of Staff → Flyd",
     ]);
     talkEntries = [];

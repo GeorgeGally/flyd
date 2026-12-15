@@ -98,10 +98,10 @@ export const COS_TALK_SCRIPT = `
       return (Date.parse(a.at) - Date.parse(b.at)) || (a.order - b.order);
     });
   }
-  // Who said it to whom. Work Flyd gave FirstMate itself (direct) never went through the Chief of Staff.
+  // Who said it to whom in the Chief of Staff's own tab; direct work FirstMate did for it is headed as its talk with FirstMate.
   function talkRoute(who, direct) {
-    if (who === "flyd") return direct ? "Flyd → FirstMate" : "Flyd → Chief of Staff";
-    if (who === "firstmate") return direct ? "FirstMate → Flyd" : "FirstMate → Chief of Staff";
+    if (who === "flyd") return direct ? "Chief of Staff → FirstMate" : "Flyd → Chief of Staff";
+    if (who === "firstmate") return "FirstMate → Chief of Staff";
     return "Chief of Staff → Flyd";
   }
   // Flyd and the Chief of Staff: every entry's turns (and the closing words, FirstMate's own result).
