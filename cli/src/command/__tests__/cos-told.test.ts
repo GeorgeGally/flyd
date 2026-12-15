@@ -1,11 +1,11 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { IntelligenceEventStore } from "../../intelligence/event-store.js";
 import type { Dispatch } from "../cos/dispatch.js";
 import { listObjectives, openObjective, readObjective } from "../cos/objectives.js";
-import { asksAboutWork } from "../cos/steer.js";
+import { asksAboutWork, workStatusForQuestion } from "../cos/steer.js";
 import { noteTold, pullRequestOf, toldWith } from "../cos/told.js";
 import { cosTick } from "../cos/tick.js";
 import type { CosReport } from "../cos/types.js";
@@ -56,6 +56,28 @@ describe("what the Chief of Staff tells Flyd is kept once", () => {
       await cosTick({ ...run.deps, complete: async () => brief(outcome) });
       expect(readObjective(objective.id)!.told?.find((line) => line.kind === "started")?.line).toBe("Started on it");
     }
+  });
+
+  it("answers what became of work finished days ago from the whole record, not the agenda alone", () => {
+    const at = new Date(Date.now() - 8 * 86_400_000).toISOString();
+    const id = "obj-polybot-old";
+    const dir = join(home, "command", "objectives");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, `${id}.json`), JSON.stringify({
+      id, revision: 1, createdAt: at, updatedAt: at, origin: { surface: "chat", sessionId: "window:abcdefgh" },
+      words: "Keep track of Polybot and keep improving it, and let me know how the trading is going every hour.",
+      flydNotes: "", contextRefs: [], status: "done", runs: [], reportIds: ["report-1"],
+      brief: { team: "life", outcome: "Establish Polybot's baseline and configure hourly updates if the path verifies.", doneWhen: ["baseline verified"], decisions: { comesBack: [], settledByPolicy: [] } },
+      standingGap: { part: "let me know how the trading is going every hour", blocker: "The local database is from Nov 4.", next: "Tell me whether to check the live state instead and set up the hourly updates from it.", at },
+    }));
+    const history = "Flyd: I handed Polybot to the Chief of Staff.\nGeorge: what happened to that?";
+    expect(asksAboutWork("and then that's the last i heard back? 6 days ago?", history)).toBe(true);
+    expect(asksAboutWork("what happened to Polybot?")).toBe(true);
+    const record = workStatusForQuestion("and then that's the last i heard back? 6 days ago?", history);
+    expect(record).toContain("Keep track of Polybot");
+    expect(record).toContain("hourly updates never started");
+    expect(record).toContain("Nov 4");
+    expect(record).toContain("historical, not current");
   });
 
   it("reads only a question that names open work or its team as one for the records", async () => {

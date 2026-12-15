@@ -132,7 +132,7 @@ export const assistantTools: AgentTool[] = [
   },
   {
     name: "work_status",
-    description: "What the work George handed off is doing: every open piece of work and its stage, or, with objective_id, that work's retained result (the report, decisions, open questions, artefacts) to answer follow-up questions without starting anything. Read-only.",
+    description: "What the work George handed off is doing, or what became of it, including finished work days ago: every open piece of work and its stage, or, with objective_id, that work's original request, delegated jobs, retained result and any standing part that did not land. Use this to answer questions like what happened to something he asked for or what he last heard, instead of checking the schedule alone. Read-only.",
     input_schema: {
       type: "object",
       properties: {

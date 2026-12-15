@@ -12,6 +12,7 @@ import { LEADS } from "../entourage/leads.js";
 import { standingAcceptanceCurrent } from "../entourage/responsibilities.js";
 import { IntelligenceEventStore } from "../../intelligence/event-store.js";
 import { originalBriefSourcesAuthorized } from "./project-attempts.js";
+import { standingRecordLine } from "./standing-ask.js";
 
 // Steering and status (split plan Phase 4; on unless FLYD_COS=0). `tell_work` replaces the in-turn fast path: the Chief
 // of Staff resolves which objective and run George's message is for and delivers it through `sendRunMessage`; when
@@ -718,8 +719,8 @@ export function plainStatus(run: PlannedRun, objective: Pick<Objective, "triage"
   return null;
 }
 
-/** How long finished objectives stay in the overview. */
-const RECENT_MS = 48 * 60 * 60_000;
+const RECENT_MS = 30 * 24 * 60 * 60_000;
+const FOLLOW_UP_CUE = /\b(?:what happened|what became|last (?:i )?heard|never started|still waiting|did (?:it|that|they) ever|why didn'?t|why did(?:n'?t| not)|that'?s (?:the|it)|days? ago|weeks? ago|ever (?:get|got|started|set up)|any (?:news|update))\b/i;
 
 const TEAM_NAMES: Partial<Record<PlannedRun["team"], string>> = { knowledge: "librarian library", coding: "firstmate", creative: "design" };
 const GENERIC_STEMS = new Set(["workin", "anythi", "someth", "update", "progre", "status", "please", "really", "should", "before", "alread", "finish"]);
@@ -730,20 +731,42 @@ function stems(text: string): string[] {
 
 const FOLLOW_UP_STATUS = /\b(?:that(?:'s| is) one\b|the (?:others?|rest|remaining)(?:\s+(?:one|ones?|two|three|four|\d+))?\b|what about the (?:others?|rest|remaining)\b)/i;
 
-/** A question naming handed-off work or its team, or a follow-up about the others, is answered from the records read now, never from the chat. */
-export function asksAboutWork(message: string): boolean {
-  if (!message.includes("?")) return false;
-  const shown = authorizedObjectives(listObjectives().filter((objective) =>
-    OPEN.has(objective.status) || Date.now() - Date.parse(objective.updatedAt) < RECENT_MS));
-  if (!shown.length) return false;
-  if (FOLLOW_UP_STATUS.test(message)) return true;
-  const asked = stems(message);
-  if (!asked.length) return false;
-  return shown.some((objective) => {
-    const named = new Set(stems([objective.words, objective.brief?.outcome ?? "",
-      ...planOf(objective).flatMap((run) => [run.outcome, TEAM_NAMES[run.team] ?? ""])].join(" ")));
+function followUpQuery(message: string, context = ""): string {
+  const trimmed = context.trim();
+  if (!trimmed || !FOLLOW_UP_CUE.test(message)) return message;
+  return `${message}\n${trimmed}`;
+}
+
+function matchingWork(query: string, now: Date): Objective[] {
+  const asked = query.includes("?") || FOLLOW_UP_CUE.test(query) ? stems(query) : [];
+  const candidates = authorizedObjectives(listObjectives().filter((objective) => OPEN.has(objective.status)
+    || now.getTime() - Math.max(Date.parse(objective.updatedAt), Date.parse(objective.createdAt)) < RECENT_MS));
+  if (FOLLOW_UP_STATUS.test(query)) return candidates.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  const matched = asked.length ? candidates.filter((objective) => {
+    const named = new Set(stems([
+      objective.words, objective.brief?.outcome ?? "",
+      ...(objective.told ?? []).map((item) => item.line),
+      ...planOf(objective).flatMap((run) => [run.outcome, TEAM_NAMES[run.team] ?? ""]),
+      ...objective.runs.flatMap((ref) => ref.includes(":") ? [] : [readDomainRun(ref)?.result?.brief ?? ""]),
+      standingRecordLine(objective),
+    ].join(" ")));
     return asked.some((stem) => named.has(stem));
-  });
+  }) : [];
+  if (matched.length || !/\b(?:last (?:i )?heard|never started|what became|that'?s the last|did (?:it|that) ever)\b/i.test(query)) return matched;
+  return candidates.filter((objective) => Boolean(objective.standingGap || objective.standingFollowUp));
+}
+
+export function asksAboutWork(message: string, context = "", now = new Date()): boolean {
+  return matchingWork(followUpQuery(message, context), now).length > 0;
+}
+
+export function workStatusForQuestion(message: string, context = "", now = new Date()): string {
+  const query = followUpQuery(message, context);
+  if (FOLLOW_UP_STATUS.test(query)) return workStatus(undefined, now);
+  const matched = matchingWork(query, now).slice(0, 3);
+  if (!matched.length) return "";
+  return ["Last-known CoS records for the work he asked about (not a live domain-boss check):",
+    ...matched.map((objective) => workStatus(objective.id, now))].join("\n\n");
 }
 
 /** What his handed-off work is doing, or one objective's retained result for a follow-up. Read-only. */
@@ -771,6 +794,10 @@ export function workStatus(objectiveId?: string, now = new Date()): string {
     if (objective.snooze) lines.push(`Snoozed until ${objective.snooze.until}`);
     if (objective.parked) lines.push(`Parked: ${objective.parked.reason}`);
     if (objective.ongoing) lines.push("Meant to keep running");
+    const standing = standingRecordLine(objective);
+    if (standing) lines.push(standing);
+    const days = Math.floor((now.getTime() - Date.parse(objective.updatedAt)) / 86_400_000);
+    if (Number.isFinite(days) && days >= 7) lines.push(`Recorded ${objective.updatedAt.slice(0, 10)} (${days} days ago): any figures or state in it are historical, not current. Check live sources before saying what is true now.`);
     const runStatus = plan.flatMap((run) => { const said = plainStatus(run, objective); return said ? [`${plan.length > 1 ? `${run.key}: ` : ""}${said}`] : []; });
     if (runStatus.length) lines.push(`How it went: ${runStatus.join("; ")}`);
     for (const item of objective.corrections ?? []) lines.push(`He corrected (${item.run}): ${item.text}`);
@@ -779,6 +806,7 @@ export function workStatus(objectiveId?: string, now = new Date()): string {
       const run = ref.includes(":") ? null : readDomainRun(ref);
       if (!run) continue;
       lines.push(`Run status: ${run.status} (last recorded ${run.updatedAt}; not independently refreshed for this answer)`);
+      if (Number.isFinite(Date.parse(run.updatedAt)) && now.getTime() - Date.parse(run.updatedAt) >= 7 * 86_400_000) lines.push(`Run recorded ${run.updatedAt.slice(0, 10)}; its figures are historical, not current.`);
       const result = run.result;
       if (result) {
         lines.push(`Brief report: ${result.brief}`);

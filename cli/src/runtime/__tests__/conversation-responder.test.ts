@@ -1577,6 +1577,41 @@ describe("conversation action tools", () => {
     }
   }
 
+  it("puts the whole record of work finished days ago into the prompt when he asks what became of it", async () => {
+    vi.stubEnv("FLYD_COS", "1");
+    const root = mkdtempSync(join(tmpdir(), "flyd-old-work-"));
+    vi.stubEnv("FLYD_COMMAND_DIR", root);
+    const at = new Date(Date.now() - 8 * 86_400_000).toISOString();
+    mkdirSync(join(root, "objectives"), { recursive: true });
+    writeFileSync(join(root, "objectives", "obj-polybot-old.json"), JSON.stringify({
+      id: "obj-polybot-old", revision: 1, createdAt: at, updatedAt: at, origin: { surface: "chat" },
+      words: "Keep track of Polybot and keep improving it, and let me know how the trading is going every hour.",
+      flydNotes: "", contextRefs: [], status: "done", runs: [], reportIds: ["r1"],
+      brief: { team: "life", outcome: "Establish Polybot's baseline.", doneWhen: ["baseline verified"], decisions: { comesBack: [], settledByPolicy: [] } },
+      standingGap: { part: "let me know how the trading is going every hour", blocker: "The local database is from Nov 4.", next: "Tell me whether to check the live state instead and set up the hourly updates from it.", at },
+    }));
+    let systemPrompt = "";
+    try {
+      await respondToConversation({
+        message: "and then that's the last i heard back? 6 days ago?",
+        history: [
+          { role: "user", content: "Keep track of Polybot and let me know how the trading is going every hour." },
+          { role: "assistant", content: "I handed Polybot to the Chief of Staff." },
+        ],
+        memory: { verdict: "insufficient", matches: [] }, situation: null, onToken: () => undefined,
+      }, {
+        routeTurn: async () => ({ route: "answer", commandKind: "question", confidence: 1, source: "jev", decided: true, needsCode: false }),
+        runAgentLoop: async (capturedSystem) => { systemPrompt = capturedSystem; return "<final>You last heard a baseline from Nov 4; the hourly updates never started.</final>"; },
+        persistReceipt: async (input) => input as never,
+      });
+      expect(systemPrompt).toContain("Keep track of Polybot");
+      expect(systemPrompt).toContain("hourly updates never started");
+      expect(systemPrompt).toContain("historical, not current");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it("keeps a status follow-up about existing work in the chat instead of handing it off again", async () => {
     const { output } = await writtenOnWork("how's it going?", "status", { status: "working" });
     expect(output).toMatch(/^Not approved: hand off "how's it going\?" \(this work is already under way\)/);
