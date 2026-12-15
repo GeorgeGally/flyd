@@ -6,6 +6,10 @@ import { knownPersonDocuments, letterSigner, refreshLetterWriters, searchPersonD
 import { letterWriters } from "../document-index.js";
 import { derivePeople } from "../people.js";
 import { runPeopleCommand } from "../../commands/people.js";
+import { peopleView, refreshPeopleSources } from "../../council/librarian.js";
+import { entryId, memoryPaths, renderMemory, type MemoryEntry } from "../../council/memory-store.js";
+
+const entry = (section: string, text: string): MemoryEntry => ({ id: entryId(text), section, text, tier: "aging", date: "2026-12-01" });
 
 const letter = (signature: string, about = "George") => `To Whom It May Concern:\n\nI am glad to recommend ${about}.\n\nSincerely yours,\n${signature}\n`;
 const nothing = { memory: [], sources: {}, profile: null, projects: [], objectives: [], registry: [] };
@@ -128,5 +132,126 @@ describe("a revisit", () => {
     rmSync(join(docs, "b.txt"));
     const known = await knownPersonDocuments(person);
     expect(known?.documents.map((one) => one.excerpt)).toEqual(["Tomas Vale moved the lunch."]);
+  });
+});
+
+describe("letters the first read missed", () => {
+  it("reads a signer under a company's own signature block", () => {
+    const text = "Dear Sir or Madam,\n\nI write in support of Mr. George Galanakis.\n\nVery truly yours,\n\nRichemont North America, Inc.\n\n_________________________\nLinda Layne\nDirector, Human Resources\n";
+    expect(letterSigner(text)).toBe("Linda Layne");
+  });
+
+  it("reads a signer past a mark the scanner left before the name", () => {
+    expect(letterSigner("Dear Officer,\n\nI recommend George.\n\nYours Faithfully\n\n‘Donna McCallum\nManaging Director\n")).toBe("Donna McCallum");
+  });
+});
+
+describe("a repeat visit", () => {
+  it("checks the letters again without opening an unchanged one", async () => {
+    put("letters/one.txt", letter("Tomas Vale"));
+    const first = await refreshLetterWriters();
+    const second = await refreshLetterWriters();
+    expect(first.read).toBe(1);
+    expect(second).toMatchObject({ scanned: 1, read: 0 });
+    expect(letterWriters().map((writer) => writer.name)).toEqual(["Tomas Vale"]);
+  });
+
+  it("re-reads only the letter that changed, and the new signer replaces the old", async () => {
+    put("letters/one.txt", letter("Tomas Vale"));
+    put("letters/two.txt", letter("Piet van Houten"));
+    await refreshLetterWriters();
+    put("letters/one.txt", letter("Nadia Okafor"));
+    const read = await refreshLetterWriters();
+    expect(read.read).toBe(1);
+    expect(letterWriters().map((writer) => writer.name)).toEqual(["Nadia Okafor", "Piet van Houten"]);
+  });
+
+  it("finds a letter added to a folder it already knows", async () => {
+    put("letters/one.txt", letter("Tomas Vale"));
+    await refreshLetterWriters();
+    put("letters/three.txt", letter("Owen Brandt"));
+    await refreshLetterWriters();
+    expect(letterWriters().map((writer) => writer.name)).toContain("Owen Brandt");
+  });
+
+  it("serves the same summary on a second and third visit without building it again", () => {
+    const said: string[] = [];
+    const log = vi.spyOn(console, "log").mockImplementation((line: unknown) => { said.push(String(line)); });
+    try {
+      peopleView();
+      said.length = 0;
+      peopleView();
+      peopleView();
+      expect(said.filter((line) => line.includes("summary served from the last read"))).toHaveLength(2);
+      expect(said.some((line) => line.includes("rebuilt"))).toBe(false);
+    } finally { log.mockRestore(); }
+  });
+});
+
+describe("a read that failed", () => {
+  it("is attempted once across visits and again only after the file changes", async () => {
+    put("letters/one.txt", letter("Tomas Vale"));
+    put("letters/broken.pdf", "not a real word file");
+    expect((await refreshLetterWriters()).read).toBe(2);
+    expect((await refreshLetterWriters()).read).toBe(0);
+    put("letters/broken.pdf", "still not a real word file, now longer");
+    expect((await refreshLetterWriters()).read).toBe(1);
+    expect(letterWriters().map((writer) => writer.name)).toEqual(["Tomas Vale"]);
+  });
+
+  it("keeps a known writer while their changed letter cannot be read, then updates it once it can", async () => {
+    put("letters/two.txt", letter("Piet van Houten"));
+    put("letters/one.txt", letter("Tomas Vale"));
+    await refreshLetterWriters();
+    put("letters/one.txt", "");
+    const unreadable = await refreshLetterWriters();
+    expect(unreadable.read).toBe(1);
+    expect(letterWriters().map((writer) => writer.name)).toEqual(["Tomas Vale", "Piet van Houten"]);
+    put("letters/one.txt", letter("Nadia Okafor"));
+    await refreshLetterWriters();
+    expect(letterWriters().map((writer) => writer.name)).toEqual(["Nadia Okafor", "Piet van Houten"]);
+  });
+
+  it("finds a top-level letter's writer without losing the letters in folders", async () => {
+    put("letter-top.txt", letter("Owen Brandt"));
+    put("letters/one.txt", letter("Tomas Vale"));
+    await refreshLetterWriters();
+    const again = await refreshLetterWriters();
+    expect(again).toMatchObject({ scanned: 2, read: 0 });
+    expect(letterWriters().map((writer) => writer.name)).toEqual(["Owen Brandt", "Tomas Vale"]);
+  });
+});
+
+describe("the summary and the Librarian", () => {
+  const spoken = (run: () => void): string[] => {
+    const said: string[] = [];
+    const log = vi.spyOn(console, "log").mockImplementation((line: unknown) => { said.push(String(line)); });
+    try { run(); } finally { log.mockRestore(); }
+    return said;
+  };
+
+  it("rebuilds the summary once a store file changes, then serves it again", () => {
+    const paths = memoryPaths();
+    mkdirSync(dirname(paths.memory), { recursive: true });
+    writeFileSync(paths.memory, renderMemory([entry("People", "Tomas Vale is the studio's fabrication partner.")]));
+    expect(peopleView().people.map((one) => one.name)).toEqual(["Tomas Vale"]);
+    writeFileSync(paths.memory, renderMemory([entry("People", "Tomas Vale is the studio's fabrication partner."), entry("People", "Nadia Okafor runs the gallery.")]));
+    let names: string[] = [];
+    const said = spoken(() => { names = peopleView().people.map((one) => one.name).sort(); });
+    expect(names).toEqual(["Nadia Okafor", "Tomas Vale"]);
+    expect(said.some((line) => line.includes("summary rebuilt"))).toBe(true);
+    expect(spoken(() => { peopleView(); }).some((line) => line.includes("served from the last read"))).toBe(true);
+  });
+
+  it("re-reads only the changed letter when the Librarian refreshes the sources", async () => {
+    put("letters/one.txt", letter("Tomas Vale"));
+    await refreshPeopleSources();
+    const quiet = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      expect((await refreshPeopleSources()).read).toBe(0);
+      put("letters/two.txt", letter("Owen Brandt"));
+      expect((await refreshPeopleSources()).read).toBe(1);
+    } finally { quiet.mockRestore(); }
+    expect(letterWriters().map((writer) => writer.name)).toEqual(["Tomas Vale", "Owen Brandt"]);
   });
 });

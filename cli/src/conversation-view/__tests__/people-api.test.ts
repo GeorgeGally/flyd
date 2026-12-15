@@ -1,6 +1,7 @@
-import { mkdirSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
-import { beforeEach, expect, it } from "vitest";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { beforeEach, expect, it, vi } from "vitest";
 import { ConversationViewServer } from "../server.js";
 import { renderPage } from "../page.js";
 import { renderRailPage } from "../rail-page.js";
@@ -60,4 +61,29 @@ it("takes an identity correction from this window only, and refuses anything els
     expect((await saved.json()).people[0].aliases).toEqual(["Tommy"]);
     expect((await (await post({ action: "hide", id })).json()).people).toEqual([]);
   });
+});
+
+it("answers a second visit from the stored read, with no fresh read asked for", async () => {
+  await withServer(async (base, token) => {
+    const headers = { "x-flyd-view-token": token };
+    const first = await (await fetch(base + "/api/people", { headers })).json();
+    const second = await (await fetch(base + "/api/people", { headers })).json();
+    expect(second).toEqual(first);
+    expect(first.refreshing).toBeUndefined();
+    expect(second.people).toEqual([expect.objectContaining({ name: "Tomas Vale" })]);
+  });
+});
+
+it("waits for the first letters read, so a cold first visit already lists the letter writers", async () => {
+  const home = mkdtempSync(join(tmpdir(), "flyd-cold-"));
+  const docs = join(home, "Documents");
+  mkdirSync(join(docs, "letters"), { recursive: true });
+  writeFileSync(join(docs, "letters", "joshua.txt"), "To Whom It May Concern:\n\nI am glad to recommend George.\n\nSincerely yours,\nJoshua Davis\n");
+  vi.stubEnv("FLYD_DOCUMENTS_DIR", docs);
+  try {
+    await withServer(async (base, token) => {
+      const view = await (await fetch(base + "/api/people", { headers: { "x-flyd-view-token": token } })).json();
+      expect(view.people.map((one: { name: string }) => one.name)).toContain("Joshua Davis");
+    });
+  } finally { vi.unstubAllEnvs(); rmSync(home, { recursive: true, force: true }); }
 });

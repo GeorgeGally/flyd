@@ -1,14 +1,14 @@
-import { derivePeople, resolvePerson } from "../people/people.js";
-import { refreshLetterWriters } from "../people/documents.js";
+import { resolvePerson } from "../people/people.js";
+import { peopleView, refreshPeopleSources } from "../council/librarian.js";
 
 /**
  * `flyd people`: how many people Flyd can name from George's own memory, profile and projects,
- * counted on his Mac. `flyd people <name>` shows what it holds about one of them. Refreshes a local
- * letter index; nothing leaves the machine.
+ * counted on his Mac. `flyd people <name>` shows what it holds about one of them. The Librarian
+ * keeps the letters read; nothing leaves the machine.
  */
 export async function runPeopleCommand(name?: string): Promise<void> {
-  await refreshLetterWriters();
-  const view = derivePeople();
+  await refreshPeopleSources();
+  const view = peopleView();
   if (name?.trim()) {
     const found = resolvePerson(name, view);
     if (found.kind === "none") { console.log(`Nobody on record matches "${name}".`); return; }
