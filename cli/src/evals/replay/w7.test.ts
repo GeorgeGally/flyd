@@ -21,7 +21,7 @@ describe("recall", () => {
       if (!top.includes(fact)) missed.push(query);
     }
   }, 120_000);
-  replayTest("the right fact is in the first three results for 27 of 30 questions", true, () =>
+  replayTest("the right fact is in the first three results for 27 of 30 questions", false, () =>
     missed.length > ALLOWED_MISSES ? [`${missed.length} of 30 missed: ${missed.join(" ")}`] : []);
 });
 

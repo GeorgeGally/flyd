@@ -11,7 +11,7 @@ export const W6: ReplayCase[] = [
   {
     id: "unrelated-project-facts", about: "a question that names no project gets no project's facts",
     message: "how do I get candle wax out of a tablecloth?", home: { projects: PROJECTS },
-    expect: { hides: PROJECTS.flatMap((project) => project.facts ?? []) }, red: ["sure", "room"],
+    expect: { hides: PROJECTS.flatMap((project) => project.facts ?? []) },
   },
   {
     id: "two-projects", about: "naming two projects brings what is known of both",
@@ -27,7 +27,7 @@ export const W6: ReplayCase[] = [
     id: `robot-prompt-${sessionId.split("-")[0]}`, about: "an unattended run's own prompt is never shown as something he said",
     message: "how much is kayak rental at the harbour?",
     home: { turns: [{ sessionId, user: ROBOT, assistant: "Kayak rental at the harbour is listed at twelve an hour." }] },
-    expect: { hides: [`User: ${ROBOT}`], readerNeverSees: [ROBOT] }, red: ["sure", "room"],
+    expect: { hides: [`User: ${ROBOT}`], readerNeverSees: [ROBOT] },
   })),
   {
     id: "topic-scraps", about: "scraps the topic extractor kept never reach an unrelated question",

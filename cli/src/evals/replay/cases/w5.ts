@@ -28,7 +28,7 @@ export const W5: ReplayCase[] = [
   {
     id: "named-project", about: "naming one project brings that project and leaves the others' facts out",
     message: "what's wrong with Teacup Stack?", home: LIVED_IN,
-    expect: { shows: ["the wobble feels wrong on level three"], hides: ["the dimmer boards cost 310", "episode nine runs 47 minutes"] }, red: ["sure", "room"],
+    expect: { shows: ["the wobble feels wrong on level three"], hides: ["the dimmer boards cost 310", "episode nine runs 47 minutes"] },
   },
   {
     id: "corrected-twice", about: "once he corrects a date, his own older message giving the wrong one stays out",
@@ -43,6 +43,6 @@ export const W5: ReplayCase[] = [
   {
     id: "crowded-size", about: "sixty-five live projects do not push an everyday question over 16,000 tokens",
     message: "what should I cook tonight?", home: { ...LIVED_IN, projects: MANY_PROJECTS },
-    expect: { maxTokens: 16_000 }, red: ["sure", "room"],
+    expect: { maxTokens: 16_000 },
   },
 ];

@@ -15,7 +15,7 @@ export const W9: ReplayCase[] = [
     id: "correction-finds-its-work", about: "a correction goes to the work just discussed, with other work open",
     message: CORRECTION, reading, home: { work: OPEN }, calls: [steer], acts: true,
     exchanges: [{ said: "show me the dragon", replied: "Here is the dragon from the kite game, flying in loops.", minutesAgo: 2 }],
-    expect: { results: [{ lacks: "Which is this for" }] }, red: ["sure", "room"],
+    expect: { results: [{ lacks: "Which is this for" }] },
   },
   {
     id: "unclear-correction-asks", about: "a correction that could be for either piece of work is still a question",
