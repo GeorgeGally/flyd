@@ -58,7 +58,7 @@ function harness(result: string, words = WORDS) {
         });
       }
       if (prompt.startsWith("Answer George's question")) return JSON.stringify({ answer: "A baseline is in." });
-      return JSON.stringify({ met: true });
+      return JSON.stringify({ addresses: true });
     },
     decide: async (): Promise<ExecutiveDecisionRecord> => ({
       schema: "flyd.executive-decision.v1", decisionId: "d-standing", sourceId: "domain.knowledge", sourceEventId: "e", taskId: "x",

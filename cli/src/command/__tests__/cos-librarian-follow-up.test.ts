@@ -51,7 +51,7 @@ describe("Chief of Staff follow-up with the Librarian", () => {
           return prompt.includes("Questions the Librarian left open") ? JSON.stringify({ ...JSON.parse(intake), asks_again: asksAgain }) : intake;
         }
         if (prompt.includes("writing the brief for the next step")) return JSON.stringify({ brief: "Use the eligibility check." });
-        return JSON.stringify({ met: false, missing: "the cause is not verified" });
+        return JSON.stringify({ addresses: false, defect: "the cause is not named" });
       },
       recoveryJudge: async () => ({ action: "hold" as const, reason: "no other approach" }),
       say: async () => {},
@@ -110,7 +110,7 @@ describe("Chief of Staff follow-up with the Librarian", () => {
         }).run.id };
       }) satisfies Dispatch,
       complete: async (prompt: string) => {
-        if (!prompt.includes("Flyd handed you this piece")) return JSON.stringify({ met: false, missing: "the cause is not verified" });
+        if (!prompt.includes("Flyd handed you this piece")) return JSON.stringify({ addresses: false, defect: "the cause is not named" });
         prompts.push(prompt);
         return JSON.stringify({ team: "knowledge", outcome: "Check eligibility", done_when: ["the cause is verified"] });
       },
@@ -168,7 +168,7 @@ describe("Chief of Staff follow-up with the Librarian", () => {
           ],
         });
         if (prompt.includes("writing the brief for the next step")) return JSON.stringify({ brief: "Use the checks." });
-        return JSON.stringify({ met: false, missing: "the cause is not verified" });
+        return JSON.stringify({ addresses: false, defect: "the cause is not named" });
       },
       recoveryJudge: async () => ({ action: "hold" as const, reason: "no other approach" }),
       say: async () => {},

@@ -178,7 +178,7 @@ describe("a finished review", () => {
         if (prompt.startsWith("Answer George's question")) {
           return JSON.stringify({ answer: "People is the weak part.", fix: [{ action: "keep typed drafts", needs_george: false }, { action: "add WhatsApp pairing routes to the public server", needs_george: true }, "rewrite the composer", { action: "tidy the header", needs_george: "false" }], ask: [] });
         }
-        return JSON.stringify({ met: true });
+        return JSON.stringify({ addresses: true });
       },
       decide: async (): Promise<ExecutiveDecisionRecord> => ({
         schema: "flyd.executive-decision.v1", decisionId: "d", sourceId: "domain.coding", sourceEventId: "e", taskId: "x",
@@ -206,7 +206,7 @@ describe("a finished review", () => {
     deps.decide = undefined;
     deps.complete = async (prompt) => prompt.includes("Flyd handed you this piece")
       ? JSON.stringify({ team: "coding", outcome: "Review the mobile app; do not change code.", done_when: ["problems are ranked"], project: { root: home } })
-      : JSON.stringify({ met: false, missing: "no screenshots" });
+      : JSON.stringify({ addresses: false, defect: "the People screen was left out" });
     deps.recoveryJudge = async () => ({ action: "stop", reason: "enough" }) as never;
     const asked = openObjective({ words: "review the mobile app", flydNotes: "", origin: { surface: "chat" } });
     await finish();

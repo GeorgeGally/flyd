@@ -7,7 +7,6 @@ import type { ExecutiveDecisionRecord } from "../../intelligence/executive/decis
 import { readDeferredAnswers } from "../../conversation-view/deferred-answer.js";
 import type { Dispatch, SentBrief } from "../cos/dispatch.js";
 import { openObjective, readObjective } from "../cos/objectives.js";
-import { planOf } from "../cos/plan.js";
 import { cosTick } from "../cos/tick.js";
 import { createDomainRun, readDomainRun, updateDomainRun } from "../store.js";
 import type { DomainResult, DomainRun } from "../types.js";
@@ -64,7 +63,7 @@ function harness(acceptance: string[]) {
     complete: async (prompt: string) => {
       if (prompt.includes("Flyd handed you this piece")) return brief;
       if (prompt.startsWith("Answer George's question")) return JSON.stringify({ answer: "Here is the article plan." });
-      return acceptance.shift() ?? JSON.stringify({ met: true });
+      return acceptance.shift() ?? JSON.stringify({ addresses: true });
     },
     decide: async (): Promise<ExecutiveDecisionRecord> => ({
       schema: "flyd.executive-decision.v1", decisionId: "decision-1", sourceId: "domain.knowledge", sourceEventId: "e1", taskId: "x",
@@ -92,65 +91,32 @@ function attachEvidenceGapJobs(runId: string, note = "nothing concrete shows it 
   updateDomainRun(runId, (run) => ({ ...run, specialists: [{ role: "Retriever", jobId: "ret1" }] }));
 }
 
-describe("a shelved objective retries once when only a fixed evidence gap or refusal held it back", () => {
-  it("re-runs with the same request once and delivers the new result in the chat that asked", async () => {
-    const h = harness([JSON.stringify({ met: false, missing: "The plan is not verified." }), JSON.stringify({ met: true })]);
+describe("a result whose only gap is evidence", () => {
+  it("is delivered in the chat that asked with what is unproven, and is never shelved or run again", async () => {
+    const h = harness([JSON.stringify({ addresses: true, defect: null, unproven: "with a second source" })]);
     const objective = ask();
     await cosTick(h.deps);
     const firstRun = `${objective.id}-r1`;
     attachEvidenceGapJobs(firstRun);
     h.finishRun(firstRun, "Draft plan from the article.");
-    await cosTick(h.deps);
-    const shelved = readObjective(objective.id)!;
-    expect([shelved.status, shelved.finalOutcome?.state, shelved.parked?.failure]).toEqual(["done", "short", true]);
-
-    await cosTick(h.deps);
-    const retry = h.sent.find((item) => item.id === `${objective.id}-r1-2`);
-    expect(retry?.brief.outcome).toContain(JSON.parse(brief).outcome as string);
-    expect(readObjective(objective.id)?.status).toBe("working");
-    expect(readObjective(objective.id)?.shelvedRerun).toBeDefined();
-    expect(readDomainRun(`${objective.id}-r1-2`)?.request.originalMessage).toBe(objective.words);
-
-    h.finishRun(`${objective.id}-r1-2`, "Verified plan with concrete next steps.");
-    await cosTick(h.deps);
-    const delivered = readDeferredAnswers(h.answerDir).find((answer) => answer.turnId === "ask:1" && answer.text.includes("Verified plan"));
-    expect(delivered).toMatchObject({ sessionId: "window:abc", turnId: "ask:1" });
-    expect(delivered?.text).toContain("Here is the article plan.");
-    expect(readObjective(objective.id)?.status).toBe("done");
+    for (let round = 0; round < 3; round += 1) await cosTick(h.deps);
+    const closed = readObjective(objective.id)!;
+    expect([closed.status, closed.finalOutcome?.state, closed.parked, closed.shelvedRerun]).toEqual(["done", "delivered", undefined, undefined]);
+    expect(readDeferredAnswers(h.answerDir).map((answer) => [answer.turnId, answer.text])).toEqual([["ask:1", "Draft plan from the article.\n\nNot checked with a second source."]]);
+    expect(h.sent.map((item) => item.id)).toEqual([firstRun]);
     h.store.close();
   });
 
-  it("does not re-run an objective shelved on an unrelated shortfall", async () => {
-    const h = harness([JSON.stringify({ met: false, missing: "the fee table has no numbers" }), JSON.stringify({ met: false, missing: "the fee table has no numbers" })]);
-    const objective = ask();
-    await cosTick(h.deps);
-    const firstRun = `${objective.id}-r1`;
-    writeJob("ret1", [{ criterion: "fee table is complete", met: false, note: "the table has no fee figures" }], "Fee table missing.");
-    updateDomainRun(firstRun, (run) => ({ ...run, specialists: [{ role: "Retriever", jobId: "ret1" }] }));
-    h.finishRun(firstRun, "Incomplete fee table.");
-    await cosTick(h.deps);
-    expect(readObjective(objective.id)?.status).toBe("done");
-    await cosTick(h.deps);
-    expect(h.sent.some((item) => item.id === `${objective.id}-r1-2`)).toBe(false);
-    expect(planOf(readObjective(objective.id)!)).toHaveLength(1);
-    h.store.close();
-  });
-
-  it("retries only once even when the retried run is shelved short again", async () => {
-    const short = JSON.stringify({ met: false, missing: "The plan is not verified." });
-    const h = harness([short, short, short]);
+  it("stays closed once a named defect outlasts recovery, even where its jobs also lacked evidence", async () => {
+    const h = harness([JSON.stringify({ addresses: false, defect: "the plan covers a different article" })]);
     const objective = ask();
     await cosTick(h.deps);
     const firstRun = `${objective.id}-r1`;
     attachEvidenceGapJobs(firstRun);
     h.finishRun(firstRun, "Draft plan.");
-    await cosTick(h.deps);
-    await cosTick(h.deps);
-    h.finishRun(`${objective.id}-r1-2`, "Still short draft.");
-    await cosTick(h.deps);
     for (let round = 0; round < 3; round += 1) await cosTick(h.deps);
-    expect(h.sent.filter((item) => item.id.startsWith(`${objective.id}-r1`)).map((item) => item.id)).toEqual([`${objective.id}-r1`, `${objective.id}-r1-2`]);
-    expect(readObjective(objective.id)?.status).toBe("done");
+    expect([readObjective(objective.id)?.finalOutcome?.state, readObjective(objective.id)?.parked?.failure]).toEqual(["short", true]);
+    expect(h.sent.map((item) => item.id)).toEqual([firstRun]);
     h.store.close();
   });
 });

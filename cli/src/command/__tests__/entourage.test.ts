@@ -469,12 +469,12 @@ describe("full CoS → accountable lead → existing executor → independent ch
       store, dispatch,
       complete: async (prompt: string) => prompt.includes("Flyd handed you this piece")
         ? JSON.stringify({ team: "knowledge", outcome: "Market positioning strategy", done_when: ["named customer and differentiated proposition"],
-          decisions: { comes_back: [], settled_by_policy: [] } }) : JSON.stringify({ met: true }),
+          decisions: { comes_back: [], settled_by_policy: [] } }) : JSON.stringify({ addresses: true }),
       leadReview: async (prompt: string, lead: string) => {
         checked.push(lead + ":" + prompt);
         return JSON.stringify({ met: true, missing: "", decision: "The positioning has a differentiated commercial case." });
       },
-      check: async () => JSON.stringify({ met: true, missing: "" }),
+      check: async () => JSON.stringify({ addresses: true }),
       decide: async (): Promise<ExecutiveDecisionRecord> => ({
         schema: "flyd.executive-decision.v1" as const, decisionId: "ent-review",
         sourceId: "domain.knowledge", sourceEventId: "ent-source", taskId: "ent-job",

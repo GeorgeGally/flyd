@@ -109,7 +109,7 @@ function teamOf(objective: Objective): BoardTeam {
 
 function checkOf(objective: Objective, attempts: number): BoardCheck {
   const outcome = outcomeOf(objective);
-  if (outcome === "verified") return "accepted";
+  if (outcome === "verified" || outcome === "delivered") return "accepted";
   const parked = objective.parked;
   if (outcome === "short" || (parked && /^acceptance shortfall/i.test(parked.reason))) return "short";
   // Parked for any other reason once it had run (recoveries exhausted, an effect that cannot be safely repeated): it gave up.
@@ -124,7 +124,7 @@ function endOf(objective: Objective, attempts: number): BoardEnd {
   if (objective.status === "cancelled") return "dropped";
   if (objective.status === "working" || objective.status === "intake") return attempts ? "out" : "unsent";
   if (closed) return "shipped";
-  if (outcomeOf(objective) === "verified") return "done";
+  if (["verified", "delivered"].includes(outcomeOf(objective))) return "done";
   return "shelved";
 }
 

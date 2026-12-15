@@ -54,7 +54,7 @@ describe("a correction that names no piece of work", () => {
     provenance: "test", idempotencyKey: `turn-${user}`, correlationId: "window:abc", evidenceRefs: [], policyVersion: "test",
     payload: { conversation: { sessionId: "window:abc", user, assistant } },
   } as never);
-  async function tell(message: string, turns: Array<[string, string, number]>, kind?: "correction" | "cancel") {
+  async function tell(message: string, turns: Array<[string, string, number]>, kind?: "correction" | "cancel", hoursLater = 0) {
     const before = process.env.FLYD_DIR;
     process.env.FLYD_DIR = home;
     const kite = underWay("Build the kite game with a skater in it", "coding");
@@ -64,7 +64,7 @@ describe("a correction that names no piece of work", () => {
     store.close();
     const { sent, send } = recorder();
     try {
-      const outcome = await tellWork({ message, sessionId: "view:window:abc", ...(kind ? { kind } : {}) }, send);
+      const outcome = await tellWork({ message, sessionId: "view:window:abc", ...(kind ? { kind } : {}) }, send, new Date(Date.now() + hoursLater * 60 * 60_000));
       return { outcome, sent, kite, ledger };
     } finally { if (before === undefined) delete process.env.FLYD_DIR; else process.env.FLYD_DIR = before; }
   }
@@ -84,11 +84,11 @@ describe("a correction that names no piece of work", () => {
   });
 
   it("still asks when the last thing said covers both, or nothing recent names either", async () => {
-    for (const turns of [[["what's going on?", "The kite game and the invoice ledger are both under way.", 2]], [["how's the kite game?", "Going well.", 60 * 24]], []] as Array<Array<[string, string, number]>>) {
-      const { outcome, sent } = await tell("i wanted it bigger", turns);
-      expect([outcome.reason, sent]).toEqual(["ambiguous", []]);
-      for (const { id } of listObjectives()) mutateObjective(id, (current) => current && { ...current, status: "done" });
-    }
+    const both = await tell("i wanted it bigger", [["what's going on?", "The kite game and the invoice ledger are both under way.", 2]]);
+    expect([both.outcome.reason, both.sent]).toEqual(["ambiguous", []]);
+    for (const { id } of listObjectives()) mutateObjective(id, (current) => current && { ...current, status: "done" });
+    const yesterday = await tell("i wanted it bigger", [["how's the kite game?", "Going well.", 2]], undefined, 24);
+    expect([yesterday.outcome.reason, yesterday.sent]).toEqual(["ambiguous", []]);
   });
 
   it("never picks for itself what to cancel", async () => {

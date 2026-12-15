@@ -29,10 +29,12 @@ const STOP = new Set(("that this with from have what when where which there thei
   "should could about into your just like make made want need does done some more most only also very much many such " +
   "here other each after before again still being been every thing things george flyd").split(" "));
 
-function words(text: string): Set<string> {
+/** The words a text is about, cut to their stems. */
+export function words(text: string): Set<string> {
   return new Set((text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [])
     .filter(word => word.length >= 4 && !STOP.has(word))
-    .map(word => word.replace(/(?:ing|ed|es|s)$/, "").slice(0, 7)));
+    .map(word => word.replace(/(?:ing|ed|es|s)$/, "").slice(0, 7))
+    .filter(word => !STOP.has(word)));
 }
 
 function oneLine(text: string, max: number): string {
@@ -85,6 +87,17 @@ function chatLines(objective: Pick<Objective, "origin" | "createdAt" | "words">,
     })
     .slice(0, CHAT_TURNS)
     .reverse();
+}
+
+/** What he and Flyd just said in this chat, newest first: both sides of the last few turns, or nothing once erased. */
+export function recentChat(sessionId: string, now: Date, store: IntelligenceEventStore): string[] {
+  if (store.isRevoked("chat.cognition")) return [];
+  const since = now.getTime() - CHAT_WINDOW_MS;
+  return [...new Set([sessionId, sessionId.replace(/^view:/, "")])]
+    .flatMap(id => store.sessionTurnsBefore(id, now.toISOString(), CHAT_TURNS + 1))
+    .filter(event => Date.parse(event.capturedAt) >= since)
+    .sort((a, b) => b.capturedAt.localeCompare(a.capturedAt))
+    .flatMap(event => { const turn = chatTurn(event); return turn ? [`${turn.user}\n${turn.assistant}`] : []; });
 }
 
 function memoryCandidates(): KnownLine[] {

@@ -190,7 +190,7 @@ describe("what done means comes from his words", () => {
   it("sets an item with no quote, or a one-word one, aside, and falls back to what he asked", () => {
     const read = brief(["smooth on every phone", { item: "has a menu", source: "game" }]);
     expect(read.assumptions).toEqual(["smooth on every phone", "has a menu"]);
-    expect(read.doneWhen).toEqual([`What he asked for is done: “${WORDS}”`]);
+    expect(read.doneWhen).toEqual([`What was asked for is done: “${WORDS}”`]);
   });
 
   it("counts what he said later, though it is kept beside Flyd's notes", () => {

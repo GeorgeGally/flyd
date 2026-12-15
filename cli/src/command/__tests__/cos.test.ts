@@ -31,8 +31,10 @@ describe("independent acceptance evidence contract", () => {
     });
     expect(prompt).toContain("passing checks establish only");
     expect(prompt).toContain("not proof the user's request is met");
-    expect(prompt).toContain("installed or external-effect verification is required but absent");
-    expect(prompt).toContain("return met:false");
+    expect(prompt).toContain("installed or external-effect verification is absent, name it in unproven; it is not a defect");
+    // Missing proof is a caveat now; only a named defect sends work back.
+    expect(prompt).toContain("never put missing proof there");
+    expect(prompt).not.toContain("met:false");
   });
 });
 
@@ -73,8 +75,9 @@ const decision = (): ExecutiveDecisionRecord => ({
 
 describe("Chief of Staff intake", () => {
   it("reads the team, brief and decisions field, and refuses a reading it cannot use", () => {
-    expect(parseIntake(BRIEF, {})).toEqual({
-      team: "knowledge", outcome: "Compare Stripe and Paddle fees at his volume", doneWhen: ["both fee tables are sourced"],
+    // He never asked for sourced tables, so that point is Flyd's guess, and what he asked for is what done means.
+    expect(parseIntake(BRIEF, { words: "stripe or paddle?" })).toEqual({
+      team: "knowledge", outcome: "Compare Stripe and Paddle fees at his volume", doneWhen: ["What was asked for is done: “stripe or paddle?”"], assumptions: ["both fee tables are sourced"],
       decisions: { comesBack: ["which provider to sign up with"], settledByPolicy: ["which currency to compare in"] },
     });
     expect(parseIntake(JSON.stringify({ team: "coding", outcome: "Fix it", done_when: ["fixed"] }), {}, () => false)).toEqual({ refused: "code work needs a project folder that exists" });
@@ -105,7 +108,7 @@ describe("Chief of Staff tick", () => {
     };
     const deps = {
       store, dispatch,
-      complete: async (prompt: string) => { if (prompt.includes('check the finished result')) return JSON.stringify({ met: true, missing: '' }); asked.push(prompt); return BRIEF; },
+      complete: async (prompt: string) => { if (prompt.includes('check the finished result')) return JSON.stringify({ addresses: true }); asked.push(prompt); return BRIEF; },
       decide: async () => decision(),
       tell: async (_run: DomainRun, _decision: ExecutiveDecisionRecord, key: string) => { told.push(key); },
       say: async (report: CosReport) => { said.push(report); },

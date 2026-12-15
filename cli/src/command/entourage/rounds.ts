@@ -176,7 +176,8 @@ async function reconcile(responsibility: StandingResponsibility, deps: Required<
       save(responsibility.id, (current) => ({ ...current, notebook: closeThread(current.notebook!, thread.id, "Its work was cancelled.", now) }), dir);
       continue;
     }
-    if (outcome === "verified" && settled.branch) {
+    // Delivered work has no known defect; for a prepared fix, CI on its branch is the check still owed.
+    if ((outcome === "verified" || outcome === "delivered") && settled.branch) {
       // A prepared fix exists locally. Pushing the fix branch (never the default branch) to
       // George's own origin lets the same CI workflow check its exact head.
       const data = settled.data as { root?: string; defaultBranch?: string } | undefined;
@@ -195,9 +196,9 @@ async function reconcile(responsibility: StandingResponsibility, deps: Required<
       }
       continue;
     }
-    if (outcome === "verified") {
-      // CoS already delivered the verified result through Flyd chat.
-      save(responsibility.id, (current) => ({ ...current, notebook: closeThread(current.notebook!, thread.id, "Verified and delivered.", now) }), dir);
+    if (outcome === "verified" || outcome === "delivered") {
+      // CoS already delivered the result through Flyd chat, with what was not checked.
+      save(responsibility.id, (current) => ({ ...current, notebook: closeThread(current.notebook!, thread.id, outcome === "verified" ? "Verified and delivered." : "Delivered; not independently checked.", now) }), dir);
       continue;
     }
     if (failedAttempts(settled) >= MAX_FAILED_ATTEMPTS) {

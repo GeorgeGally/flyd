@@ -17,6 +17,7 @@ export interface DecisionLoopAudit {
   deliveredDecisions: number;
   refusedDecisions: number;
   finalVerified: number;
+  finalDelivered: number;
   finalShort: number;
   finalUnverified: number;
   finalAcceptedAsIs: number;
@@ -44,6 +45,7 @@ export function measureDecisionLoop(objectives: readonly Objective[]): DecisionL
     deliveredDecisions: receipts.filter(r => r.state === "delivered").length,
     refusedDecisions: receipts.filter(r => r.state === "refused").length,
     finalVerified: count(item => item.finalOutcome?.state === "verified"),
+    finalDelivered: count(item => item.finalOutcome?.state === "delivered"),
     finalShort: count(item => item.finalOutcome?.state === "short"),
     finalUnverified: count(item => item.finalOutcome?.state === "unverified"),
     finalAcceptedAsIs: count(item => item.finalOutcome?.state === "accepted_as_is"),
