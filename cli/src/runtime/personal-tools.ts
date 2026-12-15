@@ -277,24 +277,48 @@ async function defaultCapture(text: string, options?: { outside?: boolean }): Pr
   return path;
 }
 
+/** Room for a dozen hits with their surroundings without crowding out the turn. */
+const RECALL_MAX_CHARS = 7_000;
+
 async function defaultRecall(query: string): Promise<string> {
-  const { queryMemory } = await import("../cognition/memory.js");
-  const memory = await queryMemory({ text: query, temporalFrame: "mixed", includeHistorical: true, limit: 8 });
-  const terms = query.toLowerCase().split(/\W+/).filter((term) => term.length > 2);
-  const current = memory.current.filter((claim) => {
-    const text = `${claim.entityId} ${claim.attribute} ${claim.value}`.toLowerCase();
-    return terms.some((term) => text.includes(term));
-  });
-  const { readMemoryEntries, searchDailyNotes } = await import("../council/memory-store.js");
-  const curated = readMemoryEntries().filter((entry) => terms.some((term) => entry.text.toLowerCase().includes(term)));
-  const lines = [
-    ...curated.slice(0, 8).map((entry) => `- [curated ${entry.section.toLowerCase()}, confirmed ${entry.date}] ${entry.text}`),
-    ...searchDailyNotes(query).slice(0, 6).map((note) => `- [daily note] ${note}`),
-    ...current.slice(0, 6).map((claim) => `- [current] ${claim.entityId} · ${claim.attribute}: ${claim.value}`),
-    ...memory.relevant.slice(0, 8).map((item) =>
-      `- [${item.temporalStatus === "current" ? "memory" : "older"}] ${item.content.replace(/\s+/g, " ").slice(0, 400)} (${item.source})`),
-  ];
-  return lines.length ? lines.join("\n") : `Nothing in Flyd memory matches "${query}".`;
+  const { collectCandidates, describeCandidate, queryTerms, rankCandidates } = await import("../context/candidates.js");
+  const nothing = `Nothing in Flyd memory matches "${query}".`;
+  if (!queryTerms(query).length) return nothing;
+  const archive = await archivedCandidates(query);
+  const ranked = rankCandidates(query, [...collectCandidates({ query }), ...archive]);
+  // The archive can also match by meaning; offer that only when no words matched.
+  const hits = ranked.length ? ranked : archive.slice(0, 3).map((item) => ({ ...item, label: `${item.label}, loosely related` }));
+  if (!hits.length) return nothing;
+  const lines: string[] = [];
+  let used = 0;
+  for (const hit of hits) {
+    const line = describeCandidate(hit, query);
+    if (lines.length && used + line.length > RECALL_MAX_CHARS) break;
+    lines.push(line);
+    used += line.length;
+  }
+  return lines.join("\n");
+}
+
+/** Saved captures and compiled notes, read through the same corrections as everything else. */
+async function archivedCandidates(query: string): Promise<import("../context/candidates.js").ContextCandidate[]> {
+  try {
+    const [{ retrieveLiveBrainEvidence }, { effectiveLegacyBlock, readEffectiveKnowledge }] = await Promise.all([
+      import("../lib/brain-retrieval.js"), import("../cognition/effective-knowledge.js"),
+    ]);
+    const { matches } = await retrieveLiveBrainEvidence(query);
+    if (!matches.length) return [];
+    const view = readEffectiveKnowledge();
+    return matches.slice(0, 8).flatMap(({ content }) => {
+      const text = effectiveLegacyBlock(content.excerpt, view).trim();
+      return text ? [{
+        id: `archive:${content.path}`, kind: "archive" as const, label: "saved note", text, source: content.path,
+        ...(content.lastUpdated ? { date: content.lastUpdated } : {}),
+      }] : [];
+    });
+  } catch {
+    return []; // The archive index is one source of several: the rest still answer.
+  }
 }
 
 async function braveSearch(fetchFn: FetchLike, apiKey: string, query: string, count: number): Promise<string | null> {

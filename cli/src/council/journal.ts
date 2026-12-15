@@ -112,7 +112,7 @@ function turnsFromFile(sinceIso: string | null, dir: string, limit: number): Jou
 }
 
 /** Words that open a turn Flyd wrote for itself (a background job, a review, a scheduled task), not George. */
-const FLYD_OWN_TURN = /^(?:Background job you took on for George:|You are checking work someone else did for George|You are reviewing work|Scheduled task George set up)/;
+export const FLYD_OWN_TURN = /^(?:Background job you took on for George:|You are checking work someone else did for George|You are reviewing work|Scheduled task George set up)/;
 
 /** One conversation turn from the spine, or nothing when it isn't George talking to Flyd. */
 function spineTurn(event: StoredEvent): JournalTurn | null {

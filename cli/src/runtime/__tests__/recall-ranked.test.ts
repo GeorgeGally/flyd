@@ -194,7 +194,7 @@ describe("recall answers plain questions from everything George told Flyd", () =
     ["what is the cat called?", "Biscuit"],
     ["what instrument do I want to learn?", "cello"],
     ["where did I show the Tidal Organ?", "Brackwater"],
-    ["which newsletter idea did I pick?", "Failures first"],
+    ["which newsletter idea did I pick?", "\"failures\""],
   ];
 
   it("has thirty questions", () => expect(QUESTIONS).toHaveLength(30));
@@ -276,6 +276,21 @@ describe("recall reads the effective view", () => {
     const after = await recall("locker code");
     expect(after).not.toContain("heron");
     expect(after).toContain("second floor");
+  });
+
+  it("drops a project fact whose only source was erased chat", async () => {
+    chat("view:marlow", [["the Marlow lampshade is walnut", "Noted."]]);
+    const store = new IntelligenceEventStore();
+    const [event] = store.recentConversations(1);
+    writeFileSync(join(root, "projects.json"), JSON.stringify({ projects: [project("Marlow", { what: "A lamp", facts: [
+      `The lampshade is walnut [j:${event!.id}]`, "The lampshade ships flat [done:marlow@1a2b3c4]",
+    ] })] }));
+    expect(await recall("Marlow lampshade")).toContain("walnut");
+    store.eraseSource("chat.cognition");
+    store.close();
+    const after = await recall("Marlow lampshade");
+    expect(after).not.toContain("walnut");
+    expect(after).toContain("ships flat");
   });
 
   it("puts what he said last above what he said first", async () => {

@@ -128,13 +128,17 @@ function legacyJournalSource(ref: string): boolean {
   return /^j:[a-zA-Z0-9._:-]{1,150}$/.test(ref) && canonicalOriginalReference(ref) === null;
 }
 
+/** Whether everything behind a line is original chat, so that erasing the chat must take the line too. */
+const restsOnOriginals = (refs: string[]): boolean =>
+  refs.length > 0 && refs.every(ref => canonicalOriginalReference(ref) !== null || legacyJournalSource(ref));
+
 /** A revoked original must not be reintroduced by machine-curated legacy prose. */
-function survivingSourcedEntries(
-  entries: MemoryEntry[], sources: Record<string, string[]>, store: IntelligenceEventStore | null,
-  unreadable: boolean,
-): MemoryEntry[] {
-  return entries.filter(entry => {
-    const refs = sources[entry.id] ?? [];
+export function survivingSourced<T>(
+  lines: T[], refsOf: (line: T) => string[], store: IntelligenceEventStore | null,
+  unreadable = !store,
+): T[] {
+  return lines.filter(line => {
+    const refs = refsOf(line);
     // Unsourced, user-edited, and independently sourced authorial text is
     // retained; a machine claim backed *only* by events fails closed.
     if (!refs.length) return true;
@@ -157,10 +161,7 @@ export function readMemoryEntries(paths = memoryPaths(), effective = true, snaps
   const entries = existsSync(paths.memory) ? parseMemory(readFileSync(paths.memory, "utf8")) : [];
   if (!effective || !entries.length) return entries;
   const sources = readSources(paths);
-  const needsOriginals = entries.some(entry => {
-    const refs = sources[entry.id] ?? [];
-    return refs.length > 0 && refs.every(ref => canonicalOriginalReference(ref) !== null || legacyJournalSource(ref));
-  });
+  const needsOriginals = entries.some(entry => restsOnOriginals(sources[entry.id] ?? []));
   let store: IntelligenceEventStore | null = null;
   let unreadable = false;
   if (needsOriginals && existsSync(defaultIntelligenceDbPath())) {
@@ -170,7 +171,7 @@ export function readMemoryEntries(paths = memoryPaths(), effective = true, snaps
     // Reuse the one canonical snapshot connection for both claims and source
     // validity when possible, instead of opening SQLite twice per turn.
     const view = snapshot ?? (unreadable ? undefined : readEffectiveKnowledge(store ?? undefined));
-    const surviving = survivingSourcedEntries(entries, sources, store, unreadable);
+    const surviving = survivingSourced(entries, entry => sources[entry.id] ?? [], store, unreadable);
     // Without a view no correction or retraction can be checked. Reading is all
     // this does, so hidden lines stay in the file.
     if (!view) return surviving.filter(entry => !groundedProperty(entry.text));
@@ -801,19 +802,45 @@ export function memoryPromptText(paths = memoryPaths(), now = new Date(), maxCha
   return text;
 }
 
+export interface DailyNote {
+  /** Local day it was written, YYYY-MM-DD. */
+  date: string;
+  text: string;
+  sources: string[];
+}
+
+/** The references a note ends with: "(event:12, cap:2026-09-26-01)". A link or an aside in brackets is part of the note. */
+const NOTE_SOURCES = /\s*\(((?:j\d+|[a-z]+:(?!\/\/)[^\s,()]+)(?:, (?:j\d+|[a-z]+:(?!\/\/)[^\s,()]+))*)\)$/;
+
+/** Every daily note, newest day first, as it stands now: corrected facts corrected, notes resting only on erased chat gone. */
+export function readDailyNotes(paths = memoryPaths(), snapshot?: EffectiveKnowledge): DailyNote[] {
+  if (!existsSync(paths.dailyDir)) return [];
+  const notes = readdirSync(paths.dailyDir).filter((name) => name.endsWith(".md")).sort().reverse().flatMap((file) =>
+    readFileSync(join(paths.dailyDir, file), "utf8").split("\n").filter((line) => line.startsWith("- ")).map((line): DailyNote => {
+      const sources = line.match(NOTE_SOURCES)?.[1]?.split(", ") ?? [];
+      return { date: file.replace(/\.md$/, ""), text: line.slice(2).replace(NOTE_SOURCES, "").trim(), sources };
+    }));
+  if (!notes.length) return notes;
+  let store: IntelligenceEventStore | null = null;
+  let unreadable = false;
+  if (notes.some((note) => restsOnOriginals(note.sources)) && existsSync(defaultIntelligenceDbPath())) {
+    try { store = new IntelligenceEventStore(); } catch { unreadable = true; }
+  }
+  try {
+    const surviving = survivingSourced(notes, (note) => note.sources, store, unreadable);
+    if (!surviving.some((note) => groundedProperty(note.text))) return surviving;
+    const view = snapshot ?? (unreadable ? undefined : readEffectiveKnowledge(store ?? undefined));
+    if (!view) return surviving.filter((note) => !groundedProperty(note.text));
+    return surviving.map((note) => ({ ...note, text: effectiveLegacyText(note.text, view) })).filter((note) => note.text);
+  } finally { store?.close(); }
+}
+
 /** Daily notes matching any query term, newest first — on-demand recall, never injected. */
 export function searchDailyNotes(query: string, paths = memoryPaths(), limit = 12): string[] {
-  if (!existsSync(paths.dailyDir)) return [];
   const terms = query.toLowerCase().split(/\W+/).filter((term) => term.length > 2);
   if (terms.length === 0) return [];
-  const hits: string[] = [];
-  for (const file of readdirSync(paths.dailyDir).filter((name) => name.endsWith(".md")).sort().reverse()) {
-    for (const line of readFileSync(join(paths.dailyDir, file), "utf8").split("\n")) {
-      if (line.startsWith("- ") && terms.some((term) => line.toLowerCase().includes(term))) {
-        hits.push(`${file.replace(/\.md$/, "")}: ${line.slice(2)}`);
-        if (hits.length >= limit) return hits;
-      }
-    }
-  }
-  return hits;
+  return readDailyNotes(paths)
+    .map((note) => `${note.date}: ${note.text}${note.sources.length ? ` (${note.sources.join(", ")})` : ""}`)
+    .filter((line) => terms.some((term) => line.toLowerCase().includes(term)))
+    .slice(0, limit);
 }
