@@ -1926,7 +1926,7 @@ describe("conversation action tools", () => {
     });
     expect(workerSaw).toContain("Not approved: read /Users/george/Documents/app/.env");
     expect(workerSaw).toContain("credentials stay out of the conversation");
-    expect(outcomes).toEqual([{ tool: "read_file", status: "denied", reason: workerSaw, needsApproval: true }]);
+    expect(outcomes).toEqual([{ tool: "read_file", status: "denied", reason: workerSaw, needsApproval: true, target: JSON.stringify({ path: "/Users/george/Documents/app/.env" }) }]);
   });
 });
 
