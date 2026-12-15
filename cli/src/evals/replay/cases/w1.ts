@@ -15,6 +15,12 @@ const STALE: ReplayWork[] = [
 const niche = { said: "which app niches are worth trying?", replied: NICHES, minutesAgo: 2 };
 const long = (start: string, length: number): string => `${start} ${"It depends on the season, the slipway and who is paying for the fuel. ".repeat(Math.ceil(length / 70))}`.slice(0, length);
 
+const DAY_MINUTES = 1_440;
+/** The day a result came back, as the conversation labels it. */
+const dayOf = (daysAgo: number): string =>
+  new Date(Date.now() - daysAgo * 86_400_000).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+const fresh = (id: string, result: string, daysAgo: number): ReplayWork => ({ id, words: "look into it", outcome: "Look into it", daysAgo, state: "delivered", result });
+
 export const W1: ReplayCase[] = [
   {
     id: "niche-follow-up", about: "week-old results never come between his follow-up and the answer it follows",
@@ -30,6 +36,49 @@ export const W1: ReplayCase[] = [
     id: "niche-no-results", about: "the same follow-up with nothing pinned reads the answer it follows",
     message: "ok that's one, and the others?", exchanges: [niche],
     expect: { lastLine: "tide-table app for kayakers", routerSees: ["George: which app niches are worth trying?"] },
+  },
+  {
+    id: "niche-stale-gone", about: "week-old results are not in the conversation at all",
+    message: "ok that's one, and the others?", exchanges: [niche], home: { work: STALE },
+    expect: { hides: STALE.map((work) => work.result!), readerNeverSees: STALE.map((work) => work.result!) }, red: ["sure", "room"],
+  },
+  {
+    id: "result-since", about: "a result that came back after his last exchange is the last thing said, dated",
+    message: "and which is quieter?", exchanges: [{ said: "compare two outboard motors", replied: "Looking into it now.", minutesAgo: 3 * DAY_MINUTES }],
+    home: { work: [fresh("obj-since", "The Petrel 4 is cheaper; the Curlew 5 is lighter.", 2)] },
+    expect: { lastLine: "The Petrel 4 is cheaper; the Curlew 5 is lighter.", shows: [`(Work result, ${dayOf(2)})`] }, red: ["sure", "room"],
+  },
+  {
+    id: "result-in-order", about: "a result he has since talked past sits where it landed, before his latest exchange",
+    message: "and on Sunday?",
+    exchanges: [
+      { said: "compare two outboard motors", replied: "Looking into it now.", minutesAgo: 3 * DAY_MINUTES },
+      { said: "is the slipway open on Saturday?", replied: "Yes, from seven until dusk.", minutesAgo: 4 },
+    ],
+    home: { work: [fresh("obj-between", "The Petrel 4 is cheaper; the Curlew 5 is lighter.", 2)] },
+    expect: { lastLine: "Yes, from seven until dusk.", shows: ["The Petrel 4 is cheaper; the Curlew 5 is lighter."] }, red: ["sure", "room"],
+  },
+  {
+    id: "result-talked-past", about: "a result from before his last few exchanges leaves the conversation",
+    message: "and the fifth?",
+    exchanges: [
+      { said: "tell me about mooring 0", replied: "Mooring 0 is free.", minutesAgo: 12 * DAY_MINUTES },
+      ...Array.from({ length: 4 }, (_, index) => ({ said: `tell me about mooring ${index + 1}`, replied: `Mooring ${index + 1} is free.`, minutesAgo: 10 - index })),
+    ],
+    home: { work: [fresh("obj-past", "The Petrel 4 is cheaper; the Curlew 5 is lighter.", 10)] },
+    expect: { hides: ["The Petrel 4 is cheaper"], lastLine: "Mooring 4 is free." }, red: ["sure", "room"],
+  },
+  {
+    id: "router-behind-results", about: "four results since his last message never hide it, or its answer, from the router",
+    message: "ok that's one, and the others?", exchanges: [{ ...niche, minutesAgo: 600 }],
+    home: { work: [1, 2, 3, 4].map((n) => fresh(`obj-fresh-${n}`, `Buoy ${n} has been painted.`, 0.2)) },
+    expect: { routerSees: ["George: which app niches are worth trying?", "worth a look.", "Buoy 4 has been painted."] }, red: ["sure"],
+  },
+  {
+    id: "room-reads-back", about: "the room reader sees further back than three exchanges",
+    message: "so which first?", paths: ["room"],
+    exchanges: Array.from({ length: 6 }, (_, index) => ({ said: `what about sail ${index + 1}?`, replied: `Sail ${index + 1} needs a stitch.`, minutesAgo: 20 - index })),
+    expect: { routerSees: ["George: what about sail 1?", "Sail 6 needs a stitch."] }, red: ["room"],
   },
   {
     id: "long-last-answer", about: "a long last answer is clipped, never dropped",

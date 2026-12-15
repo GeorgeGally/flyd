@@ -128,3 +128,28 @@ describe("prose replies", () => {
     }
   });
 });
+
+describe("fields written as objects", () => {
+  const reply = (fields: Record<string, unknown>) => parseDomainResult(JSON.stringify({ status: "completed", brief: "Fixed.", ...fields })).result;
+
+  it("reads them in words, never as [object Object]", () => {
+    const result = reply({
+      evidence: [{ type: "test run", result: "41 passed", files: ["a.test.ts", "b.test.ts"] }, "checked by hand", null],
+      risks: { area: "cache", note: "cold starts are slower" },
+      unresolved_questions: [{ question: "Keep the old tab?" }],
+      recommendation: { action: { do: "merge it" }, reasoning: { why: "all green" } },
+      specialist_outputs: [{ specialist: { name: "Reviewer" }, outcome: { verdict: "approved" }, evidence: [{ line: 12 }] }],
+    });
+    expect(JSON.stringify({ ...result, raw: [], detailedReport: "" })).not.toContain("[object Object]");
+    expect(result.evidence).toEqual(["type: test run; result: 41 passed; files: a.test.ts, b.test.ts", "checked by hand"]);
+    expect(result.risks).toEqual(["area: cache; note: cold starts are slower"]);
+    expect(result.unresolvedQuestions).toEqual(["question: Keep the old tab?"]);
+    expect(result.recommendation).toEqual({ action: "do: merge it", reasoning: "why: all green" });
+    expect(result.specialistOutputs).toEqual([{ specialist: "name: Reviewer", outcome: "verdict: approved", evidence: ["line: 12"] }]);
+  });
+
+  it("keeps an artifact's bare path or link, which the window opens", () => {
+    expect(reply({ artifacts: [{ path: "/labs/one/index.html", description: "the page" }, { title: "PR", url: "https://example.com/pull/7" }, "/labs/two.png"] }).artifacts)
+      .toEqual(["/labs/one/index.html", "https://example.com/pull/7", "/labs/two.png"]);
+  });
+});
