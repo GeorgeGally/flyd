@@ -4,17 +4,17 @@ import { scoreTurn } from "./score.js";
 import { REPLAY_PATHS, type ReplayCapture, type ReplayCase } from "./types.js";
 
 /**
- * A target that fails today. It is recorded with `it.fails`, so it turns this
- * suite red the moment it passes: whoever fixed it then makes it an ordinary
- * test. The measuring happens in `beforeAll`, outside `it.fails`, so a broken
- * harness or a crash is an error, never mistaken for the failure we expect.
+ * A target that fails today. The test asserts the measured failures are
+ * non-empty, so it turns this suite red the moment the target passes: whoever
+ * fixed it then makes it an ordinary test. A crash while measuring throws out
+ * of the test as an error, never mistaken for the failure we expect.
  */
 export function replayTest(name: string, red: boolean, failures: () => string[]): void {
   if (!red) { it(name, () => { expect(failures()).toEqual([]); }); return; }
-  it.fails(`[red on main] ${name}`, () => {
+  it(`[red on main] ${name}`, () => {
     const found = failures();
     if (process.env.FLYD_REPLAY_REPORT) console.log(`red: ${name}: ${found.join("; ") || "now passes"}`);
-    expect(found).toEqual([]);
+    expect(found.length, "this target now passes: make it an ordinary test").toBeGreaterThan(0);
   });
 }
 
