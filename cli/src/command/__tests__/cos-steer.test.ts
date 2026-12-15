@@ -47,6 +47,56 @@ function recorder() {
   return { sent, send };
 }
 
+describe("a correction that names no piece of work", () => {
+  const chat = (store: IntelligenceEventStore, user: string, assistant: string, minutesAgo: number) => store.append({
+    pathKind: "interface", kind: "conversation", sourceId: "chat.cognition", capturedAt: new Date(Date.now() - minutesAgo * 60_000).toISOString(),
+    consent: { grantedAt: "2026-01-01T00:00:00.000Z", scopes: [] }, retentionClass: "local_default", payloadClassification: "personal",
+    provenance: "test", idempotencyKey: `turn-${user}`, correlationId: "window:abc", evidenceRefs: [], policyVersion: "test",
+    payload: { conversation: { sessionId: "window:abc", user, assistant } },
+  } as never);
+  async function tell(message: string, turns: Array<[string, string, number]>, kind?: "correction" | "cancel") {
+    const before = process.env.FLYD_DIR;
+    process.env.FLYD_DIR = home;
+    const kite = underWay("Build the kite game with a skater in it", "coding");
+    const ledger = underWay("Tidy the invoice ledger", "coding");
+    const store = new IntelligenceEventStore();
+    for (const turn of turns) chat(store, ...turn);
+    store.close();
+    const { sent, send } = recorder();
+    try {
+      const outcome = await tellWork({ message, sessionId: "view:window:abc", ...(kind ? { kind } : {}) }, send);
+      return { outcome, sent, kite, ledger };
+    } finally { if (before === undefined) delete process.env.FLYD_DIR; else process.env.FLYD_DIR = before; }
+  }
+
+  it("goes to the work he and Flyd were just talking about", async () => {
+    const { outcome, sent, kite } = await tell("i wanted the girl to be 3D", [
+      ["is the ledger tidy yet?", "The invoice ledger is still under way.", 20],
+      ["how's the kite game?", "The kite game has a girl as the skater now.", 2],
+    ]);
+    expect(outcome).toEqual({ delivered: true, objectiveId: kite });
+    expect(sent.map((item) => [item.run, item.body])).toEqual([[`${kite}-r1`, "i wanted the girl to be 3D"]]);
+  });
+
+  it("goes to the one piece of work his words name", async () => {
+    const { outcome, kite } = await tell("make the skater faster", []);
+    expect(outcome).toEqual({ delivered: true, objectiveId: kite });
+  });
+
+  it("still asks when the last thing said covers both, or nothing recent names either", async () => {
+    for (const turns of [[["what's going on?", "The kite game and the invoice ledger are both under way.", 2]], [["how's the kite game?", "Going well.", 60 * 24]], []] as Array<Array<[string, string, number]>>) {
+      const { outcome, sent } = await tell("i wanted it bigger", turns);
+      expect([outcome.reason, sent]).toEqual(["ambiguous", []]);
+      for (const { id } of listObjectives()) mutateObjective(id, (current) => current && { ...current, status: "done" });
+    }
+  });
+
+  it("never picks for itself what to cancel", async () => {
+    const { outcome, sent } = await tell("stop that", [["how's the kite game?", "Going well.", 2]], "cancel");
+    expect([outcome.reason, sent]).toEqual(["ambiguous", []]);
+  });
+});
+
 describe("tell_work", () => {
   it("does not guess which of two team runs a decision is for", async () => {
     const objective = underWay("Fix the footer", "coding");
