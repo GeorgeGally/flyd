@@ -413,6 +413,8 @@ export interface ToolCallOutcome {
   reason?: string;
   /** Someone could approve this refusal: the work waits for George, not another attempt. */
   needsApproval?: boolean;
+  /** The call's input, so a later identical call that ran can be told apart from other targets. */
+  target?: string;
 }
 
 // The exact openings the tool handler returns for a call it did not run.
@@ -427,13 +429,14 @@ const TOOL_REFUSALS: Array<{ status: ToolCallStatus; pattern: RegExp; needsAppro
 ];
 
 /** A skipped or refused call is never passed off as a read that happened. */
-export function toolCallOutcome(tool: string, result: string): ToolCallOutcome {
+export function toolCallOutcome(tool: string, result: string, input?: Record<string, unknown>): ToolCallOutcome {
   const text = result.trim();
+  const target = input ? { target: JSON.stringify(input) } : {};
   for (const refusal of TOOL_REFUSALS) {
     if (!refusal.pattern.test(text)) continue;
-    return { tool, status: refusal.status, reason: text, ...(refusal.needsApproval ? { needsApproval: true } : {}) };
+    return { tool, status: refusal.status, reason: text, ...(refusal.needsApproval ? { needsApproval: true } : {}), ...target };
   }
-  return { tool, status: "executed" };
+  return { tool, status: "executed", ...target };
 }
 
 export function decideToolCall(

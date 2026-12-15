@@ -1576,7 +1576,7 @@ export async function respondToConversation(
   // The result goes to the worker as before; a background job also gets it structurally, so a refusal is recorded rather than read as work done.
   const observedHandler: ToolHandler = async (name, toolInput) => {
     const result = await gatedHandler(name, toolInput);
-    input.onToolOutcome?.(toolCallOutcome(name, result));
+    input.onToolOutcome?.(toolCallOutcome(name, result, toolInput));
     return result;
   };
   // Handing work off is how code gets changed on any turn; the gate is for reading it inline.

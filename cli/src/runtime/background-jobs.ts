@@ -277,12 +277,15 @@ export function jobOutcome(report: string, checks: JobCheck[], toolTrace: ToolCa
   const body = report.trim() || "(no result)";
   const verdict = doneWhenStatus(checks);
   const unresolved = unresolvedItems(checks);
-  if (verdict === "done") return { status: "ok", result: body, unresolved };
+  // A refused call blocks the job whatever the verdict, unless the same call on the same target later ran.
+  const refusals = toolTrace.filter((call, index) => call.status !== "executed"
+    && !toolTrace.slice(index + 1).some((later) => later.status === "executed" && later.tool === call.tool && later.target !== undefined && later.target === call.target));
+  if (verdict === "done" && !refusals.length) return { status: "ok", result: body, unresolved };
+  if (verdict === "done") return { status: "blocked", unresolved, result: `${body}\n\nThe checker passed it, but ${refusalsLine(refusals)}` };
   const why = verdict === "blocked"
     ? `I checked it against what you wanted: it isn't done, it's blocked on: ${shortfall(checks)}.`
     : `I checked it against what you wanted and it's still short on: ${shortfall(checks)}.`;
   // A read that never happened is an honest blocker, not work left half done.
-  const refusals = toolTrace.filter((call) => call.status !== "executed");
   if (refusals.length) return { status: "blocked", unresolved, result: `${body}\n\n${why} ${refusalsLine(refusals)}` };
   return { status: verdict === "blocked" ? "blocked" : "short", unresolved, result: `${body}\n\n${why}` };
 }

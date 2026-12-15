@@ -126,15 +126,44 @@ describe("done_when gate", () => {
     expect(result.result).toContain("It needs your approval.");
   });
 
-  it("still reports a job ok when every point is met and a stray call was refused", async () => {
+  it("blocks a job the checker passed when a needed read was refused", async () => {
+    const refusal = "Not approved: read ~/Documents/app/.env (credentials stay out of the conversation). Do not try another way.";
+    const { result, record } = await finish(canva, {
+      run: async (_message: string, _id: string, _background?: boolean, onToolOutcome?: (outcome: ToolCallOutcome) => void) => {
+        onToolOutcome?.({ tool: "read_file", status: "denied", reason: refusal, needsApproval: true, target: '{"path":"~/Documents/app/.env"}' });
+        return "Imported the deck into Canva as design DAGk3x9QbZ1.";
+      },
+      verify: async () => "MET 1: design DAGk3x9QbZ1 is in the account",
+    });
+    expect(result.status).toBe("blocked");
+    expect(record.status).toBe("blocked");
+    expect(result.result).toContain("never ran: read_file — Not approved: read ~/Documents/app/.env");
+    expect(result.result).toContain("It needs your approval.");
+  });
+
+  it("reports a job ok when the refused call on the same target later ran", async () => {
+    const target = '{"path":"settings.json"}';
     const { result } = await finish(canva, {
       run: async (_message: string, _id: string, _background?: boolean, onToolOutcome?: (outcome: ToolCallOutcome) => void) => {
-        onToolOutcome?.({ tool: "read_file", status: "skipped", reason: "Skipped (not this turn): this turn is for answering him." });
+        onToolOutcome?.({ tool: "read_file", status: "skipped", reason: "Skipped (not this turn): answering him.", target });
+        onToolOutcome?.({ tool: "read_file", status: "executed", target });
         return "Imported the deck into Canva as design DAGk3x9QbZ1.";
       },
       verify: async () => "MET 1: design DAGk3x9QbZ1 is in the account",
     });
     expect(result.status).toBe("ok");
+  });
+
+  it("stays blocked when only a different target was read after the refusal", async () => {
+    const { result } = await finish(canva, {
+      run: async (_message: string, _id: string, _background?: boolean, onToolOutcome?: (outcome: ToolCallOutcome) => void) => {
+        onToolOutcome?.({ tool: "read_file", status: "skipped", reason: "Skipped (not this turn): answering him.", target: '{"path":"a"}' });
+        onToolOutcome?.({ tool: "read_file", status: "executed", target: '{"path":"b"}' });
+        return "Imported the deck into Canva as design DAGk3x9QbZ1.";
+      },
+      verify: async () => "MET 1: design DAGk3x9QbZ1 is in the account",
+    });
+    expect(result.status).toBe("blocked");
   });
 
   it("flags a job that finishes with a process it started still running", async () => {
