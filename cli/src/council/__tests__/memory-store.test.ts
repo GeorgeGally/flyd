@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  applyMemoryOps, entryId, memoryPaths, memoryPromptText, purgeRevokedArchivedMemory, purgeRevokedCuratedMemory, readMemoryEntries, searchDailyNotes, staleEntries, type MemoryPaths,
+  applyMemoryOps, entryId, memoryPaths, memoryPromptText, purgeRevokedArchivedMemory, purgeRevokedCuratedMemory, readDailyNotes, readMemoryEntries, searchDailyNotes, staleEntries, type MemoryPaths,
 } from "../memory-store.js";
 
 describe("tiered memory store", () => {
@@ -178,6 +178,15 @@ describe("tiered memory store", () => {
     expect(memoryPromptText(paths, day("2026-09-27"))).toBe(`## People
 - [curated_memory; 2026-09-27; aging; MEMORY.md:${entryId("Maya is George's partner")}] Maya is George's partner`);
     expect(searchDailyNotes("studio launch", paths)).toEqual(["2026-09-27: Discussed moving the studio launch to October (j3)"]);
+  });
+
+  it("reads daily notes newest first with their sources", () => {
+    applyMemoryOps([{ op: "daily_note", text: "Started the art shelf", sources: ["cap:2026-09-26-01", "doc:cv"] }], { now: day("2026-09-26"), paths });
+    applyMemoryOps([{ op: "daily_note", text: "Bought paint (two tins)" }], { now: day("2026-09-27"), paths });
+    expect(readDailyNotes(paths)).toEqual([
+      { date: "2026-09-27", text: "Bought paint (two tins)", sources: [] },
+      { date: "2026-09-26", text: "Started the art shelf", sources: ["cap:2026-09-26-01", "doc:cv"] },
+    ]);
   });
 
   it("parses hand edits and keeps unknown sections", () => {
