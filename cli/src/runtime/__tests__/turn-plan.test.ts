@@ -154,6 +154,19 @@ describe("turn plan", () => {
     expect(planBudget({ iterations: 12, toolCalls: 12 }, plan)).toEqual({ iterations: 3, toolCalls: 2 });
   });
 
+  it("answers a status question about handed-off work without offering or allowing a new hand-off", () => {
+    vi.stubEnv("FLYD_COS", "1");
+    const withCos = [...tools, { name: "hand_off" }, { name: "tell_work" }, { name: "work_status" }];
+    const plan = planTurn(jev("answer"), [], { statusQuestion: true });
+    expect(visibleTools(withCos, plan).map((tool) => tool.name)).not.toContain("hand_off");
+    expect(visibleTools(withCos, plan).map((tool) => tool.name)).toContain("work_status");
+    expect(offRoute(plan, "hand_off", { words: "ok that's one, and the others?" })).toMatch(/^Skipped \(not this turn\)/);
+    expect(offRoute(plan, "responsibility", { action: "assign", subject: "People" })).toMatch(/^Skipped \(not this turn\)/);
+    expect(planBrief(plan!)).toMatch(/status question/);
+    expect(planBrief(plan!)).toMatch(/done, working, or not started/);
+    expect(planBrief(plan!)).toMatch(/Never call hand_off/);
+  });
+
   it("acts with everything; unattended runs and missing readings keep today's behaviour", () => {
     expect(names(planTurn(jev("act")))).toEqual(tools.map((tool) => tool.name));
     expect(offRoute(planTurn(jev("act")), "edit_file", { path: "x" })).toBeNull();

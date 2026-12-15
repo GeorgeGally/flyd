@@ -1602,6 +1602,48 @@ describe("conversation action tools", () => {
     expect(result.answer).not.toContain("Nothing new was started");
   });
 
+  it("answers a status follow-up about the other handed-off work from the records and refuses to dispatch new work", async () => {
+    vi.stubEnv("FLYD_COS", "1");
+    vi.stubEnv("FLYD_FIRSTMATE", "0");
+    const root = mkdtempSync(join(tmpdir(), "flyd-status-question-"));
+    vi.stubEnv("FLYD_COMMAND_DIR", root);
+    const at = new Date().toISOString();
+    const dir = join(root, "objectives");
+    mkdirSync(dir, { recursive: true });
+    const seed = (id: string, words: string, status: string) => writeFileSync(join(dir, `${id}.json`), JSON.stringify({
+      id, revision: 0, createdAt: at, updatedAt: at, origin: { surface: "chat" },
+      words, flydNotes: "", contextRefs: [], status, runs: [], reportIds: [],
+    }));
+    seed("obj-status-done", "fix the blank People page", "done");
+    seed("obj-status-working", "why People re-reads every time it opens", "working");
+    seed("obj-status-intake", "why the O-1 letter writers are missing", "intake");
+    const outputs: string[] = [];
+    let offered: string[] = [];
+    let system = "";
+    try {
+      await respondToConversation({
+        message: "ok that's one, and the others?", history: [], memory: { verdict: "insufficient", matches: [] }, situation: null,
+        onToken: () => undefined,
+      }, {
+        runAgentLoop: async (systemPrompt, _prompt, tools, onToolCall) => {
+          system = systemPrompt;
+          offered = tools.map((tool) => tool.name);
+          outputs.push(await onToolCall("hand_off", { words: "ok that's one, and the others?", notes: "ask about the other three" }));
+          return "<final>Here is where each one stands.</final>";
+        },
+        persistReceipt: async (input) => input as never,
+      });
+      expect(offered).not.toContain("hand_off");
+      expect(outputs[0]).toMatch(/^Skipped \(not this turn\)/);
+      expect(readdirSync(dir).filter((file) => file.endsWith(".json"))).toHaveLength(3);
+      expect(system).toContain("Last-known CoS snapshot");
+      expect(system).toMatch(/done, working, or not started/);
+      expect(system).toMatch(/do not start, hand off, or ask anyone to look into work that already has a record/i);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it("hands on a question about open work that needs investigating", async () => {
     const { output } = await writtenOnWork("why does the build fail on this?", "question", { status: "working" });
     expect(output).toMatch(/^Work recorded/);

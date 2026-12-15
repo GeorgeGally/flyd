@@ -728,11 +728,18 @@ function stems(text: string): string[] {
   return (text.replace(/(?:~|\.{1,2})?\/[^\s,;)]+/g, " ").toLowerCase().match(/[a-z0-9]{6,}/g) ?? []).map((word) => word.slice(0, 6)).filter((stem) => !GENERIC_STEMS.has(stem));
 }
 
-/** A question naming open handed-off work or its team: it is answered from the records read now, never from the chat. */
+const FOLLOW_UP_STATUS = /\b(?:that(?:'s| is) one\b|the (?:others?|rest|remaining)(?:\s+(?:one|ones?|two|three|four|\d+))?\b|what about the (?:others?|rest|remaining)\b)/i;
+
+/** A question naming handed-off work or its team, or a follow-up about the others, is answered from the records read now, never from the chat. */
 export function asksAboutWork(message: string): boolean {
-  const asked = message.includes("?") ? stems(message) : [];
+  if (!message.includes("?")) return false;
+  const shown = authorizedObjectives(listObjectives().filter((objective) =>
+    OPEN.has(objective.status) || Date.now() - Date.parse(objective.updatedAt) < RECENT_MS));
+  if (!shown.length) return false;
+  if (FOLLOW_UP_STATUS.test(message)) return true;
+  const asked = stems(message);
   if (!asked.length) return false;
-  return authorizedObjectives(listObjectives().filter((objective) => OPEN.has(objective.status))).some((objective) => {
+  return shown.some((objective) => {
     const named = new Set(stems([objective.words, objective.brief?.outcome ?? "",
       ...planOf(objective).flatMap((run) => [run.outcome, TEAM_NAMES[run.team] ?? ""])].join(" ")));
     return asked.some((stem) => named.has(stem));

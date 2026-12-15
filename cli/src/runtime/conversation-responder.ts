@@ -1385,9 +1385,17 @@ export async function respondToConversation(
     try { preparationNote = coordinatePreparation({ source, reading: preparation, route: reading.route, onAccepted: input.onPreparation }, initiative); }
     catch { /* Missing or revoked scope never prevents an ordinary answer. */ }
   }
-  const answerReading = preparationNote && reading ? { ...reading, route: "answer" as const } : reading;
+  let liveWork = "";
+  let statusQuestion = false;
+  if (!mobile && !unattended && cosEnabled()) {
+    const { asksAboutWork, workStatus } = await import("../command/cos/steer.js");
+    statusQuestion = asksAboutWork(input.message);
+    if (statusQuestion) liveWork = workStatus();
+  }
+  const statusReading = reading ?? (statusQuestion ? { route: "answer" as const, source: "llm" as const } : null);
+  const answerReading = preparationNote && statusReading ? { ...statusReading, route: "answer" as const } : statusReading;
   const availableReading = mobile && answerReading?.route === "delegate" ? { ...answerReading, route: "answer" as const } : answerReading;
-  const plan = planTurn(availableReading, room?.cover ?? [], { unattended, shortReply: !unattended && isShortReply(input.message, lastFlydLine(input.history)) });
+  const plan = planTurn(availableReading, room?.cover ?? [], { unattended, statusQuestion, shortReply: !unattended && isShortReply(input.message, lastFlydLine(input.history)) });
   turnPlan = plan;
   // Stage: the one skill that fits this turn (its know-how rides in this turn
   // only) and, on the fast path, the one backstage note Jev found relevant.
@@ -1415,12 +1423,6 @@ export async function respondToConversation(
   const selfQuestion = !mobile && isFlydSetupQuestion(input.message);
   if (selfQuestion) input.onActivity?.("Checking my own setup");
   const selfSetup = selfQuestion ? await (dependencies.flydSetup ?? flydSetupReport)().catch(() => "") : "";
-  // A question about work under way gets the records up front: without them a quick answer said nothing was running.
-  let liveWork = "";
-  if (!mobile && !unattended && cosEnabled()) {
-    const { asksAboutWork, workStatus } = await import("../command/cos/steer.js");
-    if (asksAboutWork(input.message)) liveWork = workStatus();
-  }
   input.signal?.throwIfAborted();
   // A memory the write gate held (about a person, or a possible contradiction)
   // is checked with him in passing when this turn touches it, never stated as
@@ -1443,7 +1445,7 @@ export async function respondToConversation(
     domainDeliveryNote,
     preparationNote,
     selfSetup ? `He's asking about you, Flyd. This is your setup, looked up from this process now. Answer the question from the relevant facts below, and distinguish the intended chain from the enabled state. For anything it doesn't cover, read your own code at the path it gives, pass the question on, or say what you cannot verify.\n\n${selfSetup}` : "",
-    liveWork ? `He may be asking how handed-off work stands. These records were read just now. If he is asking about this work, answer from them, not from earlier messages or screenshots; otherwise ignore them and answer what he asked. Call work_status with an objective id for detail. Never say nothing is being worked on while one is under way. For such a question, say the outcome, where it stands and what happens next in one to three short sentences, with no ids.\n\n${liveWork}` : "",
+    liveWork ? `He may be asking how handed-off work stands. These records were read just now. If he is asking about this work, answer from them, not from earlier messages or screenshots; otherwise ignore them and answer what he asked. For each piece he asks about, say where it stands in plain words — done, working, or not started — and what happens next in one or two short sentences, with no ids. This is a status answer only: do not start, hand off, or ask anyone to look into work that already has a record. Call work_status with an objective id for detail. Never say nothing is being worked on while one is under way.\n\n${liveWork}` : "",
   ].filter(Boolean).join("\n\n");
   // What his own documents say about whoever he is asking about, on turns he types. The phone surface has no local files.
   let documents = { text: "", quotes: false };
@@ -1486,7 +1488,8 @@ export async function respondToConversation(
     userMessage: input.message,
     ...(dependencies.capture ? { capture: dependencies.capture } : {}),
   };
-  const followUp = FOLLOW_UP_KINDS.has(fast?.commandKind ?? "") && onOpenWork(input.targetTaskId);
+  const followUp = (FOLLOW_UP_KINDS.has(fast?.commandKind ?? "") && onOpenWork(input.targetTaskId))
+    || (statusQuestion && (!plan || plan.route === "answer"));
   const handler = createToolHandler(defaultRoot, knownRepos, input.onToken, input.askUser, dependencies.fetchFn, dependencies.readOnly, {
     presentHypothesis: input.presentHypothesis,
     situation: input.situation ? { project: input.situation.project, projectRoot: input.situation.projectRoot } : null,

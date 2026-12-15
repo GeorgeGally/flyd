@@ -745,14 +745,15 @@ describe("the message box", () => {
     expect(texts(".msg .body")).toEqual(["Ship it"]);
   });
 
-  it("treats a typed /clear in general chat as the clear: posts to /api/clear, not /api/send, and keeps the message at full strength", async () => {
+  it("treats a typed /clear in general chat as the clear: posts to /api/clear, not /api/send, and leaves the window empty with no /clear bubble", async () => {
     load();
     await settle();
-    open("window:abc", []);
+    open("window:abc", [{ id: "ask:1", role: "user", html: "<p>ok that's one, and the others?</p>" }]);
+    expect(texts(".msg .body")).toEqual(["ok that's one, and the others?"]);
     await type(" /CLEAR ");
     expect(cleared).toEqual([{ session: "window:abc" }]);
     expect(sent).toEqual([]);
-    expect(texts(".msg .body")).toEqual(["/CLEAR"]);
+    expect(texts(".msg .body")).toEqual([]);
     expect(document.querySelectorAll(".msg.pending")).toHaveLength(0);
   });
 
