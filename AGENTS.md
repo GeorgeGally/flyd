@@ -157,7 +157,6 @@ External provider output is evidence supplied to Flyd, never direct UI instructi
 ### Guardrails
 - **Entourage (R5 ownership + R6 rounds)** (`docs/product/flyd-entourage.md`): CoS remains the single orchestrator; five fixed accountable leads own user-accepted remits and do model-free rounds on the agenda tick (`command/entourage/rounds.ts`), judging only on a changed signal and acting only within the remit's `mayDo` (`look`, `prepare` on `flyd/round-*` branches; never land, send, publish or spend). Mentor judges and challenges; it does not dispatch. Flyd alone speaks through chat; the graph shows actual work, not an idle roster. A CI fix is told as verified only on the same workflow at the fix branch's exact commit with tests/workflows unchanged. Terminal `done` is administrative closure unless a same-revision independent receipt verifies success. `FLYD_ENTOURAGE=0` stops new remits and rounds. After any merge/pull, test the resulting tree and do installed Mac plus memory-audit acceptance before claiming it live.
 
-- OpenCode is only for DeepSeek (George's standing rule): no route, fallback, default, prediction, summary or coding worker sends a non-DeepSeek model through `opencode`/`opencode-go`. Enforced in `cli/src/runtime/model-routing.ts`; see `docs/product/flyd-models.md`.
 - Do not introduce project-first or conversation-first primary navigation.
 - Do not make stored records visible merely because they exist.
 - Do not introduce Rails as an active runtime, composition, evidence, provider, or memory dependency.
