@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -10,6 +10,7 @@ import {
   listJobs,
   normalizeContract,
   checkpointBackgroundJobs,
+  deliverJob,
   resumeBackgroundJobs,
   startBackgroundJob,
   verifyMessage,
@@ -127,6 +128,30 @@ describe("done_when gate", () => {
       { pid: 702, pgid: 1, command: "unrelated" },
     ];
     expect(jobLeftovers("abc12345", table)).toEqual([{ pid: 701, command: "python3 -m http.server 8000" }]);
+  });
+
+  it("never reaches the OS to notify George from a test run", async () => {
+    const home = mkdtempSync(join(tmpdir(), "flyd-jobs-home-"));
+    mkdirSync(join(home, ".flyd", "overlay"), { recursive: true });
+    writeFileSync(join(home, ".flyd", "overlay", "auth-token"), "token\n");
+    const previousHome = process.env.HOME;
+    const previousPlatform = process.platform;
+    process.env.HOME = home;
+    Object.defineProperty(process, "platform", { value: "darwin", configurable: true });
+    const send = vi.fn(async () => ({ ok: true, json: async () => ({ delivered: 1 }) }));
+    vi.stubGlobal("fetch", send);
+    vi.stubEnv("FLYD_AGENDA_DIR", dir);
+    try {
+      await deliverJob({ id: "testjob", task: contract.task, status: "ok", result: "Two sets ready." });
+      expect(send).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+      Object.defineProperty(process, "platform", { value: previousPlatform, configurable: true });
+      if (previousHome === undefined) delete process.env.HOME;
+      else process.env.HOME = previousHome;
+      rmSync(home, { recursive: true, force: true });
+    }
   });
 
   it("runs a job's shell command in its own registered group and finds what it left behind", async () => {

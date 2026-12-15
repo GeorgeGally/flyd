@@ -50,14 +50,13 @@ describe("the notification boundary", () => {
     process.env.HOME = home;
     Object.defineProperty(process, "platform", { value: "darwin", configurable: true });
     const bodies: unknown[] = [];
-    vi.stubGlobal("fetch", vi.fn(async (_url: string, init: { body: string }) => {
-      bodies.push(JSON.parse(init.body));
+    const send = vi.fn(async (_url: string, init: RequestInit) => {
+      bodies.push(JSON.parse(String(init.body)));
       return { ok: true, json: async () => ({ delivered: 1 }) };
-    }));
+    });
     try {
-      return { sent: (await deliverNotification("Flyd", message, kind)) === "shown", bodies };
+      return { sent: (await deliverNotification("Flyd", message, kind, undefined, { send })) === "shown", bodies };
     } finally {
-      vi.unstubAllGlobals();
       Object.defineProperty(process, "platform", { value: previousPlatform, configurable: true });
       if (previousHome === undefined) delete process.env.HOME;
       else process.env.HOME = previousHome;

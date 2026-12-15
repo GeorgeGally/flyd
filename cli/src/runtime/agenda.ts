@@ -348,13 +348,15 @@ export function rangRecently(message: string, dir = process.env.FLYD_AGENDA_DIR?
   return false;
 }
 
+export type NotificationSender = (url: string, init: RequestInit) => Promise<{ ok: boolean; json(): Promise<unknown> }>;
+
 /** `work` names what the notification is about, for the line he hears when a held decision or blocker still needs his call. */
-export async function deliverNotification(title: string, message: string, kind: GeorgeKind = "deliverable", work?: string, options: { once?: boolean } = {}): Promise<NotificationOutcome> {
+export async function deliverNotification(title: string, message: string, kind: GeorgeKind = "deliverable", work?: string, options: { once?: boolean; send?: NotificationSender } = {}): Promise<NotificationOutcome> {
   return (await deliverNotificationLine(title, message, kind, work, options)).outcome;
 }
 
 /** As deliverNotification, with the line he was shown when it was. */
-export async function deliverNotificationLine(title: string, message: string, kind: GeorgeKind = "deliverable", work?: string, options: { once?: boolean } = {}): Promise<{ outcome: NotificationOutcome; line?: string }> {
+export async function deliverNotificationLine(title: string, message: string, kind: GeorgeKind = "deliverable", work?: string, options: { once?: boolean; send?: NotificationSender } = {}): Promise<{ outcome: NotificationOutcome; line?: string }> {
   // One line, outcome first: the rest of what was said is Flyd's to keep or show elsewhere.
   const { isIdleNotice, notificationLine, screenBeforeDisplay } = await import("../council/standard.js");
   // A coding session idle at its prompt is never George's to hear about.
@@ -397,10 +399,12 @@ export async function deliverNotificationLine(title: string, message: string, ki
   // The same line twice in a day is noise: he heard it the first time. A report told once by its own key (flyd.delivered) is news of its own.
   if (!options.once && rangRecently(message, undefined, undefined, false)) return { outcome: "repeat" };
   if (process.platform !== "darwin") return { outcome: "undelivered" };
+  const send = options.send ?? (process.env.VITEST || process.env.FLYD_NO_NOTIFY === "1" ? undefined : fetch);
+  if (!send) return { outcome: "undelivered" };
   noteSaid({ surface: "notification", text: message });
   try {
     const token = readFileSync(join(homedir(), ".flyd", "overlay", "auth-token"), "utf8").trim();
-    const response = await fetch("http://127.0.0.1:4815/notify", {
+    const response = await send("http://127.0.0.1:4815/notify", {
       method: "POST",
       headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
       body: JSON.stringify({ title, message: message.replace(/\s+/g, " ").slice(0, 220), kind: gated.kind }),
@@ -423,6 +427,7 @@ export interface RunDueDependencies {
   /** Runs one agenda task as an agent turn and returns Flyd's answer; onTool hears each tool the turn ran. */
   runTask(task: string, item: AgendaItem, onTool: (name: string) => void): Promise<string>;
   notify?: (title: string, message: string, kind?: GeorgeKind) => Promise<void>;
+  send?: NotificationSender;
   /** The project a task is about; read from George's projects by default. */
   projectFor?: (task: string) => Promise<AgendaProject | null>;
 }
@@ -441,6 +446,9 @@ export async function runDueAgenda(deps: RunDueDependencies): Promise<RunDueResu
     return { ran: [] };
   }
   if (!acquireLock(paths.lock)) return { ran: [], skipped: "locked" };
+  const notify = deps.notify ?? (async (title: string, message: string, kind: GeorgeKind = "deliverable") => {
+    await deliverNotification(title, message, kind, undefined, { send: deps.send });
+  });
   const ran: RunDueResult["ran"] = [];
   const ended: NonNullable<RunDueResult["ended"]> = [];
   try {
@@ -452,7 +460,7 @@ export async function runDueAgenda(deps: RunDueDependencies): Promise<RunDueResu
       if (stale) {
         writeAgenda(readAgenda(paths).map((existing) => existing.id !== item.id ? existing : { ...existing, enabled: false, endedReason: stale.reason }), paths);
         appendInbox({ id: randomUUID().slice(0, 8), itemId: item.id, task: item.task, at: now.toISOString(), status: "ok", result: stale.line, read: false }, paths);
-        await (deps.notify ?? notifyMac)("Flyd", stale.line, "deliverable").catch(() => undefined);
+        await notify("Flyd", stale.line, "deliverable").catch(() => undefined);
         ended.push({ id: item.id, task: item.task, reason: stale.reason });
         continue;
       }
@@ -491,7 +499,7 @@ export async function runDueAgenda(deps: RunDueDependencies): Promise<RunDueResu
       appendInbox({ id: randomUUID().slice(0, 8), itemId: item.id, task: item.task, at: now.toISOString(), status, result, read: false }, paths);
       // A failure is his to hear about plainly: what failed, what was tried, and the one thing that clears it.
       const tried = retried ? "I ran it again and it failed" : "it stopped partway, so I didn't run it twice";
-      await (deps.notify ?? notifyMac)(
+      await notify(
         `Flyd — ${item.task.slice(0, 60)}`,
         status === "failed" ? `"${item.task}" is blocked: ${tried}. Tell me whether to try another way or drop it.` : result,
         status === "failed" ? "blocker" : "deliverable",
