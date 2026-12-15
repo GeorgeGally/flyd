@@ -199,6 +199,19 @@ describe("a read that failed", () => {
     expect(letterWriters().map((writer) => writer.name)).toEqual(["Tomas Vale"]);
   });
 
+  it("keeps a known writer while their changed letter cannot be read, then updates it once it can", async () => {
+    put("letters/two.txt", letter("Piet van Houten"));
+    put("letters/one.txt", letter("Tomas Vale"));
+    await refreshLetterWriters();
+    put("letters/one.txt", "");
+    const unreadable = await refreshLetterWriters();
+    expect(unreadable.read).toBe(1);
+    expect(letterWriters().map((writer) => writer.name)).toEqual(["Tomas Vale", "Piet van Houten"]);
+    put("letters/one.txt", letter("Nadia Okafor"));
+    await refreshLetterWriters();
+    expect(letterWriters().map((writer) => writer.name)).toEqual(["Nadia Okafor", "Piet van Houten"]);
+  });
+
   it("finds a top-level letter's writer without losing the letters in folders", async () => {
     put("letter-top.txt", letter("Owen Brandt"));
     put("letters/one.txt", letter("Tomas Vale"));

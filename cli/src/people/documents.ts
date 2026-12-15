@@ -316,7 +316,11 @@ export function refreshLetterWriters(): Promise<LetterRead> {
     });
     const writers: LetterWriter[] = [];
     for (const [source, stamp] of found) {
-      if (unread.has(source)) continue;
+      if (unread.has(source)) {
+        const kept = (index.writers ?? []).find((writer) => writer.source === source);
+        if (kept) writers.push({ ...kept, stamp });
+        continue;
+      }
       const name = changed.includes(source) ? signers.get(source) : named.get(source);
       if (name) writers.push({ name, source, stamp });
     }
