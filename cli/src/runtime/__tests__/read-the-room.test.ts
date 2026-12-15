@@ -60,6 +60,16 @@ describe("reading the room", () => {
     expect(prompt).toContain("Knowing is not a reason to mention");
   });
 
+  it("always reads his last message and its answer, however many results landed since", () => {
+    const history = [
+      { role: "user" as const, content: "which niches are worth trying?" }, { role: "assistant" as const, content: "The tide-table app." },
+      ...Array.from({ length: 14 }, (_, index) => ({ role: "assistant" as const, content: `Buoy ${index + 1} painted.` })),
+    ];
+    const prompt = roomPrompt({ message: "and the others?", history, now: new Date(), core: "Artist.", knowledge, notes });
+    expect(prompt).toContain("George: which niches are worth trying?\nFlyd: The tide-table app.\nFlyd: Buoy 5 painted.");
+    expect(prompt).toContain("Flyd: Buoy 14 painted.");
+  });
+
   it("keeps uncertainty distinct from unclear intent, with a rollback to the old rubric", () => {
     const input = { message: "make a draft", history: [], now: new Date(), core: "Artist.", knowledge, notes };
     try {

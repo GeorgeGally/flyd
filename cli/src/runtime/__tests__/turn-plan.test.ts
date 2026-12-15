@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { parseRoom } from "../read-the-room.js";
-import { isShortReply, LIGHT_BUDGET, offCode, offRoute, planBrief, planBudget, planTurn, settleClarify, visibleTools, type TurnRoute } from "../turn-plan.js";
+import { isShortReply, LIGHT_BUDGET, offCode, offRoute, planBrief, planBudget, planTurn, routeWithJev, settleClarify, visibleTools, type TurnRoute } from "../turn-plan.js";
 import { readRoomStage } from "../turn-stages.js";
 import { contractError } from "../tool-contracts.js";
 import { sortProblem } from "../../command/cos/routing.js";
@@ -293,5 +293,18 @@ describe("facts he states", () => {
     const delegate = planTurn(jev("delegate"));
     expect(names(delegate)).not.toContain("remember");
     expect(offRoute(delegate, "remember", { action: "save", text: "x" })).not.toBeNull();
+  });
+
+  it("tells Jev his last message and its answer, however many results landed since", async () => {
+    vi.stubEnv("TYPESAFE_API_KEY", "synthetic");
+    vi.stubGlobal("fetch", async () => { throw new Error("no network in tests"); });
+    try {
+      const history = [
+        { role: "user", content: "which niches are worth trying?" }, { role: "assistant", content: "The tide-table app." },
+        ...[1, 2, 3, 4].map((n) => ({ role: "assistant", content: `Buoy ${n} painted.` })),
+      ];
+      expect((await routeWithJev("and the others?", history))?.evidence?.input.conversation_recap)
+        .toBe("George: which niches are worth trying?\nFlyd: …The tide-table app.\nFlyd: …Buoy 3 painted.\nFlyd: …Buoy 4 painted.");
+    } finally { vi.unstubAllGlobals(); }
   });
 });

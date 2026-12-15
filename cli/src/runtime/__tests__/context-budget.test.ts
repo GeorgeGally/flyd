@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { budgetPersonalContext } from "../context-budget.js";
+import { budgetHistory, budgetPersonalContext } from "../context-budget.js";
 
 it("retains instructions over the budget and selects topic-relevant facts", () => {
   const profile = ['# George', '## About me', '- George builds software.', '## Constraints', '- Never send email without approval.', '## Preferences', '- Always use plain language.', '- George likes blue bicycles.', '- George likes red kites.'].join('\n');
@@ -17,10 +17,34 @@ it("preserves every line of protected sections even when they exceed the ordinar
   expect(selected).toContain(safety.trim());
 });
 
-it("keeps older user instructions even if recent history fills the cap", async () => {
-  const { budgetHistory } = await import("../context-budget.js");
-  const history = [{ role: "user", content: "Speak plainly." }, { role: "assistant", content: "x".repeat(7000) }];
-  expect(budgetHistory(history, "companion")).toEqual([history[0]]);
+const said = (content: string) => ({ role: "user", content });
+const replied = (content: string) => ({ role: "assistant", content });
+
+it("keeps his last message and its answer, even an answer over the old allowance", () => {
+  const history = [said("Speak plainly."), replied("x".repeat(7_000))];
+  expect(budgetHistory(history, "companion")).toEqual(history);
+  expect(budgetHistory(history, "work")).toEqual(history);
+});
+
+it("clips an enormous last answer in the middle, keeping how it starts and how it ends", () => {
+  const kept = budgetHistory([said("Plan it."), replied(`Start here. ${"x ".repeat(20_000)}Want me to book it?`)], "companion");
+  expect(kept).toHaveLength(2);
+  expect(kept[1]!.content).toMatch(/^Start here\./);
+  expect(kept[1]!.content).toMatch(/Want me to book it\?$/);
+  expect(kept[1]!.content.length).toBeLessThanOrEqual(12_000);
+});
+
+it("never lets results that landed after his last exchange push out the answer he is following up", () => {
+  const history = [said("which niches?"), replied(`The tide-table app. ${"z".repeat(2_500)}`), ...[1, 2, 3, 4].map((n) => replied(`result ${n} ${"y".repeat(4_000)}`))];
+  const kept = budgetHistory(history, "companion");
+  expect(kept.slice(0, 2)).toEqual(history.slice(0, 2));
+  expect(kept.at(-1)).toEqual(history.at(-1));
+  expect(kept).not.toContain(history[2]);
+});
+
+it("drops the oldest replies first, leaving no hole, and keeps every message of his", () => {
+  const history = [said("one"), replied("small and old"), said("two"), replied("b".repeat(9_000)), said("three"), replied("c".repeat(5_000)), said("four"), replied("the latest")];
+  expect(budgetHistory(history, "companion")).toEqual([history[0], history[2], ...history.slice(4)]);
 });
 
 it("keeps one copy of recalled evidence and omits the recap when its turns are present", async () => {

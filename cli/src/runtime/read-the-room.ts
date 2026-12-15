@@ -1,6 +1,6 @@
 import { parsePreparationReading, preparationReadingInstructions, type PreparationReading, type RemitSummary } from "./preparation-reading.js";
 import { localDay } from "../council/memory-store.js";
-import { CLARIFY_GAPS, TURN_ROUTES, type ClarifyGap, type TurnRoute } from "./turn-plan.js";
+import { CLARIFY_GAPS, recentThread, TURN_ROUTES, type ClarifyGap, type TurnRoute } from "./turn-plan.js";
 import { decisionBrief, decisionPolicyBlock, decisionPolicyVersion } from "../lib/decision-policy.js";
 
 // Before Flyd answers, it reads the room: what George needs from this
@@ -60,9 +60,12 @@ export interface RoomInput {
 
 const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
 
+/** How far back the reading sees. */
+const RECENT_TURNS = 12;
+
 export function roomPrompt(input: RoomInput): string {
   const when = input.now.toLocaleString("en-GB", { weekday: "long", hour: "2-digit", minute: "2-digit", hour12: false });
-  const recent = input.history.slice(-6).map((turn) => `${turn.role === "user" ? "George" : "Flyd"}: ${clip(turn.content.replace(/\s+/g, " "), 300)}`).join("\n");
+  const recent = recentThread(input.history, RECENT_TURNS).map((turn) => `${turn.role === "user" ? "George" : "Flyd"}: ${clip(turn.content.replace(/\s+/g, " "), 300)}`).join("\n");
   return [
     "You are the part of Flyd that reads the room before it answers George. Flyd is his second brain and closest aide.",
     `It is ${when} (${localDay(input.now)}).`,

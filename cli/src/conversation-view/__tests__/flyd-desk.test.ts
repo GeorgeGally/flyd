@@ -215,15 +215,15 @@ describe("FlydDesk", () => {
       histories.push(history);
       return `Answer to ${question}. ${"More words. ".repeat(40)}`;
     } });
-    for (let asked = 1; asked <= 7; asked += 1) {
+    for (let asked = 1; asked <= 15; asked += 1) {
       desk.ask(`question ${asked}`, [], "long");
       await until(() => (desk.exchanges().filter((exchange) => exchange.answer).length === asked ? true : undefined));
     }
-    // Up to four exchanges there is nothing to recap.
-    expect(histories[4]!.map((turn) => turn.role)).toEqual(["user", "assistant", "user", "assistant", "user", "assistant", "user", "assistant"]);
-    const last = histories[6]!;
-    // The four newest whole, after one recap of the two before them.
-    expect(last.slice(1).filter((turn) => turn.role === "user").map((turn) => turn.content)).toEqual(["question 3", "question 4", "question 5", "question 6"]);
+    // Up to twelve exchanges there is nothing to recap.
+    expect(histories[12]!.map((turn) => turn.role)).toEqual(Array.from({ length: 12 }, () => ["user", "assistant"]).flat());
+    const last = histories[14]!;
+    // The twelve newest whole, after one recap of the two before them.
+    expect(last.slice(1).filter((turn) => turn.role === "user").map((turn) => turn.content)).toEqual(Array.from({ length: 12 }, (_, index) => `question ${index + 3}`));
     expect(last[0]!.role).toBe("assistant");
     const recap = last[0]!.content.split("\n");
     expect(recap[0]).toBe("(What we said earlier in this conversation, oldest first:)");

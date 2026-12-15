@@ -59,17 +59,38 @@ export function budgetPersonalContext(input: { profile: string; memory: string; 
   return [profile ? `## George's profile (USER.md; explicit instructions take priority)\n${profile}` : "", memory ? `## Flyd memory (curated, possibly stale)\n${memory}` : ""].filter(Boolean).join("\n\n");
 }
 
-/** Keep recent turns, plus earlier user instructions, without cutting an instruction mid-line. */
+/** A reply over its room, cut in the middle: how it starts and how it ends (often an offer) are what he follows up. */
+function clipMiddle(text: string, room: number): string {
+  if (text.length <= room) return text;
+  const mark = "\n(…cut…)\n";
+  const tail = Math.floor((room - mark.length) / 3);
+  return `${text.slice(0, room - mark.length - tail)}${mark}${text.slice(-tail)}`;
+}
+
+/**
+ * The conversation as the model reads it. Every message of his stays whole. The answer to his last one and the
+ * last thing Flyd said always stay, clipped if long; the other replies fill what room is left, newest first, and
+ * from the first that does not fit every older one goes, so the thread has no hole in it.
+ */
 export function budgetHistory<T extends { role: string; content: string }>(history: T[], route: ContextRoute): T[] {
-  const cap = route === "recall" ? 12_000 : route === "work" ? 8_000 : 6_000;
-  let used = 0;
+  const cap = route === "work" ? 8_000 : 12_000;
+  const roles = history.map((turn) => turn.role);
+  const anchors = new Set([
+    roles.indexOf("assistant", roles.lastIndexOf("user") + 1),
+    roles.lastIndexOf("assistant"),
+  ].filter((index) => index >= 0));
+  const turns = history.map((turn, index) => anchors.has(index) ? { ...turn, content: clipMiddle(turn.content, Math.floor(cap / anchors.size)) } : turn);
+  let used = [...anchors].reduce((sum, index) => sum + turns[index]!.content.length, 0);
+  let full = false;
   const kept: T[] = [];
-  for (const turn of [...history].reverse()) {
-    const mandatory = turn.role === "user";
-    if (mandatory || used + turn.content.length <= cap) {
-      kept.push(turn);
+  for (let index = turns.length - 1; index >= 0; index -= 1) {
+    const turn = turns[index]!;
+    if (!anchors.has(index)) {
+      if (turn.role !== "user") full ||= used + turn.content.length > cap;
+      if (turn.role !== "user" && full) continue;
       used += turn.content.length;
     }
+    kept.push(turn);
   }
   return kept.reverse();
 }

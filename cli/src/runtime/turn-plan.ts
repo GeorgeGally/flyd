@@ -290,6 +290,16 @@ export function turnRouteJevModel(): string {
 }
 
 /**
+ * The newest `count` turns, as whoever routes a message reads the conversation. When work results have landed
+ * since he last spoke, his message and the answer to it take the first two places, so a follow-up is never read blind.
+ */
+export function recentThread<T extends { role: string }>(history: T[], count: number): T[] {
+  const said = history.map((turn) => turn.role).lastIndexOf("user");
+  if (said < 0 || said >= history.length - count) return history.slice(-count);
+  return [...history.slice(said, said + 2), ...history.slice(2 - count)];
+}
+
+/**
  * The route from Jev (`chat_turn_route`, benched in the System-1 replay suite):
  * a confident answer decides the turn; below the threshold it only stands in
  * if the LLM reading fails too. The threshold was benched on the pinned
@@ -306,7 +316,7 @@ export async function routeWithJev(
   const apiKey = process.env.TYPESAFE_API_KEY;
   if (!apiKey || process.env.FLYD_JEV_TURN_ROUTE === "0") return null;
   // Flyd's offer ("want me to…?") ends its reply, so keep the tail of what it said.
-  const recap = history.slice(-4).map((turn) => {
+  const recap = recentThread(history, 4).map((turn) => {
     const text = turn.content.replace(/\s+/g, " ");
     return turn.role === "user" ? `George: ${text.slice(0, 240)}` : `Flyd: …${text.slice(-320)}`;
   }).join("\n");

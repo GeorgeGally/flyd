@@ -15,16 +15,22 @@ const STALE: ReplayWork[] = [
 const niche = { said: "which app niches are worth trying?", replied: NICHES, minutesAgo: 2 };
 const long = (start: string, length: number): string => `${start} ${"It depends on the season, the slipway and who is paying for the fuel. ".repeat(Math.ceil(length / 70))}`.slice(0, length);
 
+const DAY_MINUTES = 1_440;
+/** The day a result came back, as the conversation labels it. */
+const dayOf = (daysAgo: number): string =>
+  new Date(Date.now() - daysAgo * 86_400_000).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+const fresh = (id: string, result: string, daysAgo: number): ReplayWork => ({ id, words: "look into it", outcome: "Look into it", daysAgo, state: "delivered", result });
+
 export const W1: ReplayCase[] = [
   {
     id: "niche-follow-up", about: "week-old results never come between his follow-up and the answer it follows",
     message: "ok that's one, and the others?", exchanges: [niche], home: { work: STALE },
-    expect: { lastLine: "tide-table app for kayakers" }, red: ["sure", "room"],
+    expect: { lastLine: "tide-table app for kayakers" },
   },
   {
     id: "niche-router", about: "the router is shown what he last said, with results pinned to the chat",
     message: "ok that's one, and the others?", exchanges: [niche], home: { work: [...STALE, { id: "obj-stale-four", words: "price the rope", outcome: "Price the rope", daysAgo: 8, state: "delivered", result: "The rope is cheapest by the drum." }, { id: "obj-stale-five", words: "find the ferry times", outcome: "Find the ferry times", daysAgo: 7, state: "delivered", result: "The first ferry leaves at 07:40." }] },
-    expect: { routerSees: ["George: which app niches are worth trying?"] }, red: ["sure"],
+    expect: { routerSees: ["George: which app niches are worth trying?"] },
   },
   {
     id: "niche-no-results", about: "the same follow-up with nothing pinned reads the answer it follows",
@@ -32,15 +38,58 @@ export const W1: ReplayCase[] = [
     expect: { lastLine: "tide-table app for kayakers", routerSees: ["George: which app niches are worth trying?"] },
   },
   {
+    id: "niche-stale-gone", about: "week-old results are not in the conversation at all",
+    message: "ok that's one, and the others?", exchanges: [niche], home: { work: STALE },
+    expect: { hides: STALE.map((work) => work.result!), readerNeverSees: STALE.map((work) => work.result!) },
+  },
+  {
+    id: "result-since", about: "a result that came back after his last exchange is the last thing said, dated",
+    message: "and which is quieter?", exchanges: [{ said: "compare two outboard motors", replied: "Looking into it now.", minutesAgo: 3 * DAY_MINUTES }],
+    home: { work: [fresh("obj-since", "The Petrel 4 is cheaper; the Curlew 5 is lighter.", 2)] },
+    expect: { lastLine: "The Petrel 4 is cheaper; the Curlew 5 is lighter.", shows: [`(Work result, ${dayOf(2)})`] },
+  },
+  {
+    id: "result-in-order", about: "a result he has since talked past sits where it landed, before his latest exchange",
+    message: "and on Sunday?",
+    exchanges: [
+      { said: "compare two outboard motors", replied: "Looking into it now.", minutesAgo: 3 * DAY_MINUTES },
+      { said: "is the slipway open on Saturday?", replied: "Yes, from seven until dusk.", minutesAgo: 4 },
+    ],
+    home: { work: [fresh("obj-between", "The Petrel 4 is cheaper; the Curlew 5 is lighter.", 2)] },
+    expect: { lastLine: "Yes, from seven until dusk.", shows: ["The Petrel 4 is cheaper; the Curlew 5 is lighter."] },
+  },
+  {
+    id: "result-talked-past", about: "a result from before his last few exchanges leaves the conversation",
+    message: "and the fifth?",
+    exchanges: [
+      { said: "tell me about mooring 0", replied: "Mooring 0 is free.", minutesAgo: 12 * DAY_MINUTES },
+      ...Array.from({ length: 4 }, (_, index) => ({ said: `tell me about mooring ${index + 1}`, replied: `Mooring ${index + 1} is free.`, minutesAgo: 10 - index })),
+    ],
+    home: { work: [fresh("obj-past", "The Petrel 4 is cheaper; the Curlew 5 is lighter.", 10)] },
+    expect: { hides: ["The Petrel 4 is cheaper"], lastLine: "Mooring 4 is free." },
+  },
+  {
+    id: "router-behind-results", about: "four results since his last message never hide it, or its answer, from the router",
+    message: "ok that's one, and the others?", exchanges: [{ ...niche, minutesAgo: 600 }],
+    home: { work: [1, 2, 3, 4].map((n) => fresh(`obj-fresh-${n}`, `Buoy ${n} has been painted.`, 0.2)) },
+    expect: { routerSees: ["George: which app niches are worth trying?", "worth a look.", "Buoy 4 has been painted."] },
+  },
+  {
+    id: "room-reads-back", about: "the room reader sees further back than three exchanges",
+    message: "so which first?", paths: ["room"],
+    exchanges: Array.from({ length: 6 }, (_, index) => ({ said: `what about sail ${index + 1}?`, replied: `Sail ${index + 1} needs a stitch.`, minutesAgo: 20 - index })),
+    expect: { routerSees: ["George: what about sail 1?", "Sail 6 needs a stitch."] },
+  },
+  {
     id: "long-last-answer", about: "a long last answer is clipped, never dropped",
     message: "say more about the second part", exchanges: [{ said: "how should I price the sailing course?", replied: long("Charge by the weekend, not the hour.", 7_000), minutesAgo: 3 }],
-    expect: { lastLine: "Charge by the weekend, not the hour." }, red: ["sure", "room"],
+    expect: { lastLine: "Charge by the weekend, not the hour." },
   },
   {
     id: "twelve-exchanges", about: "the thread holds the last twelve exchanges without gaps",
     message: "so which of those would you start with?",
     exchanges: Array.from({ length: 12 }, (_, index) => ({ said: `tell me about boat idea ${index + 1}`, replied: `${long(`Boat idea ${index + 1} in full.`, 870)} The keel is number ${index + 1}.`, minutesAgo: 30 - index })),
-    expect: { shows: Array.from({ length: 12 }, (_, index) => `The keel is number ${index + 1}.`) }, red: ["sure", "room"],
+    expect: { shows: Array.from({ length: 12 }, (_, index) => `The keel is number ${index + 1}.`) },
   },
   ...[
     { id: "follow-up-shorter", said: "write me a caption for the teacup photo", replied: "Balance is a habit, not a talent.", message: "shorter" },

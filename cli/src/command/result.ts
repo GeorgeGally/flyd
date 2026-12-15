@@ -1,18 +1,33 @@
 import type { DomainResult, InformationLossRisk, SpecialistOutput } from "./types.js";
 
-/** A list field, or one string written where a list was asked for. */
-const strings = (value: unknown): string[] =>
-  Array.isArray(value) ? value.map(String).map((item) => item.trim()).filter(Boolean) : typeof value === "string" && value.trim() ? [value.trim()] : [];
+/** Any value a reply writes where words were asked for, in words: an object reads as "key: value; key: value". */
+function words(value: unknown): string {
+  if (value === null || value === undefined) return "";
+  if (Array.isArray(value)) return value.map(words).filter(Boolean).join(", ");
+  if (typeof value !== "object") return String(value).trim();
+  return Object.entries(value).map(([key, item]) => [key, words(item)]).filter(([, item]) => item).map(([key, item]) => `${key}: ${item}`).join("; ");
+}
+
+/** A list field, or one item written where a list was asked for. */
+const strings = (value: unknown, read: (item: unknown) => string = words): string[] =>
+  (Array.isArray(value) ? value : [value]).map(read).filter(Boolean);
+
+/** An artifact is opened by its path or link, so one written as an object is that pointer alone. */
+function pointer(value: unknown): string {
+  if (!value || typeof value !== "object") return words(value);
+  const { path, file, url, href } = value as Record<string, unknown>;
+  return [path, file, url, href].map((item) => typeof item === "string" ? item.trim() : "").find(Boolean) ?? words(value);
+}
 
 function recommendation(value: unknown): DomainResult["recommendation"] {
   if (!value || typeof value !== "object") return undefined;
   const record = value as Record<string, unknown>;
-  const action = String(record.action ?? "").trim();
+  const action = words(record.action);
   if (!action) return undefined;
   const confidence = Number(record.confidence);
   return {
     action,
-    ...(String(record.reasoning ?? "").trim() ? { reasoning: String(record.reasoning).trim() } : {}),
+    ...(words(record.reasoning) ? { reasoning: words(record.reasoning) } : {}),
     ...(Number.isFinite(confidence) && confidence >= 0 && confidence <= 1 ? { confidence } : {}),
   };
 }
@@ -22,14 +37,14 @@ function specialistOutputs(value: unknown): SpecialistOutput[] {
   return value.flatMap((item) => {
     if (!item || typeof item !== "object") return [];
     const record = item as Record<string, unknown>;
-    const outcome = String(record.outcome ?? "").trim();
+    const outcome = words(record.outcome);
     if (!outcome) return [];
     return [{
-      ...(String(record.specialist ?? "").trim() ? { specialist: String(record.specialist).trim() } : {}),
+      ...(words(record.specialist) ? { specialist: words(record.specialist) } : {}),
       outcome,
       ...(strings(record.evidence).length ? { evidence: strings(record.evidence) } : {}),
-      ...(strings(record.artifacts).length ? { artifacts: strings(record.artifacts) } : {}),
-      ...(String(record.raw ?? "").trim() ? { raw: String(record.raw).trim() } : {}),
+      ...(strings(record.artifacts, pointer).length ? { artifacts: strings(record.artifacts, pointer) } : {}),
+      ...(words(record.raw) ? { raw: words(record.raw) } : {}),
     }];
   });
 }
@@ -132,7 +147,7 @@ function structuredResult(raw: string, record: Record<string, unknown>, widened 
       unresolvedQuestions: strings(parsed.unresolvedquestions),
       risks: strings(parsed.risks),
       evidence: strings(parsed.evidence),
-      artifacts: strings(parsed.artifacts),
+      artifacts: strings(parsed.artifacts, pointer),
       specialistOutputs: specialistOutputs(parsed.specialistoutputs),
       raw: [raw],
       informationLossRisk: risk,
