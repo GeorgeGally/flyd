@@ -75,17 +75,16 @@ describe("agenda", () => {
     process.env.HOME = home;
     Object.defineProperty(process, "platform", { value: "darwin", configurable: true });
     const bodies: Array<{ title: string; message: string }> = [];
-    vi.stubGlobal("fetch", vi.fn(async (_url: string, init: { body: string }) => {
-      bodies.push(JSON.parse(init.body) as { title: string; message: string });
+    const send = vi.fn(async (_url: string, init: RequestInit) => {
+      bodies.push(JSON.parse(String(init.body)) as { title: string; message: string });
       return { ok: true, json: async () => ({ delivered: 1 }) };
-    }));
+    });
     try {
-      await runDueAgenda({ paths, now: () => at("2026-09-26 08:05"), runTask: async () => "Dark mode is merged." });
+      await runDueAgenda({ paths, now: () => at("2026-09-26 08:05"), runTask: async () => "Dark mode is merged.", send });
       expect(bodies).toHaveLength(1);
       expect(bodies[0]!.title).not.toMatch(/firstmate|crew ?mates?|crewmember|Jev|Librarian|Critic|Strategist|Muse|Scout|council|task id|run id|branch|worktree|pipeline|fm\//i);
       expect(bodies[0]!.message).toBe("Dark mode is merged.");
     } finally {
-      vi.unstubAllGlobals();
       Object.defineProperty(process, "platform", { value: previousPlatform, configurable: true });
       if (previousHome === undefined) delete process.env.HOME;
       else process.env.HOME = previousHome;
@@ -102,21 +101,20 @@ describe("agenda", () => {
     process.env.HOME = home;
     Object.defineProperty(process, "platform", { value: "darwin", configurable: true });
     const bodies: Array<{ title: string; message: string }> = [];
-    vi.stubGlobal("fetch", vi.fn(async (_url: string, init: { body: string }) => {
-      bodies.push(JSON.parse(init.body) as { title: string; message: string });
+    const send = vi.fn(async (_url: string, init: RequestInit) => {
+      bodies.push(JSON.parse(String(init.body)) as { title: string; message: string });
       return { ok: true, json: async () => ({ delivered: 1 }) };
-    }));
+    });
     try {
       expect(await deliverNotification("Flyd", "FirstMate merged the crew branch. The sidebar opens on Artefacts.")).toBe("backstage");
       expect(await deliverNotification("Flyd", "Logo refresh: Firstmate will decide whether to merge the crew branch.", "deliverable", "Logo refresh")).toBe("backstage");
       // A call it can't name waits in the chat inbox instead of ringing.
       expect(await deliverNotification("Logo", "Firstmate needs your call on the logo.", "decision")).toBe("backstage");
-      expect(await deliverNotification("Flyd", "Logo refresh: the crew branch is stuck.", "blocker", "Logo refresh")).toBe("shown");
+      expect(await deliverNotification("Flyd", "Logo refresh: the crew branch is stuck.", "blocker", "Logo refresh", { send })).toBe("shown");
       expect(bodies).toEqual([
         { title: "Flyd", message: 'I need your decision on "Logo refresh".', kind: "blocker" },
       ]);
     } finally {
-      vi.unstubAllGlobals();
       Object.defineProperty(process, "platform", { value: previousPlatform, configurable: true });
       if (previousHome === undefined) delete process.env.HOME;
       else process.env.HOME = previousHome;
@@ -134,10 +132,10 @@ describe("agenda", () => {
     process.env.HOME = home;
     Object.defineProperty(process, "platform", { value: "darwin", configurable: true });
     const bodies: Array<{ title: string; message: string }> = [];
-    vi.stubGlobal("fetch", vi.fn(async (_url: string, init: { body: string }) => {
-      bodies.push(JSON.parse(init.body) as { title: string; message: string });
+    const send = vi.fn(async (_url: string, init: RequestInit) => {
+      bodies.push(JSON.parse(String(init.body)) as { title: string; message: string });
       return { ok: true, json: async () => ({ delivered: 1 }) };
-    }));
+    });
     const answer = [
       "Sir, here's your briefing for today.",
       "",
@@ -147,11 +145,10 @@ describe("agenda", () => {
       "- The Good Neighbours deploy is still in review.",
     ].join("\n");
     try {
-      await runDueAgenda({ paths, now: () => at("2026-09-26 08:05"), runTask: async () => answer });
+      await runDueAgenda({ paths, now: () => at("2026-09-26 08:05"), runTask: async () => answer, send });
       expect(bodies).toHaveLength(1);
       expect(bodies[0]!.message).toBe("The CapFive redirects are live and every old address lands on its new page.");
     } finally {
-      vi.unstubAllGlobals();
       Object.defineProperty(process, "platform", { value: previousPlatform, configurable: true });
       if (previousHome === undefined) delete process.env.HOME;
       else process.env.HOME = previousHome;
@@ -217,21 +214,51 @@ describe("agenda", () => {
     vi.stubEnv("FLYD_AGENDA_DIR", rung);
     Object.defineProperty(process, "platform", { value: "darwin", configurable: true });
     let listening = 0;
-    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, json: async () => ({ delivered: listening }) })));
+    const send = vi.fn(async () => ({ ok: true, json: async () => ({ delivered: listening }) }));
     try {
       const line = "Done: Keep the island quiet.";
-      expect(await deliverNotification("Flyd", line)).toBe("undelivered");
+      expect(await deliverNotification("Flyd", line, "deliverable", undefined, { send })).toBe("undelivered");
       listening = 1;
-      expect(await deliverNotification("Flyd", line)).toBe("shown");
-      expect(await deliverNotification("Flyd", line)).toBe("repeat");
+      expect(await deliverNotification("Flyd", line, "deliverable", undefined, { send })).toBe("shown");
+      expect(await deliverNotification("Flyd", line, "deliverable", undefined, { send })).toBe("repeat");
       // Another finished run's report, already told once by its own key, is news of its own even when its line reads the same.
-      expect(await deliverNotification("Flyd", "A piece of your work is finished. https://github.com/o/r/pull/12", "deliverable", undefined, { once: true })).toBe("shown");
-      expect(await deliverNotification("Flyd", "A piece of your work is finished. https://github.com/o/r/pull/13", "deliverable", undefined, { once: true })).toBe("shown");
+      expect(await deliverNotification("Flyd", "A piece of your work is finished. https://github.com/o/r/pull/12", "deliverable", undefined, { once: true, send })).toBe("shown");
+      expect(await deliverNotification("Flyd", "A piece of your work is finished. https://github.com/o/r/pull/13", "deliverable", undefined, { once: true, send })).toBe("shown");
     } finally {
-      vi.unstubAllGlobals();
       vi.unstubAllEnvs();
       Object.defineProperty(process, "platform", { value: previousPlatform, configurable: true });
       process.env.HOME = previousHome;
+      rmSync(home, { recursive: true, force: true });
+      rmSync(rung, { recursive: true, force: true });
+    }
+  });
+
+  it("sends nothing to the OS when FLYD_NO_NOTIFY=1 even outside tests", async () => {
+    const home = mkdtempSync(join(tmpdir(), "flyd-agenda-home-"));
+    mkdirSync(join(home, ".flyd", "overlay"), { recursive: true });
+    writeFileSync(join(home, ".flyd", "overlay", "auth-token"), "token\n");
+    const previousHome = process.env.HOME;
+    const previousPlatform = process.platform;
+    const savedVitest = process.env.VITEST;
+    const rung = mkdtempSync(join(tmpdir(), "flyd-rang-"));
+    process.env.HOME = home;
+    delete process.env.VITEST;
+    vi.stubEnv("FLYD_NO_NOTIFY", "1");
+    vi.stubEnv("FLYD_AGENDA_DIR", rung);
+    Object.defineProperty(process, "platform", { value: "darwin", configurable: true });
+    const send = vi.fn(async () => ({ ok: true, json: async () => ({ delivered: 1 }) }));
+    vi.stubGlobal("fetch", send);
+    try {
+      expect(await deliverNotification("Flyd", "Dark mode is merged.")).toBe("undelivered");
+      expect(send).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+      if (savedVitest === undefined) delete process.env.VITEST;
+      else process.env.VITEST = savedVitest;
+      Object.defineProperty(process, "platform", { value: previousPlatform, configurable: true });
+      if (previousHome === undefined) delete process.env.HOME;
+      else process.env.HOME = previousHome;
       rmSync(home, { recursive: true, force: true });
       rmSync(rung, { recursive: true, force: true });
     }
