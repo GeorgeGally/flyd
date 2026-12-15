@@ -15,6 +15,11 @@ const RECENT_MS = 14 * 24 * 60 * 60_000;
 
 const recent = (run: DomainRun, now: number) => run.transport.kind === "firstmate" && Date.parse(run.updatedAt) >= now - RECENT_MS;
 
+const ran = ({ harness, model }: RunModel) => `${harness ?? ""} ${model ?? ""}`;
+
+const withKept = (run: DomainRun, fresh: RunModel[]): RunModel[] =>
+  [...new Map([...(run.models ?? []), ...fresh].map((entry) => [ran(entry), entry])).values()];
+
 /** What the metadata of a run's tasks records: the model (never "default", which names no model) and an OpenCode harness. */
 export function taskModels(run: DomainRun, entries: ReadonlyMap<string, TaskRecord>, home: string): RunModel[] {
   const found = new Map<string, RunModel>();
@@ -22,7 +27,8 @@ export function taskModels(run: DomainRun, entries: ReadonlyMap<string, TaskReco
     const { model, harness } = readMeta(home, task);
     const named = model && model !== "default" ? model : undefined;
     if (!named && harness !== "opencode") continue;
-    found.set(`${harness ?? ""} ${named ?? ""}`, { ...(named ? { model: named } : {}), ...(harness ? { harness } : {}) });
+    const entry = { ...(named ? { model: named } : {}), ...(harness ? { harness } : {}) };
+    found.set(ran(entry), entry);
   }
   return [...found.values()];
 }
@@ -32,8 +38,8 @@ export function rememberRunModels(entries: ReadonlyMap<string, TaskRecord>, opti
   const home = options.home ?? firstmateHome();
   for (const run of listDomainRuns(options.dir)) {
     if (!recent(run, options.now ?? Date.now())) continue;
-    const models = taskModels(run, entries, home);
-    if (!models.some((ran) => ran.model) || JSON.stringify(models) === JSON.stringify(run.models)) continue;
+    const models = withKept(run, taskModels(run, entries, home));
+    if (!models.some((entry) => entry.model) || JSON.stringify(models) === JSON.stringify(run.models)) continue;
     mutateDomainRun(run.id, (current) => current && { ...current, models }, options.dir);
   }
 }
@@ -46,7 +52,7 @@ export function withRunModels(runs: DomainRun[], home = firstmateHome(), now = D
   const entries = new Map([...parseBacklog(record("done-archive.md")), ...parseBacklog(record("backlog.md"))]);
   return runs.map((run) => {
     if (!recent(run, now)) return run;
-    const models = taskModels(run, entries, home);
+    const models = withKept(run, taskModels(run, entries, home));
     return models.length ? { ...run, models } : run;
   });
 }

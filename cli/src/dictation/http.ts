@@ -2,6 +2,7 @@ import { Agent } from "undici";
 import { apiModelId, getKey, resolveModelConnection, usesOpenAITransport } from "../lib/config.js";
 import { qualifiedModelProvider } from "../runtime/flyd-worker-config.js";
 import { opencodeHeaders } from "../runtime/opencode-headers.js";
+import { deepseekShortAnswer } from "../runtime/claude-thinking.js";
 import { openAITokens, recordTokenUsage } from "../lib/token-usage.js";
 import { meteredCall, meteredEnabled } from "../lib/metered-budget.js";
 
@@ -79,6 +80,7 @@ export const completeText: CompleteText = async ({ model, system, user, maxToken
     ...(provider === "openrouter"
       ? { max_tokens: maxTokens, temperature: 0, reasoning: { enabled: false } }
       : { max_completion_tokens: maxTokens }),
+    ...deepseekShortAnswer(apiModelId(model), maxTokens),
   };
   const body = await meteredCall(model, "dictation", request, maxTokens, async () => {
     const response = await dictationFetch(`${connection.baseURL ?? `${OPENAI_ORIGIN}/v1`}/chat/completions`, {

@@ -56,6 +56,19 @@ describe("typing prediction routing", () => {
     expect(sent[0]).toMatchObject({ thinking: { type: "between_tools" }, output_config: { effort: "low" } });
   });
 
+  it("turns DeepSeek's thinking off, so the short answer is not spent on it", async () => {
+    vi.stubEnv("OPENCODE_API_KEY", "opencode-key");
+    const bodies: unknown[] = [];
+    vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+      bodies.push(JSON.parse(String(init.body)));
+      return new Response(JSON.stringify({ choices: [{ message: { content: "{\"suffix\":\" it\"}" } }] }));
+    });
+    const input: PredictionInput = { session: "s", draft: "yes, fix", messages: conversation };
+    await completePrediction(predictionPrompt(input), "opencode-go:deepseek-v4.1-flash", new AbortController().signal, input);
+    vi.unstubAllGlobals();
+    expect(bodies[0]).toMatchObject({ thinking: { type: "disabled" } });
+  });
+
   it("sends nothing once the composer source is revoked", async () => {
     const store = new IntelligenceEventStore();
     store.eraseSource("composer");

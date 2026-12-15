@@ -19,9 +19,9 @@ dropping a provider is a one-line edit, picked up on the next call:
   "imagesOnly": ["codex"],
   "jobs": {
     "chat":       [{ "provider": "anthropic", "model": "claude-sonnet-5-5" }, { "provider": "opencode-go", "model": "deepseek-v4.1-flash" }],
-    "quick":      [{ "provider": "opencode-go", "model": "deepseek-v4.1-flash" }, { "provider": "anthropic", "model": "claude-sonnet-5-5" }],
-    "background": [{ "provider": "opencode-go", "model": "deepseek-v4.1-flash" }, { "provider": "anthropic", "model": "claude-sonnet-5-5" }],
-    "worker":     [{ "provider": "opencode-go", "model": "deepseek-v4.1-flash" }, { "provider": "anthropic", "model": "claude-sonnet-5-5" }],
+    "quick":      [{ "provider": "opencode-go", "model": "deepseek-v4.1-flash" }, { "provider": "anthropic", "model": "claude-haiku-5-5" }],
+    "background": [{ "provider": "opencode-go", "model": "deepseek-v4.1-flash" }, { "provider": "anthropic", "model": "claude-haiku-5-5" }],
+    "worker":     [{ "provider": "opencode-go", "model": "deepseek-v4.1-flash" }, { "provider": "anthropic", "model": "claude-haiku-5-5" }],
     "crew":       [{ "provider": "claude", "model": "default" }],
     "design":     [{ "provider": "claude", "model": "opus" }],
     "images":     [{ "provider": "codex", "model": "default" }],
@@ -49,7 +49,7 @@ or a base URL at opencode.ai) is refused. DeepSeek itself is allowed.
 ## Which providers Flyd may use
 
 By default DeepSeek V4.1 Flash on OpenCode Go does quick, background and
-coding-worker calls, with Claude Sonnet 5.5 as the fallback; chat runs on
+coding-worker calls, with Claude Haiku 5.5 as the fallback; chat runs on
 Sonnet 5.5 with that DeepSeek route as its fallback. The `claude` and `cursor`
 crew/design runners remain their existing CLI subprocesses. George's
 ChatGPT/Codex allowance is for images only. The checks live in
@@ -61,13 +61,17 @@ models bill the separate `OPENAI_API_KEY` and are not that allowance.
 | Job (`jobs.<name>`) | Default | Notes |
 | --- | --- | --- |
 | `chat`: Flyd window, TUI, overlay invocations, background agenda runs | Claude Sonnet 5.5, then DeepSeek V4.1 Flash on OpenCode Go | |
-| `quick`: room reading/routing, query rewrites, the view's routing, retold answers, status lines, typing prediction, reply summaries | DeepSeek V4.1 Flash on OpenCode Go, then Claude Sonnet 5.5 | Reply summaries can fall back to xAI Grok (`XAI_API_KEY` or the grok CLI's key) |
-| `background`: learning, synthesis, curation, the news edition, the council, taste | DeepSeek V4.1 Flash on OpenCode Go, then Claude Sonnet 5.5 | |
-| `worker`: overlay questions (fn key, text and voice), LIVE's look-ups and actions, `flyd code` | DeepSeek V4.1 Flash on OpenCode Go, then Claude Sonnet 5.5 | Each entry needs its provider's key; `/free` models are dropped when a paid one is listed |
+| `quick`: room reading/routing, query rewrites, the view's routing, retold answers, status lines, typing prediction, reply summaries | DeepSeek V4.1 Flash on OpenCode Go, then Claude Haiku 5.5 | Reply summaries can fall back to xAI Grok (`XAI_API_KEY` or the grok CLI's key) |
+| `background`: learning, synthesis, curation, the news edition, the council, taste | DeepSeek V4.1 Flash on OpenCode Go, then Claude Haiku 5.5 | |
+| `worker`: overlay questions (fn key, text and voice), LIVE's look-ups and actions, `flyd code` | DeepSeek V4.1 Flash on OpenCode Go, then Claude Haiku 5.5 | Each entry needs its provider's key; `/free` models are dropped when a paid one is listed. Screenshots go to this job: DeepSeek V4.1 Flash on OpenCode Go reads images (checked live 2026-12-15) |
 | `crew`: `flyd crew`, `start_coding_task` | Claude Code (`claude -p`) on George's subscription, its own default model | `claude/<model>` or `cursor/<model>`; later entries are backups a refused crewmate moves to in the same worktree. None by default: a limited Claude waits |
 | `design`: the Creative Director, Flyd's review of a lab, the Designers | Claude Opus through the `claude` CLI on George's subscription, never the metered `CLAUDE_API_KEY` | The first `claude` entry is used; `FLYD_CLAUDE_BIN` names the CLI. A plan limit or missing login stops the lab and George is told why |
 | `images` | Codex (the ChatGPT/Codex allowance) | The only job allowed on `imagesOnly` providers |
 | `checker`: the Chief of Staff's acceptance check, the crew's independent diff review, a background job's checker turn | Empty: another model family than the one that built the work, picked from the text jobs' models (`chat`, `quick`, `background`) | A checker of the builder's own family shares its blind spots (`checkerModelChain` in `cli/src/lib/config.ts`, families from `modelFamily` in `model-routing.ts`). Listing entries here limits the choice to them. Only when no other family is configured does each check run on the models it used before (quick, background, chat). |
+
+DeepSeek thinks by default, so a call whose answer is capped at 1,024 tokens
+or fewer (typing prediction, reply summaries, short quick calls) is sent with
+thinking disabled; longer calls keep it.
 
 OpenCode Go entries need `OPENCODE_API_KEY`; Anthropic entries run while
 `CLAUDE_API_KEY` is set, `FLYD_CLAUDE` isn't `0` and the month is under its

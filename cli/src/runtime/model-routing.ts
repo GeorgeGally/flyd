@@ -33,15 +33,15 @@ export const CLAUDE_CHAT_MODEL_ID = "claude-sonnet-5-5";
 export const CLAUDE_QUICK_MODEL_ID = "claude-haiku-5-5";
 export const DEEPSEEK_MODEL_ID = "deepseek-v4.1-flash";
 
-/** Claude Sonnet leads chat, DeepSeek on OpenCode Go leads the other text and code jobs, each backing up the other; Codex is for images. */
+/** Claude Sonnet leads chat with DeepSeek behind it; DeepSeek on OpenCode Go leads the other text and code jobs, Claude Haiku behind it; Codex is for images. */
 export const DEFAULT_MODEL_ROUTING: ModelRouting = {
   banned: [],
   imagesOnly: ["codex"],
   jobs: {
     chat: [{ provider: "anthropic", model: CLAUDE_CHAT_MODEL_ID }, { provider: "opencode-go", model: DEEPSEEK_MODEL_ID }],
-    quick: [{ provider: "opencode-go", model: DEEPSEEK_MODEL_ID }, { provider: "anthropic", model: CLAUDE_CHAT_MODEL_ID }],
-    background: [{ provider: "opencode-go", model: DEEPSEEK_MODEL_ID }, { provider: "anthropic", model: CLAUDE_CHAT_MODEL_ID }],
-    worker: [{ provider: "opencode-go", model: DEEPSEEK_MODEL_ID }, { provider: "anthropic", model: CLAUDE_CHAT_MODEL_ID }],
+    quick: [{ provider: "opencode-go", model: DEEPSEEK_MODEL_ID }, { provider: "anthropic", model: CLAUDE_QUICK_MODEL_ID }],
+    background: [{ provider: "opencode-go", model: DEEPSEEK_MODEL_ID }, { provider: "anthropic", model: CLAUDE_QUICK_MODEL_ID }],
+    worker: [{ provider: "opencode-go", model: DEEPSEEK_MODEL_ID }, { provider: "anthropic", model: CLAUDE_QUICK_MODEL_ID }],
     crew: [{ provider: "claude", model: "default" }],
     design: [{ provider: "claude", model: "opus" }],
     images: [{ provider: "codex", model: "default" }],

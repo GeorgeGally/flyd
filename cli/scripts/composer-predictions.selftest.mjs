@@ -25,7 +25,7 @@ function fixture(options = {}) {
   return { root, engine, close: () => { engine.close(); rmSync(root, { recursive: true, force: true }); } };
 }
 test('default is non-Meta and serialized client is executable JavaScript', () => {
-  assert.equal(DEFAULT_PREDICTION_MODEL, 'anthropic:claude-sonnet-5-5');
+  assert.equal(DEFAULT_PREDICTION_MODEL, 'anthropic:claude-haiku-5-5');
   assert.doesNotThrow(() => new Function('return (' + installComposerPredictions.toString() + ')'));
 });
 test('repeated submitted phrases match without a model, survive restart, and are private', async () => {

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { modelRoutes, refuseOpenCodeRule } from "../runtime/model-routing.js";
-import { boundedThinking } from "../runtime/claude-thinking.js";
+import { boundedThinking, deepseekShortAnswer } from "../runtime/claude-thinking.js";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
@@ -421,7 +421,7 @@ export function opencodeProvider(apiKey: string, model: string, fetchFn: FetchFn
     async summarize(text, signal) {
       refuseOpenCodeRule("opencode-go", model, "a summary");
       const request = {
-        model, max_tokens: 320, temperature: 0.2,
+        model, max_tokens: 320, temperature: 0.2, ...deepseekShortAnswer(model, 320),
         messages: [{ role: "system", content: SUMMARY_PROMPT }, { role: "user", content: text }],
       };
       const body = await meteredSummary<{

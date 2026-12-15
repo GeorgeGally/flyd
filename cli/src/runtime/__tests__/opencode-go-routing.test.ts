@@ -30,21 +30,22 @@ describe("OpenCode is only for DeepSeek models", () => {
     vi.stubEnv("FLYD_CLAUDE", "1");
   };
 
-  it("defaults to DeepSeek on OpenCode Go behind Sonnet for chat and ahead of it for the other jobs", async () => {
+  it("defaults to DeepSeek on OpenCode Go behind Sonnet for chat and ahead of Haiku for the other jobs", async () => {
     keys();
     const { routing, config, worker } = await fresh();
     const deepseek = { provider: "opencode-go", model: "deepseek-v4.1-flash" };
     const sonnet = { provider: "anthropic", model: "claude-sonnet-5-5" };
+    const haiku = { provider: "anthropic", model: "claude-haiku-5-5" };
     expect(routing.DEFAULT_MODEL_ROUTING.banned).toEqual([]);
     expect(routing.modelRoutes("chat")).toEqual([sonnet, deepseek]);
-    for (const job of ["quick", "background", "worker"] as const) expect(routing.modelRoutes(job)).toEqual([deepseek, sonnet]);
-    expect(config.quickModelChain()).toEqual(["opencode-go:deepseek-v4.1-flash", "anthropic:claude-sonnet-5-5"]);
+    for (const job of ["quick", "background", "worker"] as const) expect(routing.modelRoutes(job)).toEqual([deepseek, haiku]);
+    expect(config.quickModelChain()).toEqual(["opencode-go:deepseek-v4.1-flash", "anthropic:claude-haiku-5-5"]);
     expect(config.resolveModelConnection("opencode-go:deepseek-v4.1-flash")).toMatchObject({
       apiKey: "opencode-key", baseURL: "https://opencode.ai/inference/go/v1",
     });
     expect(worker.loadFlydWorkerConfigs({
       environment: { OPENCODE_API_KEY: "opencode-key", CLAUDE_API_KEY: "claude-key" }, routing: routing.DEFAULT_MODEL_ROUTING,
-    }).map((item) => item.providerIdentity)).toEqual(["opencode.ai/deepseek-v4.1-flash", "api.anthropic.com/claude-sonnet-5-5"]);
+    }).map((item) => item.providerIdentity)).toEqual(["opencode.ai/deepseek-v4.1-flash", "api.anthropic.com/claude-haiku-5-5"]);
   });
 
   it("drops a configured route that would send another model through OpenCode, even with no ban listed", async () => {

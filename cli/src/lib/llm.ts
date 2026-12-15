@@ -7,6 +7,7 @@ import { claudeHeaders, compatibleClaudeHeaders, recordClaudeUsage, recordCompat
 import { anthropicTokens, openAITokens, recordTokenUsage } from "./token-usage.js";
 import { meteredCall, meteredEnabled, MeteredBudgetError } from "./metered-budget.js";
 import { opencodeHeaders } from "../runtime/opencode-headers.js";
+import { deepseekShortAnswer } from "../runtime/claude-thinking.js";
 
 interface FixtureRule {
   /** Prompt must contain this substring. */
@@ -574,6 +575,7 @@ export async function boundedQuery(input: BoundedQueryInput): Promise<string> {
       () => client.chat.completions.create({
         model: apiModelId(input.model),
         ...openAICompletionLimit(input.maxTokens),
+        ...deepseekShortAnswer(apiModelId(input.model), input.maxTokens),
         messages: [{ role: "user", content: input.prompt }],
       }, { signal: input.signal }), response => openAITokens(response.usage));
     recordOpenAIUsage(input.model, connection, result.usage, "preparation");
@@ -618,6 +620,7 @@ async function queryOpenAIWithConfig(
       maxTokens, () => client.chat.completions.create({
         model: apiModelId(model),
         ...openAICompletionLimit(maxTokens),
+        ...deepseekShortAnswer(apiModelId(model), limit),
         messages,
         ...(options.json ? { response_format: { type: "json_object" as const } } : {}),
       }), answer => openAITokens(answer.usage));

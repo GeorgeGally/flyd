@@ -88,4 +88,15 @@ describe("the model on a Switchboard row", () => {
     rememberRunModels(new Map(), { home });
     expect(row(withRunModels([readDomainRun("domain-1")!], home)).model).toBe("Claude Opus");
   });
+
+  it("still names a cleaned-up task's model beside the ones FirstMate still records", () => {
+    createDomainRun({ ...run("domain-1", "a"), request: { ...run("domain-1", "a").request, contextRefs: ["task:a", "task:b"] } });
+    meta("a", "harness=claude\nmodel=opus\n");
+    meta("b", "harness=codex\nmodel=gpt-5.6-luna\n");
+    rememberRunModels(new Map(), { home });
+    rmSync(join(home, "state", "a.meta"));
+    expect(row(withRunModels([readDomainRun("domain-1")!], home)).model).toBe("Claude Opus and GPT-5.6 Luna");
+    rememberRunModels(new Map(), { home });
+    expect(row([readDomainRun("domain-1")!]).model).toBe("Claude Opus and GPT-5.6 Luna");
+  });
 });

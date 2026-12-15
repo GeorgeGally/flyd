@@ -19,6 +19,13 @@ describe("bounded preparation transport", () => {
     expect(mocks.constructor).toHaveBeenCalledWith(expect.objectContaining({ baseURL: "https://pinned.example/v1", maxRetries: 0 }));
     expect(mocks.create).toHaveBeenCalledExactlyOnceWith({ model: "test", max_completion_tokens: 400, messages: [{ role: "user", content: "Only this context" }] }, { signal });
   });
+  it("turns DeepSeek's thinking off only when the cap is short", async () => {
+    mocks.create.mockResolvedValue({ choices: [{ message: { content: "draft" }, finish_reason: "stop" }] });
+    await boundedQuery({ ...request, model: "opencode-go:deepseek-v4.1-flash" });
+    await boundedQuery({ ...request, model: "opencode-go:deepseek-v4.1-flash", maxTokens: 1200 });
+    expect(mocks.create.mock.calls[0]![0]).toMatchObject({ thinking: { type: "disabled" } });
+    expect(mocks.create.mock.calls[1]![0]).not.toHaveProperty("thinking");
+  });
   it("never retries a truncated response", async () => {
     mocks.create.mockResolvedValue({ choices: [{ message: { content: "" }, finish_reason: "length" }] });
     await expect(boundedQuery(request)).rejects.toThrow("incomplete");

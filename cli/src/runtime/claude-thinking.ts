@@ -8,3 +8,7 @@ export function boundedThinking(model: string): Record<string, unknown> {
   if (/^claude-sonnet-5-5(?:-|$)/.test(model)) return { thinking: { type: "between_tools" }, output_config: { effort: "low" } };
   return {};
 }
+
+export function deepseekShortAnswer(model: string, maxTokens: number): { thinking?: { type: "disabled" } } {
+  return /^deepseek-/i.test(model) && maxTokens <= 1024 ? { thinking: { type: "disabled" } } : {};
+}
