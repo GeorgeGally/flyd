@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chatModelChain, FLYD_APPLICATION_ROOT, FLYD_DIR, getKey, oneShotModelChain, quickModelChain } from "../lib/config.js";
-import { modelRoutingSource, type ModelJob } from "./model-routing.js";
+import { modelRoutingSource, OPENCODE_RULE, type ModelJob } from "./model-routing.js";
 import { claudeApiKey, spendStatus } from "../lib/claude-spend.js";
 import { cosEnabled } from "../command/cos/objectives.js";
 
@@ -308,6 +308,8 @@ export async function flydSetupReport(now = new Date()): Promise<string> {
   const keys = PROVIDER_KEYS.filter((name) => setting(name));
   return redactSecrets([
     `Flyd's own setup, resolved from its live configuration at ${now.toISOString()} (environment and .env, then ~/.flyd/config.json, then code defaults). Setting names and model ids only; keys are never shown.`,
+    "",
+    `Standing rule: ${OPENCODE_RULE}. No model setting, fallback or environment variable lifts it.`,
     "",
     "Models, by job:",
     ...assignments.filter((assignment) => !assignment.dev).map(line),

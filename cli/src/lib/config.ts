@@ -11,7 +11,7 @@ import {
   qualifiedModelProvider,
 } from "../runtime/flyd-worker-config.js";
 import { allowedForText, refuseForText } from "../runtime/provider-policy.js";
-import { CLAUDE_CHAT_MODEL_ID, CLAUDE_QUICK_MODEL_ID, modelFamily, modelRoutes } from "../runtime/model-routing.js";
+import { CLAUDE_CHAT_MODEL_ID, CLAUDE_QUICK_MODEL_ID, modelFamily, modelRoutes, refuseOpenCodeRule } from "../runtime/model-routing.js";
 export { apiModelId, opencodeProviderFor } from "../runtime/flyd-worker-config.js";
 import { claudeApiKey, claudeAvailable } from "./claude-spend.js";
 import { resolveFlydDir } from "./flyd-dir.js";
@@ -297,6 +297,15 @@ function explicitProvider(model: string): string | null {
 }
 
 export function resolveModelConnection(model = defaultChatModel()): ModelConnection {
+  const connection = modelConnection(model);
+  // With no base URL of its own, the provider's SDK takes one from the environment.
+  const endpoint = connection.baseURL
+    ?? process.env[connection.providerIdentity.startsWith("api.openai.com/") ? "OPENAI_BASE_URL" : "ANTHROPIC_BASE_URL"];
+  refuseOpenCodeRule(endpoint, apiModelId(model), "this call");
+  return connection;
+}
+
+function modelConnection(model: string): ModelConnection {
   refuseForText(model, "this call");
   const qualified = explicitProvider(model);
   if (qualified) return qualifiedConnection(qualified, model);
@@ -305,6 +314,7 @@ export function resolveModelConnection(model = defaultChatModel()): ModelConnect
   const provider = getKey("FLYD_PROVIDER")?.trim().toLowerCase() ?? "";
   const opencode = opencodeProviderFor(model, provider);
   if (opencode) refuseForText(opencode, "this call");
+  if (opencode) refuseOpenCodeRule(opencode, model, "this call");
   if (opencode) return qualifiedConnection(opencode, model);
   const useOpenAI = provider === "openai" || isOpenAIModel(model);
   const useAnthropic = !useOpenAI && (provider === "anthropic" || !provider);

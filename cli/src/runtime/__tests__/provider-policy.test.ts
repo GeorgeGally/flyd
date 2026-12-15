@@ -26,7 +26,7 @@ beforeEach(() => {
   vi.stubEnv("FLYD_CLAUDE_SPEND_FILE", join(dir, "spend.json"));
   vi.stubEnv("FLYD_CLAUDE", "1");
   vi.stubEnv("CLAUDE_API_KEY", "claude-key");
-  vi.stubEnv("FLYD_PROVIDER", "opencode-go");
+  vi.stubEnv("FLYD_PROVIDER", "");
   vi.stubEnv("OPENCODE_API_KEY", "opencode-key");
   vi.stubEnv("COMMANDCODE_API_KEY", "cc-key");
   vi.stubEnv("FLYD_MODEL_API_KEY", "");
@@ -51,7 +51,7 @@ function health(name: string): WorkerHealth {
   return { name, executable: `/bin/${name}`, version: "1", healthy: true, capabilities: ["analysis", "implementation", "review", "testing"] };
 }
 
-describe("provider policy: OpenCode Go APIs, Claude Code crews, Codex only for images, no DeepSeek", () => {
+describe("provider policy: Claude APIs, Claude Code crews, Codex only for images, no DeepSeek", () => {
   it("keeps retired and image-only routes out while preserving the Claude Code subprocess runners", () => {
     // The configured routes contain only banned models and Claude for these jobs.
     expect(chatModelChain()).toEqual(["anthropic:claude-sonnet-5-5"]);
@@ -61,7 +61,7 @@ describe("provider policy: OpenCode Go APIs, Claude Code crews, Codex only for i
     for (const model of ["opencode-go/deepseek-v4.1-flash", "commandcode:deepseek/deepseek-v4-flash", "codex"]) {
       expect(() => resolveModelConnection(model), model).toThrow(/no longer uses|images only/);
     }
-    expect(resolveModelConnection("opencode-go:gpt-6-luna").baseURL).toBe("https://opencode.ai/inference/go/v1");
+    expect(() => resolveModelConnection("opencode-go:gpt-6-luna")).toThrow("OpenCode is only for DeepSeek");
     // With Claude at its cap there is nothing left, and Flyd says so rather than falling back.
     vi.stubEnv("FLYD_CLAUDE", "0");
     expect(() => defaultModel()).toThrow("No model can do Flyd's background jobs");
@@ -93,7 +93,7 @@ describe("provider policy: OpenCode Go APIs, Claude Code crews, Codex only for i
     expect(crewClaudeArgs(DEFAULT_CREW_MODEL, "brief")).not.toContain("--model");
     expect(crewClaudeArgs(DEFAULT_CREW_MODEL, "brief")).toEqual(expect.arrayContaining(["Bash(git push:*)", "Bash(rm -rf:*)"]));
     for (const model of ["opencode-go/gpt-6-luna", "openai/gpt-6.1-sol", "codex", "opencode-go/deepseek-v4-pro"]) {
-      expect(() => launchCrewmate({ model } as CrewTask, "brief"), model).toThrow(/no longer uses|images only|no session adapter/);
+      expect(() => launchCrewmate({ model } as CrewTask, "brief"), model).toThrow(/no longer uses|images only|no session adapter|only for DeepSeek/);
     }
   });
 });
@@ -123,12 +123,12 @@ describe("the Claude coding worker counts against Flyd's monthly Claude cap", ()
 });
 
 describe("one model config", () => {
-  it("routes default text jobs to OpenCode Go and keeps Claude Code and Codex assignments", () => {
+  it("routes default text jobs to Claude and keeps Claude Code and Codex assignments", () => {
     setModelRouting({});
     expect(DEFAULT_MODEL_ROUTING.banned).toEqual(["deepseek"]);
-    expect(chatModelChain()).toEqual(["opencode-go:gpt-6-luna", "anthropic:claude-sonnet-5-5"]);
-    expect(quickModelChain()).toEqual(["opencode-go:gpt-6-luna", "anthropic:claude-haiku-5-5"]);
-    expect(oneShotModelChain()).toEqual(["opencode-go:gpt-6-luna", "anthropic:claude-haiku-5-5"]);
+    expect(chatModelChain()).toEqual(["anthropic:claude-sonnet-5-5"]);
+    expect(quickModelChain()).toEqual(["anthropic:claude-sonnet-5-5", "anthropic:claude-haiku-5-5"]);
+    expect(oneShotModelChain()).toEqual(["anthropic:claude-sonnet-5-5", "anthropic:claude-haiku-5-5"]);
     expect(modelRoutes("images", DEFAULT_MODEL_ROUTING)).toEqual([{ provider: "codex", model: "default" }]);
     expect(modelRoutes("crew", DEFAULT_MODEL_ROUTING)).toEqual([{ provider: "claude", model: "default" }]);
     expect(modelRoutes("design", DEFAULT_MODEL_ROUTING)).toEqual([{ provider: "claude", model: "opus" }]);
@@ -149,10 +149,10 @@ describe("one model config", () => {
     vi.stubEnv("FLYD_MODELS_PATH", path);
     writeFileSync(path, JSON.stringify({ jobs: { quick: [{ provider: "anthropic", model: "claude-sonnet-5-5" }] } }));
     expect(quickModelChain()).toEqual(["anthropic:claude-sonnet-5-5"]);
-    expect(chatModelChain()).toEqual(["opencode-go:gpt-6-luna", "anthropic:claude-sonnet-5-5"]);
+    expect(chatModelChain()).toEqual(["anthropic:claude-sonnet-5-5"]);
     writeFileSync(path, "{ not json");
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
-    expect(quickModelChain()).toEqual(["opencode-go:gpt-6-luna", "anthropic:claude-haiku-5-5"]);
+    expect(quickModelChain()).toEqual(["anthropic:claude-sonnet-5-5", "anthropic:claude-haiku-5-5"]);
     expect(error).toHaveBeenCalled();
     error.mockRestore();
   });

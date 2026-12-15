@@ -44,10 +44,16 @@ afterEach(() => {
 });
 
 describe("typing prediction routing", () => {
-  it("uses the OpenCode Go quick model regardless of Claude availability", () => {
-    expect(predictionModel()).toBe("opencode-go:gpt-6-luna");
+  it("uses the quick job's model, never OpenCode, whatever Claude's switch says", () => {
+    expect(predictionModel()).toBe("anthropic:claude-sonnet-5-5");
     vi.stubEnv("FLYD_CLAUDE", "0");
-    expect(predictionModel()).toBe("opencode-go:gpt-6-luna");
+    expect(predictionModel()).toBe("anthropic:claude-sonnet-5-5");
+  });
+
+  it("turns up-front thinking off for Sonnet, so the short answer is not spent on it", async () => {
+    const input: PredictionInput = { session: "s", draft: "yes, fix", messages: conversation };
+    await completePrediction(predictionPrompt(input), "anthropic:claude-sonnet-5-5", new AbortController().signal, input);
+    expect(sent[0]).toMatchObject({ thinking: { type: "between_tools" }, output_config: { effort: "low" } });
   });
 
   it("sends nothing once the composer source is revoked", async () => {

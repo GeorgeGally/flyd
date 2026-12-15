@@ -3,7 +3,7 @@ import { join } from "path";
 import { allowedForText } from "./provider-policy.js";
 import { claudeApiKey, spendStatus } from "../lib/claude-spend.js";
 import { OPENCODE_ENDPOINTS, opencodeEndpoint } from "./opencode-headers.js";
-import { modelRoutes, type ModelRoute, type ModelRouting } from "./model-routing.js";
+import { breaksOpenCodeRule, modelRoutes, type ModelRoute, type ModelRouting } from "./model-routing.js";
 
 export interface FlydWorkerConfig {
   apiKey: string;
@@ -115,7 +115,8 @@ export function loadFlydWorkerConfigs(input: {
     .map(connection)
     .filter((candidate): candidate is { apiKey: string; model: string; baseURL: string } => Boolean(candidate))
     // Never a banned provider or the ChatGPT allowance, by model or by endpoint (runtime/provider-policy.ts).
-    .filter((candidate) => allowedForText(candidate.model) && allowedForText(new URL(candidate.baseURL).host));
+    .filter((candidate) => allowedForText(candidate.model) && allowedForText(new URL(candidate.baseURL).host))
+    .filter((candidate) => !breaksOpenCodeRule(candidate.baseURL, apiModelId(candidate.model)));
 
   if (candidates.length === 0) {
     throw new Error(
@@ -179,7 +180,7 @@ export function loadFlydRouterConfig(input: {
     }
   }
 
-  if (!apiKey) return null;
+  if (!apiKey || breaksOpenCodeRule(baseURL, model)) return null;
 
   return {
     model,

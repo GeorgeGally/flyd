@@ -32,15 +32,15 @@ export interface ModelRouting {
 export const CLAUDE_CHAT_MODEL_ID = "claude-sonnet-5-5";
 export const CLAUDE_QUICK_MODEL_ID = "claude-haiku-5-5";
 
-/** OpenCode Go handles text and code; Claude (Sonnet for chat, Haiku for the rest) backs up every text job; Codex is for images. */
+/** Claude Sonnet does every text and code job, Haiku backing up all but chat; Codex is for images. */
 export const DEFAULT_MODEL_ROUTING: ModelRouting = {
   banned: ["deepseek"],
   imagesOnly: ["codex"],
   jobs: {
-    chat: [{ provider: "opencode-go", model: "gpt-6-luna" }, { provider: "anthropic", model: CLAUDE_CHAT_MODEL_ID }],
-    quick: [{ provider: "opencode-go", model: "gpt-6-luna" }, { provider: "anthropic", model: CLAUDE_QUICK_MODEL_ID }],
-    background: [{ provider: "opencode-go", model: "gpt-6-luna" }, { provider: "anthropic", model: CLAUDE_QUICK_MODEL_ID }],
-    worker: [{ provider: "opencode-go", model: "gpt-6-luna" }, { provider: "anthropic", model: CLAUDE_QUICK_MODEL_ID }],
+    chat: [{ provider: "anthropic", model: CLAUDE_CHAT_MODEL_ID }],
+    quick: [{ provider: "anthropic", model: CLAUDE_CHAT_MODEL_ID }, { provider: "anthropic", model: CLAUDE_QUICK_MODEL_ID }],
+    background: [{ provider: "anthropic", model: CLAUDE_CHAT_MODEL_ID }, { provider: "anthropic", model: CLAUDE_QUICK_MODEL_ID }],
+    worker: [{ provider: "anthropic", model: CLAUDE_CHAT_MODEL_ID }, { provider: "anthropic", model: CLAUDE_QUICK_MODEL_ID }],
     crew: [{ provider: "claude", model: "default" }],
     design: [{ provider: "claude", model: "opus" }],
     images: [{ provider: "codex", model: "default" }],
@@ -123,6 +123,20 @@ export function modelRoutingSource(job: ModelJob): string {
   return loaded().file[job] ? `${modelRoutingPath()} jobs.${job}` : "code default";
 }
 
+/** George's standing rule. It is code, not configuration: models.json and environment variables cannot lift it. */
+export const OPENCODE_RULE = "OpenCode is only for DeepSeek models";
+
+/** True when a non-DeepSeek model would go through OpenCode; `via` is the provider name or the endpoint URL. */
+export function breaksOpenCodeRule(via: string | undefined, model: string): boolean {
+  if (!/^(?:opencode(?:-go)?$|https?:\/\/(?:[^/]*\.)?opencode\.ai(?=[:/]|$))/i.test((via ?? "").trim())) return false;
+  return !/^deepseek[-/]/i.test(model.trim().replace(/^opencode(?:-go)?[:/]/i, ""));
+}
+
+/** Throws before a non-DeepSeek model is sent through OpenCode. */
+export function refuseOpenCodeRule(via: string | undefined, model: string, work: string): void {
+  if (breaksOpenCodeRule(via, model)) throw new Error(`${OPENCODE_RULE}: ${model} may not go through OpenCode; ${work} needs another provider`);
+}
+
 /** True when a model, worker or endpoint names a banned provider or model family. */
 export function isBanned(target: string | undefined, routing = loadModelRouting()): boolean {
   const name = (target ?? "").trim().toLowerCase();
@@ -166,12 +180,12 @@ export function modelFamily(target: string): string {
 }
 
 /**
- * A job's models in order, minus banned providers and, for every job but images, the
- * images-only allowance. The one place a job's model list is read.
+ * A job's models in order, minus banned providers, anything but DeepSeek on OpenCode and, for
+ * every job but images, the images-only allowance. The one place a job's model list is read.
  */
 export function modelRoutes(job: ModelJob, routing = loadModelRouting()): ModelRoute[] {
   return routing.jobs[job].filter((route) => {
     const target = routeTarget(job, route);
-    return !isBanned(target, routing) && (job === "images" || !isImagesOnly(target, routing));
+    return !isBanned(target, routing) && !breaksOpenCodeRule(route.provider, route.model) && (job === "images" || !isImagesOnly(target, routing));
   });
 }

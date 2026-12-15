@@ -2,6 +2,7 @@ import { usesOpenAITransport, defaultModel, getKey, quickModelChain } from "./co
 import { openAITokens, recordTokenUsage } from "./token-usage.js";
 import { meteredCall, meteredEnabled } from "./metered-budget.js";
 import { apiModelId } from "./config.js";
+import { refuseOpenCodeRule } from "../runtime/model-routing.js";
 
 export interface ExpandedQuery {
   type: "lex" | "vec" | "hyde";
@@ -27,6 +28,7 @@ async function queryOpenAI(prompt: string, model: string): Promise<string> {
   const { default: OpenAI } = await import("openai");
   const client = new OpenAI({ apiKey: getKey("OPENAI_API_KEY"), ...(meteredEnabled() ? { maxRetries: 0 } : {}) });
   const modelId = apiModelId(model);
+  refuseOpenCodeRule(process.env.OPENAI_BASE_URL, modelId, "a search rewrite");
   const res = await meteredCall("openai:" + modelId, "query-expansion",
     { prompt }, 400, () => client.chat.completions.create({
       model: modelId,

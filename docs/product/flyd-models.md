@@ -18,10 +18,10 @@ dropping a provider is a one-line edit, picked up on the next call:
   "banned": ["deepseek"],
   "imagesOnly": ["codex"],
   "jobs": {
-    "chat":       [{ "provider": "opencode-go", "model": "gpt-6-luna" }, { "provider": "anthropic", "model": "claude-sonnet-5-5" }],
-    "quick":      [{ "provider": "opencode-go", "model": "gpt-6-luna" }, { "provider": "anthropic", "model": "claude-haiku-5-5" }],
-    "background": [{ "provider": "opencode-go", "model": "gpt-6-luna" }, { "provider": "anthropic", "model": "claude-haiku-5-5" }],
-    "worker":     [{ "provider": "opencode-go", "model": "gpt-6-luna" }, { "provider": "anthropic", "model": "claude-haiku-5-5" }],
+    "chat":       [{ "provider": "anthropic", "model": "claude-sonnet-5-5" }],
+    "quick":      [{ "provider": "anthropic", "model": "claude-sonnet-5-5" }, { "provider": "anthropic", "model": "claude-haiku-5-5" }],
+    "background": [{ "provider": "anthropic", "model": "claude-sonnet-5-5" }, { "provider": "anthropic", "model": "claude-haiku-5-5" }],
+    "worker":     [{ "provider": "anthropic", "model": "claude-sonnet-5-5" }, { "provider": "anthropic", "model": "claude-haiku-5-5" }],
     "crew":       [{ "provider": "claude", "model": "default" }],
     "design":     [{ "provider": "claude", "model": "opus" }],
     "images":     [{ "provider": "codex", "model": "default" }],
@@ -37,25 +37,34 @@ That is the default, written out. Providers: `anthropic`, `openai`,
 bans DeepSeek through any provider. A broken file is reported and the defaults
 are used. `FLYD_MODELS_PATH` points at another file.
 
+## OpenCode is only for DeepSeek
+
+George's standing rule: no route, fallback, default, typing prediction, summary
+or coding worker sends a non-DeepSeek model through `opencode` or `opencode-go`.
+It is code, not configuration (`breaksOpenCodeRule` in
+`cli/src/runtime/model-routing.ts`): a `models.json` entry that breaks it is
+dropped, and an environment variable that would (a model name, `FLYD_PROVIDER`,
+or a base URL at opencode.ai) is refused. DeepSeek itself is banned by default,
+so Flyd sends nothing through OpenCode unless George lifts that ban and lists a
+DeepSeek model there.
+
 ## Which providers Flyd may use
 
-OpenCode Go handles Flyd's API text and coding-worker calls by default. Chat
-and every other text job fall back to Anthropic (Sonnet for chat, Haiku for the rest) only if OpenCode Go fails. Anthropic remains available
-for other jobs when chosen explicitly in `models.json`. The `claude` and
-`cursor` crew/design runners remain their existing CLI subprocesses; the
-OpenCode Go API is not a coding-session adapter. DeepSeek stays banned. George's
-ChatGPT/Codex allowance is for images only. The checks live in
-`cli/src/runtime/provider-policy.ts` and read the config. Flyd's own `openai:…`
-models bill the separate `OPENAI_API_KEY` and are not that allowance.
+Claude on the Anthropic API does Flyd's text and coding-worker calls by default:
+Sonnet 5.5, with Haiku backing up everything but chat. The `claude` and
+`cursor` crew/design runners remain their existing CLI subprocesses. DeepSeek
+stays banned. George's ChatGPT/Codex allowance is for images only. The checks
+live in `cli/src/runtime/provider-policy.ts` and read the config. Flyd's own
+`openai:…` models bill the separate `OPENAI_API_KEY` and are not that allowance.
 
 ## Who answers what
 
 | Job (`jobs.<name>`) | Default | Notes |
 | --- | --- | --- |
-| `chat`: Flyd window, TUI, overlay invocations, background agenda runs | OpenCode Go GPT-6 Luna, then Claude Sonnet 5.5 if OpenCode fails | |
-| `quick`: room reading/routing, query rewrites, the view's routing, retold answers, status lines, typing prediction, reply summaries | OpenCode Go GPT-6 Luna, then Claude Haiku 5.5 if OpenCode fails | Reply summaries can fall back to xAI Grok (`XAI_API_KEY` or the grok CLI's key) |
-| `background`: learning, synthesis, curation, the news edition, the council, taste | OpenCode Go GPT-6 Luna, then Claude Haiku 5.5 if OpenCode fails | |
-| `worker`: overlay questions (fn key, text and voice), LIVE's look-ups and actions, `flyd code` | OpenCode Go GPT-6 Luna, then Claude Haiku 5.5 if OpenCode fails | Each entry needs its provider's key; `/free` models are dropped when a paid one is listed |
+| `chat`: Flyd window, TUI, overlay invocations, background agenda runs | Claude Sonnet 5.5 | |
+| `quick`: room reading/routing, query rewrites, the view's routing, retold answers, status lines, typing prediction, reply summaries | Claude Sonnet 5.5, then Claude Haiku 5.5 | Reply summaries can fall back to xAI Grok (`XAI_API_KEY` or the grok CLI's key) |
+| `background`: learning, synthesis, curation, the news edition, the council, taste | Claude Sonnet 5.5, then Claude Haiku 5.5 | |
+| `worker`: overlay questions (fn key, text and voice), LIVE's look-ups and actions, `flyd code` | Claude Sonnet 5.5, then Claude Haiku 5.5 | Each entry needs its provider's key; `/free` models are dropped when a paid one is listed |
 | `crew`: `flyd crew`, `start_coding_task` | Claude Code (`claude -p`) on George's subscription, its own default model | `claude/<model>` or `cursor/<model>`; later entries are backups a refused crewmate moves to in the same worktree. None by default: a limited Claude waits |
 | `design`: the Creative Director, Flyd's review of a lab, the Designers | Claude Opus through the `claude` CLI on George's subscription, never the metered `CLAUDE_API_KEY` | The first `claude` entry is used; `FLYD_CLAUDE_BIN` names the CLI. A plan limit or missing login stops the lab and George is told why |
 | `images` | Codex (the ChatGPT/Codex allowance) | The only job allowed on `imagesOnly` providers |
@@ -71,10 +80,8 @@ cool down for ten minutes.
 
 ## What must be set
 
-With `OPENCODE_API_KEY` in `flyd/.env`, the default text jobs use OpenCode Go.
-Anthropic remains available by adding an `anthropic` route to the relevant job
-in `~/.flyd/models.json`. OpenCode Go uses its OpenAI-compatible API at
-`https://opencode.ai/inference/go/v1` (on 2026-11-23 one POST to its `/chat/completions` with model `gpt-6-luna` returned HTTP 200; requests need a flyd user agent plus `x-opencode-session` or the API returns 400 MissingSessionID, so Flyd sends both). A **user-level key**
+With `CLAUDE_API_KEY` set (in `flyd/.env` or `~/.flyd/config.json`), every text
+and coding-worker job runs on the default models. A **user-level key**
 (`sk-ant-usr…`, not scoped to a workspace) is rejected by the API unless each
 request names a workspace, so such a key also needs `CLAUDE_WORKSPACE_ID`
 (console.anthropic.com → Settings → Workspaces). A workspace-scoped key needs
@@ -109,10 +116,10 @@ Every eligible route needs an exact `provider:model` classification in
 `FLYD_METERED_PRICES_FILE` (or `FLYD_METERED_PRICES_JSON`). Unknown-price
 routes fail closed; they cannot become a surprise paid fallback.
 
-An example classification, **not a claim about your own plan**, is:
+An example classification, **with placeholder prices, not real tariffs**, is:
 
 ```json
-{ "opencode-go:gpt-6-luna": { "kind": "included" } }
+{ "anthropic:claude-sonnet-5-5": { "kind": "metered", "input": 0, "output": 0 } }
 ```
 
 Use `kind: "metered"` with verified `input` and `output` USD per million
@@ -157,7 +164,7 @@ Each agenda-tick job records under its own source, `runtime/agenda-tick:<job>`.
 | `FLYD_METERED_BUDGET_FILE` | `~/.flyd/metered-budget.json` | Atomic recorded/held/unknown spend ledger |
 | `FLYD_CLAUDE_USAGE_LOG` | `~/.flyd/claude-usage.jsonl` | Path of the per-call usage trail (all providers); `0` or `off` turns it off |
 | `FLYD_TOKEN_USAGE_FILE` | `~/.flyd/token-usage.json` | Where tokens per source per day are kept |
-| `OPENCODE_API_KEY` | — | Key for `opencode-go` entries and reply summaries |
+| `OPENCODE_API_KEY` | — | Key for `opencode`/`opencode-go` entries, DeepSeek models only |
 | `OPENAI_API_KEY`, `OPENROUTER_API_KEY`, `COMMANDCODE_API_KEY` | — | Keys for `openai`, `openrouter` and `commandcode` entries |
 | `FLYD_ROUTING_FALLBACK_MODEL` | — | Pins the room reader and view router to one exact model |
 | `FLYD_PREDICTION_MODEL` | the quick job's first model | Pins typing prediction to one exact model |

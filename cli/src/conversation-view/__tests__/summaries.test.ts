@@ -317,20 +317,20 @@ describe("providers", () => {
   beforeEach(() => setModelRouting({}));
   afterEach(() => setModelRouting(null));
 
-  it("tries OpenCode Go, then Claude Haiku, then xAI", () => {
+  it("tries Claude, then xAI, and never a non-DeepSeek model on OpenCode", () => {
     expect(defaultProviders({ env: { OPENAI_API_KEY: "o" }, home: dir })).toEqual([]);
     expect(defaultProviders({ env: {}, home: dir })).toEqual([]);
     expect(defaultProviders({ env: { OPENCODE_API_KEY: "o" }, home: dir }).map((p) => p.name))
-      .toEqual(["opencode-go:gpt-6-luna"]);
+      .toEqual([]);
     expect(defaultProviders({ env: { OPENCODE_API_KEY: "o", XAI_API_KEY: "x", ANTHROPIC_API_KEY: "a" }, home: dir }).map((p) => p.name))
-      .toEqual(["opencode-go:gpt-6-luna", "anthropic:claude-haiku-5-5", "xai:grok-4-fast-non-reasoning"]);
+      .toEqual(["anthropic:claude-sonnet-5-5", "xai:grok-4-fast-non-reasoning"]);
     expect(defaultProviders({ env: { CLAUDE_API_KEY: "c" }, home: dir }).map((p) => p.name))
-      .toEqual(["anthropic:claude-haiku-5-5"]);
+      .toEqual(["anthropic:claude-sonnet-5-5"]);
     expect(defaultProviders({ env: { CLAUDE_API_KEY: "c", FLYD_CLAUDE: "0" }, home: dir })).toEqual([]);
     mkdirSync(join(dir, ".grok"));
     writeFileSync(join(dir, ".grok", "user-settings.json"), JSON.stringify({ apiKey: "from-grok-cli" }));
     expect(defaultProviders({ env: {}, home: dir, anthropicKey: "a" }).map((p) => p.name))
-      .toEqual(["anthropic:claude-haiku-5-5", "xai:grok-4-fast-non-reasoning"]);
+      .toEqual(["anthropic:claude-sonnet-5-5", "xai:grok-4-fast-non-reasoning"]);
     expect(defaultProviders({ env: { FLYD_VIEW_SUMMARIES: "0", XAI_API_KEY: "x" }, home: dir })).toEqual([]);
   });
 
@@ -355,11 +355,13 @@ describe("providers", () => {
     expect((requests[1]!.init.headers as Record<string, string>)["x-api-key"]).toBe("ak");
     expect(JSON.parse(String(requests[1]!.init.body))).toMatchObject({ model: "claude-haiku-4-5-20251001", system: SUMMARY_PROMPT });
 
-    expect(await opencodeProvider("ok", "gpt-6-luna", fake({ choices: [{ message: { content: "The change is ready." } }] })).summarize("reply", signal)).toBe("The change is ready.");
+    expect(await opencodeProvider("ok", "deepseek-v4.1-flash", fake({ choices: [{ message: { content: "The change is ready." } }] })).summarize("reply", signal)).toBe("The change is ready.");
     expect(requests[2]!.url).toBe("https://opencode.ai/inference/go/v1/chat/completions");
     expect((requests[2]!.init.headers as Record<string, string>).authorization).toBe("Bearer ok");
     expect((requests[2]!.init.headers as Record<string, string>)["x-opencode-session"]).toBeTruthy();
     expect((requests[2]!.init.headers as Record<string, string>)["user-agent"]).toBe("flyd/1.0");
-    expect(JSON.parse(String(requests[2]!.init.body))).toMatchObject({ model: "gpt-6-luna", messages: [{ role: "system", content: SUMMARY_PROMPT }, { role: "user", content: "reply" }] });
+    expect(JSON.parse(String(requests[2]!.init.body))).toMatchObject({ model: "deepseek-v4.1-flash", messages: [{ role: "system", content: SUMMARY_PROMPT }, { role: "user", content: "reply" }] });
+    await expect(opencodeProvider("ok", "gpt-6-luna", fake({})).summarize("reply", signal)).rejects.toThrow("OpenCode is only for DeepSeek");
+    expect(requests).toHaveLength(3);
   });
 });
