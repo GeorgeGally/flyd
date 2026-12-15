@@ -63,6 +63,11 @@ function stem(word: string): string {
 
 const terms = (text: string): string[] => words(text).filter((word) => !STOP_WORDS.has(word)).map(stem);
 
+/** The same words, as written: the full-text search matches whole words by prefix, which a stem would miss ("famili" for "family"). */
+function searchWords(query: string): string[] {
+  return [...new Set(words(query).filter((word) => !STOP_WORDS.has(word)))];
+}
+
 /** The words of a question that say what it is about, each once. */
 export function queryTerms(query: string): string[] {
   return [...new Set(terms(query))];
@@ -210,7 +215,7 @@ function chatCandidates(store: IntelligenceEventStore, query: string, view: Effe
   };
   store.recentConversations(RECENT_TURNS).forEach(add);
   // Anything older is reached by its words, with the turns on either side.
-  const older = query ? store.searchConversations(queryTerms(query), [], OLDER_MATCHES).filter((event) => !turns.has(event.sequence)) : [];
+  const older = query ? store.searchConversations(searchWords(query), [], OLDER_MATCHES).filter((event) => !turns.has(event.sequence)) : [];
   for (const event of older) store.conversationWindow(event.sequence, 2).forEach(add);
 
   const ordered = [...turns.values()].sort((a, b) => a.sequence - b.sequence);

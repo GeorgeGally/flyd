@@ -322,3 +322,24 @@ describe("recall reads the effective view", () => {
     expect(await recall("greenhouse pane")).toContain("broken pane");
   });
 });
+
+describe("recall reaches chat older than the newest thousand turns", () => {
+  let root: string;
+  beforeAll(() => {
+    root = mkdtempSync(join(tmpdir(), "flyd-recall-older-"));
+    useHome(root);
+    const store = new IntelligenceEventStore();
+    try {
+      const curator = new CognitiveCurator(store);
+      curator.recordConversationTurn({ sessionId: "old", user: "My family comes from Velmoran, a village of fishermen.", assistant: "Noted.", turnNumber: 1 });
+      for (let i = 0; i < 1_010; i++) curator.recordConversationTurn({ sessionId: `later-${i}`, user: `Remind me to water plant number ${i}`, assistant: "Ok.", turnNumber: 1 });
+    } finally { store.close(); }
+  });
+  beforeEach(() => useHome(root));
+  afterEach(() => vi.unstubAllEnvs());
+  afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+  it("finds an old turn by a word ending in y, as written", async () => {
+    expect(hits(await recall("where does my family come from?")).join("\n")).toContain("Velmoran");
+  });
+});
