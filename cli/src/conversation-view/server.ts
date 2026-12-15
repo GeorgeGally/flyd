@@ -1289,8 +1289,8 @@ export class ConversationViewServer {
           }
           // The Librarian keeps the letters read; the answer is drawn from it, never from a fresh scan.
           const stored = librarian.peopleLettersStored();
-          const reading = librarian.refreshPeopleSources();
-          if (stored) await reading; else reading.catch(() => {});
+          const reading = librarian.refreshPeopleSources().catch(() => undefined);
+          if (!stored) await Promise.race([reading, new Promise((resolve) => setTimeout(resolve, 3000).unref())]);
           sendJson(res, 200, librarian.peopleView());
         }
         catch (error) { sendJson(res, 500, { error: error instanceof people.PeopleRegistryError ? error.message : "People could not be read" }); }
