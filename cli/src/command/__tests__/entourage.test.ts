@@ -469,12 +469,12 @@ describe("full CoS → accountable lead → existing executor → independent ch
       store, dispatch,
       complete: async (prompt: string) => prompt.includes("Flyd handed you this piece")
         ? JSON.stringify({ team: "knowledge", outcome: "Market positioning strategy", done_when: ["named customer and differentiated proposition"],
-          decisions: { comes_back: [], settled_by_policy: [] } }) : JSON.stringify({ met: true }),
+          decisions: { comes_back: [], settled_by_policy: [] } }) : JSON.stringify({ addresses: true }),
       leadReview: async (prompt: string, lead: string) => {
         checked.push(lead + ":" + prompt);
         return JSON.stringify({ met: true, missing: "", decision: "The positioning has a differentiated commercial case." });
       },
-      check: async () => JSON.stringify({ met: true, missing: "" }),
+      check: async () => JSON.stringify({ addresses: true }),
       decide: async (): Promise<ExecutiveDecisionRecord> => ({
         schema: "flyd.executive-decision.v1" as const, decisionId: "ent-review",
         sourceId: "domain.knowledge", sourceEventId: "ent-source", taskId: "ent-job",
@@ -656,6 +656,21 @@ describe("one accepted future checkpoint, not an always-on monitor", () => {
     expect(runDueEntourageCheckpoints(time)).toMatchObject({ launched: 0, due: 0 });
     expect(listResponsibilities()[0]!.objectiveIds).toContain(checkpoint.objectiveId);
     expect(listResponsibilities()[0]!.checkpoints?.find((entry) => entry.id === checkpoint.id)?.state).toBe("queued");
+  });
+
+  it("carries a delivered objective's evidence into the next check-in like a verified one", () => {
+    const remit = owner();
+    const previous = openObjective({ words: remit.desiredOutcome, flydNotes: "", origin: { surface: "chat" }, lead: "mentor", responsibilityId: remit.id });
+    linkResponsibilityObjective(remit.id, previous.id);
+    mutateObjective(previous.id, (o) => o && ({
+      ...o, status: "done", reportIds: ["r:delivered"],
+      finalOutcome: { state: "delivered", reportId: "r:delivered", briefRevision: 0, at: o.updatedAt, evidenceRefs: ["domain-run:delivered-one"] },
+    }));
+    const acceptedAt = new Date();
+    const when = new Date(acceptedAt.getTime() + 86_400_000);
+    const checkpoint = acceptCheckpoint({ responsibilityId: remit.id, userWords: "Review Art & Tech next week and check what's changed.", scheduledAt: when.toISOString() }, acceptedAt);
+    runDueEntourageCheckpoints(new Date(when.getTime() + 1_000));
+    expect(readObjective(checkpoint.objectiveId)!.contextRefs).toContain("domain-run:delivered-one");
   });
 
   it("never invents permission for an external action or an undated review", () => {

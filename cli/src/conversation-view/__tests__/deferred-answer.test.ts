@@ -39,7 +39,7 @@ it("delivers a delegated follow-up once to its originating conversation", async 
     };
     const decision: ExecutiveDecisionRecord = { schema: "flyd.executive-decision.v1", decisionId: "d", sourceId: "domain.knowledge", sourceEventId: "e", taskId: "x", disposition: "handle_internally", reason: "finished", summary: "The video is 1920 × 1080.", evidenceRefs: [], verification: { status: "verified", evidenceRefs: [] }, show: true, notify: true, createdAt: new Date().toISOString() };
     const tell = vi.fn(async () => {});
-    const deps = { store, dispatch, tell, answerDir: join(dir, "deferred-answers"), decide: async () => decision, complete: async (prompt: string) => prompt.startsWith("Say this result") ? JSON.stringify({ answer: "It is 1920 × 1080." }) : prompt.includes("check the finished result") ? JSON.stringify({ met: true }) : JSON.stringify({ team: "knowledge", outcome: "Find the video size", done_when: ["size identified"] }) };
+    const deps = { store, dispatch, tell, answerDir: join(dir, "deferred-answers"), decide: async () => decision, complete: async (prompt: string) => prompt.startsWith("Say this result") ? JSON.stringify({ answer: "It is 1920 × 1080." }) : prompt.includes("check the finished result") ? JSON.stringify({ addresses: true }) : JSON.stringify({ team: "knowledge", outcome: "Find the video size", done_when: ["size identified"] }) };
     await cosTick(deps);
     updateDomainRun(runRequestId({ id: objectiveId }), (run) => ({ ...run, status: "completed", result: { format: "structured", brief: `Status: done\n${names}`, detailedReport: "", decisionsMade: [], unresolvedQuestions: [], risks: [], evidence: [], artifacts: [], specialistOutputs: [], raw: [], informationLossRisk: "low" } }));
     await cosTick(deps);

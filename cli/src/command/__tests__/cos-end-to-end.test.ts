@@ -99,7 +99,7 @@ function flyd(plan: Record<string, unknown>) {
   const send = ((input) => sendRunMessage({ ...input, transport: firstmate })) as typeof sendRunMessage;
   const deps = (store = new IntelligenceEventStore({ path: join(home, "intelligence.sqlite") })) => ({
     store, dispatch, send,
-    complete: async (prompt: string) => prompt.includes("Flyd handed you this piece") ? JSON.stringify(plan) : JSON.stringify({ met: true }),
+    complete: async (prompt: string) => prompt.includes("Flyd handed you this piece") ? JSON.stringify(plan) : JSON.stringify({ addresses: true }),
     decide: async (run: DomainRun) => decisionFor(run),
     tell: async (_run: DomainRun, _decision: ExecutiveDecisionRecord, key: string) => { told.push(key); },
     say: async (report: CosReport) => { said.push(report); },

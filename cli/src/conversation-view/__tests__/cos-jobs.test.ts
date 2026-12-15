@@ -124,6 +124,9 @@ describe("chief-of-staff jobs", () => {
     const finished = { ...report, kind: "done" as const, outcome: "The page is ready", detail: "Completed the page." };
     const board = jobsFrom({ runs: cosJobRuns([run], [done], [finished], now), now });
     expect(board.jobs[0]).toMatchObject({ group: "done", next: "The page is ready" });
+    // Finished work that was not fully checked is finished too; its report says what was not checked.
+    const delivered: Objective = { ...done, finalOutcome: { ...done.finalOutcome!, state: "delivered" } };
+    expect(cosJobRuns([run], [delivered], [finished], now)[0]?.status).toBe("completed");
     const withoutProof = { ...done, finalOutcome: undefined };
     expect(cosJobRuns([run], [withoutProof], [finished], now)[0]?.status).toBe("incomplete");
   });

@@ -45,7 +45,7 @@ describe("decision loop operational counters", () => {
       objectives: 6, working: 1, openWaits: 2,
       supportedOneTapWaits: 1, unsupportedOrFreeformWaits: 1,
       pendingDecisions: 1, deliveredDecisions: 1, refusedDecisions: 0,
-      finalVerified: 1, finalShort: 1, finalUnverified: 0,
+      finalVerified: 1, finalDelivered: 0, finalShort: 1, finalUnverified: 0,
       finalAcceptedAsIs: 0, closedWithoutFinalProof: 1,
       deviceRendered: "unmeasured", userRead: "unknown",
       providerEffectDelivered: "not_inferred",

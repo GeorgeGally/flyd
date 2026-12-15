@@ -23,7 +23,7 @@ const NO_FIXING = /\b(?:don['’]?t|do not) (?:fix|change|touch|modify|edit|impl
 /** Whether this work was asked to look and not touch, so no change anywhere is its own. Pure. */
 export function changesNothing(objective: Pick<Objective, "words" | "brief" | "corrections">): boolean {
   const asked = [objective.words, objective.brief?.outcome ?? ""];
-  return READ_ONLY.test([...asked, ...(objective.brief?.doneWhen ?? [])].join("\n"))
+  return READ_ONLY.test([...asked, ...(objective.brief?.doneWhen ?? []), ...(objective.brief?.assumptions ?? [])].join("\n"))
     && ![...asked, ...(objective.corrections ?? []).map((item) => item.text)].some((text) => ASKS_CHANGE.test(text));
 }
 

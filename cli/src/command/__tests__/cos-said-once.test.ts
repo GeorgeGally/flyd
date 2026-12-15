@@ -12,7 +12,7 @@ import { createDomainRun, updateDomainRun } from "../store.js";
 const asked = "why aren't you also chatting to the librarian about this?";
 const found = `They stopped on 7 December after a short answer was parked. ${"Apple's data says the app supports this phone but not why it will not install. ".repeat(6)}`;
 
-it("answers short work once: the answer, what is missing, and the report link", async () => {
+it("answers short work once: the team's own answer, then that it only partly answers it", async () => {
   const dir = mkdtempSync(join(tmpdir(), "flyd-once-"));
   vi.stubEnv("FLYD_COMMAND_DIR", join(dir, "command"));
   const store = new IntelligenceEventStore({ path: join(dir, "events.sqlite") });
@@ -26,15 +26,14 @@ it("answers short work once: the answer, what is missing, and the report link", 
       return { ref: requestId };
     };
     const deps: CosTickDeps = { store, dispatch, answerDir: join(dir, "deferred-answers"), say: async () => {}, send: (async ({ run }) => ({ delivered: true, run })) as CosTickDeps["send"], complete: async (prompt) =>
-      prompt.includes("check the finished result") ? JSON.stringify({ met: false, missing: "" })
-        : prompt.startsWith("Answer George") ? JSON.stringify({ answer: "They have not resumed since 7 December." })
+      prompt.includes("check the finished result") ? JSON.stringify({ addresses: false, defect: null, unproven: null })
           : JSON.stringify({ team: "knowledge", outcome: "Say why the follow-up stopped", done_when: ["cause named"] }) };
     for (let pass = 0; pass < 8 && !readDeferredAnswers(join(dir, "deferred-answers")).length; pass++) {
       await cosTick(deps);
       if (runId) updateDomainRun(runId, (run) => ({ ...run, status: "completed", result: { format: "structured", brief: found, detailedReport: "", decisionsMade: [], unresolvedQuestions: [], risks: [], evidence: [], artifacts: [], specialistOutputs: [], raw: [], informationLossRisk: "low" } }));
     }
     const [answer] = readDeferredAnswers(join(dir, "deferred-answers"));
-    expect(answer!.text.split("\n\n")).toEqual(["They have not resumed since 7 December.", expect.stringMatching(/^\[.*\]\(.*\)$/), "This only partly answers it."]);
+    expect(answer!.text).toBe(`${found.trim()}\n\nThis only partly answers it.`);
   } finally {
     store.close();
     vi.unstubAllEnvs();

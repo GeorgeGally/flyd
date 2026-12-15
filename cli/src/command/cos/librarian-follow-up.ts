@@ -58,10 +58,10 @@ export function followUpPlan(objective: Objective, shortfall: string): { plan: P
 
 export interface EarlierAnswer { id: string; words: string; answer: string; open: string[] }
 
-/** His recent work that closed short with the Librarian's questions still open, newest first. */
+/** His recent work that closed short, or was delivered unchecked, with the Librarian's questions still open, newest first. */
 export function openEarlierAnswers(objective: Pick<Objective, "id">, authorized: (earlier: Objective) => boolean, now = Date.now()): EarlierAnswer[] {
   return listObjectives().reverse()
-    .filter((other) => other.id !== objective.id && now - Date.parse(other.createdAt) < ASKED_AGAIN_MS && outcomeOf(other) === "short" && authorized(other))
+    .filter((other) => other.id !== objective.id && now - Date.parse(other.createdAt) < ASKED_AGAIN_MS && ["short", "delivered"].includes(outcomeOf(other)) && authorized(other))
     .flatMap((other) => {
       const found = planOf(other).flatMap((run) => openAnswer(run) ?? []);
       return found.length
@@ -83,7 +83,7 @@ export function earlierAnswerLines(earlier: EarlierAnswer[]): string[] {
 /** A brief for a question he asked again: the Librarian is asked first, with its earlier answer and what stayed open. */
 export function askLibrarianAgain(brief: CosBrief, earlier: EarlierAnswer): CosBrief {
   const ask = `Follow up on your earlier answer. George is asking about this again.\nHe asked before: ${earlier.words}\nYou answered: ${clipAtThought(earlier.answer, 1_500)}\nStill open: ${earlier.open.join(" | ")}\nAnswer each open question from evidence, or say exactly what blocks it.`;
-  const runs: RunBrief[] = brief.runs ?? [{ key: "r1", team: brief.team, outcome: brief.outcome, doneWhen: brief.doneWhen, ...(brief.project ? { project: brief.project } : {}), after: [] }];
+  const runs: RunBrief[] = brief.runs ?? [{ key: "r1", team: brief.team, outcome: brief.outcome, doneWhen: brief.doneWhen, ...(brief.assumptions?.length ? { assumptions: brief.assumptions } : {}), ...(brief.project ? { project: brief.project } : {}), after: [] }];
   if (runs.some((run) => run.team === "knowledge")) {
     return {
       ...brief,

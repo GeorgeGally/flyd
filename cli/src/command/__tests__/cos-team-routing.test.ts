@@ -67,7 +67,7 @@ describe("intake gives the model Flyd's folder and keeps its choice", () => {
     earlier(SWEEP, cap5);
     for (const team of ["life", "knowledge"] as const) {
       const { result } = await intake("complete the security fixes", reply(team));
-      expect(result).toMatchObject({ team, outcome: "As the model wrote it.", doneWhen: ["as written"] });
+      expect(result).toMatchObject({ team, outcome: "As the model wrote it.", assumptions: ["as written"] });
     }
   });
 

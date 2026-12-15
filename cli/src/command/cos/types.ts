@@ -32,6 +32,8 @@ export interface RunBrief {
   team: DomainId;
   outcome: string;
   doneWhen: string[];
+  /** Points intake wrote that George never said: told to the team as guesses, never grounds to fail the work. */
+  assumptions?: string[];
   project?: { name?: string; root?: string };
   /** Evidence-linked negative instructions, scoped to this job and project. */
   avoid?: AvoidConstraint[];
@@ -46,7 +48,9 @@ export interface CosBrief {
   team: DomainId;
   /** The objective's own outcome and done_when: what acceptance checks the finished work against. */
   outcome: string;
+  /** Each point quotes George's words or a recorded result; anything else is in `assumptions` (cos/intake.ts). */
   doneWhen: string[];
+  assumptions?: string[];
   project?: { name?: string; root?: string };
   avoid?: AvoidConstraint[];
   decisions: BriefDecisions;
@@ -231,20 +235,20 @@ export interface Objective {
     /** Narrow intent for deterministic crash recovery, never a second task state. */
     targetStatus?: ObjectiveStatus;
     briefRevision?: number;
-    verifiedState?: "verified" | "short" | "unverified" | "accepted_as_is";
+    verifiedState?: "verified" | "delivered" | "short" | "unverified" | "accepted_as_is";
     /** Set only in the same Objective write that first makes this wait actionable. */
     committedWait?: true;
     wait?: { kind: WaitKind; question: string; runId?: string; sourceVersion?: string };
   };
   /** Independent acceptance recorded with the terminal report at the current brief revision. */
-  finalOutcome?: { state: "verified" | "short" | "unverified" | "accepted_as_is"; reportId: string; briefRevision: number; at: string; evidenceRefs: string[] };
+  finalOutcome?: { state: "verified" | "delivered" | "short" | "unverified" | "accepted_as_is"; reportId: string; briefRevision: number; at: string; evidenceRefs: string[] };
   /** Bounded delayed retry when the final reviewer cannot answer; never a false completed state. */
   verificationRetry?: { reportId: string; after: string; attempts: number };
   /** The ongoing part of George's ask that the finished work did not set up, with its one concrete blocker and next step. */
   standingGap?: { part: string; blocker: string; next: string; at: string };
   /** Follow-up objective carrying on the standing part when no concrete blocker was named. */
   standingFollowUp?: string;
-  /** This shelved objective has already used its one automatic re-run after a fixed evidence-gap or tool refusal. */
+  /** On older records only: closed work was once re-run by itself after a fixed evidence gap. Nothing writes it now. */
   shelvedRerun?: { at: string; reason: string };
   /** Intake taken by a process, so two ticks never brief it twice; a claim older than the lease is taken over. */
   claim?: { pid: number; at: string };
@@ -299,6 +303,8 @@ export interface CosReport {
   kind: CosReportKind;
   /** L0: one line, outcome first. */
   outcome: string;
+  /** On delivered work, the one line saying what was not checked; `outcome` carries it too. */
+  caveat?: string;
   /** L1: what matters and why. */
   detail: string;
   recommendation?: string;

@@ -140,7 +140,7 @@ describe("rounds", () => {
     expect(readEntourageChat("conversation").at(-1)?.text).toContain("two attempts haven't resolved it");
   });
 
-  it("tells George a fix is ready only once CI passes on the fix branch's exact commit", async () => {
+  it.each(["verified", "delivered"] as const)("tells George a %s fix is ready only once CI passes on the fix branch's exact commit", async (state) => {
     const remit = owner();
     let t = Date.parse("2026-12-10T01:00:00Z");
     const pushes: string[][] = [];
@@ -148,7 +148,7 @@ describe("rounds", () => {
     await runEntourageRounds({ signals: async () => reading(red()), judge: actJudge(), now: () => new Date(t), git: recordingGit });
     const objective = listObjectives().find((item) => item.origin.surface === "round")!;
     mutateObjective(objective.id, (current) => current && ({ ...current, status: "done", reportIds: ["r1"],
-      finalOutcome: { state: "verified", reportId: "r1", briefRevision: 0, at: new Date(t).toISOString(), evidenceRefs: [] } }));
+      finalOutcome: { state, reportId: "r1", briefRevision: 0, at: new Date(t).toISOString(), evidenceRefs: [] } }));
     t += 16 * 60_000;
     await runEntourageRounds({ signals: async () => reading(red()), judge: actJudge(), now: () => new Date(t), git: recordingGit });
     expect(pushes.some((args) => args[0] === "push" && args[2] === `refs/heads/${objective.round!.branch}:refs/heads/${objective.round!.branch}`)).toBe(true);

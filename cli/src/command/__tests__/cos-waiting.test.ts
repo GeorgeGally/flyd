@@ -57,7 +57,7 @@ function harness(plan: string) {
   const send = (async ({ run, kind, body }) => { asked.push({ run: run.id, kind, body }); return { delivered: true, run }; }) as typeof sendRunMessage;
   const deps = {
     store, dispatch, send,
-    complete: async (prompt: string) => (prompt.includes("Flyd handed you this piece") ? plan : JSON.stringify({ met: true })),
+    complete: async (prompt: string) => (prompt.includes("Flyd handed you this piece") ? plan : JSON.stringify({ addresses: true })),
     decide: async () => decision(),
     tell: async (_run: DomainRun, _decision: ExecutiveDecisionRecord, key: string) => { told.push(key); },
     say: async (report: CosReport) => { said.push(report); },
@@ -243,7 +243,7 @@ describe("a result that fell short", () => {
     const deps = { ...h.deps, complete: async (prompt: string) => {
       if (prompt.includes("Flyd handed you this piece")) return JSON.stringify({ team: "knowledge", outcome: "Compare Stripe and Paddle", done_when: ["fees sourced"] });
       checks += 1;
-      return JSON.stringify({ met: false, missing: "Paddle's payout fees" });
+      return JSON.stringify({ addresses: false, defect: "Paddle's payout fees" });
     } };
     const id = openObjective({ words: "stripe or paddle?", flydNotes: "", origin: { surface: "chat" } }).id;
     await cosTick(deps);
@@ -262,7 +262,7 @@ describe("a result that fell short", () => {
 
   it("reroutes a short knowledge result once to coding when coding already owns part of the same objective", async () => {
     const h = harness("{}");
-    const deps = { ...h.deps, complete: async () => JSON.stringify({ met: false, missing: "the original routing evidence" }) };
+    const deps = { ...h.deps, complete: async () => JSON.stringify({ addresses: false, defect: "the routing cause is the wrong one" }) };
     const id = openObjective({ words: "investigate Flyd's routing", flydNotes: "", origin: { surface: "chat" } }).id;
     const projectRoot = join(home, "flyd");
     mkdirSync(join(projectRoot, ".git"), { recursive: true });
@@ -309,16 +309,16 @@ describe("a result that fell short", () => {
     h.store.close();
   });
 
-  it("picks up once an already closed short report, and leaves every other closed one alone", async () => {
+  it("never starts closed work again by itself, however it was closed", async () => {
     const h = harness("{}");
-    const deps = { ...h.deps, complete: async () => JSON.stringify({ met: false, missing: "a concrete next step" }) };
+    const deps = { ...h.deps, complete: async () => JSON.stringify({ addresses: false, defect: "a concrete next step" }) };
     const root = join(home, "flyd");
     mkdirSync(root, { recursive: true });
-    const closedShort = async (words: string, extra: Partial<Objective> = {}, codingRoot = root) => {
+    const closedShort = async (words: string, extra: Partial<Objective> = {}) => {
       const id = openObjective({ words, flydNotes: "", origin: { surface: "chat" } }).id;
-      const run = (key: string, team: PlannedRun["team"], attempt: number, ref: string, at = root): PlannedRun =>
-        ({ key, team, outcome: `Report ${key}`, doneWhen: ["evidence cited"], project: { name: "flyd", root: at }, state: "completed", attempt, validFor: 0, ref, reviewed: `${ref}:completed` });
-      const plan = [run("r1", "coding", 1, `${id}-r1`, codingRoot), run("r2", "knowledge", 1, `${id}-r2`), run("r3", "knowledge", 3, `${id}-r3-3`)];
+      const run = (key: string, team: PlannedRun["team"], attempt: number, ref: string): PlannedRun =>
+        ({ key, team, outcome: `Report ${key}`, doneWhen: ["evidence cited"], project: { name: "flyd", root }, state: "completed", attempt, validFor: 0, ref, reviewed: `${ref}:completed` });
+      const plan = [run("r1", "coding", 1, `${id}-r1`), run("r2", "knowledge", 1, `${id}-r2`), run("r3", "knowledge", 3, `${id}-r3-3`)];
       for (const item of plan) {
         await h.deps.dispatch(readObjective(id)!, { team: item.team, outcome: item.outcome, doneWhen: item.doneWhen, decisions: { comesBack: [], settledByPolicy: [] } }, item.ref!);
         h.finishRun(item.ref!);
@@ -333,23 +333,16 @@ describe("a result that fell short", () => {
       }));
       return id;
     };
-    const stuck = await closedShort("check whether the app can be installed");
-    const left = [
+    const closed = [
+      await closedShort("check whether the app can be installed"),
       await closedShort("check the second listing", { status: "cancelled" }),
       await closedShort("check the third listing", { parked: { at: h.clock().toISOString(), reason: "he parked it" } }),
-      await closedShort("check why the deploy failed"),
-      await closedShort("check the fourth listing", {}, join(home, "elsewhere")),
     ];
-    const before = left.map((id) => readObjective(id));
-    await cosTick(deps);
-    const resumed = readObjective(stuck)!;
-    expect([resumed.status, resumed.lead, planOf(resumed)[2]?.team, planOf(resumed)[2]?.state, planOf(resumed)[2]?.attempt])
-      .toEqual(["working", "firstmate", "coding", "dispatched", 4]);
-    h.finishRun(`${stuck}-r3-4`);
+    const before = closed.map((id) => readObjective(id));
     await cosTick(deps);
     await cosTick(deps);
-    expect([readObjective(stuck)?.status, planOf(readObjective(stuck)!)[2]?.attempt, h.said.length]).toEqual(["done", 4, 1]);
-    expect(left.map((id) => readObjective(id))).toEqual(before);
+    expect(closed.map((id) => readObjective(id))).toEqual(before);
+    expect(h.said).toEqual([]);
     h.store.close();
   });
 
@@ -493,7 +486,7 @@ describe("a run handed to the crew", () => {
 
   it("parks a short crew result without asking George for testing tactics", async () => {
     const h = harness("{}");
-    const deps = { ...h.deps, complete: async () => JSON.stringify({ met: false, missing: "the mobile footer is untouched" }) };
+    const deps = { ...h.deps, complete: async () => JSON.stringify({ addresses: false, defect: "the mobile footer is untouched" }) };
     const id = openObjective({ words: "fix the footer", flydNotes: "", origin: { surface: "chat" } }).id;
     const plan: PlannedRun[] = [{ key: "r1", team: "coding", outcome: "Fix the footer", doneWhen: ["footer fixed"], state: "dispatched", attempt: 1, validFor: 0, ref: "crew:t4" }];
     mutateObjective(id, (current) => current && { ...current, status: "working", plan, runs: ["crew:t4"] });
@@ -521,21 +514,22 @@ describe("a run handed to the crew", () => {
 });
 
 describe("accepting merged FirstMate work", () => {
-  it("hands the checker what Flyd read about the pull request, and closes it verified", async () => {
+  it("hands the checker what Flyd read about the pull request, and closes it delivered: merged and green is never verified", async () => {
     const h = harness(JSON.stringify({ team: "coding", outcome: "Pin the tabs", done_when: ["tabs stay"], project: { name: "shop", root: home } }));
     const { id } = openObjective({ words: "pin the tabs", flydNotes: "", origin: { surface: "chat" } });
     const prompts: string[] = [];
     const deps = {
       ...h.deps,
       proof: async () => ({ facts: "https://github.com/a/b/pull/1: merged; all 8 checks passed", quoted: "" }),
-      check: async (prompt: string) => { prompts.push(prompt); return JSON.stringify({ met: prompt.includes("all 8 checks passed") }); },
+      check: async (prompt: string) => { prompts.push(prompt); return JSON.stringify({ addresses: prompt.includes("all 8 checks passed") }); },
     };
     await cosTick(deps);
     h.finishRun(readObjective(id)!.runs[0]!);
     await cosTick(deps);
     await cosTick(deps);
     expect(prompts[0]).toContain("Checked by Flyd itself on GitHub");
-    expect(readObjective(id)!.finalOutcome?.state).toBe("verified");
+    expect(readObjective(id)!.finalOutcome?.state).toBe("delivered");
+    expect(h.said.map((report) => report.caveat)).toEqual(["Done and merged; not checked in real use."]);
     h.store.close();
   });
 });
@@ -550,7 +544,7 @@ describe("a FirstMate step that did not succeed", () => {
     const deps = {
       ...h.deps,
       decide: async (domain: DomainRun) => { reviewed.push(domain.id); return decision(); },
-      check: async () => JSON.stringify({ met: false, missing: "no proof" }),
+      check: async () => JSON.stringify({ addresses: false, defect: "the header still overlaps" }),
       recoveryJudge: async (input: RecoveryInput) => (canRecoverInternally(input) ? { action: "rebrief" as const, reason: "again" } : { action: "hold" as const, reason: "answered" }),
     };
     await cosTick(deps);

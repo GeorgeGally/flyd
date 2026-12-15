@@ -126,6 +126,15 @@ describe("CosTeamsReader", () => {
     expect(new Set(teams[0]!.turns.map((turn) => turn.status))).toEqual(new Set(["closed"]));
   });
 
+  it.each([["delivered", "done"], ["unverified", "closed"]] as const)("shows closed work with a %s outcome as %s", (state, expected) => {
+    objective("obj-fin-88888888", [
+      { key: "r1", team: "coding", outcome: "Fix the nav", doneWhen: [], state: "completed", attempt: 1, ref: "obj-fin-88888888-r1", validFor: 0 },
+    ], { status: "done", reportIds: ["rep"], finalOutcome: { state, reportId: "rep", briefRevision: 0, at: "2026-12-03T10:00:00Z", evidenceRefs: [] } });
+    run("obj-fin-88888888-r1", "coding", "FirstMate", {}, { objectiveId: "obj-fin-88888888" });
+    const teams = new CosTeamsReader({ commandDir: commands, jobsDir: jobs, now: () => NOW }).teams();
+    expect(teams[0]!.turns.at(-1)!.status).toBe(expected);
+  });
+
   it("reads work held for his acceptance as needing a decision, not still being checked", () => {
     objective("obj-accept-77777777", [
       { key: "r1", team: "knowledge", outcome: "Gather the sources", doneWhen: [], state: "completed", attempt: 1, ref: "obj-accept-77777777-r1", validFor: 0 },

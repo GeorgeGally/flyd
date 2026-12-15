@@ -92,6 +92,15 @@ describe("organisation graph projection", () => {
     o.plan![0]!.reviewed = "domain-1:completed:2026-12-03T00:00:00Z";
     expect(organisationGraph([o], [], NOW).nodes.at(-1)?.state).toBe("review");
   });
+  it.each([["delivered", "done"], ["unverified", "closed"]] as const)("shows a %s current objective as %s", (state, expected) => {
+    const o = objective({ status: "done", briefRevision: 1 });
+    o.plan![0]!.state = "completed";
+    o.plan![0]!.reviewed = "domain-1:completed:2026-12-03T00:00:00Z";
+    o.reportIds = ["r:done"];
+    o.finalOutcome = { state, reportId: "r:done", briefRevision: 1, at: o.updatedAt, evidenceRefs: [] };
+    const nodes = organisationGraph([o], [domainRun({ status: "completed" })], NOW).nodes;
+    expect(nodes.find((n) => n.label === "Build the feature")?.state).toBe(expected);
+  });
   it("shows completion only after the current objective is verified", () => {
     const o = objective({ status: "done", briefRevision: 1 });
     o.plan![0]!.state = "completed";

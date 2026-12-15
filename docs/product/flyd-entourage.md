@@ -35,7 +35,7 @@ One accountable, stable leader owns each accepted outcome, with specialist work 
 
 On every agenda tick (`entourage-rounds`, `command/entourage/rounds.ts`), for each active remit whose cadence is due (FirstMate 15 min, Creative Director hourly, Librarian and Guru daily, Mentor weekly) or whose work just finished:
 
-1. **Reconcile** threads whose round objective finished: a short or unverified attempt is retried once with what was missing; after two failed attempts Flyd asks George once. A verified fix branch is pushed (that branch only, never the default branch) so the same CI workflow can check it.
+1. **Reconcile** threads whose round objective finished: a short or unverified attempt is retried once with what was missing; after two failed attempts Flyd asks George once. Delivered work (no known defect, not fully checked) is not retried. A verified or delivered fix branch is pushed (that branch only, never the default branch) so the same CI workflow can check it.
 2. **Read signals**, deterministically and without a model (`signals.ts`): GitHub Actions on the default branch of the subject's repos (FirstMate), the outcomes of the remit's own work, due or overdue commitments from People (Guru), and existing curated initiative findings about the subject. An unreadable source is `unknown`, never “all clear”.
 3. **Claim** the combined revision under the responsibility's lock. An unchanged revision ends the round: idle rounds make no model call and say nothing.
 4. **Judge** at most three new observations in one metered quick-model call, then enforce in code: `quiet`, `note` (a thread, no message), `tell`, `ask` or `act`. Mentor can only reach quiet, note or tell: it gives judgment and challenge, it does not dispatch. `act` opens one round objective (`origin.surface: "round"`, deterministic id) through ordinary CoS intake, with the lead accountable; at most one active round objective per remit and four a day.
@@ -56,7 +56,7 @@ The domain workers generate many internal events. CoS owns the noise; Flyd retai
 - Do not persist independent private autobiographical memory in the entourage. Librarian and Council remain governed by Memory 2.0; source consent and erasure must apply to derived portfolio and chat state.
 - `FLYD_ENTOURAGE=0` stops new remits, rounds and round objectives while preserving existing ordinary CoS behavior and historical acceptance state.
 - A lead's notebook holds work state and evidence references only; chat erasure scrubs it with the remit, retracts round messages and turns the round Objectives opened by then into empty cancelled shells, with their runs, jobs and reports.
-- Objective `status: "done"` is administrative closure; only independent **same-revision** final acceptance is verified success. Missing evidence is unknown, checker failure unverified, explicit acceptance shortfall short, user “take as is” not independently verified.
+- Objective `status: "done"` is administrative closure; only independent **same-revision** final acceptance is verified success. Missing evidence is unknown, checker failure unverified, a named defect or missed ask short, work with no known defect that was not fully checked (merged code included) delivered, user “take as is” not independently verified.
 
 ## Verification and release
 

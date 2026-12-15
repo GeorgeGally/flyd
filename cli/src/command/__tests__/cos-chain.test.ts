@@ -76,7 +76,7 @@ function harness(plan: string, options: { acceptance?: string[] } = {}) {
       asked.push(prompt);
       if (prompt.includes("Flyd handed you this piece")) return plan;
       if (prompt.includes("writing the brief for the next step")) return JSON.stringify({ brief: "Lead with the annual plan; the picked design's three columns." });
-      return acceptance.shift() ?? JSON.stringify({ met: true });
+      return acceptance.shift() ?? JSON.stringify({ addresses: true });
     },
     decide: async () => decision(),
     tell: async (_run: DomainRun, _decision: ExecutiveDecisionRecord, key: string) => { told.push(key); },
@@ -120,7 +120,7 @@ describe("chains with parallel joins", () => {
   });
 
   it("releases the build as soon as its upstreams complete: no model gate between steps, so nothing stalls behind one", async () => {
-    const h = harness(crossTeamPlan(), { acceptance: ["not json", JSON.stringify({ met: false, missing: "No evidence-backed timeline" })] });
+    const h = harness(crossTeamPlan(), { acceptance: ["not json", JSON.stringify({ addresses: true, unproven: "no timeline with evidence" })] });
     const { id } = openObjective({ words: "build a pricing page from the research and design", flydNotes: "", origin: { surface: "chat" } });
     await cosTick(h.deps);
     h.finishRun(`${id}-r1`, "completed", "I found three pricing pages (no sources provided).");
@@ -330,13 +330,13 @@ describe("adapting before escalating", () => {
 
   it("checks the result against done_when before telling him, and re-briefs once when it falls short", async () => {
     const h = harness(JSON.stringify({ team: "knowledge", outcome: "Compare Stripe and Paddle", done_when: ["both fee tables are sourced"] }), {
-      acceptance: [JSON.stringify({ met: false, missing: "Paddle's fee table has no source" })],
+      acceptance: [JSON.stringify({ addresses: false, defect: "Paddle's fees are left out" })],
     });
     const { id } = openObjective({ words: "stripe or paddle?", flydNotes: "", origin: { surface: "chat" } });
     await cosTick(h.deps);
     h.finishRun(`${id}-r1`);
     await cosTick(h.deps);
-    expect([h.told, Boolean(h.sent.find((item) => item.id === `${id}-r1-2`)?.brief.outcome.includes("Shortfall: Paddle's fee table has no source"))]).toEqual([[], true]);
+    expect([h.told, Boolean(h.sent.find((item) => item.id === `${id}-r1-2`)?.brief.outcome.includes("Shortfall: Paddle's fees are left out"))]).toEqual([[], true]);
     h.finishRun(`${id}-r1-2`);
     await cosTick(h.deps);
     expect([h.told.length, readObjective(id)?.status]).toEqual([1, "done"]);
@@ -345,7 +345,7 @@ describe("adapting before escalating", () => {
 
   it("asks an unreadable acceptance check once more, and a second readable answer counts", async () => {
     const h = harness(JSON.stringify({ team: "knowledge", outcome: "Compare Stripe and Paddle", done_when: ["both fee tables are sourced"] }), {
-      acceptance: ["not json", JSON.stringify({ met: true })],
+      acceptance: ["not json", JSON.stringify({ addresses: true })],
     });
     const { id } = openObjective({ words: "stripe or paddle?", flydNotes: "", origin: { surface: "chat" } });
     await cosTick(h.deps);
@@ -372,7 +372,7 @@ describe("adapting before escalating", () => {
     h.store.close();
   });
   it("keeps acceptance failures backstage, recovers within budget, then parks a genuine shortfall", async () => {
-    const short = JSON.stringify({ met: false, missing: "Paddle's fee table has no source" });
+    const short = JSON.stringify({ addresses: false, defect: "Paddle's fees are left out" });
     const h = harness(JSON.stringify({ team: "knowledge", outcome: "Compare Stripe and Paddle", done_when: ["both fee tables are sourced"] }), { acceptance: [short, short, short] });
     const { id } = openObjective({ words: "stripe or paddle?", flydNotes: "", origin: { surface: "chat" } });
     await cosTick(h.deps);
@@ -398,7 +398,7 @@ describe("adapting before escalating", () => {
 
 describe("a re-requested result that fell short (the cap5 security sweep)", () => {
   it("tells George the whole verdict as one thread, and closes the objective instead of leaving it working", async () => {
-    const short = JSON.stringify({ met: false, missing: "the dependency inventory and the tests were not reviewed" });
+    const short = JSON.stringify({ addresses: false, defect: "the dependency inventory and the tests were not reviewed" });
     const h = harness(JSON.stringify({ team: "knowledge", outcome: "Security assessment of cap5", done_when: ["verdict", "severity-ranked findings", "dependency inventory"] }), { acceptance: [short, short, short] });
     const { id } = openObjective({ words: "do a security sweep of cap5. is it secure and safe", flydNotes: "", origin: { surface: "chat", sessionId: "view:window:abc", turnId: "ask:1" } });
     await cosTick(h.deps);
@@ -429,7 +429,7 @@ describe("a chat question whose result is held back reaches the asking turn whol
   const ask = () => openObjective({ words: "why was the second run created?", flydNotes: "", origin: { surface: "chat", sessionId: "view:window:abc", turnId: "ask:2" }, answerTurn: true });
 
   it("delivers the whole result when it fell short", async () => {
-    const short = JSON.stringify({ met: false, missing: "the cause was not shown" });
+    const short = JSON.stringify({ addresses: false, defect: "the cause was not given" });
     const h = harness(JSON.stringify({ team: "knowledge", outcome: "Find why the second run was created", done_when: ["the cause"] }), { acceptance: [short, short, short] });
     const answerDir = join(home, "answers");
     const { id } = ask();

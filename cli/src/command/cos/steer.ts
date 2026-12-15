@@ -13,6 +13,7 @@ import { standingAcceptanceCurrent } from "../entourage/responsibilities.js";
 import { IntelligenceEventStore } from "../../intelligence/event-store.js";
 import { originalBriefSourcesAuthorized } from "./project-attempts.js";
 import { standingRecordLine } from "./standing-ask.js";
+import { recentChat, words as subjectOf } from "./team-context.js";
 
 // Steering and status (split plan Phase 4; on unless FLYD_COS=0). `tell_work` replaces the in-turn fast path: the Chief
 // of Staff resolves which objective and run George's message is for and delivers it through `sendRunMessage`; when
@@ -611,9 +612,31 @@ async function answerHandover(objectiveId: string, reportId: string, message: st
   return all ? result : { ...result, note: "The answer reached this work; another related objective is still waiting on a current source check." };
 }
 
-/** Delivers George's message about work under way to the one objective it is for. */
+/**
+ * The one piece of work a correction is about when he didn't say which: the only one his words touch, else the only one
+ * the latest turn of this chat that touches any was about. Null when that still leaves several, or none.
+ */
+function workTalkedAbout(message: string, candidates: Objective[], sessionId: string | undefined, now: Date): Objective | null {
+  const subjects = candidates.map((objective) => ({ objective, subject: subjectOf([objective.words, objective.brief?.outcome ?? "", ...planOf(objective).map((run) => run.outcome)].join(" ")) }));
+  const about = (text: string): Objective[] => {
+    const said = [...subjectOf(text)];
+    return subjects.filter(({ subject }) => said.some((word) => subject.has(word))).map(({ objective }) => objective);
+  };
+  const turns = (): string[] => {
+    if (!sessionId) return [];
+    try {
+      const store = new IntelligenceEventStore();
+      try { return recentChat(sessionId, now, store); } finally { store.close(); }
+    } catch { return []; }
+  };
+  const named = about(message);
+  const found = named.length ? named : turns().map(about).find((matched) => matched.length) ?? [];
+  return found.length === 1 ? found[0]! : null;
+}
+
+/** Delivers George's message about work under way to the one objective it is for; `sessionId` is the chat he said it in. */
 export async function tellWork(
-  input: { message: string; objectiveId?: string; runId?: string; expectedReportId?: string; submissionId?: string; actionId?: string; contextRefs?: string[]; kind?: SteerKind; team?: DomainId; until?: string; choice?: string },
+  input: { message: string; objectiveId?: string; runId?: string; expectedReportId?: string; submissionId?: string; actionId?: string; contextRefs?: string[]; kind?: SteerKind; team?: DomainId; until?: string; choice?: string; sessionId?: string },
   send: typeof sendRunMessage = sendRunMessage,
   now = new Date(),
 ): Promise<SteerOutcome> {
@@ -655,6 +678,11 @@ export async function tellWork(
   // ask about or act on it in an ambiguous batch of user corrections.
   candidates = authorizedObjectives(candidates);
   if (!words || candidates.length === 0) return { delivered: false, reason: "no_active_work" };
+  // Only a correction is placed this way: what to cancel, or which call he is answering, is never guessed.
+  if (candidates.length > 1 && (kind === "correction" || kind === "priority_change")) {
+    const about = workTalkedAbout(words, candidates, input.sessionId, now);
+    if (about) candidates = [about];
+  }
   if (candidates.length > 1) {
     return { delivered: false, reason: "ambiguous", ask: `Which is this for: ${candidates.map((objective) => `“${short(objective.words)}”`).join(" or ")}?` };
   }

@@ -95,7 +95,7 @@ export function recordAttempt(thread: NotebookThread, attempt: ThreadAttempt): N
 
 /** Finished attempts that did not reach verified success. */
 export function failedAttempts(thread: NotebookThread): number {
-  return thread.attempts.filter((item) => item.outcome !== "open" && item.outcome !== "verified").length;
+  return thread.attempts.filter((item) => item.outcome !== "open" && item.outcome !== "verified" && item.outcome !== "delivered").length;
 }
 
 /** Plain lines for status replies, intake continuity and the round judge. */

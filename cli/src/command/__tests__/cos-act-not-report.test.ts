@@ -178,7 +178,7 @@ describe("a finished review", () => {
         if (prompt.startsWith("Answer George's question")) {
           return JSON.stringify({ answer: "People is the weak part.", fix: [{ action: "keep typed drafts", needs_george: false }, { action: "add WhatsApp pairing routes to the public server", needs_george: true }, "rewrite the composer", { action: "tidy the header", needs_george: "false" }], ask: [] });
         }
-        return JSON.stringify({ met: true });
+        return JSON.stringify({ addresses: true });
       },
       decide: async (): Promise<ExecutiveDecisionRecord> => ({
         schema: "flyd.executive-decision.v1", decisionId: "d", sourceId: "domain.coding", sourceEventId: "e", taskId: "x",
@@ -206,7 +206,7 @@ describe("a finished review", () => {
     deps.decide = undefined;
     deps.complete = async (prompt) => prompt.includes("Flyd handed you this piece")
       ? JSON.stringify({ team: "coding", outcome: "Review the mobile app; do not change code.", done_when: ["problems are ranked"], project: { root: home } })
-      : JSON.stringify({ met: false, missing: "no screenshots" });
+      : JSON.stringify({ addresses: false, defect: "the People screen was left out" });
     deps.recoveryJudge = async () => ({ action: "stop", reason: "enough" }) as never;
     const asked = openObjective({ words: "review the mobile app", flydNotes: "", origin: { surface: "chat" } });
     await finish();
@@ -251,6 +251,20 @@ describe("a finished review", () => {
     expect(cards[0]!.text).not.toContain("Finding 1");
     expect(rang).toContain(fix().id);
     expect(listObjectives().flatMap((objective) => objective.told ?? []).filter((item) => item.id.startsWith("ready:") && item.line.includes("Review the mobile app"))).toEqual([]);
+  });
+
+  it("does not start fixes from a delivered review whose proof is only a note", async () => {
+    const { deps, answerDir, finish } = reviewing();
+    const base = deps.complete!;
+    deps.complete = async (prompt) => prompt.includes("Flyd handed you this piece") || prompt.startsWith("Answer George's question")
+      ? base(prompt)
+      : JSON.stringify({ addresses: true, defect: null, unproven: "on a real phone" });
+    const asked = fromWindow();
+    await finish();
+
+    expect(listObjectives().find((objective) => objective.id === asked.id)!.finalOutcome?.state).toBe("delivered");
+    expect(listObjectives().filter((objective) => objective.followsFrom === asked.id)).toEqual([]);
+    expect(readDeferredAnswers(answerDir)[0]!.text).not.toContain("I've started fixing");
   });
 
   it("reaches him as a few lines with the report linked, and Flyd starts the safe fixes itself", async () => {

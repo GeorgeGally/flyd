@@ -372,7 +372,7 @@ export class CosTalkReader {
         .sort((a, b) => Date.parse(a.at) - Date.parse(b.at)),
     ];
     const outcome = outcomeOf(objective);
-    const state: TalkState = objective.status === "done" ? outcome === "verified" ? "done" : "stopped"
+    const state: TalkState = objective.status === "done" ? outcome === "verified" || outcome === "delivered" ? "done" : "stopped"
       : objective.status === "cancelled" ? "stopped" : objective.status === "needs_george" ? "waiting" : "working";
     const label = objective.status === "done" && outcome !== "verified" ? outcomeWords(outcome)
       : { done: "Done", stopped: "Stopped", waiting: "Needs your decision", working: "Under way", stuck: "Didn't work out" }[state];

@@ -81,7 +81,7 @@ function statusOf(status: string | undefined, objective?: Objective, planned?: P
   if (objective?.status === "cancelled" || planned?.state === "dropped" || planned?.state === "cancelled" || status === "cancelled" || status === "interrupted") return "stopped";
   if (status === "failed" || planned?.state === "failed") return "failed";
   if (objective?.status === "done") {
-    return planned?.validFor === (objective.briefRevision ?? 0) && outcomeOf(objective) === "verified" ? "done" : "closed";
+    return planned?.validFor === (objective.briefRevision ?? 0) && (outcomeOf(objective) === "verified" || outcomeOf(objective) === "delivered") ? "done" : "closed";
   }
   if (status === "needs_decision" || status === "blocked" || (objective && planned && waitsOnHim(objective, planned))) return "blocked";
   if (stillWorking) return "working";

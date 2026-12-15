@@ -99,7 +99,7 @@ describe("the Chief of Staff says what it took the request to be", () => {
 describe("the Chief of Staff posts its review of each result", () => {
   it("says what a result that passes does against what he asked", async () => {
     const h = harness(async (prompt) => prompt.includes(INTAKE) ? REVIEW
-      : JSON.stringify({ met: true, review: "Five findings ranked by impact, each with the screen it came from." }));
+      : JSON.stringify({ addresses: true, review: "Five findings ranked by impact, each with the screen it came from." }));
     const { id } = openObjective({ words: "review the mobile app", flydNotes: "", origin: { surface: "chat" } });
     await cosTick(h.deps);
     h.finishRun(`${id}-r1`);
@@ -110,7 +110,7 @@ describe("the Chief of Staff posts its review of each result", () => {
   });
 
   it("says what a result is short of when it is sent back", async () => {
-    const h = harness(async (prompt) => prompt.includes(INTAKE) ? REVIEW : JSON.stringify({ met: false, missing: "no finding names a screen" }));
+    const h = harness(async (prompt) => prompt.includes(INTAKE) ? REVIEW : JSON.stringify({ addresses: false, defect: "no finding names a screen" }));
     const { id } = openObjective({ words: "review the mobile app", flydNotes: "", origin: { surface: "chat" } });
     await cosTick(h.deps);
     h.finishRun(`${id}-r1`);
@@ -126,7 +126,7 @@ describe("the Chief of Staff asks one question only when his words can't be read
   it("asks once, waits on him, and briefs it from his answer without asking again", async () => {
     let replies = 0;
     const h = harness(async (prompt) => {
-      if (!prompt.includes(INTAKE)) return JSON.stringify({ met: true });
+      if (!prompt.includes(INTAKE)) return JSON.stringify({ addresses: true });
       replies += 1;
       // The model keeps wanting to ask; after one question only a brief is taken.
       return replies === 1 ? JSON.stringify({ question: QUESTION }) : replies === 2 ? JSON.stringify({ question: "And which screen?" }) : REVIEW;

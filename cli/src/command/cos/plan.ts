@@ -68,6 +68,7 @@ export function planFromBrief(objective: Pick<Objective, "brief" | "briefRevisio
   const brief = objective.brief!;
   const runs: RunBrief[] = brief.runs?.length ? brief.runs : [{
     key: "r1", team: brief.team, outcome: brief.outcome, doneWhen: brief.doneWhen, ...(brief.project ? { project: brief.project } : {}),
+    ...(brief.assumptions?.length ? { assumptions: brief.assumptions } : {}),
     ...(brief.avoid?.length ? { avoid: brief.avoid } : {}), after: [],
   }];
   return {

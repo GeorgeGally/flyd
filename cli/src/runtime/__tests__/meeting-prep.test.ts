@@ -10,6 +10,9 @@ import {
 } from "../meeting-prep.js";
 import type { GoogleCalendarOccurrence } from "../../connectors/google-calendar.js";
 
+const cosReports = vi.hoisted(() => ({ rows: [] as Array<{ id: string; outcome: string }> }));
+vi.mock("../../conversation-view/cos-jobs.js", () => ({ readCosReports: () => cosReports.rows }));
+
 const now = new Date("2026-12-06T07:00:00Z");
 const occurrence: GoogleCalendarOccurrence = {
   accountId: "personal", calendarId: "primary", id: "event-1",
@@ -71,6 +74,22 @@ describe("Google Calendar → CoS → Flyd chat preparation", () => {
     // the current conversation is focused on a project.
     expect(readMeetingPrepChat("window:12345678", dir, now, registry, "another project")).toHaveLength(1);
   });
+
+  it.each([["delivered", "ready"], ["verified", "ready"], ["unverified", "partial"]] as const)(
+    "reads a %s CoS result as %s", async (state, expected) => {
+      consentResearch();
+      const deps = { now, dir, registry, list: async () => [occurrence] };
+      await runGoogleMeetingPrep(deps);
+      const row = readMeetingPrep(meetingKey(occurrence), dir)!;
+      cosReports.rows = [{ id: "report-1", outcome: "Acme Labs makes invented widgets." }];
+      mutateObjective(row.objectiveId!, current => current && ({
+        ...current, status: "done", reportIds: ["report-1"],
+        finalOutcome: { state, reportId: "report-1", briefRevision: 0, at: now.toISOString(), evidenceRefs: [] },
+      }), dir);
+      await runGoogleMeetingPrep(deps);
+      cosReports.rows = [];
+      expect(readMeetingPrep(meetingKey(occurrence), dir)?.status).toBe(expected);
+    });
 
   it("shows CoS failure instead of silently dropping the attempt", async () => {
     consentResearch();

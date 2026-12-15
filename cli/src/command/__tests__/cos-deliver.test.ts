@@ -48,7 +48,7 @@ beforeEach(async () => {
   delete process.env.FLYD_COS_BRIDGE;
   store = new IntelligenceEventStore();
   notified.length = 0;
-  worded = 0;
+  reviewed = 0;
   desk = new FlydDesk({ dir: join(home, "view", "asks"), answer: async (question, history, _step, turn) => {
     heard = history.map((message) => String(message.content));
     if (question === "hello" || question === "Which venue is first?") return "Hello.";
@@ -70,7 +70,7 @@ afterEach(() => {
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-let worded = 0;
+let reviewed = 0;
 /** What the last answer in the conversation view was given as its history. */
 let heard: string[] = [];
 
@@ -92,8 +92,8 @@ function deps(): CosTickDeps {
     leadReview: async () => JSON.stringify({ met: true, missing: "", decision: "The list answers the brief." }),
     complete: async (prompt: string) => prompt.includes("Flyd handed you this piece")
       ? JSON.stringify({ team: "knowledge", outcome: "Find venues for the launch", done_when: ["venues listed with booking links"] })
-      : prompt.startsWith("Answer George's question") ? (worded++, JSON.stringify)({ answer: "There are 120 venues that fit; every booking link is below." })
-      : JSON.stringify({ met: true }),
+      : prompt.includes("check the finished result") ? (reviewed++, JSON.stringify)({ addresses: true })
+      : JSON.stringify({ addresses: true }),
   };
 }
 
@@ -137,12 +137,11 @@ function standing(sessionId?: string): Objective {
 }
 
 describe("a Chief of Staff result reaches the conversation whole, once, and only counts as told once written", () => {
-  it("answers window work once under its message: the lead, then every link and list item, with no second card", async () => {
+  it("answers window work once under its message: every link and list item as the team wrote them, with no second card", async () => {
     const objective = await windowObjective("Find venues for the launch");
     await finish(objective);
     const answer = await shown("window:abcdefgh");
     expect(answer).toHaveLength(1);
-    expect(answer[0]!.startsWith("There are 120 venues that fit; every booking link is below.\n\n")).toBe(true);
     whole(answer[0]);
     expect(readObjective(objective.id)!.reportIds).toHaveLength(1);
     expect(notified).toEqual([]);
@@ -192,15 +191,17 @@ describe("a Chief of Staff result reaches the conversation whole, once, and only
     const reportId = failed.pendingReport?.id;
     expect(reportId).toBeDefined();
     expect(reportId).not.toMatch(/:closed:/);
-    expect(worded).toBe(1);
+    expect(reviewed).toBe(1);
     expect((await shown("window:abcdefgh")).filter((text) => text.includes("Venue 1:"))).toEqual([]);
 
     // Inside its two-minute lease nothing is tried again and no other report takes its place.
     await cosTick(deps());
-    expect(worded).toBe(1);
+    expect(readObjective(objective.id)!.recoveryFailures?.stage).toBe("advance");
     vi.setSystemTime(new Date(Date.now() + 2 * 60_000));
     await cosTick(deps());
-    expect(worded).toBe(2);
+    // Tried again from the recorded report: the work is not reviewed a second time.
+    expect(readObjective(objective.id)!.recoveryFailures?.stage).toBe("report-recovery");
+    expect(reviewed).toBe(1);
     expect(readObjective(objective.id)!.pendingReport?.id).toBe(reportId);
     expect(readObjective(objective.id)!.reportIds).toEqual([]);
 
@@ -213,7 +214,6 @@ describe("a Chief of Staff result reaches the conversation whole, once, and only
     expect(told.reportIds).toEqual([reportId]);
     expect(told.told?.filter((line) => line.id.startsWith("report:"))).toHaveLength(1);
     const [answer] = (await shown("window:abcdefgh")).filter((text) => text.includes("Venue 1:"));
-    expect(answer!.startsWith("There are 120 venues that fit; every booking link is below.\n\n")).toBe(true);
     whole(answer);
     expect(readDeferredAnswers(answerDir())).toHaveLength(1);
   });

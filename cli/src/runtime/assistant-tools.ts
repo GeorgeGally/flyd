@@ -614,6 +614,7 @@ export async function runAssistantTool(
           ...(isTeam(input.team) ? { team: input.team } : {}),
           ...(input.until ? { until: String(input.until) } : {}),
           ...(input.choice ? { choice: String(input.choice) } : {}),
+          ...(context.sessionId ? { sessionId: context.sessionId } : {}),
         });
         if (outcome.delivered && outcome.until) return `Set aside until ${outcome.until}; nothing comes back before then. Tell him in a line when it will.`;
         if (outcome.delivered && outcome.note) return `His words are kept with the work, but nothing was acted on. Tell him in one line: ${outcome.note}`;

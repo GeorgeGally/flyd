@@ -1,7 +1,10 @@
 import type { Objective } from "./types.js";
 
-/** An objective being closed is not evidence that its result met acceptance. */
-export type VerifiedOutcome = "verified" | "short" | "unverified" | "accepted_as_is";
+/**
+ * An objective being closed is not evidence that its result met acceptance. `delivered` is finished work with no known
+ * defect that was not fully checked: merged code, say, which landed but was never seen working for him.
+ */
+export type VerifiedOutcome = "verified" | "delivered" | "short" | "unverified" | "accepted_as_is";
 export type ObjectiveOutcome = VerifiedOutcome | "unknown" | "open" | "cancelled";
 
 /** Pure read of the durable final receipt. Old ambiguous work deliberately remains unknown. */
@@ -25,6 +28,7 @@ export function outcomeOf(objective: Pick<Objective, "status" | "briefRevision" 
 export function outcomeWords(outcome: ObjectiveOutcome): string {
   switch (outcome) {
     case "verified": return "verified complete";
+    case "delivered": return "delivered; not independently checked";
     case "short": return "closed with an acceptance shortfall";
     case "unverified": return "closed without independent verification";
     case "accepted_as_is": return "accepted as is (not verified)";

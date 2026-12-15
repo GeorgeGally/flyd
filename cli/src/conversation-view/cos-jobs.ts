@@ -59,9 +59,10 @@ export function cosJobRuns(runs: DomainRun[], objectives: Objective[], reports: 
     const shownWait = snoozed || unverified ||
       (waiting?.briefRevision !== undefined &&
        waiting.briefRevision !== (objective.briefRevision ?? 0)) ? undefined : waiting;
-    const verifiedResult = outcomeOf(objective) === "verified";
+    // Delivered work is finished; its report says what was not checked.
+    const finished = ["verified", "delivered"].includes(outcomeOf(objective));
     const status = unverified ? "incomplete" : shownWait ? "needs_decision" : objective.status === "done"
-      ? verifiedResult ? "completed" : "incomplete" : enabled ? "working" : "incomplete";
+      ? finished ? "completed" : "incomplete" : enabled ? "working" : "incomplete";
     projected.set(objective.id, {
       id: objective.id,
       cosObjective: true,
