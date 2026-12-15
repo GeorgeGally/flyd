@@ -93,6 +93,15 @@ describe("acceptance", () => {
     expect(doneWhenStatus(check("Located the board reveal: design DAGk3x9QbZ1"))).toBe("done");
   });
 
+  it("accepts source locators in a multi-point provenance report, and still needs real gaps", () => {
+    const provenance = ["claims that could change have source locators", "relevant prior decisions/facts are identified", "important provenance or source pointers are included"];
+    expect(doneWhenStatus(evaluateDoneWhen({ criteria: provenance, report: "Checked at https://example.com/pricing and in path/file.ts:12." }))).toBe("done");
+    expect(doneWhenStatus(evaluateDoneWhen({ criteria: provenance, report: "Everything was checked and looks good." }))).toBe("short");
+    const gaps = ["claims that could change have source locators", "gaps and uncertainty are explicit"];
+    expect(doneWhenStatus(evaluateDoneWhen({ criteria: gaps, report: "See https://example.com/report." }))).toBe("short");
+    expect(doneWhenStatus(evaluateDoneWhen({ criteria: gaps, report: "See https://example.com/report; gaps: enterprise pricing is unknown." }))).toBe("done");
+  });
+
   it("leaves points that aren't about locating an artefact to the ordinary evidence rule", () => {
     const check = (criterion: string, evidence: string) => doneWhenStatus(evaluateDoneWhen({
       criteria: [criterion],

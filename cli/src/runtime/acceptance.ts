@@ -134,10 +134,19 @@ function sentences(report: string): string[] {
   return report.split(/\n+|(?<=[.!?])\s+(?=[A-Z`"'(])/).map((line) => line.trim()).filter(Boolean);
 }
 
+const PROVENANCE_CLAUSE = /\b(?:provenance|sources?|locators?|pointers?|citations?|prior (?:decisions?|facts?))\b/i;
+const GAP_CLAUSE = /\b(?:gaps?|uncertain(?:ty|ties)?|contradictions?)\b/i;
+const GAP_WORDS = /\b(?:gaps?|uncertain(?:ty|ties)?|contradictions?|limitations?|caveats?|unresolved|unclear|unknown|not (?:public|known|verified|confirmed))\b/i;
+
 /** The report's first sentence about this point that cites something checkable and passes the test. */
-function reportEvidence(clause: string, report: string, onlyPoint: boolean, test: (line: string) => boolean = () => true): string | undefined {
+function reportEvidence(clause: string, report: string, onlyPoint: boolean, test: (line: string) => boolean = () => true, provenance = false): string | undefined {
   const about = stems(clause);
-  return sentences(report).find((line) => test(line) && citesEvidence(line) && (onlyPoint || [...stems(line)].some((stem) => about.has(stem))));
+  const matches = (line: string) => {
+    if (provenance && GAP_CLAUSE.test(clause)) return GAP_WORDS.test(line);
+    if (provenance && PROVENANCE_CLAUSE.test(clause)) return true;
+    return onlyPoint || [...stems(line)].some((stem) => about.has(stem));
+  };
+  return sentences(report).find((line) => test(line) && citesEvidence(line) && matches(line));
 }
 
 const BLOCKER_WORDS = /\b(?:blocked|blocker|couldn'?t|could not|can'?t|cannot|unable|failed|fails|denied|refused|rejected|no access|not allowed|forbidden|unauthori[sz]ed)\b/i;
@@ -172,7 +181,7 @@ export function evaluateDoneWhen(input: DoneWhenEvidence): AcceptanceCheck[] {
     if (verdict?.unchecked) return { ...verdict, criterion: success };
     const cited = verdict?.met && citesEvidence(verdict.note) && supportsLocation(success, verdict.note)
       ? verdict.note
-      : reportEvidence(success, input.report, onlyPoint, (line) => supportsLocation(success, line));
+      : reportEvidence(success, input.report, onlyPoint, (line) => supportsLocation(success, line), true);
     if ((verdict?.met ?? true) && cited) return { criterion: success, met: true, note: verdict?.note || cited };
     const why = verdict && !verdict.met ? verdict.note : "nothing concrete shows it (no file, command output, link or id)";
     if (blocker) {
