@@ -60,7 +60,9 @@ export function sharesWord(question: string, claim: { entityId: string; attribut
  * Current claims for a question: the ones about what is in play, then the ones
  * that share a word with it. A fact George corrected always comes along, past
  * any limit, because older copies of it are rewritten from this list. When
- * nothing matches, everything known is returned rather than an empty list.
+ * nothing matches, everything known is returned rather than an empty list,
+ * except repo state (branch, commit): no project in play means no checkout's
+ * git state is offered.
  */
 function currentFor<T extends { entityId: string; attribute: string; value: string; repairId?: string }>(
   claims: T[], question: string, inScope: (claim: T) => boolean, limit: number,
@@ -71,7 +73,7 @@ function currentFor<T extends { entityId: string; attribute: string; value: stri
     .sort((a, b) => Number(isRepoState(a)) - Number(isRepoState(b)));
   const matched = [...scoped, ...named];
   const corrected = claims.filter((claim) => claim.repairId && !matched.includes(claim));
-  const found = matched.length || corrected.length ? [...matched, ...corrected] : claims;
+  const found = matched.length || corrected.length ? [...matched, ...corrected] : claims.filter((claim) => !isRepoState(claim));
   let room = limit;
   return found.filter((claim) => claim.repairId || room-- > 0);
 }

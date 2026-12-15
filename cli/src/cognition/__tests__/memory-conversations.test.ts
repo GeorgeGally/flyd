@@ -109,6 +109,17 @@ describe("what the world model gives a question", () => {
     expect(memory.current.map((claim) => claim.entityId)).toEqual(["person:osric", "preference:ferry", PROJECT]);
   });
 
+  it.each([undefined, ["project:seagull"]])("gives no other checkout's branch or commit to an unrelated question (project in play: %s)", async (projectIds) => {
+    seed((curator) => {
+      known(curator);
+      for (const [attribute, value] of [["branch", "fm/sail-rig"], ["latest_commit", "abc1234 patch the mast"]]) {
+        curator.addClaim({ entityId: PROJECT, attribute, value, authority: "inferred", evidenceRefs: [] });
+      }
+    });
+    const memory = await queryMemory({ text: "how long should I boil an egg?", projectIds, useJev: false });
+    expect(memory.current.map((claim) => claim.attribute).sort()).toEqual(["paper_weight", "sailing", "trade"]);
+  });
+
   it("raises a real disagreement only when the question is about it", async () => {
     seed((curator) => {
       for (const value of ["red", "yellow"]) curator.addClaim({ entityId: PROJECT, attribute: "sail_colour", value, authority: "user_confirmed", evidenceRefs: [] });
