@@ -23,7 +23,7 @@ var __name = function (f) { return f; };
   clearBtn.addEventListener("click", function () {
     if (!current) return;
     tokenFetch("/api/clear", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ session: current }) }, true)
-      .then(function (response) { if (!response.ok) throw new Error("not cleared"); })
+      .then(function (response) { if (!response.ok) throw new Error("not cleared"); reset(); toBottom(); })
       .catch(function (error) { problem.textContent = "Not cleared: " + (error.message || "try again"); });
   });
   var composer = document.getElementById("composer");
@@ -633,7 +633,16 @@ var __name = function (f) { return f; };
       setReplyContext("");
     }
     var clearing = !sending.length && /^\\/clear$/i.test(text) && current.indexOf("project:") !== 0;
-    var pending = el("article", clearing ? "msg user" : "msg user pending");
+    if (clearing) {
+      input.value = "";
+      attachments = [];
+      renderAttachments();
+      tokenFetch("/api/clear", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ session: current }) }, true)
+        .then(function (response) { if (!response.ok) throw new Error("not cleared"); reset(); toBottom(); })
+        .catch(function (error) { if (!input.value) input.value = text; problem.textContent = "Not cleared: " + (error.message || "try again"); });
+      return;
+    }
+    var pending = el("article", "msg user pending");
     pending.appendChild(el("div", "body", text));
     if (sending.some(function (a) { return a.url; })) pending.appendChild(shots(sending.filter(function (a) { return a.url; }).map(function (a) { return a.url; })));
     stream.insertBefore(pending, working);
@@ -641,13 +650,6 @@ var __name = function (f) { return f; };
     attachments = [];
     renderAttachments();
     toBottom();
-    if (clearing) {
-      // Typed /clear: the window empties exactly as the Clear chat link does, and this message stays.
-      tokenFetch("/api/clear", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ session: current }) }, true)
-        .then(function (response) { if (!response.ok) throw new Error("not cleared"); })
-        .catch(function (error) { pending.remove(); if (!input.value) input.value = text; problem.textContent = "Not cleared: " + (error.message || "try again"); });
-      return;
-    }
     post({
       session: current,
       text: text,

@@ -175,13 +175,21 @@ function lightPlan(plan: TurnPlan): TurnPlan {
  * The plan for a turn. `unattended` runs (background jobs, the agenda) are the
  * work itself, so they always act. A `shortReply` takes the light path.
  */
-export function planTurn(reading: Pick<RouteReading, "route" | "source" | "domain"> | null, cover: string[] = [], options: { unattended?: boolean; shortReply?: boolean } = {}): TurnPlan | null {
-  const plan = cosPlan(basePlan(reading, cover, options));
+export function planTurn(reading: Pick<RouteReading, "route" | "source" | "domain"> | null, cover: string[] = [], options: { unattended?: boolean; shortReply?: boolean; statusQuestion?: boolean } = {}): TurnPlan | null {
+  const plan = cosPlan(basePlan(reading, cover, options), options.statusQuestion === true);
   return plan && options.shortReply ? lightPlan(plan) : plan;
 }
 
-function cosPlan(plan: TurnPlan | null): TurnPlan | null {
+function cosPlan(plan: TurnPlan | null, statusQuestion = false): TurnPlan | null {
   if (!plan || !cosEnabled()) return plan;
+  if (statusQuestion && plan.route === "answer") {
+    return {
+      ...plan,
+      handoffs: new Set(["tell_work"]),
+      hidden: new Set([...(plan.hidden ?? []), "hand_off"]),
+      instruction: "This turn is a status question about work he already handed off. Answer from the records supplied just now (the latest CoS snapshot and work_status): for each piece of work he asked about, say where it stands in plain words — done, working, or not started — and what happens next. Do not start, hand off, ask for, or promise any new work. Never call hand_off on a status question. " + KEEP_WHAT_HE_SAYS,
+    };
+  }
   // With the Chief of Staff on, every route hands work over with hand_off, never managing it itself.
   return {
     ...plan,

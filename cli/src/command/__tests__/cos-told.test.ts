@@ -64,6 +64,7 @@ describe("what the Chief of Staff tells Flyd is kept once", () => {
     await cosTick({ ...run.deps, complete: async () => JSON.stringify({ team: "knowledge", outcome: "Check App Store eligibility", done_when: ["sourced"] }) });
     expect(asksAboutWork("When's the librarian working on App Store eligibility?")).toBe(true);
     expect(asksAboutWork("I mean, why is the library working on it? And why is it stuck?")).toBe(true);
+    expect(asksAboutWork("ok that's one, and the others?")).toBe(true);
     for (const chat of ["How's it going?", "How's your day going?", "I'm stuck on this CSS, any ideas?", "What's the weather tomorrow?"]) {
       expect(asksAboutWork(chat)).toBe(false);
     }
