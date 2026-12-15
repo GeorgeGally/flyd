@@ -22,7 +22,7 @@ export interface OperationalQuestion {
   previousResolution?: boolean;
   /** The outgoing screen already held it as an implementation call (council/standard.ts). */
   screenedInternal?: boolean;
-  /** From work Flyd started on its own: no standing rule lets it merge or push. */
+  /** From work Flyd or its Chief of Staff started itself, under its own authority. */
   selfStarted?: boolean;
 }
 export type OperationalDisposition =
@@ -32,6 +32,8 @@ export type OperationalDisposition =
 
 const PROTECTED = /\b(?:merge|push(?!\s+back\b)|publish|post publicly|deploy|release to production|purchase|pay|payment|transfer money|invoice|charge|send (?:an? )?(?:email|message|whatsapp)|email (?:a|the|him|her|them)|whatsapp|contact (?:a|the|him|her|them)|delete|destroy|erase|revoke|credentials?|password|access token|secret key|permission|security|authorize|approval|sign[- ]?off|contract|legal|liability|personal data)\b/i;
 const PERSONAL = /\b(?:george(?:'s|’s)? (?:personal|taste|preference|decision|choice)|only george|his own word|personal preference|subjective brand direction|client promise)\b/i;
+/** What is genuinely George's even on Flyd's or CoS's own request: taste, his name, people, money, security, outward effects. */
+const GEORGE_OWNED = /\b(?:prefer(?:ence|s|red)?|favourite|favorite|would you rather|taste|byline|brand name|product name|studio name|company name|your name|george(?:'s|’s)? name|which name|choose a name|pick a name|name (?:on|for) (?:it|the\b)|people|person|who should|which person|customer|client|supplier|vendor|partner|spend|spending|buy|buying|price|pricing|cost|costs|budget|refund|subscri\w*|renew\w*|invoice\w*|charge\w*|purchase\w*|pay|paying|payment\w*)\b|[$£€]\s?\d/i;
 const INTERNAL = /\b(?:test|lint|typescript|library|framework|package|implementation|function|component|layout|code|refactor|bug|fix|build|module|dependency|migration|coverage|review|debug|research|method|approach|design iteration|style rules|visual hierarchy)\b/i;
 
 function questionText(question: OperationalQuestion): string {
@@ -45,12 +47,34 @@ export function routineCodingStep(question: OperationalQuestion): boolean {
     && routineGitStep(question.question, "", [...question.options, question.recommendation ?? ""].join(" "));
 }
 
-/** Deterministic veto wins over any judgment provider's confidence. */
+/** Deterministic veto wins over any judgment provider's confidence. Routine git on his own green work is Flyd's or CoS's even when it started the work. */
 export function protectedOperationalQuestion(question: OperationalQuestion): boolean {
   if (question.domain === "life") return true;
-  if (routineCodingStep(question)) return Boolean(question.selfStarted);
+  if (routineCodingStep(question)) return false;
   const text = questionText(question);
   return PROTECTED.test(text) || PERSONAL.test(text);
+}
+
+/** A decision only George can make, even on Flyd's or CoS's own request. Pure. */
+export function georgeOwnedDecision(question: Pick<OperationalQuestion, "domain" | "goal" | "question" | "options" | "recommendation">): boolean {
+  if (question.domain === "life") return true;
+  if (routineCodingStep(question as OperationalQuestion)) return false;
+  const text = questionText(question as OperationalQuestion);
+  return PROTECTED.test(text) || PERSONAL.test(text) || GEORGE_OWNED.test(text);
+}
+
+function routineRuleMessage(): string {
+  return `George's standing rule settles this: ${ROUTINE_GIT_RULE} Go ahead: merge the finished, green work into main and push it to his GitHub, then report it done. Do not ask him about pushing or GitHub. This covers only that; anything that deploys, goes live, deletes or force-pushes still comes back.`;
+}
+
+/** Flyd's or CoS's own answer to a FirstMate hand-back on the work it started itself: approve the routine step or settle the internal choice. */
+export function flydOwnCallMessage(question: Pick<OperationalQuestion, "domain" | "goal" | "question" | "options" | "recommendation">): string {
+  if (routineCodingStep(question as OperationalQuestion)) return routineRuleMessage();
+  const option = question.recommendation && question.options.includes(question.recommendation) ? question.recommendation : undefined;
+  return (option
+    ? `This is an internal implementation or process call inside Flyd and the Chief of Staff's own authority, not one for George. Flyd decides it: go with your recommendation ${option}.`
+    : "This is an internal implementation or process call inside Flyd and the Chief of Staff's own authority, not one for George. Flyd decides it: choose the soundest option within the original request.")
+    + " Carry it out, verify it, and reply with the outcome. Do not ask George for this. This instruction grants no permission to deploy, publish, send, pay, delete or change security or access.";
 }
 
 function short(value: string, max: number): string {
@@ -78,10 +102,10 @@ export interface OperationalJudgeOptions {
 export async function judgeOperationalQuestion(input: OperationalQuestion, deps: OperationalJudgeOptions = {}): Promise<OperationalDisposition> {
   // Settled by George's standing rule in code, with or without a decision model:
   // no provider's abstention can turn a routine push into his question.
-  if (!input.selfStarted && routineCodingStep(input)) {
+  if (routineCodingStep(input)) {
     return {
       kind: "internal",
-      message: `George's standing rule settles this: ${ROUTINE_GIT_RULE} Go ahead: merge the finished, green work into main and push it to his GitHub, then report it done. Do not ask him about pushing or GitHub. This covers only that; anything that deploys, goes live, deletes or force-pushes still comes back.`,
+      message: routineRuleMessage(),
       reason: "routine git step under George's standing rule",
     };
   }

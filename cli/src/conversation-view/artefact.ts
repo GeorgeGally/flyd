@@ -8,6 +8,7 @@ import { readdir, readFile, stat } from "node:fs/promises";
 import { dirname, extname, join, relative, sep } from "node:path";
 import { FLYD_DIR, PLANS_DIR } from "../lib/config.js";
 import { firstmateHome } from "../lib/firstmate-home.js";
+import { FLYD_ORIGINATED_TASK } from "../command/types.js";
 import { syncFleetFollowups } from "../runtime/fleet-followups.js";
 import { readPlans, type Plan } from "../lib/plans.js";
 import { reachesGeorge, type GeorgeKind } from "../lib/reaches-george.js";
@@ -723,6 +724,7 @@ export function firstmateChangesFromFleet(fleet: FleetArtefact): FirstmateChange
       // One question, one identity: its hold's lifecycle when firstmate names it, else its raising (callId), never
       // its words or its sibling rows, so an edit elsewhere in the repo never re-files it.
       questionIdentity: questionIdentityOf(row),
+      ...(FLYD_ORIGINATED_TASK.test([row.label, row.detail, row.context].filter(Boolean).join("\n")) ? { flydOriginated: true } : {}),
       ...(row.quiet ? { quiet: true } : {}),
       evidenceRefs: row.task ? [`firstmate-task:${row.task}`] : [],
     });
@@ -819,6 +821,8 @@ export function projectFleetDecisions(fleet: FleetArtefact, decisions: readonly 
     if (row.ledgerOnly) return [row];
     if (row.task && settledTasks.has(row.task)) return [];
     const decision = row.task ? byTask.get(row.task) : undefined;
+    // An internal call answered and sent back to its boss is not a call on George.
+    if (decision?.disposition === "handle_internally" && decision.action) return [];
     const asked = decision?.disposition === "ask_george" && decision.show && decision.question.trim() ? decision : undefined;
     // A rewrite that never came or was not grounded is not a reason to drop
     // Firstmate's decision, nor to show it in Firstmate's own words: it asks

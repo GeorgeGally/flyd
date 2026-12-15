@@ -47,13 +47,12 @@ import { settleClosedRuns } from "../command/run-closure.js";
 import { ConversationViewServer, DEFAULT_VIEW_PORT, VIEW_HOST } from "../conversation-view/server.js";
 import { LiveStaffSession, readStaffView } from "../command/fleet-monitor.js";
 import { listDomainRuns, readDomainRun } from "../command/store.js";
-import { GIT_STEP } from "../lib/routine-git.js";
 import { isOpen, isSettled } from "../command/run-state.js";
 import { sendRunMessage } from "../command/messages.js";
 import { tellWork } from "../command/cos/steer.js";
 import { listObjectives, mutateObjective, readObjective } from "../command/cos/objectives.js";
 import type { Objective } from "../command/cos/types.js";
-import type { DomainRun } from "../command/types.js";
+import { FLYD_ORIGINATED_TASK, flydOriginatedRequest, type DomainRun } from "../command/types.js";
 import { cosRequestIds, namesOwnedWork, readCosOwners, recentObjectiveWork } from "../conversation-view/cos-jobs.js";
 import { NOTE_ALREADY_SENT, processFirstmateChanges, authorityForStaffRun, STAFF_COORDINATION_POLICY } from "../intelligence/executive/firstmate-decision.js";
 import { IntelligenceEventStore } from "../intelligence/event-store.js";
@@ -460,27 +459,28 @@ export async function runView(options: ViewOptions = {}): Promise<void> {
     // His recorded words, read once: the routine calls they settle are answered for him (FLYD_STANDING_RULES=0 off).
     const standing = process.env.FLYD_STANDING_RULES === "0" ? undefined : standingPreferences();
     const openCalls = [...new Set(changes.flatMap((change) => change.kind === "decision" && change.taskId ? [change.taskId] : []))];
-    const fixingOnItsOwn = runs.some((item) => item.request.generated && isOpen(item.status));
     const prepared = changes.map((change) => {
       const run = change.taskId ? runs.find((item) => item.id === change.taskId) : undefined;
+      // Flyd's or the Chief of Staff's own request: its internal hand-backs are decided and answered for it, never put to George.
+      const flydOriginated = Boolean(run ? flydOriginatedRequest(run.request) : FLYD_ORIGINATED_TASK.test(`${change.label}\n${change.detail}\n${change.goalContext ?? ""}`));
       // A worker firstmate's record shows stopped on purpose, superseded or finished is no work to recover.
       const stopped = !run && change.taskId && change.kind === "fleet_state" && ["unknown", "failed"].includes(change.state) ? inbox.taskStopped(change.taskId) : [];
       // An old call firstmate still holds sits quietly in his list: Flyd words it, and never acts or sends a note on it.
       const authority = change.quiet ? [] : run ? authorityForStaffRun({
         runId: run.id,
         firstmate: run.transport.kind === "firstmate" && run.request.domain === "coding",
-        active: isOpen(run.status),
+        active: flydOriginated ? !inbox.taskClosed(change.taskId ?? "") : isOpen(run.status),
         autonomy: autonomyLevel(),
-        ...(change.kind === "decision" ? { standing, selfStartedCall: run.request.generated } : {}),
+        ...(change.kind === "decision" ? { standing } : {}),
       }) : change.taskId && change.kind === "fleet_state" && ["working", "paused", "unknown", "failed"].includes(change.state)
         ? authorityForStaffRun({ runId: change.taskId, firstmate: inbox.available(), active: stopped.length === 0 && !inbox.taskClosed(change.taskId), autonomy: autonomyLevel() })
-        // A call firstmate holds with no run of Flyd's behind it: only his standing rules may answer it.
-        : change.taskId && change.kind === "decision" && !(fixingOnItsOwn && GIT_STEP.test(`${change.label} ${change.detail}`))
+        // A call firstmate holds with no run of Flyd's behind it: Flyd's own task is answered for it; another's only by his standing rules.
+        : change.taskId && change.kind === "decision"
           ? authorityForStaffRun({ runId: change.taskId, firstmate: inbox.available(), active: !inbox.taskClosed(change.taskId), autonomy: autonomyLevel(), standing })
-            .filter((grant) => grant.grantId === STANDING_RULES_POLICY.id)
+            .filter((grant) => flydOriginated || grant.grantId === STANDING_RULES_POLICY.id)
           : [];
       const sentToBoss = notesSentToBoss(run?.messages);
-      return { ...change, ...(stopped.length ? { stopped } : {}), ...(authority.length ? { authority } : {}), ...(sentToBoss.length ? { sentToBoss } : {}), ...(standing !== undefined && change.kind === "decision" ? { standing } : {}), ...(openCalls.length ? { openCalls } : {}), evidenceRefs: [...change.evidenceRefs, ...(run?.result?.evidence ?? [])] };
+      return { ...change, ...(flydOriginated ? { flydOriginated: true } : {}), ...(stopped.length ? { stopped } : {}), ...(authority.length ? { authority } : {}), ...(sentToBoss.length ? { sentToBoss } : {}), ...(standing !== undefined && change.kind === "decision" ? { standing } : {}), ...(openCalls.length ? { openCalls } : {}), evidenceRefs: [...change.evidenceRefs, ...(run?.result?.evidence ?? [])] };
     });
     return processFirstmateChanges(prepared, {
       complete: async (prompt) => (await import("../lib/llm.js")).quickQuery(prompt, { json: true, source: "commands/view" }),

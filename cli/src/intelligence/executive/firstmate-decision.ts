@@ -1,4 +1,5 @@
 import { verifyStaffOutcome } from "./verify-outcome.js";
+import { FLYD_ORIGINATED_TASK } from "../../command/types.js";
 import { asksIn } from "../../conversation-view/executive.js";
 import { relayShortfalls } from "../../runtime/honesty-check.js";
 import { checkFinished, FINISHED_STATES, finishedLine, githubReaders, offlineReaders, plainLabel, type FinishedReaders } from "./finished-check.js";
@@ -46,6 +47,8 @@ export interface FirstmateChange {
   /** An old call firstmate still holds, kept quietly in his list (artefact.ts `withCurrentCalls`): it is worded, never acted on. */
   quiet?: boolean;
   staleRequest?: boolean;
+  /** Flyd or its Chief of Staff started this request itself. */
+  flydOriginated?: boolean;
 }
 
 export interface FirstmateDecisionOptions {
@@ -84,7 +87,7 @@ export function authorityForStaffRun(input: {
   /** A call from work Flyd started on its own: nothing answers or returns it in his place. */
   selfStartedCall?: boolean;
 }): ExecutiveAuthorityGrant[] {
-  if (!input.firstmate || !input.active || input.autonomy === "ask" || input.selfStartedCall) return [];
+  if (!input.firstmate || !input.active || input.autonomy === "ask") return [];
   return [
     { grantId: STAFF_COORDINATION_POLICY.id, capability: STAFF_COORDINATION_POLICY.capability, target: input.runId },
     // The routine-git rule (push, merge, sync of his own finished work) is built in, so it stands
@@ -217,7 +220,8 @@ export function sourceEventKey(change: Pick<FirstmateChange, "eventId" | "kind" 
 }
 
 export async function processFirstmateChange(change: FirstmateChange, options: FirstmateDecisionOptions): Promise<ExecutiveDecisionRecord> {
-  if (change.staleRequest) return decideExecutiveStep({
+  const flydOriginated = change.flydOriginated === true || FLYD_ORIGINATED_TASK.test([change.label, change.detail, change.goalContext ?? ""].join("\n"));
+  if (change.staleRequest && !flydOriginated) return decideExecutiveStep({
     sourceId: change.sourceId ?? "firstmate.change",
     sourceEventId: change.eventId,
     sourceText: "",
@@ -300,6 +304,7 @@ export async function processFirstmateChange(change: FirstmateChange, options: F
       ...(change.sentToBoss?.length ? { sentToBoss: change.sentToBoss } : {}),
       ...(change.requested ? { requested: true } : {}),
       ...(change.staleRequest ? { staleRequest: true } : {}),
+      ...(flydOriginated ? { flydOriginated: true } : {}),
       ...(change.state === "failed" && !change.stopped?.length ? { sourceFailed: true } : {}),
       ...(change.label ? { label: text(change.label, 160) } : {}),
       ...(change.openCalls?.length ? { openCalls: change.openCalls } : {}),

@@ -28,6 +28,26 @@ function run(over: Partial<JobRun> = {}): JobRun {
 
 const screen = { title: "", summary: "", items: [], counts: {}, live: false, read: "2026-10-26T00:00:00.000Z" } as ShowScreen;
 
+describe("jobsFrom flyd-originated work", () => {
+  it("never turns a self-improvement hand-back into a card for George, while his own decision still shows", () => {
+    const at = "2026-10-26T11:00:00.000Z";
+    const own = jobRunFromDomain({
+      id: "self-improve", owner: "FirstMate", status: "needs_decision", createdAt: at, updatedAt: at,
+      transport: { kind: "firstmate", requestId: "self-improve" },
+      request: { id: "self-improve", domain: "coding", originalMessage: "Flyd self-improvement: x", intendedOutcome: "Self-improvement for Flyd: x", doneWhen: [], createdAt: at, source: "self-improvement" },
+      result: { format: "structured", brief: "Needs George's OK before any work begins.", detailedReport: "", decisionsMade: [], unresolvedQuestions: ["Needs George's OK before any work begins?"], risks: [], evidence: [], artifacts: [], specialistOutputs: [], raw: [], informationLossRisk: "low" },
+    });
+    expect(jobsFrom({ runs: [own], now: NOW }).jobs).toEqual([]);
+    const his = jobRunFromDomain({
+      id: "publish", owner: "FirstMate", status: "needs_decision", createdAt: at, updatedAt: at,
+      transport: { kind: "firstmate", requestId: "publish" },
+      request: { id: "publish", domain: "coding", originalMessage: "Publish the new site", intendedOutcome: "Publish the new site", doneWhen: [], createdAt: at, source: "chat" },
+      result: { format: "structured", brief: "Ready to publish.", detailedReport: "", decisionsMade: [], unresolvedQuestions: ["Publish the new site now?"], risks: [], evidence: [], artifacts: [], specialistOutputs: [], raw: [], informationLossRisk: "low" },
+    });
+    expect(jobsFrom({ runs: [his], now: NOW }).jobs.find((job) => job.group === "needs")).toMatchObject({ ask: "Publish the new site now?" });
+  });
+});
+
 describe("jobsFrom", () => {
   it("gives every running worker its own card, even two on one project or one beside a call", () => {
     const item = (kind: string, id: string, over = {}) => ({ id: `${kind}:${id}`, kind, headline: id, why: "", task: id, project: "Cap5", ...over });

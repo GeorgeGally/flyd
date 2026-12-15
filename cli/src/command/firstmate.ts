@@ -8,8 +8,7 @@ import { defaultProseJudge, parseDomainResult, proseOutcomeByWords, type ProseJu
 import { commitDomainRun, listDomainRuns, mutateDomainRun, readDomainRun } from "./store.js";
 import { cameBack, staleRequest, isSettled } from "./run-state.js";
 import { dueReport, quietReport } from "./report.js";
-import type { DomainMessage, DomainRequest, DomainRun, DomainRunStatus } from "./types.js";
-import { decisionsLines } from "./types.js";
+import { decisionsLines, flydOriginatedRequest, type DomainMessage, type DomainRequest, type DomainRun, type DomainRunStatus } from "./types.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -379,10 +378,8 @@ export function firstmateRequestBody(request: DomainRequest): string {
     "",
     "RETURN CONTRACT:",
     "When this request reaches a stable outcome or needs a real decision, publish a durable reply to this inbox note using fm-inbox.sh reply.",
-    request.generated
-      ? "Flyd started this itself: do not merge, push or deploy it. Leave the finished change for George's review and report completed."
-      : `${request.objectiveId ? "The Chief of Staff" : "Flyd"} decides routine calls with George's delegated authority: merging finished, reviewed, green work, syncing or pushing it, the obvious follow-up build, wording and formatting. Do those and report completed; do not hand them back as questions.`,
-    "If implementation is verified but a step that needs George's own word remains (publication, deployment or going live, anything destructive, irreversible, costly or security-sensitive, or a genuine taste or strategy call), return status=needs_decision rather than completed.",
+    `${request.generated ? "Flyd or the Chief of Staff started this itself and decides its routine calls with George's delegated authority" : request.objectiveId ? "The Chief of Staff decides routine calls with George's delegated authority" : "Flyd decides routine calls with George's delegated authority"}: merging finished, reviewed, green work on his own repo, syncing or pushing it, the obvious follow-up build, wording and formatting. Do those and report completed; do not hand them back as questions or ask for George's OK.`,
+    "If implementation is verified but a step that needs George's own word remains (publication, deployment or going live, anything destructive, irreversible, costly or security-sensitive, or a genuine taste or strategy call), return status=needs_decision rather than completed. Routine merging or pushing of finished, reviewed, green work is never that step.",
     "Return JSON when practical with: status (completed|needs_decision|failed), brief, recommendation {action,reasoning,confidence}, detailed_report, decisions_made, unresolved_questions, risks, evidence, artifacts, specialist_outputs, information_loss_risk.",
     "The detailed_report should retain material technical detail. Do not collapse specialist findings into only a short summary. Evidence/artifact pointers should survive so Flyd can inspect or ask follow-ups.",
   ].filter(Boolean).join("\n");
@@ -508,7 +505,7 @@ export async function syncFirstmateDomainRuns(options: {
       // (the inbox replayed it): its question was already put, or overtaken. It is history,
       // never a fresh decision for George.
       const predates = Boolean(reply.at) && Date.parse(reply.at!) < Date.parse(run.createdAt);
-      const staleDecision = outcome === "needs_decision" && staleRequest(next, new Date(nowMs).toISOString());
+      const staleDecision = outcome === "needs_decision" && !flydOriginatedRequest(next.request) && staleRequest(next, new Date(nowMs).toISOString());
       const status: DomainRunStatus = outcome === "unclear" ? "working" : (predates || staleDecision) && outcome === "needs_decision" ? "cancelled" : outcome;
       const { notified, failure, incompleteReason: _previous, statusAskedAt, handoffRetry: _retry, ...rest } = next as DomainRun & { handoffRetry?: unknown };
       const news = !predates && (status !== run.status || JSON.stringify(parsed.result) !== JSON.stringify(run.result));
@@ -592,7 +589,7 @@ export async function syncFirstmateDomainRuns(options: {
       const settledAt = closedBy.at ?? (options.now ?? (() => new Date()))().toISOString();
       const { statusAskedAt, notified: _notified, failure: _failure, ...rest } = next;
       const transport = { ...next.transport, ...(closedBy.cursor ? { replyCursor: closedBy.cursor } : {}) };
-      const quiet = closedBy.kind === "overtaken" || staleRequest(next, settledAt);
+      const quiet = closedBy.kind === "overtaken" || (!flydOriginatedRequest(next.request) && staleRequest(next, settledAt));
       if (next.status === "completed") {
         next = { ...next, transport, ...(quiet ? { notified: true, report: quietReport("completed", settledAt) } : {}) };
         statusUnclear = false;
