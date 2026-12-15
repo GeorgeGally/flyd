@@ -31,6 +31,8 @@ export interface AgendaItem {
   renewedAt?: string;
   /** Why a repeating item stopped on its own (end date, or a project reminder that ran its course). */
   endedReason?: string;
+  /** Deterministic built-in runner instead of a model turn; silent result means nothing to tell George. */
+  command?: "polybot";
 }
 
 export interface InboxEntry {
@@ -114,7 +116,7 @@ export function nextOccurrence(previous: Date, repeat: AgendaRepeat, after: Date
 }
 
 export function addAgendaItem(
-  input: { task: string; when: string; repeat?: AgendaRepeat; until?: string },
+  input: { task: string; when: string; repeat?: AgendaRepeat; until?: string; command?: "polybot" },
   paths = agendaPaths(),
   now = new Date(),
 ): AgendaItem {
@@ -143,6 +145,7 @@ export function addAgendaItem(
     createdAt: now.toISOString(),
     runs: 0,
     ...(until && repeat !== "none" ? { until: until.toISOString() } : {}),
+    ...(input.command ? { command: input.command } : {}),
   };
   writeAgenda([...readAgenda(paths), item], paths);
   return item;
@@ -426,6 +429,8 @@ export interface RunDueDependencies {
   paths?: AgendaPaths;
   /** Runs one agenda task as an agent turn and returns Flyd's answer; onTool hears each tool the turn ran. */
   runTask(task: string, item: AgendaItem, onTool: (name: string) => void): Promise<string>;
+  /** Runs a deterministic command-backed item; null/empty means nothing to tell George. */
+  runCommand?: (command: string, item: AgendaItem) => Promise<string | null>;
   notify?: (title: string, message: string, kind?: GeorgeKind) => Promise<void>;
   send?: NotificationSender;
   /** The project a task is about; read from George's projects by default. */
@@ -477,33 +482,45 @@ export async function runDueAgenda(deps: RunDueDependencies): Promise<RunDueResu
         ...(pastEnd ? { endedReason: "its end date passed" } : {}),
       }), paths);
       let status: "ok" | "failed" = "ok";
-      let result: string;
+      let result: string | null;
       let toolRan = false;
       let retried = false;
       const onTool = () => { toolRan = true; };
-      try {
-        result = (await deps.runTask(item.task, item, onTool)).trim() || "(no answer)";
-      } catch (first) {
-        // Flyd's own to repair: a turn that failed before any tool ran is run again once. One that
-        // failed after a tool ran may already have had effects, so it is never run twice; George decides.
+      if (item.command) {
         try {
-          if (toolRan) throw first;
-          retried = true;
-          result = (await deps.runTask(item.task, item, onTool)).trim() || "(no answer)";
+          const runner = deps.runCommand ?? (async (command: string) => (await import("./polybot-hourly.js")).runPolybotAgendaCommand(command));
+          result = ((await runner(item.command, item)) ?? "").trim() || null;
         } catch (error) {
           status = "failed";
           result = `Could not complete: ${error instanceof Error ? error.message : String(error)}`;
         }
+      } else {
+        try {
+          result = (await deps.runTask(item.task, item, onTool)).trim() || "(no answer)";
+        } catch (first) {
+          // Flyd's own to repair: a turn that failed before any tool ran is run again once. One that
+          // failed after a tool ran may already have had effects, so it is never run twice; George decides.
+          try {
+            if (toolRan) throw first;
+            retried = true;
+            result = (await deps.runTask(item.task, item, onTool)).trim() || "(no answer)";
+          } catch (error) {
+            status = "failed";
+            result = `Could not complete: ${error instanceof Error ? error.message : String(error)}`;
+          }
+        }
       }
       writeAgenda(readAgenda(paths).map((existing) => existing.id === item.id ? { ...existing, lastStatus: status } : existing), paths);
-      appendInbox({ id: randomUUID().slice(0, 8), itemId: item.id, task: item.task, at: now.toISOString(), status, result, read: false }, paths);
-      // A failure is his to hear about plainly: what failed, what was tried, and the one thing that clears it.
-      const tried = retried ? "I ran it again and it failed" : "it stopped partway, so I didn't run it twice";
-      await notify(
-        `Flyd — ${item.task.slice(0, 60)}`,
-        status === "failed" ? `"${item.task}" is blocked: ${tried}. Tell me whether to try another way or drop it.` : result,
-        status === "failed" ? "blocker" : "deliverable",
-      ).catch(() => undefined);
+      if (result !== null) {
+        appendInbox({ id: randomUUID().slice(0, 8), itemId: item.id, task: item.task, at: now.toISOString(), status, result, read: false }, paths);
+        // A failure is his to hear about plainly: what failed, what was tried, and the one thing that clears it.
+        const tried = retried ? "I ran it again and it failed" : "it stopped partway, so I didn't run it twice";
+        await notify(
+          `Flyd — ${item.task.slice(0, 60)}`,
+          status === "failed" ? `"${item.task}" is blocked: ${tried}. Tell me whether to try another way or drop it.` : result,
+          status === "failed" ? "blocker" : "deliverable",
+        ).catch(() => undefined);
+      }
       ran.push({ id: item.id, task: item.task, status });
     }
   } finally {

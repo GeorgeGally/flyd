@@ -94,7 +94,7 @@ function uninstall(): void {
 export async function runAgendaCommand(
   action = "list",
   args: string[] = [],
-  options: { at?: string; repeat?: string; until?: string } = {},
+  options: { at?: string; repeat?: string; until?: string; command?: string } = {},
 ): Promise<void> {
   switch (action) {
     case "list": {
@@ -107,7 +107,11 @@ export async function runAgendaCommand(
     case "add": {
       const task = args.join(" ").trim();
       if (!task || !options.at) throw new Error('Usage: flyd agenda add "task" --at "YYYY-MM-DD HH:MM" [--repeat daily|weekdays|weekly|hourly] [--until YYYY-MM-DD]');
-      const item = addAgendaItem({ task, when: options.at, repeat: (options.repeat ?? "none") as AgendaRepeat, until: options.until });
+      if (options.command && options.command !== "polybot") throw new Error(`Unknown agenda command: ${options.command} (polybot)`);
+      const item = addAgendaItem({
+        task, when: options.at, repeat: (options.repeat ?? "none") as AgendaRepeat, until: options.until,
+        ...(options.command ? { command: options.command as "polybot" } : {}),
+      });
       process.stdout.write(`Scheduled ${describeAgendaItem(item)}\n`);
       return;
     }
