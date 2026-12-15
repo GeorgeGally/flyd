@@ -216,7 +216,11 @@ export const SWITCHBOARD_SCRIPT = `
       { title: checkTitle, nodes: group(BOARD_CHECKS, function (r) { return r.check; }).filter(function (n) { return n.requests.length || n.key === "accepted"; }) },
       { title: endTitle, nodes: ends }
     ];
-    var frac = [0, 0.36 * checkAt / 0.68, checkAt, 1], spot = {}, tightest = 12;
+    // The Team column moves left when long model names squeeze the picture, so its group names clear the check's.
+    var widest = function (st) { return Math.max.apply(null, st.nodes.map(function (n) { return boardMeasure(picture, n.name + " " + n.requests.length, "node", 13); })); };
+    var teamHalf = widest(stages[1]) / 2;
+    var teamAt = Math.min(0.36 * checkAt / 0.68, Math.max(teamHalf / span, checkAt - (teamHalf + widest(stages[2]) / 2 + 8) / span));
+    var frac = [0, teamAt, checkAt, 1], spot = {}, tightest = 12;
     stages.forEach(function (st, si) {
       st.at = x0 + span * frac[si];
       var count = st.nodes.reduce(function (n, node) { return n + Math.max(node.requests.length, 1); }, 0);
