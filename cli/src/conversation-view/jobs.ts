@@ -1,6 +1,6 @@
 import { basename } from "node:path";
 import { boardKeyOf, boardTitle, viaOpener } from "./liesel.js";
-import { applyProjectOps, projectId, readProjects, type Project, type ProjectKind } from "../council/projects.js";
+import { applyProjectOps, projectId, readProjects, type Project } from "../council/projects.js";
 import type { DomainRun, DomainRunStatus } from "../command/types.js";
 import { workStateOfRun, type WorkState } from "../lib/work-state.js";
 import { namesBackstage } from "../runtime/honesty-check.js";
@@ -149,8 +149,6 @@ export interface JobReport {
 export interface JobBoard {
   jobs: Job[];
   fleetKnown: boolean;
-  /** Named by a run or a conversation, and not on the project list yet. */
-  inferred: Array<{ name: string; kind: ProjectKind }>;
   /** Artefacts with no stored reading. The column does not distil these while drawing. */
   pending: DigestSource[];
   /** Cards built from a worker's status line with no plain words stored yet: the server has them said, never while drawing. */
@@ -400,8 +398,6 @@ export function jobsFrom(input: {
     return projects.find((project) => project.repos.some((repo) => basename(repo).toLowerCase() === folder))?.name;
   };
   const buckets = new Map<string, Bucket>();
-  const inferred: JobBoard["inferred"] = [];
-  const seenInferred = new Set<string>();
 
   const bucketFor = (name: string, fallbackTitle?: string): Bucket => {
     const key = jobKey(name);
@@ -413,11 +409,6 @@ export function jobsFrom(input: {
     const id = project?.id || key;
     bucket = { id, title, project: project ? labelOf(project) : "", ...(project || !fallbackTitle ? { name: project?.name ?? basename(name) } : {}), signals: [], shots: [], links: [], files: [], threads: [], reports: [] };
     buckets.set(project ? jobKey(project.id) : key, bucket);
-    // A fallback title is a worker's headline, not a project's name: it may label the card but never registers a project.
-    if (!project && !fallbackTitle && !seenInferred.has(key) && key) {
-      seenInferred.add(key);
-      inferred.push({ name: title, kind: "product" });
-    }
     return bucket;
   };
 
@@ -674,7 +665,7 @@ export function jobsFrom(input: {
     asked.add(words);
     return true;
   });
-  return { jobs: current, fleetKnown: Boolean(input.show?.read), inferred, pending: pending.slice(0, 8), untranslated: [...untranslated, ...timeline].filter((source, index, all) => all.findIndex((item) => item.key === source.key) === index) };
+  return { jobs: current, fleetKnown: Boolean(input.show?.read), pending: pending.slice(0, 8), untranslated: [...untranslated, ...timeline].filter((source, index, all) => all.findIndex((item) => item.key === source.key) === index) };
 }
 
 /**

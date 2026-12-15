@@ -50,7 +50,7 @@ describe("original conversation FTS5", () => {
         curator.recordConversationTurn({ sessionId: `job-${i}`, user: "Background job you took on for George: Verdigris Verdigris Verdigris", assistant: "" });
         curator.recordConversationTurn({ sessionId: `agenda-${i}`, user: "Scheduled task George set up earlier (daily): Verdigris Verdigris", assistant: "" });
       }
-      const noSession = curator.recordConversationTurn({ user: "Verdigris again, from an older surface.", assistant: "" });
+      const noSession = curator.recordConversationTurn({ sessionId: "", user: "Verdigris again, from an older surface.", assistant: "" });
       // Filtered before the limit: stored robot prompts must not crowd his words out.
       expect(store.searchConversations(["Verdigris"], [], 4).map((event) => event.sequence).sort()).toEqual([his, noSession].sort());
       expect(store.recentConversations(4).map((event) => event.sequence)).toEqual([noSession, his]);

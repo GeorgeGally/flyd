@@ -1,5 +1,5 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { FLYD_DIR } from "../lib/config.js";
 import { localDay } from "./memory-store.js";
 import { effectiveLegacyText, isGovernedLegacyFact, readEffectiveKnowledge } from "../cognition/effective-knowledge.js";
@@ -74,13 +74,32 @@ export function readProjects(path = projectsPath(), effective = true, snapshot?:
   }
 }
 
-/** The registered project his message names, by its display name; null when none or several do. */
-export function projectNamed(text: string, projects = readProjects(projectsPath(), false)): string | null {
+/** What a project is called: its name, its id, and the parts inside and outside brackets. */
+const namesOf = (project: Project): string[] => [project.name, project.id, ...project.name.split(/[()]/)];
+
+/**
+ * The shorter ways he refers to a project: its code folder, or the first word of a longer name
+ * ("Halcyon" for "Halcyon client work"). Good enough to show a card by; too loose to label or route by.
+ */
+const shortNamesOf = (project: Project): string[] => {
+  const [first, ...rest] = project.name.split(/\s+/);
+  return [...(project.repos ?? []).map((root) => basename(root).replace(/[-_]+/g, " ")), ...(rest.length && first!.length >= 5 ? [first!] : [])];
+};
+
+/** Every project his message names, in list order. Speaking to Flyd is not naming the Flyd project. */
+export function projectsNamed(text: string, projects: Project[], aliases: (project: Project) => string[] = namesOf): Project[] {
   const unaddressed = text.replace(/^\s*(?:(?:hey|hi|ok)\s+flyd\b[\s,:!.]*|flyd\s*[,:!]\s*)/i, "");
-  let named = projects.filter((project) => [project.name, project.id, ...project.name.split(/[()]/)]
+  return projects.filter((project) => aliases(project)
     .map((alias) => alias.trim())
     .some((alias) => alias.length >= 3 && new RegExp(`(?:^|[^a-z0-9])${alias.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?:[^a-z0-9]|$)`, "i").test(unaddressed)));
+}
+
+/** The registered project his message names, by its display name; null when none or several do. */
+export function projectNamed(text: string, projects = readProjects(projectsPath(), false)): string | null {
+  let named = projectsNamed(text, projects);
   if (named.length > 1) named = named.filter((project) => project.id !== "flyd");
+  // A finished or merged-away project must not make the live one it shares a name with ambiguous.
+  if (named.length > 1 && named.some((project) => project.status !== "done")) named = named.filter((project) => project.status !== "done");
   return named.length === 1 ? named[0]!.name : null;
 }
 
@@ -167,7 +186,7 @@ export function applyProjectOps(ops: ProjectOp[], options: { knownRepos: string[
   return receipt;
 }
 
-/** One line per live project, for the Librarian and the chat prompt. */
+/** Everything on a project's card, for the Librarian and for a project the chat is about. */
 export function describeProject(project: Project): string {
   const code = project.repos.length ? `code: ${project.repos.join(", ")}` : "no code";
   return [
@@ -184,13 +203,33 @@ export function liveProjects(path = projectsPath()): Project[] {
   return readProjects(path).filter((project) => project.status !== "done");
 }
 
-/** For the chat prompt: what Flyd knows about his projects, so naming one doesn't mean reading its code. */
-export function projectsPromptBlock(path = projectsPath(), snapshot?: EffectiveKnowledge): string {
+/** A project's line in the list: what it is, where it stands and when it is due. */
+function indexLine(project: Project): string {
+  return `${project.name} (${project.kind}, ${project.status}${project.due ? `, due ${project.due}` : ""})${project.what ? ` — ${project.what}` : ""}`;
+}
+
+/** What is being talked about: his message and the turns before it. */
+export interface ProjectTalk { message: string; history?: Array<{ role: "user" | "assistant"; content: string }> }
+
+/** His last message before this one and the reply to it. Anything after that reply was not part of the exchange. */
+function lastExchange({ message, history = [] }: ProjectTalk): string[] {
+  const earlier = history.at(-1)?.role === "user" && history.at(-1)!.content === message ? history.slice(0, -1) : history;
+  const at = earlier.map((turn) => turn.role).lastIndexOf("user");
+  return at < 0 ? [] : earlier.slice(at, at + 2).map((turn) => turn.content);
+}
+
+/**
+ * For the chat prompt: every live project in one line, and the full card only for the ones this
+ * message or the last exchange names, so naming one doesn't mean reading its code.
+ */
+export function projectsPromptBlock(path = projectsPath(), snapshot?: EffectiveKnowledge, talk?: ProjectTalk): string {
   const live = readProjects(path, true, snapshot).filter((project) => project.status !== "done");
   if (!live.length) return "";
+  const named = new Set((talk ? [talk.message, ...lastExchange(talk)] : [])
+    .flatMap((text) => projectsNamed(text, live, (project) => [...namesOf(project), ...shortNamesOf(project)])));
   return [
     "## His projects (what you know; answer project talk from this)",
-    ...live.map((project) => `- [${project.id}] ${describeProject(project)}`),
+    ...live.map((project) => `- [${project.id}] ${named.has(project) ? describeProject(project) : indexLine(project)}`),
     "Open a project's code only when he asks about the code itself (what changed, where something is, fixing or building it).",
   ].join("\n");
 }

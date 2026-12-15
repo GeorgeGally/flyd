@@ -163,7 +163,6 @@ describe("jobsFrom", () => {
     expect(running.jobs.map((job) => [job.id, job.project])).toEqual([["live:worker", "Cap5"]]);
     const paused = jobsFrom({ projects: [repos], show: { ...screen, held: [item("waiting", "held", "paused")] } as unknown as ShowScreen, now: NOW });
     expect(paused.jobs.map((job) => job.id)).toEqual(["cap5"]);
-    expect(paused.inferred).toEqual([]);
   });
 
   it("offers an answer only to a domain run that can still take one", () => {

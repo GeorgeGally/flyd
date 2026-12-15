@@ -36,7 +36,7 @@ import { renderRailPage } from "./rail-page.js";
 import { currentPage, type CurrentPage } from "./site-changes.js";
 import { readTaste, restoreRule, rewordRule, vetoRule } from "../council/taste.js";
 import { syncTasteSkills } from "../council/taste-skills.js";
-import { applyProjectOps, projectsPath, readProjects } from "../council/projects.js";
+import { projectsPath, readProjects } from "../council/projects.js";
 import { commandDir, listDomainRuns, readDomainRun } from "../command/store.js";
 import { cosEnabled } from "../command/cos/enabled.js";
 import { listObjectives, readObjective } from "../command/cos/objectives.js";
@@ -3371,7 +3371,7 @@ export class ConversationViewServer {
     return readCosReports(join(this.activity?.directory() ?? FLYD_DIR, "intelligence.sqlite"));
   }
 
-  /** One board for the column. Inferred names are written once, outside tests. One digest is scheduled, never drawn here. */
+  /** One board for the column. Drawing never adds to his projects: only he and the Librarian do. One digest is scheduled, never drawn here. */
   private jobBoard(snapshot: ConversationSnapshot, show: ShowScreen): { jobs: Job[]; fleetKnown: boolean } {
     try {
       const projects = readProjects();
@@ -3385,14 +3385,9 @@ export class ConversationViewServer {
       const reports = this.jobReports(snapshot);
       const exists = (ref: string) => this.jobFileExists(ref);
       const boardName = (key: string) => this.feed.boardName(key);
-      let runBoards = new Set<string>();
+      const runBoards = new Set<string>();
       const boardPicture = (key: string) => { runBoards.add(key); return this.feed.boardPicture(key); };
-      let board = jobsFrom({ projects, runs, sessions, reports, show, digests: readDigests(), cardWords: readCardWords(), exhausted: exhaustedCardWords(), exists, boardName, boardPicture });
-      if (!process.env.VITEST && board.inferred.length) {
-        applyProjectOps(board.inferred.map((item) => ({ op: "upsert", name: item.name, kind: item.kind, status: "active", what: "" })), { knownRepos: [] });
-        runBoards = new Set<string>();
-        board = jobsFrom({ projects: readProjects(), runs, sessions, reports, show, digests: readDigests(), cardWords: readCardWords(), exhausted: exhaustedCardWords(), exists, boardName, boardPicture });
-      }
+      const board = jobsFrom({ projects, runs, sessions, reports, show, digests: readDigests(), cardWords: readCardWords(), exhausted: exhaustedCardWords(), exists, boardName, boardPicture });
       this.feed.setRunBoards(runBoards);
       scheduleDigest(board.pending, { onStored: () => { for (const wake of this.jobWake) wake(); } });
       // A card from a staff status line is said in his words once; render never asks the model.

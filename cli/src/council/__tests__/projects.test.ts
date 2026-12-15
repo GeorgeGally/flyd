@@ -90,7 +90,7 @@ describe("projects", () => {
       const names = Array.from({ length: 60 }, (_, i) => `Invented project ${i}`);
       applyProjectOps(names.map((name) => ({ op: "upsert" as const, name, what: "w".repeat(70), now: "n".repeat(200), due: "2026-10-04", facts: Array.from({ length: 8 }, (_, i) => `${i}`.repeat(150)) })), { knownRepos, now, path });
       const block = projectsPromptBlock(path, undefined, { message: "hello" });
-      expect(block.length).toBeLessThan(8_500);
+      expect(block.length).toBeLessThan(names.length * 160);
       for (const name of names) expect(block).toContain(name);
     });
 

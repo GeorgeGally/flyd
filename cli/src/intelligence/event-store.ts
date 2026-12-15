@@ -82,6 +82,10 @@ export const eventStoreConsent: ConsentLookup = {
   },
 };
 
+/** Scheduled tasks and background jobs run as chat turns, so their instructions are stored where George's words go. */
+const notFlydsOwnPrompt = (payload: string): string =>
+  ["agenda-*", "job-*"].map((own) => ` AND COALESCE(json_extract(${payload}, '$.conversation.sessionId'), '') NOT GLOB '${own}'`).join("");
+
 export class IntelligenceEventStore {
   private readonly db: Database.Database;
 
@@ -379,7 +383,7 @@ export class IntelligenceEventStore {
   recentConversations(limit = 200): StoredEvent[] {
     const rows = this.db.prepare(
       "SELECT * FROM personal_events WHERE erased = 0 AND source_id IN ('chat.cognition','conversation.import')" +
-      " AND json_type(payload_json, '$.conversation') = 'object' ORDER BY sequence DESC LIMIT ?",
+      " AND json_type(payload_json, '$.conversation') = 'object'" + notFlydsOwnPrompt("payload_json") + " ORDER BY sequence DESC LIMIT ?",
     ).all(Math.max(1, Math.min(limit, 1_000))) as Array<Record<string, unknown>>;
     return rows.map(row => this.mapRow(row));
   }
@@ -397,7 +401,7 @@ export class IntelligenceEventStore {
     const rows = this.db.prepare(
       "SELECT p.* FROM conversation_fts JOIN personal_events AS p ON p.sequence = conversation_fts.rowid" +
       " WHERE conversation_fts MATCH ? AND p.erased = 0 AND p.redacted = 0" +
-      " AND p.source_id IN ('chat.cognition','conversation.import')" +
+      " AND p.source_id IN ('chat.cognition','conversation.import')" + notFlydsOwnPrompt("p.payload_json") +
       projectClause + " ORDER BY bm25(conversation_fts), p.sequence DESC LIMIT ?",
     ).all(query, ...projects, Math.max(1, Math.min(limit, 50))) as Array<Record<string, unknown>>;
     return rows.map(row => this.mapRow(row));
@@ -439,7 +443,7 @@ export class IntelligenceEventStore {
       " COUNT(*) AS turns, MIN(captured_at) AS firstAt, MAX(captured_at) AS lastAt" +
       " FROM personal_events WHERE erased = 0 AND redacted = 0" +
       " AND source_id IN ('chat.cognition','conversation.import')" +
-      " AND json_type(payload_json, '$.conversation.sessionId') = 'text'" +
+      " AND json_type(payload_json, '$.conversation.sessionId') = 'text'" + notFlydsOwnPrompt("payload_json") +
       " GROUP BY sessionId ORDER BY lastAt DESC LIMIT ?",
     ).all(Math.max(1, Math.min(limit, 100))) as Array<{ sessionId: string; turns: number; firstAt: string; lastAt: string }>;
     return rows;
