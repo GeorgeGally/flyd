@@ -74,8 +74,8 @@ describe("one-shot model chain", () => {
     rmSync(spendDir, { recursive: true, force: true });
   });
 
-  it("runs on Claude by default", () => {
-    expect(oneShotModelChain()).toEqual(["anthropic:claude-sonnet-5-5", "anthropic:claude-haiku-5-5"]);
+  it("runs on DeepSeek by default, with Sonnet behind it", () => {
+    expect(oneShotModelChain()).toEqual(["opencode-go:deepseek-v4.1-flash", "anthropic:claude-sonnet-5-5"]);
   });
 
   it("follows the config's order, and drops Claude while it is off and CommandCode without its key", () => {

@@ -52,6 +52,7 @@ export interface Organisation { nodes: OrgNode[] }
 export interface OrgJob {
   id: string;
   status: string;
+  model?: string;
   result?: string;
   checks?: ReadonlyArray<{ note?: string }>;
   unresolved?: readonly string[];

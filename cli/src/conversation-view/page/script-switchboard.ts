@@ -150,7 +150,7 @@ export const SWITCHBOARD_SCRIPT = `
       item.appendChild(el("b", "", r.label));
       var day = new Date(r.askedAt);
       var when = isNaN(day.getTime()) ? "" : ", asked " + day.toLocaleDateString(undefined, { day: "numeric", month: "short" });
-      item.appendChild(el("span", "", BOARD_END_WORDS[r.end] + when));
+      item.appendChild(el("span", "", BOARD_END_WORDS[r.end] + when + (r.model ? ", " + r.model : "")));
       list.appendChild(item);
     });
     boardEmpty.appendChild(list);
@@ -177,9 +177,11 @@ export const SWITCHBOARD_SCRIPT = `
     boardHeader(shown);
     var picture = svg("svg", { viewBox: "0 0 " + W + " " + H, width: W, height: H, role: "img", "aria-label": "Every request as one cord, from asking to where it stands" });
     boardBox.replaceChildren(picture);
-    var labelRoom = Math.round(Math.max(150, W * 0.28));
-    var labels = shown.map(function (r) { return boardFit(picture, r.label, "label", 14, labelRoom); });
-    var leftW = Math.min(labelRoom, Math.max.apply(null, labels.map(function (t) { return boardMeasure(picture, t, "label", 14); })));
+    var labelRoom = Math.round(Math.max(180, W * 0.36));
+    // Each row is its title and then the model, so the title gives way, never the model's name.
+    var modelRooms = shown.map(function (r) { return r.model ? boardMeasure(picture, r.model, "model", 12) + 8 : 0; });
+    var labels = shown.map(function (r, i) { return boardFit(picture, r.label, "label", 14, Math.max(80, labelRoom - modelRooms[i])); });
+    var leftW = Math.min(labelRoom, Math.max.apply(null, labels.map(function (t, i) { return boardMeasure(picture, t, "label", 14) + modelRooms[i]; })));
     function group(keys, of) {
       return keys.map(function (k) { return { key: k[0], name: k[1], requests: shown.filter(function (r) { return of(r) === k[0]; }) }; })
         .sort(function (a, b) {
@@ -278,6 +280,7 @@ export const SWITCHBOARD_SCRIPT = `
       }
       var label = svg("text", { class: "label", x: x0 - 14, y: spot["0:" + r.objectiveId] + 5, "text-anchor": "end" }, labels[shown.indexOf(r)]);
       label.appendChild(svg("title", {}, r.label));
+      if (r.model) label.appendChild(svg("tspan", { class: "model", dx: 8 }, r.model));
       boardWire(label, r.objectiveId);
       words.appendChild(label);
     });

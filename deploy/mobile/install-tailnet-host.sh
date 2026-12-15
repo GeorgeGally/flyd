@@ -59,7 +59,7 @@ ln -sfn "$release" /opt/flyd/current
 
 origin="https://$(tailscale status --json | /usr/bin/node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).Self.DNSName.replace(/\.$/,"")))')"
 if [ ! -f /etc/flyd/mobile.env ]; then
-  read -rsp "Claude API key (typed here only, not shown): " key; echo
+  read -rsp "OpenCode Go API key (typed here only, not shown): " key; echo
   [ -n "$key" ] || { echo "A model key is required." >&2; exit 1; }
   (umask 077; cat > /etc/flyd/mobile.env <<ENV
 FLYD_MOBILE_ORIGIN=$origin
@@ -67,7 +67,7 @@ FLYD_MOBILE_PORT=$port
 FLYD_MOBILE_HOST_LABEL="$label"
 FLYD_MOBILE_ACCOUNTS=0
 FLYD_MOBILE_VOICE=0
-CLAUDE_API_KEY=$key
+OPENCODE_API_KEY=$key
 TZ=${zone:-$(timedatectl show -p Timezone --value)}
 ENV
   )

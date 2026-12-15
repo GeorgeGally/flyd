@@ -139,6 +139,8 @@ interface ConversationResponderDependencies {
   resolveConnection?: () => ModelConnection;
   /** The turn's models in failover order, in place of chat's (a background job's checker picks another family). */
   models?: () => string[];
+  /** Told each model as it is called, so whoever tracks the work can record what really ran. */
+  onModel?: (model: string) => void;
   persistReceipt?: typeof persistTurnReceipt;
   fetchFn?: FetchLike;
   /** Evaluation runs: state-changing tools are recorded as attempted but never execute. */
@@ -1637,7 +1639,10 @@ export async function respondToConversation(
           input.onActivity?.(`Switching to ${apiModelId(to)} (primary model unavailable)`);
         },
       },
-      dependencies.runAgentLoop ?? agentLoop,
+      (...args) => {
+        dependencies.onModel?.(args[4] ?? models[0]!);
+        return (dependencies.runAgentLoop ?? agentLoop)(...args);
+      },
     );
     if (deferredAnswer) {
       if (isPureGiveUp(extractFinal(answer))) { input.onDeferred?.(); return ""; }

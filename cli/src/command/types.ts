@@ -133,6 +133,12 @@ export interface DomainSpecialistRun {
   jobId: string;
 }
 
+/** A model recorded as having run a piece of work, and the program it ran in when that is recorded too. */
+export interface RunModel {
+  model?: string;
+  harness?: string;
+}
+
 export interface DomainRun {
   id: string;
   request: DomainRequest;
@@ -143,6 +149,8 @@ export interface DomainRun {
   transport: DomainTransport;
   phase?: string;
   specialists?: DomainSpecialistRun[];
+  /** What ran it, as recorded (a FirstMate task's own metadata, the design team's answering model); never a configured default. */
+  models?: RunModel[];
   messages?: DomainMessage[];
   result?: DomainResult;
   failure?: string;

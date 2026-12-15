@@ -105,6 +105,7 @@ import { decisionNoteId, CardNotes } from "./card-notes.js";
 import { findInspirations, inspirationTerms, type Inspiration } from "./inspirations.js";
 import { organisationGraph } from "./organisation.js";
 import { switchboard } from "./switchboard.js";
+import { withRunModels } from "./run-models.js";
 import { listJobs } from "../runtime/background-jobs.js";
 
 // Loopback-only view. Explicit composer typing may request a bounded model
@@ -1219,7 +1220,7 @@ export class ConversationViewServer {
         sendJson(res, 403, { error: "missing or wrong token" }); return;
       }
       const work = authorizedNow(listDomainRuns(), listObjectives());
-      const board = switchboard(work.objectives, work.runs, Date.now(), listJobs());
+      const board = switchboard(work.objectives, withRunModels(work.runs), Date.now(), listJobs());
       this.boardFiles = new Set(board.requests.flatMap((request) => request.node.resultPath ? [request.node.resultPath] : []));
       sendJson(res, 200, board);
       return;

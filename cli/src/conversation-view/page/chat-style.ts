@@ -241,6 +241,7 @@ textarea::placeholder { color: var(--muted); }
 .board .node { fill: var(--sb-ink); font-size: 13px; paint-order: stroke; stroke: var(--bg); stroke-width: 8px; stroke-linejoin: round; }
 .board .node tspan { fill: var(--sb-soft); }
 .board .label { fill: var(--sb-ink); font-size: 14px; cursor: pointer; transition: opacity 180ms linear; }
+.board .model { fill: var(--sb-soft); font-size: 12px; }
 /* One request lit: its whole cord in its full colour, everything else pushed back so the one line can be traced end to end. */
 .board svg.focus :is(.cord, .socket, .bead) { opacity: 0.14; }
 .board svg.focus .label { opacity: 0.45; }

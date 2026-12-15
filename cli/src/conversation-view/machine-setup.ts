@@ -3,7 +3,10 @@ import { homedir } from "node:os";
 import { delimiter, join } from "node:path";
 import { modelSetup } from "../lib/model-setup.js";
 import { realtimeModel } from "../lib/realtime-model.js";
+import { modelName } from "../lib/model-name.js";
 import type { MachineTools } from "./machines.js";
+
+export { modelName };
 
 // The Machines tab's models and usage: which model does which job (the same
 // answer as `flyd doctor` and docs/product/flyd-models.md), this month's Claude
@@ -44,21 +47,6 @@ const PROVIDER_NAMES: Record<string, string> = {
   claude: "Claude", codex: "Codex", cursor: "Cursor", "opencode-go": "OpenCode Go", copilot: "Copilot", grok: "Grok",
   commandcode: "CommandCode", openrouter: "OpenRouter", deepseek: "DeepSeek", zai: "Z.ai", kimi: "Kimi",
 };
-
-const ROUTE_NAMES: Record<string, string> = { "opencode-go": "OpenCode Go", openrouter: "OpenRouter", commandcode: "CommandCode", cursor: "Cursor" };
-
-/** A provider/model id as people say it: "anthropic:claude-sonnet-5-5" reads "Claude Sonnet 5.5", "opencode-go/gpt-6-luna" reads "GPT-6 Luna through OpenCode Go". */
-export function modelName(id: string): string {
-  const route = /^([a-z-]+)[:/]/i.exec(id)?.[1]?.toLowerCase();
-  const bare = id.replace(/^[a-z-]+[:/]/i, "").split("/").pop() ?? id;
-  const claude = /^claude-(opus|sonnet|haiku|fable)-(\d+)(?:-(\d+))?/i.exec(bare);
-  const gpt = /^gpt-(\d[\d.]*[a-z]?)(?:-(.+))?$/i.exec(bare);
-  const word = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
-  const said = claude ? `Claude ${word(claude[1]!)} ${claude[2]}${claude[3] ? `.${claude[3]}` : ""}`
-    : gpt && !/realtime/i.test(bare) ? `GPT-${gpt[1]}${gpt[2] ? ` ${gpt[2].split("-").map(word).join(" ")}` : ""}`
-      : /realtime/i.test(bare) ? bare : bare.split("-").map(word).join(" ");
-  return route && ROUTE_NAMES[route] ? `${said} through ${ROUTE_NAMES[route]}` : said;
-}
 
 const PACKAGES: Record<keyof MachineTools, string> = { claude: "@anthropic-ai/claude-code", codex: "@openai/codex" };
 const LATEST_FRESH_MS = 6 * 60 * 60 * 1000;

@@ -317,13 +317,13 @@ describe("providers", () => {
   beforeEach(() => setModelRouting({}));
   afterEach(() => setModelRouting(null));
 
-  it("tries Claude, then xAI, and never a non-DeepSeek model on OpenCode", () => {
+  it("tries DeepSeek on OpenCode Go, then Claude, then xAI", () => {
     expect(defaultProviders({ env: { OPENAI_API_KEY: "o" }, home: dir })).toEqual([]);
     expect(defaultProviders({ env: {}, home: dir })).toEqual([]);
     expect(defaultProviders({ env: { OPENCODE_API_KEY: "o" }, home: dir }).map((p) => p.name))
-      .toEqual([]);
+      .toEqual(["opencode-go:deepseek-v4.1-flash"]);
     expect(defaultProviders({ env: { OPENCODE_API_KEY: "o", XAI_API_KEY: "x", ANTHROPIC_API_KEY: "a" }, home: dir }).map((p) => p.name))
-      .toEqual(["anthropic:claude-sonnet-5-5", "xai:grok-4-fast-non-reasoning"]);
+      .toEqual(["opencode-go:deepseek-v4.1-flash", "anthropic:claude-sonnet-5-5", "xai:grok-4-fast-non-reasoning"]);
     expect(defaultProviders({ env: { CLAUDE_API_KEY: "c" }, home: dir }).map((p) => p.name))
       .toEqual(["anthropic:claude-sonnet-5-5"]);
     expect(defaultProviders({ env: { CLAUDE_API_KEY: "c", FLYD_CLAUDE: "0" }, home: dir })).toEqual([]);

@@ -28,7 +28,7 @@ describe("Flyd worker configuration", () => {
       { provider: "commandcode", model: "deepseek/deepseek-v4-flash" },
       { provider: "openrouter", model: "moonshot/kimi-k3" },
     );
-    expect(loadFlydWorkerConfigs({ environment, routing })).toEqual([
+    expect(loadFlydWorkerConfigs({ environment, routing: { ...routing, banned: ["deepseek"] } })).toEqual([
       {
         apiKey: "router-key",
         model: "moonshot/kimi-k3",

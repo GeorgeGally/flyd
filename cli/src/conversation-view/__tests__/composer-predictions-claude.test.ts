@@ -45,9 +45,9 @@ afterEach(() => {
 
 describe("typing prediction routing", () => {
   it("uses the quick job's model, never OpenCode, whatever Claude's switch says", () => {
-    expect(predictionModel()).toBe("anthropic:claude-sonnet-5-5");
+    expect(predictionModel()).toBe("opencode-go:deepseek-v4.1-flash");
     vi.stubEnv("FLYD_CLAUDE", "0");
-    expect(predictionModel()).toBe("anthropic:claude-sonnet-5-5");
+    expect(predictionModel()).toBe("opencode-go:deepseek-v4.1-flash");
   });
 
   it("turns up-front thinking off for Sonnet, so the short answer is not spent on it", async () => {

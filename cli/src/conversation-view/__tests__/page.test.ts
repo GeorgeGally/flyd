@@ -422,6 +422,8 @@ describe("the Switchboard tab", () => {
     await settle();
 
     expect(Array.from(document.querySelectorAll("#board .label")).map((node) => node.firstChild?.textContent)).toEqual(["Latest request", "Older request"]);
+    // A row that was sent says which model did it; one never sent names none.
+    expect(Array.from(document.querySelectorAll("#board .label")).map((node) => node.querySelector(".model")?.textContent ?? "")).toEqual(["", "model not recorded"]);
     board = { requests: [] };
   });
 
@@ -490,7 +492,7 @@ describe("the Switchboard tab", () => {
     expect(texts("#board-detail .choice-option")).toEqual(["Deploy now", "Wait"]);
     // The phone's grouped list carries the same requests.
     expect(texts("#board-list .board-group")).toEqual(["1 closed by FirstMate as shipped", "1 waiting on you", "1 dropped"]);
-    expect(texts("#board-list .board-facts")).toEqual(["FirstMate, 2 attempts, not accepted.", "FirstMate, 1 attempt, not judged yet.", "Never briefed."]);
+    expect(texts("#board-list .board-facts")).toEqual(["FirstMate, 2 attempts, not accepted. Model not recorded.", "FirstMate, 1 attempt, not judged yet. Model not recorded.", "Never briefed."]);
     (mounted("tab-graph") as HTMLElement).click();
     expect(mounted("panel-graph").hidden).toBe(false);
     expect(mounted("panel-board").hidden).toBe(true);

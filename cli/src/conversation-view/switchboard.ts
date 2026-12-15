@@ -1,6 +1,7 @@
 import type { Objective } from "../command/cos/types.js";
 import { outcomeOf } from "../command/cos/outcome.js";
-import type { DomainId, DomainRun } from "../command/types.js";
+import type { DomainId, DomainRun, RunModel } from "../command/types.js";
+import { modelName } from "../lib/model-name.js";
 import {
   gistOf,
   isOwnedFile,
@@ -41,6 +42,8 @@ export interface BoardRequest {
   checks: number;
   check: BoardCheck;
   end: BoardEnd;
+  /** The model recorded as doing its latest attempt, in words; "model not recorded" when none is; empty when never sent. */
+  model: string;
   /** One plain line: who had it, how many attempts, what the check said. */
   facts: string;
   /** Why it stands where it does, from the record (the check's reason, the closing line); may be empty. */
@@ -145,6 +148,26 @@ function factsOf(team: BoardTeam, attempts: number, check: BoardCheck, briefed: 
   return bits.join(", ") + ".";
 }
 
+const NOT_RECORDED = "model not recorded";
+
+function spokenModel(ran: RunModel): string {
+  const openCode = ran.harness === "opencode";
+  if (!ran.model) return openCode ? `${NOT_RECORDED}, ran through OpenCode` : "";
+  const name = modelName(ran.model);
+  return openCode && !name.includes("OpenCode") ? `${name} through OpenCode` : name;
+}
+
+/** The models recorded for one attempt: a background job's, or a run's own and its specialists'. Never a configured one. */
+function modelsOf(ref: string | undefined, runsById: Map<string, DomainRun>, jobsById: Map<string, OrgJob>): string {
+  if (!ref) return "";
+  const run = runsById.get(ref);
+  const jobs = ref.startsWith("job:") ? [ref.slice(4)] : (run?.specialists ?? []).map((specialist) => specialist.jobId);
+  const ran: RunModel[] = [...(run?.models ?? []), ...jobs.map((id) => ({ model: jobsById.get(id)?.model }))];
+  const names = [...new Set(ran.map(spokenModel).filter(Boolean))];
+  if (!names.length) return NOT_RECORDED;
+  return names.length === 1 ? names[0]! : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+}
+
 /** The newest result a request's runs delivered: a public page or a file on this Mac. */
 function resultOf(objective: Objective, runsById: Map<string, DomainRun>, jobsById: Map<string, OrgJob>, exists: (path: string) => boolean): { evidenceUrl?: string; resultPath?: string } {
   for (const ref of [...(objective.runs ?? [])].reverse()) {
@@ -225,7 +248,11 @@ export function switchboard(
     }
     const team = attempts ? teamOf(objective) : raisedBy && (raisedBy.runs ?? []).length ? teamOf(raisedBy) : "none";
     const label = titleOf(objective);
+    // A check still with a team is the work being done now, so its model is the one named.
+    const doer = raisedBy?.runs?.length ? raisedBy : objective;
+    const model = modelsOf(doer.runs?.at(-1), runsById, jobsById);
     const facts = factsOf(team, attempts, check, Boolean(objective.brief))
+      + (!model ? "" : model.startsWith(NOT_RECORDED) ? ` M${model.slice(1)}.` : ` Model: ${model}.`)
       + (children.length ? ` Plus ${children.length} ${children.length === 1 ? "check" : "checks"}${raisedBy ? (end === "you" ? ", waiting on you" : ", still with the team") : ""}.` : "");
     const reason = reasonOf(objective);
     const named = safeLabel(objective.brief?.project?.name ?? objective.project?.name ?? "");
@@ -245,6 +272,7 @@ export function switchboard(
       checks: children.length,
       check,
       end,
+      model,
       facts,
       reason,
       node: {

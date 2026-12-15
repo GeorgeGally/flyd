@@ -55,6 +55,8 @@ export interface JobRecord {
   contract: JobContract;
   prompt: string;
   status: JobStatus;
+  /** The model that did the building turn, recorded as it is called. */
+  model?: string;
   pid: number;
   startedAt: string;
   updatedAt: string;
@@ -588,7 +590,15 @@ export function resumeBackgroundJobs(deps: Partial<JobDependencies> & { isAlive?
 
 process.on("beforeExit", () => checkpointBackgroundJobs());
 
-async function unattendedTurn(message: string, sessionId: string, readOnly: boolean, background = false, models?: () => string[], onToolOutcome?: (outcome: ToolCallOutcome) => void): Promise<string> {
+/** Records on a running job the model now being called for it. */
+function recordJobModel(id: string, model: string): void {
+  const active = activeJobs.get(id);
+  if (!active || active.job.model === model) return;
+  active.job.model = model;
+  try { saveJob(active.job, active.dir); } catch { /* Bookkeeping never stops the work. */ }
+}
+
+async function unattendedTurn(message: string, sessionId: string, readOnly: boolean, background = false, models?: () => string[], onToolOutcome?: (outcome: ToolCallOutcome) => void, onModel?: (model: string) => void): Promise<string> {
   const [{ respondToConversation }, { retrieveAgentMemory, loadAgentSituation }, { refreshRepoRegistry }] = await Promise.all([
     import("./conversation-responder.js"), import("../commands/code.js"), import("./repo-registry.js"),
   ]);
@@ -598,13 +608,13 @@ async function unattendedTurn(message: string, sessionId: string, readOnly: bool
   return respondToConversation(
     { sessionId, turnNumber: 1, message, history: [], memory, situation, crossRepo, background, onToken: () => {}, ...(onToolOutcome ? { onToolOutcome } : {}) },
     // The checker must not act, and its verdict lines must reach us unrewritten.
-    readOnly ? { readOnly: true, rewrite: async () => "", ...(models ? { models } : {}) } : {},
+    { ...(readOnly ? { readOnly: true, rewrite: async () => "", ...(models ? { models } : {}) } : {}), ...(onModel ? { onModel } : {}) },
   );
 }
 
 /** The real builder: an unattended Flyd turn with the job budget. */
 export async function runJobTurn(message: string, id: string, background = false, onToolOutcome?: (outcome: ToolCallOutcome) => void): Promise<string> {
-  return unattendedTurn(message, `job-${id}`, false, background, undefined, onToolOutcome);
+  return unattendedTurn(message, `job-${id}`, false, background, undefined, onToolOutcome, (model) => recordJobModel(id, model));
 }
 
 /**
