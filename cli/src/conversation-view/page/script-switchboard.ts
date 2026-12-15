@@ -183,7 +183,7 @@ export const SWITCHBOARD_SCRIPT = `
     var labelRoom = Math.round(Math.max(190, W * 0.3, stacked ? 0 : Math.min(W * 0.45, Math.max.apply(null, modelWidths) + 90)));
     // The title gives way, never the model's name.
     var modelRooms = modelWidths.map(function (width) { return stacked || !width ? 0 : width + 8; });
-    var labels = shown.map(function (r, i) { return boardFit(picture, r.label, "label", 14, Math.max(80, labelRoom - modelRooms[i])); });
+    var labels = shown.map(function (r, i) { return boardFit(picture, r.label, "label", 14, Math.max(0, labelRoom - modelRooms[i])); });
     var leftW = Math.min(labelRoom, Math.max.apply(null, labels.map(function (t, i) { return Math.max(boardMeasure(picture, t, "label", 14) + modelRooms[i], stacked ? modelWidths[i] : 0); })));
     function group(keys, of) {
       return keys.map(function (k) { return { key: k[0], name: k[1], requests: shown.filter(function (r) { return of(r) === k[0]; }) }; })
