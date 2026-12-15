@@ -53,9 +53,9 @@ describe("the model on a Switchboard row", () => {
     meta("a", "harness=opencode\nmodel=openai/gpt-6-luna\n");
     meta("b", "harness=opencode\nmodel=opencode-go/deepseek-v4.1-flash\n");
     meta("c", "harness=opencode\nmodel=default\n");
-    expect(row(withRunModels([run("domain-1", "a")], home)).model).toBe("GPT-6 Luna through OpenCode");
-    expect(row(withRunModels([run("domain-1", "b")], home)).model).toBe("DeepSeek V4.1 Flash through OpenCode Go");
-    expect(row(withRunModels([run("domain-1", "c")], home)).model).toBe("model not recorded, ran through OpenCode");
+    expect(row(withRunModels([run("domain-1", "a")], home)).model).toBe("GPT-6 Luna via OpenCode");
+    expect(row(withRunModels([run("domain-1", "b")], home)).model).toBe("DeepSeek V4.1 Flash via OpenCode");
+    expect(row(withRunModels([run("domain-1", "c")], home)).model).toBe("model not recorded, ran in OpenCode");
   });
 
   it("says the model is not recorded for a default, a cleaned-up task and an earlier attempt's model", () => {

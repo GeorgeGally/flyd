@@ -152,9 +152,10 @@ const NOT_RECORDED = "model not recorded";
 
 function spokenModel(ran: RunModel): string {
   const openCode = ran.harness === "opencode";
-  if (!ran.model) return openCode ? `${NOT_RECORDED}, ran through OpenCode` : "";
-  const name = modelName(ran.model);
-  return openCode && !name.includes("OpenCode") ? `${name} through OpenCode` : name;
+  if (!ran.model) return openCode ? `${NOT_RECORDED}, ran in OpenCode` : "";
+  // Short enough for a row, and always naming OpenCode when it was the way there.
+  const name = modelName(ran.model).replace(/ through OpenCode(?: Go)?$/, " via OpenCode");
+  return openCode && !name.includes("OpenCode") ? `${name} via OpenCode` : name;
 }
 
 /** The models recorded for one attempt: a background job's, or a run's own and its specialists'. Never a configured one. */
