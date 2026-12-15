@@ -18,6 +18,7 @@
     "lint": "tsc --noEmit",
     "prepublishOnly": "npm run lint && npm run build",
     "evals:chat": "tsx src/evals/chat/run.ts",
+    "eval:replay": "FLYD_REPLAY_REPORT=1 FLYD_REPLAY_LOCAL=1 vitest run src/evals/replay --reporter=default --disable-console-intercept",
     "routing": "tsx scripts/routing-learning.ts",
     "test:routing-learning": "node --experimental-transform-types --test scripts/routing-learning.selftest.mjs",
     "test:composer-predictions": "node --experimental-transform-types --test scripts/composer-predictions.selftest.mjs",
