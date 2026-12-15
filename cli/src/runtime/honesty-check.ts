@@ -128,7 +128,7 @@ export function ungroundedDates(answer: string, context: string, message: string
 
 export interface ClaimToolCall { name: string; input: Record<string, unknown>; succeeded: boolean }
 
-const DATE_TOOLS = new Set(["calendar_events", "google_calendar_events", "meeting_preparation", "reminders", "schedule"]);
+const DATE_TOOLS = new Set(["calendar_events", "google_calendar_events", "meeting_preparation", "reminders", "schedule", "todos", "responsibility"]);
 
 /** A date he may act on must be the one the calendar, reminders or schedule gave this turn. Other answers' dates are not checked. */
 export function dateProblems(answer: string, toolCalls: ClaimToolCall[], context: string, message: string): string[] {

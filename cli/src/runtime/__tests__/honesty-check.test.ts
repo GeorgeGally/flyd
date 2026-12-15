@@ -119,12 +119,13 @@ describe("honesty check", () => {
     const answer = "The kiln visit is on 15 March.";
     const context = "calendar: Kiln visit, 2027-03-14T10:00:00";
     const ran = (name: string, succeeded = true) => [{ name, input: {}, succeeded }];
-    for (const name of ["calendar_events", "google_calendar_events", "reminders", "schedule", "meeting_preparation"]) {
+    for (const name of ["calendar_events", "google_calendar_events", "reminders", "schedule", "meeting_preparation", "todos", "responsibility"]) {
       expect(dateProblems(answer, ran(name), context, "when is it?"), name).toEqual([expect.stringContaining("15 March")]);
     }
     expect(dateProblems("The kiln visit is on 14 March.", ran("calendar_events"), context, "when is it?")).toEqual([]);
     expect(dateProblems(answer, ran("calendar_events", false), context, "when is it?")).toEqual([]);
     expect(dateProblems(answer, ran("web_search"), context, "when is it?")).toEqual([]);
+    expect(dateProblems(answer, ran("recall"), context, "when is it?")).toEqual([]);
     expect(dateProblems(answer, [], context, "when is it?")).toEqual([]);
   });
 
