@@ -42,7 +42,7 @@ export const PEOPLE_SCRIPT = `
     var token = VIEW_TOKEN && !retried ? Promise.resolve(VIEW_TOKEN) : fetch("/api/token").then(function (r) { return r.json(); }).then(function (d) { return d.token; });
     return token.then(function (value) {
       var headers = Object.assign({}, init.headers || {}, { "x-flyd-view-token": value });
-      return fetch("/api/people" + (init.fresh ? "?fresh=1" : ""), Object.assign({}, init, { headers: headers }));
+      return fetch("/api/people", Object.assign({}, init, { headers: headers }));
     }).then(function (response) { return response.status === 403 && !retried ? peopleFetch(init, true) : response; });
   }
   function peopleFail(text) {
@@ -53,10 +53,10 @@ export const PEOPLE_SCRIPT = `
     peopleEmpty.hidden = !text;
     peopleEmpty.textContent = text || "";
   }
-  function peopleLoad(fresh) {
+  function peopleLoad() {
     var seq = ++peopleSeq;
     var why = "Couldn't read People just now. It will try again when you reopen this.";
-    return peopleFetch({ method: "GET", fresh: fresh })
+    return peopleFetch({ method: "GET" })
       .then(function (response) {
         if (response.ok) return response.json();
         if (response.status !== 500) throw new Error("unavailable");
@@ -64,11 +64,8 @@ export const PEOPLE_SCRIPT = `
       })
       .then(function (data) {
         if (seq !== peopleSeq) return;
-        var again = data.refreshing;
-        delete data.refreshing;
         // An unchanged answer leaves the page, and anything half typed, as it is.
         if (JSON.stringify(data) !== JSON.stringify(peopleData)) { peopleData = data; if (!peopleNaming) peopleDraw(); }
-        if (again) return peopleLoad(true);
       })
       .catch(function () {
         if (seq !== peopleSeq) return;
@@ -191,7 +188,7 @@ export const PEOPLE_SCRIPT = `
           if (!Array.isArray(found.documents)) return;
           // A read still under way does not replace what is already on screen.
           if (!fresh || found.complete || !peopleDocsHeld[id]) { peopleDocsHeld[id] = found; show(found); }
-          if (found.refreshing || !found.complete) ask(true);
+          if (!found.complete) ask(true);
         })
         .catch(function () { delete peopleDocsHeld[id]; shown = ""; slot.replaceChildren(); });
     }

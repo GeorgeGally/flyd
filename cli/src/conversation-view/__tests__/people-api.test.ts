@@ -61,3 +61,14 @@ it("takes an identity correction from this window only, and refuses anything els
     expect((await (await post({ action: "hide", id })).json()).people).toEqual([]);
   });
 });
+
+it("answers a second visit from the stored read, with no fresh read asked for", async () => {
+  await withServer(async (base, token) => {
+    const headers = { "x-flyd-view-token": token };
+    const first = await (await fetch(base + "/api/people", { headers })).json();
+    const second = await (await fetch(base + "/api/people", { headers })).json();
+    expect(second).toEqual(first);
+    expect(first.refreshing).toBeUndefined();
+    expect(second.people).toEqual([expect.objectContaining({ name: "Tomas Vale" })]);
+  });
+});

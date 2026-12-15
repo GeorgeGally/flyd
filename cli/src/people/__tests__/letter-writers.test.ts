@@ -6,6 +6,7 @@ import { knownPersonDocuments, letterSigner, refreshLetterWriters, searchPersonD
 import { letterWriters } from "../document-index.js";
 import { derivePeople } from "../people.js";
 import { runPeopleCommand } from "../../commands/people.js";
+import { peopleView } from "../../council/librarian.js";
 
 const letter = (signature: string, about = "George") => `To Whom It May Concern:\n\nI am glad to recommend ${about}.\n\nSincerely yours,\n${signature}\n`;
 const nothing = { memory: [], sources: {}, profile: null, projects: [], objectives: [], registry: [] };
@@ -128,5 +129,71 @@ describe("a revisit", () => {
     rmSync(join(docs, "b.txt"));
     const known = await knownPersonDocuments(person);
     expect(known?.documents.map((one) => one.excerpt)).toEqual(["Tomas Vale moved the lunch."]);
+  });
+});
+
+describe("letters the first read missed", () => {
+  it("reads a signer under a company's own signature block", () => {
+    const text = "Dear Sir or Madam,\n\nI write in support of Mr. George Galanakis.\n\nVery truly yours,\n\nRichemont North America, Inc.\n\n_________________________\nLinda Layne\nDirector, Human Resources\n";
+    expect(letterSigner(text)).toBe("Linda Layne");
+  });
+
+  it("reads a signer past a mark the scanner left before the name", () => {
+    expect(letterSigner("Dear Officer,\n\nI recommend George.\n\nYours Faithfully\n\n‘Donna McCallum\nManaging Director\n")).toBe("Donna McCallum");
+  });
+});
+
+describe("a repeat visit", () => {
+  it("checks the letters again without opening an unchanged one", async () => {
+    put("letters/one.txt", letter("Tomas Vale"));
+    const first = await refreshLetterWriters();
+    const second = await refreshLetterWriters();
+    expect(first.read).toBe(1);
+    expect(second).toMatchObject({ scanned: 1, read: 0 });
+    expect(letterWriters().map((writer) => writer.name)).toEqual(["Tomas Vale"]);
+  });
+
+  it("re-reads only the letter that changed, and the new signer replaces the old", async () => {
+    put("letters/one.txt", letter("Tomas Vale"));
+    put("letters/two.txt", letter("Piet van Houten"));
+    await refreshLetterWriters();
+    put("letters/one.txt", letter("Nadia Okafor"));
+    const read = await refreshLetterWriters();
+    expect(read.read).toBe(1);
+    expect(letterWriters().map((writer) => writer.name)).toEqual(["Nadia Okafor", "Piet van Houten"]);
+  });
+
+  it("finds a letter added to a folder it already knows", async () => {
+    put("letters/one.txt", letter("Tomas Vale"));
+    await refreshLetterWriters();
+    put("letters/three.txt", letter("Owen Brandt"));
+    await refreshLetterWriters();
+    expect(letterWriters().map((writer) => writer.name)).toContain("Owen Brandt");
+  });
+
+  it("serves the same summary on a second and third visit without building it again", () => {
+    const said: string[] = [];
+    const log = vi.spyOn(console, "log").mockImplementation((line: unknown) => { said.push(String(line)); });
+    try {
+      peopleView();
+      said.length = 0;
+      peopleView();
+      peopleView();
+      expect(said.filter((line) => line.includes("summary served from the last read"))).toHaveLength(2);
+      expect(said.some((line) => line.includes("rebuilt"))).toBe(false);
+    } finally { log.mockRestore(); }
+  });
+});
+
+describe("the Librarian owns the People sources", () => {
+  it("is the only place that reads the letters index or serves People", () => {
+    const source = (file: string): string => readFileSync(join(new URL("../../", import.meta.url).pathname, file), "utf8");
+    for (const file of ["conversation-view/server.ts", "commands/people.ts"]) {
+      const text = source(file);
+      expect(text).not.toContain("people/documents.js");
+      expect(text).not.toContain("people/document-index.js");
+      expect(text).not.toContain("refreshLetterWriters");
+    }
+    expect(source("council/librarian.ts")).toContain("refreshLetterWriters");
   });
 });

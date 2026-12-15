@@ -8,9 +8,9 @@ import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdtemp, readdir, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename, extname, join, relative } from "node:path";
+import { basename, dirname, extname, join, relative } from "node:path";
 import { promisify } from "node:util";
-import { documentsRoot, readDocumentIndex, stampOf, writeDocumentIndex, type LetterWriter } from "./document-index.js";
+import { documentsRoot, readDocumentIndex, stampOf, writeDocumentIndex, type DocumentIndex, type LetterWriter } from "./document-index.js";
 import { derivePeople, peopleNamedIn, type PeopleDeps, type PersonView } from "./people.js";
 
 const run = promisify(execFile);
@@ -66,6 +66,32 @@ async function ocr(path: string): Promise<string> {
   } finally { await rm(dir, { recursive: true, force: true }); }
 }
 
+/** A Word file can be a scan of the letter and no text at all: read the pictures inside it. */
+async function picturesIn(path: string): Promise<string> {
+  const tesseract = tool("tesseract");
+  if (!tesseract) return "";
+  const dir = await mkdtemp(join(tmpdir(), "flyd-word-"));
+  try {
+    await run("/usr/bin/unzip", ["-o", "-j", path, "word/media/*", "-d", dir], { timeout: 20_000 });
+    let text = "";
+    for (const name of (await readdir(dir)).sort()) {
+      const picture = join(dir, name);
+      const read = async (image: string): Promise<string> =>
+        (await run(tesseract, [image, "-"], { timeout: 30_000, maxBuffer: 8_000_000 })).stdout;
+      try { text += await read(picture); }
+      catch {
+        // A colour-space picture tesseract cannot open reads once it is a plain PNG.
+        try {
+          const png = `${picture}.png`;
+          await run("/usr/bin/sips", ["-s", "format", "png", picture, "--out", png], { timeout: 20_000 });
+          text += await read(png);
+        } catch { /* an unreadable picture has no words */ }
+      }
+    }
+    return text;
+  } catch { return ""; } finally { await rm(dir, { recursive: true, force: true }); }
+}
+
 /** Letters, testimonials and references, by the name of the file or a folder above it. */
 const isLetter = (source: string): boolean => /(?<!news)letter|testimonial|reference|recommend/i.test(source);
 
@@ -110,6 +136,8 @@ async function textOf(path: string, pdftotext: string | null, scanned = false): 
       // textutil puts one paragraph on each line.
       : (await run("/usr/bin/textutil", ["-convert", "txt", "-stdout", path], options)).stdout.replace(/\n/g, "\n\n");
     if (type === ".pdf" && scanned && !text.trim()) text = await ocr(path);
+    // A Word file can hold nothing but a picture of the letter.
+    if (type === ".docx" && scanned && !/\p{L}/u.test(text)) text = await picturesIn(path) || text;
     converted.set(path, { stamp, text });
     return text;
   } catch { return ""; /* an unreadable file has no words to quote */ }
@@ -138,7 +166,7 @@ const SIGNER = /^[*_\s]*[—–-]\s*\p{Lu}/u;
 const unopened = (value: string): boolean =>
   (value.match(/”/g)?.length ?? 0) > (value.match(/“/g)?.length ?? 0) || (value.match(/"/g)?.length ?? 0) % 2 === 1;
 
-const SIGNOFF = /^(?:yours(?: (?:sincerely|faithfully|truly|respectfully))?|(?:sincerely|faithfully|respectfully)(?: yours)?|respectfully submitted|(?:(?:kind|kindest|best|warm|warmest) )?regards|(?:all (?:the )?)?best(?: wishes)?|(?:many )?thanks(?: again)?|thank you|cheers|warmly)[ ,.!]*$/gim;
+const SIGNOFF = /^(?:very truly yours|yours very truly|yours(?: (?:sincerely|faithfully|truly|respectfully))?|(?:sincerely|faithfully|respectfully)(?: yours)?|respectfully submitted|(?:(?:kind|kindest|best|warm|warmest) )?regards|(?:all (?:the )?)?best(?: wishes)?|(?:many )?thanks(?: again)?|thank you|cheers|warmly)[ ,.!]*$/gim;
 const SALUTATION = /^(?:dear\b|to whom it may concern|(?:hi|hello)\b.{0,40}$)/gim;
 const SUFFIX = "(?:ph\\.?d|mba|msc|ma|bsc|m\\.?d|obe|mbe|cbe|jr|sr)";
 /** A line that is their name as a signature: with an honorific, letters after it or a title. */
@@ -201,15 +229,30 @@ const FULL_NAME = /^\p{Lu}[\p{L}'’-]+(?: (?:(?:van|von|de|der|den|da|di|du|la|
 const NOT_A_SIGNER = /\b(?:the|team|ltd|limited|inc|llc|gmbh|pty|university|school|studios?|agency|department|management|committee|george|director|manager|curator|founder|officer|president|producer|designer|editor|lecturer|professor|chief|executive|coordinator|consultant|principal)\b/i;
 /** Letters after a name, once a first and last name stand before them. */
 const AFTER_NAME = new RegExp(`(?<=\\S \\S+)(?: ${SUFFIX}\\.?)+$`, "i");
+/** A signature put under a company's name: the person is on the line below it. */
+const COMPANY_LINE = /(?:^|\s)(?:inc|incorporated|ltd|limited|llc|llp|gmbh|pty|plc|corp|corporation|company|group|holdings|partners|university|college|school|studio|studios|agency)\.?,?$/i;
+
+/** The person's own name under a closing: past a company name, a rule and stray marks. */
+function signerName(after: string): string | null {
+  let seen = 0;
+  for (const raw of after.split("\n")) {
+    const line = raw.replace(/[*_]/g, "").replace(/^[^\p{L}\p{N}]+/u, "").trim();
+    if (!line) continue;
+    if (++seen > 4) return null;
+    const name = line.split(/\s*[,|(]|\s+[—–-]\s+/)[0]!.replace(/^(?:dr|mr|mrs|ms|mx|prof|professor|sir|dame)\.? /i, "").trim().replace(AFTER_NAME, (letters) => /^.* [Mm][ad]\b/.exec(letters)?.[0] ?? "").replace(/\.$/, "");
+    if (COMPANY_LINE.test(line) || NOT_A_SIGNER.test(name)) continue;
+    return FULL_NAME.test(name) ? name : null;
+  }
+  return null;
+}
 
 /** The full name signed under the closing of a letter that is about George, or null. */
 export function letterSigner(text: string): string | null {
   const whole = normalise(text);
   if (!/\b(?:george|galanakis)\b/i.test(whole)) return null;
   for (const signoff of [...whole.matchAll(SIGNOFF)].reverse()) {
-    const line = /^(?:[^\p{L}\p{N}\n]*\n)*([^\n]*)/u.exec(whole.slice(signoff.index + signoff[0].length))?.[1] ?? "";
-    const name = line.replace(/[*_]/g, "").split(/\s*[,|(]|\s+[—–-]\s+/)[0]!.replace(/^(?:dr|mr|mrs|ms|mx|prof|professor|sir|dame)\.? /i, "").trim().replace(AFTER_NAME, (letters) => /^.* [Mm][ad]\b/.exec(letters)?.[0] ?? "").replace(/\.$/, "");
-    if (FULL_NAME.test(name) && !NOT_A_SIGNER.test(name)) return name;
+    const name = signerName(whole.slice(signoff.index + signoff[0].length));
+    if (name) return name;
   }
   return null;
 }
@@ -221,25 +264,62 @@ async function pooled<T>(items: T[], size: number, work: (item: T) => Promise<vo
   }));
 }
 
-let writing: Promise<void> | null = null;
+let writing: Promise<LetterRead> | null = null;
 
-/** Read the letters again and replace who is on record as having signed one. Joins a read already under way. */
-export function refreshLetterWriters(): Promise<void> {
+export interface LetterRead { /** Letter files checked this time. */ scanned: number; /** Files whose words were read again. */ read: number; ms: number }
+
+/** A visit looks only where letters were found before; once a day the whole folder is walked for a new place. */
+const DEEP_WALK_MS = 24 * 60 * 60 * 1000;
+
+/** The folders holding a letter, without counting one that sits inside another. */
+function letterRoots(sources: string[]): string[] {
+  const dirs = [...new Set(sources.map((source) => dirname(source)))].sort();
+  return dirs.filter((dir) => !dirs.some((other) => other !== dir && dir.startsWith(`${other}/`)));
+}
+
+/**
+ * Read the letters again and replace who is on record as having signed one. A letter already read
+ * and unchanged is not opened again: only a new, edited or deleted file costs a read. Joins a read
+ * already under way.
+ */
+export function refreshLetterWriters(): Promise<LetterRead> {
   const root = documentsRoot();
-  if (!root || process.env.FLYD_PEOPLE === "0") return Promise.resolve();
+  if (!root || process.env.FLYD_PEOPLE === "0") return Promise.resolve({ scanned: 0, read: 0, ms: 0 });
   return writing ??= (async () => {
+    const started = Date.now();
+    const index = readDocumentIndex(root);
+    const walked = Date.parse(index.walkedAt ?? "");
+    const deep = !Number.isFinite(walked) || Date.now() - walked > DEEP_WALK_MS;
+    const roots = deep ? [""] : index.roots ?? [];
+    const found = new Map<string, string>();
+    for (const dir of roots) {
+      for (const path of await listFiles(join(root, dir))) {
+        const source = relative(root, path);
+        if (!isLetter(source)) continue;
+        try { found.set(source, stampOf(await stat(path))); } catch { /* moved while reading */ }
+      }
+    }
+    const readBefore = new Map((index.letters ?? []).map((letter) => [letter.source, letter.stamp]));
+    const named = new Map((index.writers ?? []).map((writer) => [writer.source, writer.name]));
+    const changed = [...found].filter(([source, stamp]) => readBefore.get(source) !== stamp).map(([source]) => source);
+    const signers = new Map<string, string>();
     const pdftotext = pdfReader();
-    const files = (await listFiles(root)).filter((path) => isLetter(relative(root, path))).sort();
-    const writers: LetterWriter[] = [];
-    await pooled(files, 4, async (path) => {
+    await pooled(changed, 4, async (source) => {
       try {
-        const stamp = stampOf(await stat(path));
-        const name = letterSigner(await textOf(path, pdftotext, true) ?? "");
-        if (name) writers.push({ name, source: relative(root, path), stamp });
+        const name = letterSigner(await textOf(join(root, source), pdftotext, true) ?? "");
+        if (name) signers.set(source, name);
       } catch { /* moved or locked while reading */ }
     });
+    const writers: LetterWriter[] = [];
+    for (const [source, stamp] of found) {
+      const name = changed.includes(source) ? signers.get(source) : named.get(source);
+      if (name) writers.push({ name, source, stamp });
+    }
     writers.sort((a, b) => a.source.localeCompare(b.source));
-    writeDocumentIndex({ ...readDocumentIndex(root), writers });
+    const letters = [...found].map(([source, stamp]) => ({ source, stamp })).sort((a, b) => a.source.localeCompare(b.source));
+    const next: DocumentIndex = { ...index, writers, letters, roots: deep ? letterRoots([...found.keys()]) : roots, ...(deep ? { walkedAt: new Date().toISOString() } : {}) };
+    if (deep || JSON.stringify(letters) !== JSON.stringify(index.letters ?? []) || JSON.stringify(writers) !== JSON.stringify(index.writers ?? [])) writeDocumentIndex(next);
+    return { scanned: found.size, read: changed.length, ms: Date.now() - started };
   })().finally(() => { writing = null; });
 }
 

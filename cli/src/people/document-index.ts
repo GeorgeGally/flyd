@@ -9,7 +9,18 @@ import { dirname, join } from "node:path";
 import { FLYD_DIR } from "../lib/config.js";
 
 export interface LetterWriter { name: string; /** Path from the documents folder. */ source: string; stamp: string }
-export interface DocumentIndex { root: string; writers?: LetterWriter[]; seen: Record<string, string[]> }
+export interface LetterFile { source: string; stamp: string }
+export interface DocumentIndex {
+  root: string;
+  writers?: LetterWriter[];
+  /** Every letter file the last read looked at, signed or not: a later visit checks these again. */
+  letters?: LetterFile[];
+  /** The folders those letters were found in, so a later visit looks there and nowhere else. */
+  roots?: string[];
+  /** When his whole documents folder was last walked, to find letters in a new place. */
+  walkedAt?: string;
+  seen: Record<string, string[]>;
+}
 
 export function documentsRoot(): string | null {
   const set = process.env.FLYD_DOCUMENTS_DIR?.trim();
@@ -20,11 +31,11 @@ export function documentsRoot(): string | null {
 
 export const stampOf = (info: { mtimeMs: number; size: number }): string => `${info.mtimeMs}:${info.size}`;
 
-const indexPath = (): string => join(process.env.FLYD_DIR?.trim() || FLYD_DIR, "people-documents.json");
+export const documentIndexPath = (): string => join(process.env.FLYD_DIR?.trim() || FLYD_DIR, "people-documents.json");
 
 export function readDocumentIndex(root: string): DocumentIndex {
   try {
-    const held = JSON.parse(readFileSync(indexPath(), "utf8")) as DocumentIndex;
+    const held = JSON.parse(readFileSync(documentIndexPath(), "utf8")) as DocumentIndex;
     if (held.root === root && held.seen && typeof held.seen === "object") return held;
   } catch { /* nothing read yet */ }
   return { root, seen: {} };
@@ -32,7 +43,7 @@ export function readDocumentIndex(root: string): DocumentIndex {
 
 export function writeDocumentIndex(index: DocumentIndex): void {
   try {
-    const path = indexPath();
+    const path = documentIndexPath();
     mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
     const temporary = `${path}.${process.pid}.tmp`;
     writeFileSync(temporary, JSON.stringify(index) + "\n", { encoding: "utf8", mode: 0o600 });

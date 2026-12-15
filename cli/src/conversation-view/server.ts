@@ -1277,25 +1277,21 @@ export class ConversationViewServer {
       const origin = req.headers.origin;
       if ((origin !== undefined && !isLoopbackHost(origin.replace(/^http:\/\//, ""), this.port)) || !sameToken(req.headers["x-flyd-view-token"], this.token)) { sendJson(res, 403, { error: "forbidden" }); return; }
       const people = await import("../people/people.js");
+      const librarian = await import("../council/librarian.js");
       if (req.method === "GET") {
         try {
           const asked = url.searchParams.get("documents");
           if (asked !== null) {
-            const person = people.derivePeople().people.find((one) => one.id === asked);
+            const person = librarian.peopleView().people.find((one) => one.id === asked);
             if (!person) { sendJson(res, 404, { error: "not on record" }); return; }
-            const { knownPersonDocuments, searchPersonDocuments } = await import("../people/documents.js");
-            const known = url.searchParams.has("fresh") ? null : await knownPersonDocuments(person);
-            sendJson(res, 200, known ? { ...known, refreshing: true } : await searchPersonDocuments(person));
+            sendJson(res, 200, await librarian.personDocuments(person, url.searchParams.has("fresh")));
             return;
           }
-          // Draw from the last read of the letters at once; the page then asks again for a fresh one.
-          const { refreshLetterWriters } = await import("../people/documents.js");
-          const { documentsRoot, readDocumentIndex } = await import("../people/document-index.js");
-          const root = documentsRoot();
-          const held = !url.searchParams.has("fresh") && !!root && !!readDocumentIndex(root).writers;
-          const reading = refreshLetterWriters().catch(() => {});
-          if (!held) await reading;
-          sendJson(res, 200, { ...people.derivePeople(), ...(held ? { refreshing: true } : {}) });
+          // The Librarian keeps the letters read; the answer is drawn from it, never from a fresh scan.
+          const stored = librarian.peopleLettersStored();
+          const reading = librarian.refreshPeopleSources();
+          if (stored) await reading; else reading.catch(() => {});
+          sendJson(res, 200, librarian.peopleView());
         }
         catch (error) { sendJson(res, 500, { error: error instanceof people.PeopleRegistryError ? error.message : "People could not be read" }); }
         return;
@@ -1308,7 +1304,8 @@ export class ConversationViewServer {
       if (!["alias", "unalias", "hide", "unhide"].includes(action) || typeof change.id !== "string" || !/^[A-Za-z0-9-]{3,64}$/.test(change.id)) { sendJson(res, 400, { error: "invalid correction" }); return; }
       const outcome = people.correctPerson({ action, id: change.id, value: typeof change.value === "string" ? change.value : "" } as import("../people/people.js").PeopleCorrection);
       if (!outcome.ok) { sendJson(res, 409, { error: outcome.error }); return; }
-      sendJson(res, 200, people.derivePeople());
+      librarian.forgetPeopleSummary();
+      sendJson(res, 200, librarian.peopleView());
       return;
     }
     if (req.method === "POST" && url.pathname === "/api/whatsapp") {

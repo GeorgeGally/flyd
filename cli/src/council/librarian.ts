@@ -7,12 +7,18 @@ import { promisify } from "node:util";
 import { dirname, join } from "node:path";
 import { FLYD_DIR, RAW_DIR } from "../lib/config.js";
 import { parse } from "../lib/frontmatter.js";
-import { readUserProfile } from "../lib/user-profile.js";
+import { readUserProfile, userProfilePath } from "../lib/user-profile.js";
 import { newsInterestsPath, readNewsInterests, writeNewsInterests } from "./news-interests.js";
 import { readTaste as readScoutTaste, readFeedback as readScoutFeedback } from "./scout.js";
 import { journalDir, readJournalSince, type JournalTurn } from "./journal.js";
 import { applyTasteOps, filterUnprovenTasteTransfers, normalizeTasteOps, readTaste, tasteChanged, tastePath, tasteRuleLines, TASTE_CURATION_RULES, TASTE_OPS_FORMAT, writeTaste, type TasteApplyReceipt, type TasteOp } from "./taste.js";
-import { applyProjectOps, describeProject, PROJECT_KINDS, PROJECT_STATUSES, readProjects, type Project, type ProjectApplyReceipt, type ProjectOp } from "./projects.js";
+import { applyProjectOps, describeProject, PROJECT_KINDS, PROJECT_STATUSES, readProjects, projectsPath, type Project, type ProjectApplyReceipt, type ProjectOp } from "./projects.js";
+import { documentsRoot, documentIndexPath, readDocumentIndex } from "../people/document-index.js";
+import { knownPersonDocuments, refreshLetterWriters, searchPersonDocuments, type DocumentSearch, type LetterRead } from "../people/documents.js";
+import { derivePeople, peoplePath, type PeopleView, type PersonView } from "../people/people.js";
+import { commandDir } from "../command/store.js";
+import { listObjectives } from "../command/cos/objectives.js";
+import { defaultIntelligenceDbPath } from "../intelligence/event-store.js";
 import {
   applyMemoryOps, localDay, MEMORY_SECTIONS, memoryPaths, prunePendingMemoryReviews, purgeRevokedArchivedMemory, purgeRevokedCuratedMemory, readMemoryEntries, staleEntries,
   type ApplyReceipt, type MemoryOp, type MemoryPaths,
@@ -516,4 +522,56 @@ export async function reprocessSources(
     deps.onBatch?.(total.batches, batches.length, result);
   }
   return total;
+}
+
+// ---- People: the letters read and the summary of who is known
+
+/** What the summary was built from. Any change to one of these rebuilds it; nothing else does. */
+export function peopleSummaryKey(): string {
+  const files = [memoryPaths().memory, memoryPaths().sources, userProfilePath(), projectsPath(), peoplePath(), documentIndexPath()];
+  const stamps = files.map((file) => {
+    try { const info = statSync(file); return `${info.mtimeMs}:${info.size}`; } catch { return "-"; }
+  });
+  const objectives = (() => { try { return listObjectives(); } catch { return []; } })().map((objective) => `${objective.id}:${objective.status}`).join(",");
+  // A source erased in the event store must never be served from a summary built before it.
+  let erased = 0;
+  if (existsSync(defaultIntelligenceDbPath())) {
+    try { const store = new IntelligenceEventStore(); erased = store.erasureMark(); store.close(); } catch { erased = Date.now(); }
+  }
+  return [...stamps, commandDir(), objectives, erased].join("|");
+}
+
+let peopleSummary: { key: string; view: PeopleView } | null = null;
+
+/** Read the letters, keeping the stored read when nothing changed, so a visit costs no document read. */
+export async function refreshPeopleSources(): Promise<LetterRead> {
+  const read = await refreshLetterWriters();
+  if (read.read) { peopleSummary = null; console.log(`[people] re-read ${read.read} changed of ${read.scanned} letters in ${read.ms}ms`); }
+  else console.log(`[people] letters unchanged: ${read.scanned} checked in ${read.ms}ms, none re-read`);
+  return read;
+}
+
+/** Whether a letters read is already stored, so the first visit ever can answer before reading. */
+export function peopleLettersStored(): boolean {
+  const root = documentsRoot();
+  return !!root && !!(readDocumentIndex(root).letters?.length);
+}
+
+/** Who Flyd knows, from the stored letters read and the stores it already holds. */
+export function peopleView(): PeopleView {
+  const key = peopleSummaryKey();
+  if (peopleSummary?.key === key) { console.log("[people] summary served from the last read"); return peopleSummary.view; }
+  const view = derivePeople();
+  peopleSummary = { key, view };
+  console.log(`[people] summary rebuilt: ${view.people.length} people`);
+  return view;
+}
+
+/** A correction, or a source that changed under us, drops the summary. */
+export function forgetPeopleSummary(): void { peopleSummary = null; }
+
+/** What his documents say of one person: the last read at once, then a live read of those files. */
+export async function personDocuments(person: Pick<PersonView, "name" | "aliases">, fresh = false): Promise<DocumentSearch> {
+  const known = fresh ? null : await knownPersonDocuments(person);
+  return known ?? searchPersonDocuments(person);
 }
