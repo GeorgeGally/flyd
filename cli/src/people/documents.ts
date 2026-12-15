@@ -273,7 +273,8 @@ const DEEP_WALK_MS = 24 * 60 * 60 * 1000;
 
 /** The folders holding a letter, without counting one that sits inside another. */
 function letterRoots(sources: string[]): string[] {
-  const dirs = [...new Set(sources.map((source) => dirname(source)))].sort();
+  const dirs = [...new Set(sources.map((source) => dirname(source) === "." ? "" : dirname(source)))].sort();
+  if (dirs.includes("")) return [""];
   return dirs.filter((dir) => !dirs.some((other) => other !== dir && dir.startsWith(`${other}/`)));
 }
 
@@ -303,20 +304,24 @@ export function refreshLetterWriters(): Promise<LetterRead> {
     const named = new Map((index.writers ?? []).map((writer) => [writer.source, writer.name]));
     const changed = [...found].filter(([source, stamp]) => readBefore.get(source) !== stamp).map(([source]) => source);
     const signers = new Map<string, string>();
+    const unread = new Set<string>();
     const pdftotext = pdfReader();
     await pooled(changed, 4, async (source) => {
       try {
-        const name = letterSigner(await textOf(join(root, source), pdftotext, true) ?? "");
+        const text = await textOf(join(root, source), pdftotext, true);
+        if (!text?.trim()) { unread.add(source); return; }
+        const name = letterSigner(text);
         if (name) signers.set(source, name);
-      } catch { /* moved or locked while reading */ }
+      } catch { unread.add(source); }
     });
     const writers: LetterWriter[] = [];
     for (const [source, stamp] of found) {
+      if (unread.has(source)) continue;
       const name = changed.includes(source) ? signers.get(source) : named.get(source);
       if (name) writers.push({ name, source, stamp });
     }
     writers.sort((a, b) => a.source.localeCompare(b.source));
-    const letters = [...found].map(([source, stamp]) => ({ source, stamp })).sort((a, b) => a.source.localeCompare(b.source));
+    const letters = [...found].filter(([source]) => !unread.has(source)).map(([source, stamp]) => ({ source, stamp })).sort((a, b) => a.source.localeCompare(b.source));
     const next: DocumentIndex = { ...index, writers, letters, roots: deep ? letterRoots([...found.keys()]) : roots, ...(deep ? { walkedAt: new Date().toISOString() } : {}) };
     if (deep || JSON.stringify(letters) !== JSON.stringify(index.letters ?? []) || JSON.stringify(writers) !== JSON.stringify(index.writers ?? [])) writeDocumentIndex(next);
     return { scanned: found.size, read: changed.length, ms: Date.now() - started };

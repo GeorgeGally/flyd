@@ -6,7 +6,10 @@ import { knownPersonDocuments, letterSigner, refreshLetterWriters, searchPersonD
 import { letterWriters } from "../document-index.js";
 import { derivePeople } from "../people.js";
 import { runPeopleCommand } from "../../commands/people.js";
-import { peopleView } from "../../council/librarian.js";
+import { peopleView, refreshPeopleSources } from "../../council/librarian.js";
+import { entryId, memoryPaths, renderMemory, type MemoryEntry } from "../../council/memory-store.js";
+
+const entry = (section: string, text: string): MemoryEntry => ({ id: entryId(text), section, text, tier: "aging", date: "2026-12-01" });
 
 const letter = (signature: string, about = "George") => `To Whom It May Concern:\n\nI am glad to recommend ${about}.\n\nSincerely yours,\n${signature}\n`;
 const nothing = { memory: [], sources: {}, profile: null, projects: [], objectives: [], registry: [] };
@@ -185,15 +188,57 @@ describe("a repeat visit", () => {
   });
 });
 
-describe("the Librarian owns the People sources", () => {
-  it("is the only place that reads the letters index or serves People", () => {
-    const source = (file: string): string => readFileSync(join(new URL("../../", import.meta.url).pathname, file), "utf8");
-    for (const file of ["conversation-view/server.ts", "commands/people.ts"]) {
-      const text = source(file);
-      expect(text).not.toContain("people/documents.js");
-      expect(text).not.toContain("people/document-index.js");
-      expect(text).not.toContain("refreshLetterWriters");
-    }
-    expect(source("council/librarian.ts")).toContain("refreshLetterWriters");
+describe("a read that failed", () => {
+  it("is tried again on the next visit instead of being remembered as read", async () => {
+    put("letters/one.txt", letter("Tomas Vale"));
+    put("letters/broken.pdf", "not a real word file");
+    const first = await refreshLetterWriters();
+    expect(first.read).toBe(2);
+    const second = await refreshLetterWriters();
+    expect(second.read).toBe(1);
+    expect(letterWriters().map((writer) => writer.name)).toEqual(["Tomas Vale"]);
+  });
+
+  it("finds a top-level letter's writer without losing the letters in folders", async () => {
+    put("letter-top.txt", letter("Owen Brandt"));
+    put("letters/one.txt", letter("Tomas Vale"));
+    await refreshLetterWriters();
+    const again = await refreshLetterWriters();
+    expect(again).toMatchObject({ scanned: 2, read: 0 });
+    expect(letterWriters().map((writer) => writer.name)).toEqual(["Owen Brandt", "Tomas Vale"]);
+  });
+});
+
+describe("the summary and the Librarian", () => {
+  const spoken = (run: () => void): string[] => {
+    const said: string[] = [];
+    const log = vi.spyOn(console, "log").mockImplementation((line: unknown) => { said.push(String(line)); });
+    try { run(); } finally { log.mockRestore(); }
+    return said;
+  };
+
+  it("rebuilds the summary once a store file changes, then serves it again", () => {
+    const paths = memoryPaths();
+    mkdirSync(dirname(paths.memory), { recursive: true });
+    writeFileSync(paths.memory, renderMemory([entry("People", "Tomas Vale is the studio's fabrication partner.")]));
+    expect(peopleView().people.map((one) => one.name)).toEqual(["Tomas Vale"]);
+    writeFileSync(paths.memory, renderMemory([entry("People", "Tomas Vale is the studio's fabrication partner."), entry("People", "Nadia Okafor runs the gallery.")]));
+    let names: string[] = [];
+    const said = spoken(() => { names = peopleView().people.map((one) => one.name).sort(); });
+    expect(names).toEqual(["Nadia Okafor", "Tomas Vale"]);
+    expect(said.some((line) => line.includes("summary rebuilt"))).toBe(true);
+    expect(spoken(() => { peopleView(); }).some((line) => line.includes("served from the last read"))).toBe(true);
+  });
+
+  it("re-reads only the changed letter when the Librarian refreshes the sources", async () => {
+    put("letters/one.txt", letter("Tomas Vale"));
+    await refreshPeopleSources();
+    const quiet = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      expect((await refreshPeopleSources()).read).toBe(0);
+      put("letters/two.txt", letter("Owen Brandt"));
+      expect((await refreshPeopleSources()).read).toBe(1);
+    } finally { quiet.mockRestore(); }
+    expect(letterWriters().map((writer) => writer.name)).toEqual(["Tomas Vale", "Owen Brandt"]);
   });
 });
