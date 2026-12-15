@@ -273,6 +273,7 @@ function clip(text: string, max = 160): string {
 function describe(name: string, input: Record<string, unknown>): string {
   switch (name) {
     case "bash": return `run: ${clip(String(input.command ?? ""))}`;
+    case "read_file": return `read ${clip(String(input.path ?? ""), 80)}`;
     case "edit_file": return `edit ${clip(String(input.path ?? ""), 80)}`;
     case "write_file": return `write ${clip(String(input.path ?? ""), 80)}`;
     case "remember": return `save to memory: "${clip(String(input.text ?? ""), 80)}"`;
