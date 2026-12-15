@@ -1227,7 +1227,7 @@ export async function respondToConversation(
       recordNextState({ sessionId: txSession, invocationId: txInvocation, surface: "cli_chat", origin: failed ? "tool" : "user", signal: failed ? "error" : "succeeded", ...(toolCalls.length ? { observedEffect: `${succeededTools}/${toolCalls.length} tool calls succeeded` } : {}) });
     });
     // An article chat does not write the turn into memory. The article is evidence for this thread, not a fact about George.
-    if (!dependencies.readOnly && !input.article && status === "succeeded" && answer.trim()) {
+    if (!dependencies.readOnly && !input.article && !/^(?:agenda|job)-/.test(input.sessionId ?? "") && status === "succeeded" && answer.trim()) {
       try {
         const curator = new CognitiveCurator();
         try {

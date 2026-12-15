@@ -115,7 +115,7 @@ describe("what the world model gives a question", () => {
     });
     const conflicts = async (text: string) => (await queryMemory({ text, projectIds: [PROJECT], useJev: false })).conflicts;
     expect(await conflicts("how long should I boil an egg?")).toEqual([]);
-    expect((await conflicts("what colour is the sail?"))[0]?.claims).toEqual(["yellow", "red"]);
+    expect((await conflicts("what colour is the sail?"))[0]?.claims.sort()).toEqual(["red", "yellow"]);
   });
 
   it.each(["agenda-morning", "job-0a1b2c3d"])("never shows a %s prompt that is already stored as his words", async (sessionId) => {

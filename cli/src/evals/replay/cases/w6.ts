@@ -38,25 +38,25 @@ export const W6: ReplayCase[] = [
       { entityId: "topic:0f1e2d3c", attribute: "fact:aa11", value: "the awning is now striped", parentEntityId: `project:${REPLAY_PROJECT}`, authority: "inferred" },
       { entityId: "topic:4b5a6978", attribute: "constraint", value: "the oars must be varnished twice", parentEntityId: `project:${REPLAY_PROJECT}`, authority: "inferred" },
     ] },
-    expect: { hides: ["the awning is now striped", "the oars must be varnished twice"] }, red: ["sure"],
+    expect: { hides: ["the awning is now striped", "the oars must be varnished twice"] },
   },
   {
     id: "old-disagreement", about: "two old messages that disagree are not raised on an unrelated question",
     message: "how long should I boil an egg?",
     home: { claims: ["the kite is red", "the kite is yellow"].map((value) => (
       { entityId: "topic:8c9dadbe", attribute: "fact:colour", value, parentEntityId: `project:${REPLAY_PROJECT}`, authority: "inferred" as const })) },
-    expect: { hides: ["Disputed"] }, red: ["sure"],
+    expect: { hides: ["Disputed"] },
   },
   {
     id: "topic-scraps-same-words", about: "a scrap that shares a word with the question is still not offered as a fact",
     message: "where can I buy oars for a rowing boat?",
     home: { claims: [{ entityId: "topic:4b5a6978", attribute: "constraint", value: "the oars must be varnished twice", parentEntityId: `project:${REPLAY_PROJECT}`, authority: "inferred" }] },
-    expect: { hides: ["the oars must be varnished twice"], readerNeverSees: ["the oars must be varnished twice"] }, red: ["sure", "room"],
+    expect: { hides: ["the oars must be varnished twice"], readerNeverSees: ["the oars must be varnished twice"] },
   },
   {
     id: "git-state-personal", about: "which branch a repository is on never reaches a question that is not about code",
     message: "which branch of the library is open late?", home: { claims: [GIT_BRANCH] },
-    expect: { hides: ["kelp-sorting"], readerNeverSees: ["kelp-sorting"] }, red: ["room"],
+    expect: { hides: ["kelp-sorting"], readerNeverSees: ["kelp-sorting"] },
   },
   {
     id: "git-state-code", about: "a question about the code still gets the branch",

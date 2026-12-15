@@ -155,12 +155,13 @@ export function runContentLearning(options: {
     const owned = !options.store, store = options.store ?? new IntelligenceEventStore();
     let count = 0, turns = 0;
     try {
-      for (const sourceId of ["chat.cognition", IMPORT_SOURCE]) {
-        if (sourceId === IMPORT_SOURCE && learningRegistry().status(IMPORT_SOURCE) !== "enabled") continue;
-        const checkpoint = sourceId === "chat.cognition" ? CHECKPOINT : CHECKPOINT + ":" + sourceId;
+      // Imported conversations only. George's own chat is searched as he said it;
+      // topics cut from it came back as facts, and two of them as a standing dispute.
+      if (learningRegistry().status(IMPORT_SOURCE) === "enabled") {
+        const checkpoint = CHECKPOINT + ":" + IMPORT_SOURCE;
         let cursor = store.getCheckpoint(checkpoint);
         for (const event of store.readFrom(cursor, 500)) {
-          const conversation = event.sourceId === sourceId ? conversationOf(event) : null;
+          const conversation = event.sourceId === IMPORT_SOURCE ? conversationOf(event) : null;
           if (conversation && !event.erased) {
             if (turns >= (options.limit ?? 5)) break;
             let lessons: ContentLesson[];
@@ -175,7 +176,7 @@ export function runContentLearning(options: {
               lessons = deterministicLessons(conversation.user ?? "");
             }
             if (store.getBySequence(event.sequence)?.erased) break;
-            if (sourceId === IMPORT_SOURCE && learningRegistry().status(IMPORT_SOURCE) !== "enabled") break;
+            if (learningRegistry().status(IMPORT_SOURCE) !== "enabled") break;
             count += applyLessons(store, event, parseLessons(JSON.stringify(lessons), conversation.user ?? ""));
             turns++;
           }

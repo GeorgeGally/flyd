@@ -70,7 +70,7 @@ describe("what is recalled for a message", () => {
   });
 
   it("recalls what shares a whole word with the question, and never git state", async () => {
-    know([["project:kite", "branch", "kelp-sorting"], ["project:kite", "latest_commit", "open the library late"], ["person:osric", "trade", "runs the library"], ["person:una", "trade", "librarylike things"]]);
+    know([...Array.from({ length: 8 }, (_, i): [string, string, string] => [`project:boat-${i}`, "branch", "main"]), ["project:kite", "branch", "kelp-sorting"], ["project:kite", "latest_commit", "open the library late"], ["person:osric", "trade", "runs the library"], ["person:una", "trade", "librarylike things"]]);
     const { matches } = await retrieveRuntimeMemory("which branch of the library is open late?");
     expect(matches.map((match) => match.excerpt)).toEqual(["person:osric · trade: runs the library"]);
   });

@@ -48,13 +48,13 @@ The vocabulary skips decision titles that were filed as projects without people 
 
 ## Conversation-content learning
 
-Existing Flyd conversation events feed a separate background content pass. It extracts reported decisions, constraints, problems, blockers, dependencies, goals, rejected approaches, facts and unverified outcomes. Lessons remain inferred, source-linked evidence; they do not become global preferences or execution authority.
+Conversations imported from another assistant feed a separate background content pass. George's own chat with Flyd does not: it is searched as he said it, and lessons already taken from it are kept out of prompts. It extracts reported decisions, constraints, problems, blockers, dependencies, goals, rejected approaches, facts and unverified outcomes. Lessons remain inferred, source-linked evidence; they do not become global preferences or execution authority.
 
 Use FLYD_CONVERSATION_LEARN_MODEL to select an OpenAI-compatible extraction model. When absent, the configured FLYD_DICTATE_MODEL is reused. Without either, a conservative deterministic extractor handles simple statements. FLYD_CONVERSATION_LEARNING=0 disables the content pass. Model work is bounded. A failed extraction leaves the processing cursor for retry; after three failed attempts that turn falls back to the deterministic extractor so one turn cannot stall the queue.
 
 Every extracted quote must appear in the user's prose. Code blocks, quoted examples, questions, hypothetical decisions and assistant success claims are excluded. Subject identity is scoped to exactly one grounded project or, when ambiguous, to the conversation. Explicit reversals supersede earlier state while retaining the original evidence.
 
-Original attributed user messages are searchable directly from the canonical event store. Assistant replies are labelled as proposals/reports, not verified facts. Project projections and memory retrieval include related learned state and original evidence references.
+Original attributed user messages are searchable directly from the canonical event store. Assistant replies are labelled as proposals/reports, not verified facts. Project projections on disk include related learned state and original evidence references; prompts and memory retrieval leave the learned topics out and use the original messages.
 
 ## Optional external sources
 
@@ -80,7 +80,7 @@ A ChatGPT data export (Settings › Data controls › Export data — the emaile
 
 Each conversation keeps only the branch ChatGPT shows (edited messages and regenerated answers off it are dropped); tool calls, hidden system context and custom instructions are skipped, voice messages keep their transcript, and attachments and images are counted, never read. A turn is one user message with the assistant's visible reply, keyed by conversation and message id, so a newer export adds only what is new. The export is read locally; nothing is sent anywhere during import, and learning happens later in the background under the `conversation.import` switch.
 
-Imports are bounded and idempotent; obvious credentials are redacted before persistence. Unknown or multiple project associations remain unassigned. Imported evidence and derived lessons share one source, so erasure removes both and rebuilds knowledge projections. Pausing imports does not block Flyd's own conversation learning.
+Imports are bounded and idempotent; obvious credentials are redacted before persistence. Unknown or multiple project associations remain unassigned. Imported evidence and derived lessons share one source, so erasure removes both and rebuilds knowledge projections.
 
 HTTP surfaces on authenticated Core:
 

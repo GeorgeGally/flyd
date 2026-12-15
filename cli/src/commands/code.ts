@@ -35,7 +35,8 @@ import {
   retrieveRecentActionableOutcome,
   retrieveRecentConversationEvidence,
 } from "../runtime/conversation-memory.js";
-import { queryMemory } from "../cognition/memory.js";
+import { isRepoState, meaningfulConflicts } from "../cognition/context-format.js";
+import { queryMemory, sharesWord } from "../cognition/memory.js";
 import { actionableTaskNextAction } from "../runtime/orientation.js";
 import type { ContextPackage, MemoryEvidence } from "../runtime/types.js";
 import { GitWorktreeManager } from "../runtime/worktree-manager.js";
@@ -45,16 +46,11 @@ import { repairLatestTurn } from "../runtime/turn-repair.js";
 const execFileAsync = promisify(execFile);
 const FLYD_APPLICATION_ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 
-const STOPWORDS = new Set(["the", "and", "for", "you", "what", "who", "how", "why", "are", "was", "with", "that", "this", "have", "has", "can", "about", "from", "still", "where", "when", "does", "did", "should", "would", "could", "some", "any", "all", "now", "any", "get", "let", "yet", "our", "your", "their", "them", "they", "his", "her", "its", "into", "over", "just", "like", "want", "need"]);
-
-/** Content words of a question, for deciding whether a claim is about it. */
-export function queryTerms(query: string): string[] {
-  return [...new Set(query.toLowerCase().match(/[a-z0-9][a-z0-9-]{2,}/g) ?? [])].filter((term) => !STOPWORDS.has(term));
-}
-
 export async function retrieveRuntimeMemory(query: string): Promise<MemoryEvidence> {
   const memory = await queryMemory({ text: query, temporalFrame: "mixed", includeHistorical: true, projectRoot: process.cwd(), limit: 6 });
-  const current = memory.current.map((claim) => ({
+  // Only what shares a word with the question, after what was recalled for it.
+  // Git state never counts: a turn about code gets it from the repository itself.
+  const current = memory.current.filter((claim) => !isRepoState(claim) && sharesWord(query, claim)).map((claim) => ({
     id: claim.claimId,
     path: claim.evidenceRefs.map((ref) => `event:${ref}`).join(",") || claim.entityId,
     excerpt: `${claim.entityId} · ${claim.attribute}: ${claim.value}`,
@@ -76,15 +72,9 @@ export async function retrieveRuntimeMemory(query: string): Promise<MemoryEviden
       : "durable_memory" as const,
     outcome: "unknown" as const,
   }));
-  // Current-state claims (mostly repo telemetry: branch, dirty, latest commit)
-  // used to take every slot whatever he asked, so "GNM still owes me" was
-  // answered with "bloom · dirty: true". They count only when they share a
-  // word with the question, and what was recalled for it comes first.
-  const terms = queryTerms(query);
-  const relevantCurrent = current.filter((claim) => terms.some((term) => claim.excerpt.toLowerCase().includes(term)));
-  const matches = [...recalled, ...relevantCurrent].slice(0, 6);
+  const matches = [...recalled, ...current].slice(0, 6);
   return {
-    verdict: memory.conflicts.length > 0 ? "conflicting" : matches.length >= 3 ? "sufficient" : matches.length > 0 ? "partial" : "insufficient",
+    verdict: meaningfulConflicts(memory.conflicts).length > 0 ? "conflicting" : matches.length >= 3 ? "sufficient" : matches.length > 0 ? "partial" : "insufficient",
     matches,
   };
 }
