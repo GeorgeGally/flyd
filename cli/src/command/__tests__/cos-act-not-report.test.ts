@@ -253,6 +253,20 @@ describe("a finished review", () => {
     expect(listObjectives().flatMap((objective) => objective.told ?? []).filter((item) => item.id.startsWith("ready:") && item.line.includes("Review the mobile app"))).toEqual([]);
   });
 
+  it("does not start fixes from a delivered review whose proof is only a note", async () => {
+    const { deps, answerDir, finish } = reviewing();
+    const base = deps.complete!;
+    deps.complete = async (prompt) => prompt.includes("Flyd handed you this piece") || prompt.startsWith("Answer George's question")
+      ? base(prompt)
+      : JSON.stringify({ addresses: true, defect: null, unproven: "on a real phone" });
+    const asked = fromWindow();
+    await finish();
+
+    expect(listObjectives().find((objective) => objective.id === asked.id)!.finalOutcome?.state).toBe("delivered");
+    expect(listObjectives().filter((objective) => objective.followsFrom === asked.id)).toEqual([]);
+    expect(readDeferredAnswers(answerDir)[0]!.text).not.toContain("I've started fixing");
+  });
+
   it("reaches him as a few lines with the report linked, and Flyd starts the safe fixes itself", async () => {
     const { deps, prompts, answerDir, finish } = reviewing();
     const asked = fromWindow();
