@@ -44,6 +44,7 @@ import { StaleCallJudge } from "../conversation-view/stale-calls.js";
 import { FirstmateHoldCheck } from "../conversation-view/hold-check.js";
 import { RetiredCards } from "../conversation-view/retired-cards.js";
 import { settleClosedRuns } from "../command/run-closure.js";
+import { rememberRunModels } from "../conversation-view/run-models.js";
 import { ConversationViewServer, DEFAULT_VIEW_PORT, VIEW_HOST } from "../conversation-view/server.js";
 import { LiveStaffSession, readStaffView } from "../command/fleet-monitor.js";
 import { listDomainRuns, readDomainRun } from "../command/store.js";
@@ -308,7 +309,11 @@ export function feedChecks(inbox: Pick<FirstmateInbox, "available" | "home" | "s
   return {
     ...retired,
     holds: new FirstmateHoldCheck({ home: inbox.home }),
-    settleRuns: (entries) => settleClosedRuns(entries),
+    settleRuns: (entries) => {
+      // Read while the task still has its metadata; FirstMate removes it at cleanup.
+      rememberRunModels(entries, { home: inbox.home });
+      return settleClosedRuns(entries);
+    },
     ...(process.env.FLYD_CLOSE_OVERTAKEN !== "0" ? {
       overtaken: new OvertakenCalls({
         send: (note, requestId, task) => inbox.sendOwn(note, requestId, {

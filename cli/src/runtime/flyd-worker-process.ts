@@ -6,6 +6,7 @@ import { runFlydWorkerLoop, type FlydCompletionClient } from "./flyd-worker-loop
 import { createFlydWorkerTools } from "./flyd-worker-tools.js";
 import type { FlydWorkerConfig } from "./flyd-worker-config.js";
 import { opencodeHeaders } from "./opencode-headers.js";
+import { breaksOpenCodeRule, OPENCODE_RULE } from "./model-routing.js";
 import { compatibleClaudeHeaders, recordCompatibleClaudeUsage } from "../lib/claude-spend.js";
 import { meteredCall, meteredEnabled } from "../lib/metered-budget.js";
 import { openAITokens } from "../lib/token-usage.js";
@@ -108,6 +109,10 @@ export function completionClient(
     }) as unknown as CompletionResponse;
   });
   let activeProvider = 0;
+  // Providers also arrive by environment variable, so the OpenCode rule is held here too.
+  const allowed = configs.filter((config) => !breaksOpenCodeRule(config.baseURL, config.model));
+  if (configs.length && !allowed.length) throw new Error(`${OPENCODE_RULE}: no other coding model is configured`);
+  configs = allowed;
 
   return {
     async complete(input) {

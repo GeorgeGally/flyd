@@ -9,7 +9,7 @@ describe("Flyd worker model fallback", () => {
     vi.stubEnv("FLYD_METERED_PRICES_JSON", "{}");
     const config = {
       apiKey: "never-send", model: "gpt-6-luna",
-      baseURL: "https://opencode.ai/inference/go/v1", providerIdentity: "opencode.ai/gpt-6-luna",
+      baseURL: "https://api.commandcode.ai/provider/v1", providerIdentity: "api.commandcode.ai/gpt-6-luna",
     };
     const send = vi.fn(async () => ({ choices: [{ message: { content: "unsafe" } }] }));
     await expect(completionClient([config], undefined, send).complete({ messages: [], tools: [] }))
@@ -17,10 +17,10 @@ describe("Flyd worker model fallback", () => {
     expect(send).not.toHaveBeenCalled();
   });
 
-  it("tries the configured OpenCode model first and stays on the fallback after failover", async () => {
+  it("tries the configured model first and stays on the fallback after failover", async () => {
     const primary = {
       apiKey: "primary-secret", model: "gpt-6-luna",
-      baseURL: "https://opencode.ai/inference/go/v1", providerIdentity: "opencode.ai/gpt-6-luna",
+      baseURL: "https://api.commandcode.ai/provider/v1", providerIdentity: "api.commandcode.ai/gpt-6-luna",
     };
     const fallback = {
       apiKey: "fallback-secret", model: "openrouter/free",

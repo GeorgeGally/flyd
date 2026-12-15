@@ -184,6 +184,7 @@ export interface DesignCallOptions {
   source?: string;
   /** Called once the model starts answering. */
   onStarted?: () => void;
+  onModel?: (model: string) => void;
 }
 
 export interface DesignMateDeps {
@@ -1667,6 +1668,12 @@ function markStarted(runId: string): void {
   mutateDomainRun(runId, (current) => current && !current.startedAt ? { ...current, startedAt: new Date().toISOString() } : null);
 }
 
+/** The model the team's calls are answered by, as Claude Code names it. */
+function markModel(runId: string, model: string): void {
+  mutateDomainRun(runId, (current) => current && !current.models?.some((ran) => ran.model === model)
+    ? { ...current, models: [...(current.models ?? []), { model }] } : null);
+}
+
 /** Steps one lab to its end in the background, at most one runner per lab. */
 async function drive(run: DomainRun, deps: DesignMateDeps, onChanged?: (run: DomainRun) => Promise<void> | void): Promise<void> {
   if (working.has(run.id)) return;
@@ -1678,7 +1685,7 @@ async function drive(run: DomainRun, deps: DesignMateDeps, onChanged?: (run: Dom
   const watched: DesignMateDeps = {
     ...deps,
     complete: async (prompt, options) => {
-      const reply = await deps.complete(prompt, { ...options, onStarted: () => { options?.onStarted?.(); begin(); } });
+      const reply = await deps.complete(prompt, { ...options, onStarted: () => { options?.onStarted?.(); begin(); }, onModel: (model) => markModel(run.id, model) });
       begin();
       return reply;
     },
@@ -1705,6 +1712,7 @@ export const liveDesignDeps: DesignMateDeps = {
     ...(options.images?.length ? { images: options.images } : {}),
     ...(options.maxTokens ? { maxTokens: options.maxTokens } : {}),
     ...(options.onStarted ? { onStarted: options.onStarted } : {}),
+    ...(options.onModel ? { onModel: options.onModel } : {}),
   }),
   shoot: shootWithChrome,
   measure: measureWithChrome,

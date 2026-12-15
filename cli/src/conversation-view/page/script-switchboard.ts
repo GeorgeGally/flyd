@@ -150,7 +150,7 @@ export const SWITCHBOARD_SCRIPT = `
       item.appendChild(el("b", "", r.label));
       var day = new Date(r.askedAt);
       var when = isNaN(day.getTime()) ? "" : ", asked " + day.toLocaleDateString(undefined, { day: "numeric", month: "short" });
-      item.appendChild(el("span", "", BOARD_END_WORDS[r.end] + when));
+      item.appendChild(el("span", "", BOARD_END_WORDS[r.end] + when + (r.model ? ", " + r.model : "")));
       list.appendChild(item);
     });
     boardEmpty.appendChild(list);
@@ -177,9 +177,14 @@ export const SWITCHBOARD_SCRIPT = `
     boardHeader(shown);
     var picture = svg("svg", { viewBox: "0 0 " + W + " " + H, width: W, height: H, role: "img", "aria-label": "Every request as one cord, from asking to where it stands" });
     boardBox.replaceChildren(picture);
-    var labelRoom = Math.round(Math.max(150, W * 0.28));
-    var labels = shown.map(function (r) { return boardFit(picture, r.label, "label", 14, labelRoom); });
-    var leftW = Math.min(labelRoom, Math.max.apply(null, labels.map(function (t) { return boardMeasure(picture, t, "label", 14); })));
+    // The model sits under its title when the row has the height for two lines, and after it when it does not.
+    var stacked = across / shown.length >= 28;
+    var modelWidths = shown.map(function (r) { return r.model ? boardMeasure(picture, r.model, "model", 12) : 0; });
+    var labelRoom = Math.round(Math.max(190, W * 0.3, stacked ? 0 : Math.min(W * 0.45, Math.max.apply(null, modelWidths) + 90)));
+    // The title gives way, never the model's name.
+    var modelRooms = modelWidths.map(function (width) { return stacked || !width ? 0 : width + 8; });
+    var labels = shown.map(function (r, i) { return boardFit(picture, r.label, "label", 14, Math.max(0, labelRoom - modelRooms[i])); });
+    var leftW = Math.min(labelRoom, Math.max.apply(null, labels.map(function (t, i) { return Math.max(boardMeasure(picture, t, "label", 14) + modelRooms[i], stacked ? modelWidths[i] : 0); })));
     function group(keys, of) {
       return keys.map(function (k) { return { key: k[0], name: k[1], requests: shown.filter(function (r) { return of(r) === k[0]; }) }; })
         .sort(function (a, b) {
@@ -211,7 +216,11 @@ export const SWITCHBOARD_SCRIPT = `
       { title: checkTitle, nodes: group(BOARD_CHECKS, function (r) { return r.check; }).filter(function (n) { return n.requests.length || n.key === "accepted"; }) },
       { title: endTitle, nodes: ends }
     ];
-    var frac = [0, 0.36 * checkAt / 0.68, checkAt, 1], spot = {}, tightest = 12;
+    // The Team column moves left when long model names squeeze the picture, so its group names clear the check's.
+    var widest = function (st) { return Math.max.apply(null, st.nodes.map(function (n) { return boardMeasure(picture, n.name + " " + n.requests.length, "node", 13); })); };
+    var teamHalf = widest(stages[1]) / 2;
+    var teamAt = Math.min(0.36 * checkAt / 0.68, Math.max(teamHalf / span, checkAt - (teamHalf + widest(stages[2]) / 2 + 8) / span));
+    var frac = [0, teamAt, checkAt, 1], spot = {}, tightest = 12;
     stages.forEach(function (st, si) {
       st.at = x0 + span * frac[si];
       var count = st.nodes.reduce(function (n, node) { return n + Math.max(node.requests.length, 1); }, 0);
@@ -276,8 +285,10 @@ export const SWITCHBOARD_SCRIPT = `
         bead.setAttribute("data-request", r.objectiveId);
         marks.appendChild(bead);
       }
-      var label = svg("text", { class: "label", x: x0 - 14, y: spot["0:" + r.objectiveId] + 5, "text-anchor": "end" }, labels[shown.indexOf(r)]);
+      var two = stacked && r.model;
+      var label = svg("text", { class: "label", x: x0 - 14, y: spot["0:" + r.objectiveId] + (two ? -1 : 5), "text-anchor": "end" }, labels[shown.indexOf(r)]);
       label.appendChild(svg("title", {}, r.label));
+      if (r.model) label.appendChild(svg("tspan", two ? { class: "model", x: x0 - 14, dy: 15 } : { class: "model", dx: 8 }, r.model));
       boardWire(label, r.objectiveId);
       words.appendChild(label);
     });

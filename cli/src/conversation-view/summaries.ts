@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import { modelRoutes } from "../runtime/model-routing.js";
+import { modelRoutes, refuseOpenCodeRule } from "../runtime/model-routing.js";
+import { boundedThinking, deepseekShortAnswer } from "../runtime/claude-thinking.js";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
@@ -392,8 +393,6 @@ export function xaiProvider(apiKey: string, model: string, fetchFn: FetchFn = fe
 }
 
 export function anthropicProvider(apiKey: string, model: string, fetchFn: FetchFn = fetch): SummaryProvider {
-  // Haiku 5 and later think by default; a summary wants the answer, fast.
-  const thinkingOff = /^claude-haiku-(?:[5-9]|\d{2})/.test(model) ? { thinking: { type: "disabled" } } : {};
   return {
     name: `anthropic:${model}`,
     async summarize(text, signal) {
@@ -402,7 +401,7 @@ export function anthropicProvider(apiKey: string, model: string, fetchFn: FetchF
       const { claudeHeaders, recordClaudeUsage, spendStatus } = await import("../lib/claude-spend.js");
       if (spendStatus().capped) throw new Error("Claude is over this month's cap");
       const request = {
-        model, max_tokens: 320, ...thinkingOff, system: SUMMARY_PROMPT,
+        model, max_tokens: 320, ...boundedThinking(model), system: SUMMARY_PROMPT,
         messages: [{ role: "user", content: text }],
       };
       const body = await meteredSummary<{
@@ -420,8 +419,9 @@ export function opencodeProvider(apiKey: string, model: string, fetchFn: FetchFn
   return {
     name: `opencode-go:${model}`,
     async summarize(text, signal) {
+      refuseOpenCodeRule("opencode-go", model, "a summary");
       const request = {
-        model, max_tokens: 320, temperature: 0.2,
+        model, max_tokens: 320, temperature: 0.2, ...deepseekShortAnswer(model, 320),
         messages: [{ role: "system", content: SUMMARY_PROMPT }, { role: "user", content: text }],
       };
       const body = await meteredSummary<{

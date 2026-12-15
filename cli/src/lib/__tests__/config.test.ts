@@ -70,7 +70,7 @@ describe("Flyd directory configuration", () => {
     });
   });
 
-  it("resolves OpenCode Go and still refuses DeepSeek, bare under FLYD_PROVIDER or prefixed", async () => {
+  it("refuses a non-DeepSeek model on OpenCode, bare under FLYD_PROVIDER or prefixed, and takes DeepSeek", async () => {
     vi.stubEnv("FLYD_PROVIDER", "opencode-go");
     vi.stubEnv("OPENCODE_API_KEY", "opencode-key");
     vi.stubEnv("FLYD_CLAUDE", "0");
@@ -78,18 +78,11 @@ describe("Flyd directory configuration", () => {
 
     const config = await import("../config.js");
 
-    expect(config.resolveModelConnection("gpt-6-luna")).toMatchObject({
-      apiKey: "opencode-key",
-      baseURL: "https://opencode.ai/inference/go/v1",
-      providerIdentity: "opencode.ai/gpt-6-luna",
-    });
-    expect(config.resolveModelConnection("opencode:kimi-k3")).toMatchObject({
-      apiKey: "opencode-key",
-      baseURL: "https://opencode.ai/zen/v1",
-    });
-    expect(() => config.resolveModelConnection("opencode-go/deepseek-v4-flash")).toThrow(/no longer uses/);
+    expect(() => config.resolveModelConnection("gpt-6-luna")).toThrow(/only for DeepSeek/);
+    expect(() => config.resolveModelConnection("opencode:kimi-k3")).toThrow(/only for DeepSeek/);
+    expect(config.resolveModelConnection("opencode-go/deepseek-v4-flash").baseURL).toBe("https://opencode.ai/inference/go/v1");
     const routing = await import("../../runtime/model-routing.js");
-    routing.setModelRouting({ jobs: { chat: [{ provider: "opencode-go", model: "deepseek-v4-flash" }] } });
+    routing.setModelRouting({ banned: ["deepseek"], jobs: { chat: [{ provider: "opencode-go", model: "deepseek-v4-flash" }] } });
     expect(() => config.resolveModelConnection()).toThrow(/No model can do Flyd's chat jobs/);
   });
 

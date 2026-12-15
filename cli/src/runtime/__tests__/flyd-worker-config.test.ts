@@ -21,20 +21,14 @@ describe("Flyd worker configuration", () => {
     expect(JSON.stringify({ ...config, apiKey: "[REDACTED]" })).not.toContain("secret-provider-key");
   });
 
-  it("uses OpenCode Go models and filters banned model families", () => {
+  it("drops banned model families and a non-DeepSeek model on OpenCode", () => {
     const environment = { OPENCODE_API_KEY: "opencode-key", COMMANDCODE_API_KEY: "cc-key", OPENROUTER_API_KEY: "router-key" };
     const routing = worker(
       { provider: "opencode-go", model: "gpt-6-luna" },
       { provider: "commandcode", model: "deepseek/deepseek-v4-flash" },
       { provider: "openrouter", model: "moonshot/kimi-k3" },
     );
-    expect(loadFlydWorkerConfigs({ environment, routing })).toEqual([
-      {
-        apiKey: "opencode-key",
-        model: "gpt-6-luna",
-        baseURL: "https://opencode.ai/inference/go/v1",
-        providerIdentity: "opencode.ai/gpt-6-luna",
-      },
+    expect(loadFlydWorkerConfigs({ environment, routing: { ...routing, banned: ["deepseek"] } })).toEqual([
       {
         apiKey: "router-key",
         model: "moonshot/kimi-k3",

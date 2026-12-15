@@ -91,6 +91,8 @@ export interface ClaudeCallOptions {
   maxTokens?: number;
   /** Called once, as soon as the model starts answering: the call is really under way. */
   onStarted?: () => void;
+  /** Told the model Claude Code says it is answering with. */
+  onModel?: (model: string) => void;
   timeoutMs?: number;
   /** For tests: the binary, the environment and the spawn. */
   binary?: string | null;
@@ -204,6 +206,8 @@ export function completeWithClaude(prompt: string, options: ClaudeCallOptions = 
         if (paid) {
           child.kill();
           finish({ error: paid });
+        } else if (typeof event.model === "string" && event.model) {
+          try { options.onModel?.(event.model); } catch { /* A watcher's failure never stops the call. */ }
         }
         return;
       }

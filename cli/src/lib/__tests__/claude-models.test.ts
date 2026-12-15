@@ -83,10 +83,10 @@ describe("model chains with Claude", () => {
     expect(claudeHeaders()).toEqual({ "anthropic-workspace-id": "wrkspc_123" });
   });
 
-  it("uses OpenCode Go by default with Claude only as fallback", () => {
+  it("uses DeepSeek for quick jobs, Haiku behind it, and Sonnet for chat by default", () => {
     setModelRouting({});
-    expect(quickModelChain()).toEqual(["opencode-go:gpt-6-luna", "anthropic:claude-haiku-5-5"]);
-    expect(chatModelChain()).toEqual(["opencode-go:gpt-6-luna", "anthropic:claude-sonnet-5-5"]);
+    expect(quickModelChain()).toEqual(["opencode-go:deepseek-v4.1-flash", "anthropic:claude-haiku-5-5"]);
+    expect(chatModelChain()).toEqual(["anthropic:claude-sonnet-5-5", "opencode-go:deepseek-v4.1-flash"]);
   });
 });
 
