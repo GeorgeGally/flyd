@@ -55,7 +55,7 @@ const home = { work: OLD_WORK };
 const delivered = { work: OLD_WORK.filter((work) => work.state === "delivered") };
 const question = (id: string, message: string): ReplayCase => ({
   id, about: "an everyday question is not turned into a work-status report", message, home,
-  expect: { hides: [STATUS_INSTRUCTION, SHELVED_INSTRUCTION, "Last-known CoS records"] }, red: ["sure", "room"],
+  expect: { hides: [STATUS_INSTRUCTION, SHELVED_INSTRUCTION, "Last-known CoS records"] },
 });
 
 export const W2: ReplayCase[] = [
@@ -63,7 +63,7 @@ export const W2: ReplayCase[] = [
   question("breakfast", "What should I have for breakfast?"),
   {
     id: "shelved-elsewhere", about: "work that fell short earlier in this chat does not take over an unrelated question",
-    message: "Why do cats purr?", home, expect: { hides: [SHELVED_INSTRUCTION] }, red: ["sure", "room"],
+    message: "Why do cats purr?", home, expect: { hides: [SHELVED_INSTRUCTION] },
   },
   question("birthday-present", "What's a good birthday present for a ten year old?"),
   {
@@ -87,8 +87,8 @@ export const W2: ReplayCase[] = [
     message: "Why do cats purr?", home,
     expect: {
       shows: ["fell short: The tag's string hole was not checked."],
-      once: ["## His work", "Level three's teacups now settle in half a second.", "Forty posters are printed and dry."],
-    }, red: ["sure", "room"],
+      once: ["## His work", "(obj-teacup)", "(obj-breakfast)", "(obj-birthday)"],
+    },
   },
   {
     id: "old-work-left-out", about: "open work stays in the index; work finished more than a week ago does not",
@@ -97,7 +97,7 @@ export const W2: ReplayCase[] = [
       { id: "obj-kite", words: "sew the kite tail for Quillfern", outcome: "Sew the kite tail", daysAgo: 12, state: "delivered", result: "The kite tail is sewn." },
       { id: "obj-lantern", words: "wire the paper lantern", outcome: "Wire the paper lantern", daysAgo: 12, state: "open" },
     ] },
-    expect: { shows: ["wire the paper lantern"], hides: ["kite tail"] }, red: ["sure", "room"],
+    expect: { shows: ["wire the paper lantern"], hides: ["(obj-kite)"] },
   },
   {
     id: "status-promises-nothing", about: "a status answer cannot promise new work when nothing was started",

@@ -32,13 +32,12 @@ import { roomBrief, type RoomInput } from "./read-the-room.js";
 import type { RoutingTrace } from "./routing-learning.js";
 import { authorSummary } from "../conversation-view/summaries.js";
 import { oversizedListItems, oversizedListSummary } from "../council/standard.js";
-import { artefactRequiredViolation, DELEGATIONS, honestyRewritePrompt, retiredPhraseProblems, retiredPhrasesIn, roleProblems, styleProblems, unsupportedClaims } from "./honesty-check.js";
+import { artefactRequiredViolation, dateProblems, DELEGATIONS, honestyRewritePrompt, retiredPhraseProblems, retiredPhrasesIn, roleProblems, styleProblems, unsupportedClaims } from "./honesty-check.js";
 import { isMutatingToolCall, PERSONAL_TOOL_NAMES, personalTools, runPersonalTool, type PersonalToolDependencies } from "./personal-tools.js";
 import { ASSISTANT_TOOL_NAMES, assistantTools, runAssistantTool, type AssistantToolContext } from "./assistant-tools.js";
 import { fetchPublicUrl } from "./url-guard.js";
 import { withSecurityAudit } from "./code-audit.js";
 import { agendaPromptBlock } from "./session-briefing.js";
-import { stateOfPlayBlock } from "../lib/state-of-play.js";
 import { coordinatePreparation, type InitiativeDependencies } from "./conversational-initiative.js";
 import { PreparationStore } from "./preparation-store.js";
 import type { ConversationTurnSource } from "./conversation-turn.js";
@@ -48,15 +47,15 @@ import { morningPromptBlock } from "../council/morning.js";
 import { projectNamed, projectsPromptBlock } from "../council/projects.js";
 import type { Skill } from "./skills.js";
 import { CODE_TOOLS, isShortReply, offCode, offRoute, planBudget, planTurn, visibleTools, type TurnPlan } from "./turn-plan.js";
-import { deliveredPromptBlock } from "./delivery.js";
-import { defaultRouteTurn, finishInFlydsVoice, gatherTurnKnowledge, groundingProblems, hedgeUngroundedAnswer, readRoomStage, turnBriefParts, turnExtras, ungroundedSpans, type FastRouteReading, type ReadRoom, type RouteTurn } from "./turn-stages.js";
+import { workIndexBlock } from "./delivery.js";
+import { defaultRouteTurn, finishInFlydsVoice, gatherTurnKnowledge, readRoomStage, turnBriefParts, turnExtras, type FastRouteReading, type ReadRoom, type RouteTurn } from "./turn-stages.js";
 import { contractError } from "./tool-contracts.js";
 import { flydSetupReport, isFlydSetupQuestion } from "./flyd-setup.js";
 import { advanceSemanticAction, allowForSession, decideToolCall, isReadOnlyCommand, marksTurnUntrusted, semanticActionForToolCall, toolCallOutcome, ungatedRemainder, type ToolCallOutcome, type ToolPolicyState } from "./tool-policy.js";
 import { collectProjectContext } from "../lib/project-context.js";
 import type { AgentSituation, ConversationTurn } from "./agent-session.js";
 import type { MemoryEvidence } from "./types.js";
-import { persistTurnReceipt, type GroundingOutcome, type TurnReceipt, type TurnToolCall } from "./turn-receipt.js";
+import { persistTurnReceipt, type AnswerRewrite, type TurnReceipt, type TurnToolCall } from "./turn-receipt.js";
 import { crossRepoContext, type BriefRepo } from "./repo-registry.js";
 import { formatChatReply } from "./terminal.js";
 import { resolveMentionedProject } from "./project-mention.js";
@@ -262,7 +261,7 @@ const ARTICLE_RULES = [
 export function buildConversationPrompt(
   input: ConversationInput,
   compiledContext?: CompiledContext,
-  options: { projectTurn?: boolean; room?: { core: string; facts: string; brief: string }; plan?: string; documents?: string } = {},
+  options: { projectTurn?: boolean; room?: { core: string; facts: string; brief: string }; plan?: string; documents?: string; work?: string[] } = {},
 ): { system: string; prompt: string; grounding: string; route: ContextRoute } {
   const projectTurn = options.projectTurn ?? true;
   const repositoryQuestion = /\b(?:current (?:repository|repo|project|task|branch)|latest (?:commit|code change)|recent (?:commit|code change)|working tree)\b/i.test(input.message);
@@ -326,16 +325,15 @@ ${input.situation.outcome ? `- Recent task outcome: ${input.situation.outcome}` 
   let projects = "";
   try { projects = compiledContext?.projectSummary ?? projectsPromptBlock(); } catch { projects = ""; }
   try { agenda += morningPromptBlock(input.now?.() ?? new Date()); } catch { /* no morning note */ }
-  try { agenda += deliveredPromptBlock(input.now?.() ?? new Date()); } catch { /* no finished work to carry */ }
-  try { agenda += stateOfPlayBlock(); } catch { /* no state of play */ }
+  try { agenda += workIndexBlock(input.now?.() ?? new Date(), { objectives: options.work }); } catch { /* no work to carry */ }
   // Who his message names, resolved once and deterministically, so the answer never guesses between two people.
   try { agenda += peoplePromptBlock(input.message); } catch { /* no people context */ }
   try { if (input.source?.surface === "view") agenda += carePromptBlock(); } catch { /* no reminders context */ }
   agenda += options.documents ?? "";
 
   const soul = readSoul();
-  // What this turn shows the model as fact, without earlier turns: a name or
-  // date in the answer is grounded only by this.
+  // What this turn shows the model as fact, without earlier turns: a date or a
+  // passive report in the answer is grounded only by this.
   const groundingFor = (prompt: string) => [soul, options.room?.core ?? "", options.room?.brief ?? "", options.plan ?? "", projects, prompt.replace(history, "").replace(cognitiveContext, () => cognitiveFor(false))].join("\n");
   const voice = [
     soul,
@@ -1208,7 +1206,7 @@ export async function respondToConversation(
   };
   const persist = dependencies.persistReceipt ?? persistTurnReceipt;
   let turnPlan: TurnPlan | null = null;
-  let grounding: GroundingOutcome | undefined;
+  let rewritten: AnswerRewrite | undefined;
   let understanding: TurnUnderstanding | undefined;
   let turnSkill: string | null = null;
   let routingTrace: RoutingTrace | undefined;
@@ -1267,7 +1265,7 @@ export async function respondToConversation(
       ...(decisionPolicyVersion() ? { decisionPolicy: decisionPolicyVersion() } : {}),
       ...(routingTrace ? { routing: routingTrace } : {}),
       ...(understanding ? { understanding } : {}),
-      ...(grounding ? { grounding } : {}),
+      ...(rewritten ? { rewrite: rewritten } : {}),
       ...(error ? { error } : {}),
       plan: { ...(turnPlan ? { route: turnPlan.route, source: turnPlan.source, cover: turnPlan.cover, ...(turnPlan.light ? { light: true as const } : {}) } : { route: "unplanned", cover: [] }), ...(turnSkill ? { skill: turnSkill } : {}) },
     }).catch((persistError: unknown) => {
@@ -1389,16 +1387,12 @@ export async function respondToConversation(
     try { preparationNote = coordinatePreparation({ source, reading: preparation, route: reading.route, onAccepted: input.onPreparation }, initiative); }
     catch { /* Missing or revoked scope never prevents an ordinary answer. */ }
   }
-  let liveWork = "";
-  let shelvedWork = "";
-  let statusQuestion = false;
-  if (!mobile && !unattended && cosEnabled()) {
-    const { asksAboutWork, workStatusForQuestion, shelvedWorkForChat } = await import("../command/cos/steer.js");
-    const recentChat = input.history.slice(-6).map((turn) => turn.content).join("\n");
-    const now = input.now?.() ?? new Date();
-    statusQuestion = asksAboutWork(input.message, recentChat, now);
-    if (statusQuestion) liveWork = workStatusForQuestion(input.message, recentChat, now);
-    shelvedWork = shelvedWorkForChat(input.message, recentChat, input.sessionId ?? input.source?.sessionId, now);
+  // Whether he is asking where his work stands is Jev's reading, never shared words.
+  const followsWork = !mobile && !unattended && cosEnabled();
+  const statusQuestion = followsWork && fast?.commandKind === "status";
+  let work: string[] | undefined;
+  if (followsWork) {
+    try { work = (await import("../command/cos/steer.js")).workIndexLines(roomNow); } catch { work = []; /* never fall back to runs whose objective could not be checked */ }
   }
   const statusReading = reading ?? (statusQuestion ? { route: "answer" as const, source: "llm" as const } : null);
   const answerReading = preparationNote && statusReading ? { ...statusReading, route: "answer" as const } : statusReading;
@@ -1453,8 +1447,6 @@ export async function respondToConversation(
     domainDeliveryNote,
     preparationNote,
     selfSetup ? `He's asking about you, Flyd. This is your setup, looked up from this process now. Answer the question from the relevant facts below, and distinguish the intended chain from the enabled state. For anything it doesn't cover, read your own code at the path it gives, pass the question on, or say what you cannot verify.\n\n${selfSetup}` : "",
-    liveWork ? `He may be asking how handed-off work stands or what became of work he asked for earlier, including days ago. These records were read just now and carry his original request, the delegated jobs and their results, and any standing part that did not land. If he is asking about this work, answer from the whole record, not from the agenda, earlier replies or screenshots; otherwise ignore them and answer what he asked. Use schedule(action=list) only for Flyd's own agenda, never as the answer to what became of handed-off work. Call work_status with an objective id for detail. Never say nothing is being worked on while one is under way. A result or baseline recorded days ago is historical, not current: say so, and check live sources with your tools when current state matters. If something never started, say what actually blocks it and the one decision or step he needs. For each piece he asks about, say where it stands in plain words — done, working, or not started — and what happens next in one or two short sentences, with no ids. This is a status answer only: do not start, hand off, or ask anyone to look into work that already has a record.\n\n${liveWork}` : "",
-    shelvedWork ? `Earlier work for this request was shelved or failed and never delivered. Do not answer that request from taste or memory instead: say plainly it was shelved or failed and point at the retry.\n\n${shelvedWork}` : "",
   ].filter(Boolean).join("\n\n");
   // What his own documents say about whoever he is asking about, on turns he types. The phone surface has no local files.
   let documents = { text: "", quotes: false };
@@ -1465,6 +1457,7 @@ export async function respondToConversation(
     projectTurn,
     ...(room ? { room: { core: roomContext.core, facts: roomContext.facts, brief: roomBrief(room, roomContext.knowledge, notes) } } : {}),
     ...(planBlock ? { plan: planBlock } : {}),
+    ...(work ? { work } : {}),
     ...(documents.text ? { documents: documents.text } : {}),
   });
   if (compiledContext.memory.current.length || compiledContext.memory.governedScopeHashes?.length) input.memory = memoryEvidenceFromCompiled(compiledContext.memory, `${request.system}\n${request.prompt}`);
@@ -1488,6 +1481,12 @@ export async function respondToConversation(
   let replyKept = false;
   const toolCalls: TurnToolCall[] = [];
   const toolOutputs: string[] = [];
+  // What the answer claims against what this turn did, showed and returned. Earlier turns and his own question don't count.
+  const answerProblems = (text: string): string[] => {
+    const context = [facts, evidence, request.grounding, input.attached ?? "", ...toolOutputs].join("\n");
+    return [...unsupportedClaims(text, toolCalls, isMutatingToolCall, undefined, context.replace(`George: ${input.message}`, "")),
+      ...dateProblems(text, toolCalls, context, input.message)];
+  };
   let describedAnswer: CommunicationContent | null = null;
   const knownRepos = input.crossRepo?.map((r) => r.root) ?? [];
   const personalToolDeps = {
@@ -1537,10 +1536,9 @@ export async function respondToConversation(
       const groundingText = [facts, evidence, request.grounding, input.attached ?? "", ...toolOutputs].join("\n");
       const content = communicationContent(toolInput, `answer:${txSession}:${input.turnNumber ?? txInvocation}`, groundingText);
       const complete = content ? plainCommunication(manifestationPlan(content, { primary: "summarize_result", goals: ["summarize_result"], source: "structure", confidence: 1 })) : "";
-      const accepted = content && !ungroundedSpans(complete, groundingText, input.message).length
-        && !unsupportedClaims(complete, toolCalls, isMutatingToolCall).length;
+      const accepted = content && !answerProblems(complete).length;
       const result = accepted ? "Grounded answer content accepted. Finish with a short natural takeaway; the surface chooses presentation."
-        : "Error: invalid answer content, ungrounded names/dates, unsupported action claims, or an evidence quote/URL missing from this turn's sources. Correct the facts or include the whole grounded answer in your final reply.";
+        : "Error: invalid answer content, dates that are not in what you looked up, unsupported action claims, or an evidence quote/URL missing from this turn's sources. Correct the facts or include the whole grounded answer in your final reply.";
       describedAnswer = accepted ? content : null;
       toolCalls.push({ name, input: toolInput, succeeded: Boolean(accepted), ...(!accepted ? { error: result } : {}) });
       return result;
@@ -1686,14 +1684,10 @@ export async function respondToConversation(
     }
     const retired = retiredPhrasesIn(final);
     if (retired.length) console.warn(`[his-voice] rejected a candidate answer that used a ruled-out phrase: ${retired.join(", ")}`);
-    // A name or date is grounded by what this turn actually showed the model
-    // and what its tools returned. Earlier turns don't count, and no
-    // allowlist can wave a name through.
-    const groundingText = [facts, evidence, request.grounding, input.attached ?? "", ...toolOutputs].join("\n");
-    const flagged = ungroundedSpans(final, groundingText, input.message);
-    const problems = [...unsupportedClaims(final, toolCalls, isMutatingToolCall), ...styleProblems(final), ...retiredPhraseProblems(final), ...roleProblems(final), ...groundingProblems(flagged),
+    const problems = [...answerProblems(final), ...styleProblems(final), ...retiredPhraseProblems(final), ...roleProblems(final),
       ...(followUp && !domainDelivered && promisesFix(final) && !toolCalls.some((call) => call.succeeded && DELEGATIONS.has(call.name))
         ? ["It promises to do something, but nothing new was started in this turn. Drop the promise and say plainly that nothing new was started."] : [])];
+    const original = final;
     if (problems.length) {
       // One honest rewrite; if that fails, the original stands rather than nothing.
       const rewrite = dependencies.rewrite ?? (async (prompt: string) => (process.env.VITEST ? "" : (await import("../lib/llm.js")).query(prompt, usedModel)));
@@ -1701,15 +1695,7 @@ export async function respondToConversation(
       if (fixed.trim()) final = extractFinal(fixed).replace(/^"""|"""$/g, "").trim();
     }
     final = finishInFlydsVoice(final);
-    // An ungrounded name or date never goes out as written: the rewrite
-    // dropped or grounded it, or the answer says it can't be verified. Either
-    // way the receipt records what was flagged and what became of it.
-    const remaining = ungroundedSpans(final, groundingText, input.message);
-    if (flagged.length || remaining.length) {
-      grounding = remaining.length ? { flagged, outcome: "hedged", remaining } : { flagged, outcome: "rewritten" };
-      console.warn(`[grounding] ${grounding.outcome}: ${flagged.join(", ")}${remaining.length ? ` (still ungrounded: ${remaining.join(", ")})` : ""}`);
-    }
-    final = hedgeUngroundedAnswer(final, remaining);
+    if (problems.length) rewritten = { problems, original, final };
     if (containsProviderToolProtocol(final)) {
       throw new Error("Flyd's configured model returned tool protocol markup instead of a user-facing answer");
     }
@@ -1718,8 +1704,7 @@ export async function respondToConversation(
     const shown = withinChatLimit(final, input.onArtefact);
     if (described && input.onAnswerContent && shown === final) {
       const complete = plainCommunication(manifestationPlan(described, { primary: "summarize_result", goals: ["summarize_result"], source: "structure", confidence: 1 }));
-      if (!ungroundedSpans(complete, groundingText, input.message).length
-        && !unsupportedClaims(complete, toolCalls, isMutatingToolCall).length) input.onAnswerContent(described);
+      if (!answerProblems(complete).length) input.onAnswerContent(described);
     }
     // A shorter list or table is also kept in Artefacts, but the chat still
     // carries the answer itself: never a pointer in its place.

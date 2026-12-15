@@ -22,7 +22,7 @@ import { buildRoomContext, privateNotes } from "./room-context.js";
 import { safeRoutingValue, type RoutingTrace } from "./routing-learning.js";
 import { loadSkills, seedSkills, skillPromptBlock, type Skill } from "./skills.js";
 import { planBrief, planTurn, routeWithJev, settleClarify, settleProblem, type RouteReading, type TurnPlan } from "./turn-plan.js";
-import { checkGrounding, retiredPhrasesIn, stripInternalNarration, stripRetiredPhrases } from "./honesty-check.js";
+import { retiredPhrasesIn, stripInternalNarration, stripRetiredPhrases } from "./honesty-check.js";
 import type { MemoryEvidence } from "./types.js";
 
 export type TurnHistory = Array<{ role: "user" | "assistant"; content: string }>;
@@ -187,22 +187,6 @@ export function finishInFlydsVoice(answer: string): string {
     final = stripRetiredPhrases(final);
   }
   return final;
-}
-
-/** Names and dates the answer uses that this turn's context (his message, what Flyd knows, tool output) does not contain. */
-export function ungroundedSpans(answer: string, groundingText: string, message: string): string[] {
-  return checkGrounding(stripInternalNarration(answer).cleaned, groundingText, message);
-}
-
-export function groundingProblems(spans: string[]): string[] {
-  return spans.length ? [`These spans were not found in context — remove or ground these: ${spans.join(", ")}.`] : [];
-}
-
-/** An answer that still carries ungrounded names or dates never goes out as-is: it says so. */
-export function hedgeUngroundedAnswer(answer: string, remaining: string[]): string {
-  return remaining.length
-    ? `${answer}\n\nI can't verify those names or dates from the context I have.`
-    : answer;
 }
 
 export interface SurfaceTurnInput {
