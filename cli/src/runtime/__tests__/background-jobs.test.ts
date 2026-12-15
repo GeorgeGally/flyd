@@ -17,6 +17,7 @@ import {
   type JobResult,
 } from "../background-jobs.js";
 import { parseVerdicts } from "../acceptance.js";
+import type { ToolCallOutcome } from "../tool-policy.js";
 
 const contract: JobContract = {
   task: "generate two DIR sets and judge them",
@@ -103,6 +104,37 @@ describe("done_when gate", () => {
     expect(result.status).toBe("blocked");
     expect(record.status).toBe("blocked");
     expect(record.unresolved?.[0]).toContain("blocked: I couldn't import it");
+  });
+
+  it("blocks a job whose needed read was refused, keeping the refusal in its trace instead of reporting it short", async () => {
+    const refusal = "Not approved: read ~/Documents/app/.env (credentials stay out of the conversation; use the tool that needs them instead). Do not try another way.";
+    const { result, record } = await finish(
+      { task: "report the app's settings", doneWhen: ["the settings file has been read and its values reported"] },
+      {
+        run: async (_message: string, _id: string, _background?: boolean, onToolOutcome?: (outcome: ToolCallOutcome) => void) => {
+          onToolOutcome?.({ tool: "read_file", status: "denied", reason: refusal, needsApproval: true });
+          return "I couldn't read the settings file, so I stopped.";
+        },
+        verify: async () => "UNMET 1: no values were reported",
+      },
+    );
+    expect(result.status).toBe("blocked");
+    expect(record.status).toBe("blocked");
+    expect(record.toolTrace).toHaveLength(2);
+    expect(record.toolTrace?.[0]).toEqual({ tool: "read_file", status: "denied", reason: refusal, needsApproval: true });
+    expect(result.result).toContain("never ran: read_file — Not approved: read ~/Documents/app/.env");
+    expect(result.result).toContain("It needs your approval.");
+  });
+
+  it("still reports a job ok when every point is met and a stray call was refused", async () => {
+    const { result } = await finish(canva, {
+      run: async (_message: string, _id: string, _background?: boolean, onToolOutcome?: (outcome: ToolCallOutcome) => void) => {
+        onToolOutcome?.({ tool: "read_file", status: "skipped", reason: "Skipped (not this turn): this turn is for answering him." });
+        return "Imported the deck into Canva as design DAGk3x9QbZ1.";
+      },
+      verify: async () => "MET 1: design DAGk3x9QbZ1 is in the account",
+    });
+    expect(result.status).toBe("ok");
   });
 
   it("flags a job that finishes with a process it started still running", async () => {
@@ -238,7 +270,7 @@ describe("background jobs", () => {
       isAlive: () => false,
     })).toEqual([id]);
     await vi.waitFor(() => expect(run).toHaveBeenCalledOnce());
-    expect(run).toHaveBeenCalledWith(checkpoint.prompt, id, undefined);
+    expect(run).toHaveBeenCalledWith(checkpoint.prompt, id, undefined, expect.any(Function));
     expect(listJobs(dir)[0]).toMatchObject({
       id,
       status: "running",

@@ -1,7 +1,20 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import {
-  advanceSemanticAction, allowForSession, autonomyLevel, decideToolCall, isReadOnlyCommand, marksTurnUntrusted, resetSessionAllowances, semanticActionForToolCall, ungatedRemainder,
+  advanceSemanticAction, allowForSession, autonomyLevel, decideToolCall, isReadOnlyCommand, marksTurnUntrusted, resetSessionAllowances, semanticActionForToolCall, toolCallOutcome, ungatedRemainder,
 } from "../tool-policy.js";
+
+describe("toolCallOutcome", () => {
+  it("tells a call that ran from one that never did, in the worker's own words", () => {
+    expect(toolCallOutcome("read_file", "line 1\nline 2")).toEqual({ tool: "read_file", status: "executed" });
+    expect(toolCallOutcome("read_file", "Not approved: read ~/Documents/app/.env (credentials stay out of the conversation). Do not try another way."))
+      .toMatchObject({ tool: "read_file", status: "denied", needsApproval: true });
+    expect(toolCallOutcome("read_file", "Access denied: /etc/hosts")).toMatchObject({ tool: "read_file", status: "denied" });
+    expect(toolCallOutcome("read_file", "Skipped (not this turn): this turn is for answering him, not changing anything."))
+      .toMatchObject({ tool: "read_file", status: "skipped" });
+    expect(toolCallOutcome("no_such_tool", "Unknown tool: no_such_tool")).toMatchObject({ status: "unavailable" });
+    expect(toolCallOutcome("read_file", "File not found: /tmp/nope")).toEqual({ tool: "read_file", status: "executed" });
+  });
+});
 
 describe("isReadOnlyCommand", () => {
   it.each([

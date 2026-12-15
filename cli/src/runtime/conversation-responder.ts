@@ -52,7 +52,7 @@ import { deliveredPromptBlock } from "./delivery.js";
 import { defaultRouteTurn, finishInFlydsVoice, gatherTurnKnowledge, groundingProblems, hedgeUngroundedAnswer, readRoomStage, turnBriefParts, turnExtras, ungroundedSpans, type FastRouteReading, type ReadRoom, type RouteTurn } from "./turn-stages.js";
 import { contractError } from "./tool-contracts.js";
 import { flydSetupReport, isFlydSetupQuestion } from "./flyd-setup.js";
-import { advanceSemanticAction, allowForSession, decideToolCall, isReadOnlyCommand, marksTurnUntrusted, semanticActionForToolCall, ungatedRemainder, type ToolPolicyState } from "./tool-policy.js";
+import { advanceSemanticAction, allowForSession, decideToolCall, isReadOnlyCommand, marksTurnUntrusted, semanticActionForToolCall, toolCallOutcome, ungatedRemainder, type ToolCallOutcome, type ToolPolicyState } from "./tool-policy.js";
 import { collectProjectContext } from "../lib/project-context.js";
 import type { AgentSituation, ConversationTurn } from "./agent-session.js";
 import type { MemoryEvidence } from "./types.js";
@@ -104,6 +104,8 @@ interface ConversationInput {
   onActivity?: (activity: string) => void;
   /** Called with each tool that ran, so the journal knows the turn found something out. */
   onTool?: (name: string) => void;
+  /** Called with every tool call's structured outcome, so a background job can tell a refusal from work it did. */
+  onToolOutcome?: (outcome: ToolCallOutcome) => void;
   /** Called once a tool that changes something outside the conversation is about to run. */
   onMutation?: () => void;
   /** Native state-change lifecycle, separate from prose/tool activity. */
@@ -1506,7 +1508,7 @@ export async function respondToConversation(
   // A failed attempt may only be replayed on another provider if it changed nothing.
   let attemptMutated = false;
   const repeats = createRepeatGuard();
-  const observedHandler: ToolHandler = async (name, toolInput) => {
+  const gatedHandler: ToolHandler = async (name, toolInput) => {
     input.signal?.throwIfAborted();
     // The article is already in the prompt. It does not get a tool. Remember is the
     // one exception, and only because George asked: the handler still waits for his yes.
@@ -1570,6 +1572,12 @@ export async function respondToConversation(
       repeats.record(name, toolInput, message);
       throw error;
     }
+  };
+  // The result goes to the worker as before; a background job also gets it structurally, so a refusal is recorded rather than read as work done.
+  const observedHandler: ToolHandler = async (name, toolInput) => {
+    const result = await gatedHandler(name, toolInput);
+    input.onToolOutcome?.(toolCallOutcome(name, result));
+    return result;
   };
   // Handing work off is how code gets changed on any turn; the gate is for reading it inline.
   // His questions about Flyd itself may need Flyd's own code read.
