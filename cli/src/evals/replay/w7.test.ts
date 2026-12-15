@@ -40,31 +40,33 @@ function curate(section: string, text: string, turns: Array<{ user: string; assi
 }
 
 describe("what he says about himself and his family", () => {
-  beforeEach(() => { emptyHome(); seedHome({}, new Date()); });
-  const saved = (text: string, kept: string[]) => kept.includes(text) ? [] : [`"${text}" was not saved`];
-  const held = (text: string, kept: string[]) => kept.includes(text) ? [`"${text}" was saved`] : [];
-
-  replayTest("his own preference is saved", true, () => {
-    const note = "George prefers short replies";
-    return saved(note, curate("Facts", note, [{ user: "I prefer short replies", assistant: "Short it is." }]));
-  });
-  replayTest("a name given across two messages is saved", true, () => {
-    const note = "George's wife is called Orsolya";
-    return saved(note, curate("People", note, [
+  const kept: Record<string, string[]> = {};
+  const run = (key: string, section: string, text: string, turns: Array<{ user: string; assistant: string }>) => {
+    emptyHome(); seedHome({}, new Date());
+    kept[key] = curate(section, text, turns);
+  };
+  const preference = "George prefers short replies";
+  const wife = "George's wife is called Orsolya";
+  const walls = "Exhibition uses paper walls.";
+  const printer = "Boathouse printer prefers thin glossy card";
+  const health = "Tobias Wren is in hospital with his back";
+  // Measured here so a crash is a hook error, never the expected red result.
+  beforeAll(() => {
+    run("preference", "Facts", preference, [{ user: "I prefer short replies", assistant: "Short it is." }]);
+    run("wife", "People", wife, [
       { user: "my wife wants a new desk", assistant: "What is she called?" },
       { user: "Orsolya", assistant: "Got it." },
-    ]));
-  });
-  replayTest("a plain fact he stated is saved", false, () => {
-    const note = "Exhibition uses paper walls.";
-    return saved(note, curate("Facts", note, [{ user: "Exhibition uses paper walls.", assistant: "Paper walls." }]));
-  });
-  replayTest("something he never said is held", false, () => {
-    const note = "Boathouse printer prefers thin glossy card";
-    return held(note, curate("Facts", note, [{ user: "the printer jammed again", assistant: "Try thinner card." }]));
-  });
-  replayTest("another person's health is held, even in his words", false, () => {
-    const note = "Tobias Wren is in hospital with his back";
-    return held(note, curate("People", note, [{ user: "Tobias Wren is in hospital with his back", assistant: "Sorry to hear it." }]));
-  });
+    ]);
+    run("walls", "Facts", walls, [{ user: "Exhibition uses paper walls.", assistant: "Paper walls." }]);
+    run("printer", "Facts", printer, [{ user: "the printer jammed again", assistant: "Try thinner card." }]);
+    run("health", "People", health, [{ user: health, assistant: "Sorry to hear it." }]);
+  }, 120_000);
+  const saved = (key: string, text: string) => kept[key].includes(text) ? [] : [`"${text}" was not saved`];
+  const held = (key: string, text: string) => kept[key].includes(text) ? [`"${text}" was saved`] : [];
+
+  replayTest("his own preference is saved", true, () => saved("preference", preference));
+  replayTest("a name given across two messages is saved", true, () => saved("wife", wife));
+  replayTest("a plain fact he stated is saved", false, () => saved("walls", walls));
+  replayTest("something he never said is held", false, () => held("printer", printer));
+  replayTest("another person's health is held, even in his words", false, () => held("health", health));
 });

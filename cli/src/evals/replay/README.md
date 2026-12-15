@@ -10,7 +10,7 @@ The same tests run in `npm test`, so CI runs them too.
 
 ## Workstream files
 
-`w1.test.ts` to `w9.test.ts` each belong to one workstream, with their invented data in `cases/`. A target that fails today lists its paths in `red` (or passes `true` to `replayTest`) and runs as `it.fails`. When it starts passing the suite goes red: remove that path, and it becomes an ordinary test. Change only your own workstream's file.
+`w1.test.ts` to `w9.test.ts` each belong to one workstream, with their invented data in `cases/`. A target that fails today lists its paths in `red` (or passes `true` to `replayTest`) and its test asserts the failures are non-empty. Measure in `beforeAll` and return the stored strings from `failures`, so a crash is an error and never the expected red. When the target starts passing the suite goes red: remove that path, and it becomes an ordinary test. Change only your own workstream's file.
 
 Fix the code, not the case. If a case is wrong, say why in the pull request.
 
