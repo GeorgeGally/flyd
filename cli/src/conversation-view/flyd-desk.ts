@@ -79,7 +79,7 @@ async function defaultDeskPrediction(text: string, recent: ConversationMessage[]
 
 const ROUTE_TIMEOUT_MS = 8_000;
 const RECENT_FOR_ROUTE = 4;
-const HISTORY_EXCHANGES = 4;
+const HISTORY_EXCHANGES = 12;
 const DAY_PREFIX = "day:";
 const MAX_ERROR_CHARS = 160;
 /** How recent a question cut off by a restart must be for Flyd to ask it again itself; older ones stay unanswered. */
@@ -246,7 +246,14 @@ interface ReadDocument { name: string; path: string; text: string | null; cut?: 
 const MAX_READ_CHARS = 40_000;
 /** Room a follow-up's history gives the words of each document an earlier question attached. */
 const HISTORY_READ_CHARS = 2_000;
+/** Room for a work result he has not spoken since: it is likely what his message is about. */
 const WORK_RESULT_HISTORY_CHARS = 4_000;
+/** Room for one he has already talked past. */
+const PAST_RESULT_HISTORY_CHARS = 500;
+/** A work result stays in the history while it landed within this many of his newest exchanges, or up to a day before them. */
+const RESULT_EXCHANGES = 4;
+const RESULT_GRACE_MS = 24 * 60 * 60_000;
+const MAX_RESULTS = 4;
 
 /** What a question's screenshots show and its documents say, in words, apart from his own. */
 function attachedWords(record: AskRecord, documentRoom: number): string {
@@ -366,6 +373,29 @@ export function workResultsIn(sessionId: string, project?: string): Conversation
   const general = sessionId.startsWith(DAY_PREFIX)
     ? read("conversation").filter((message) => message.timestamp && generalChatDay(message.timestamp) === sessionId) : [];
   return [...read(sessionId), ...general].sort((a, b) => (a.timestamp ?? "").localeCompare(b.timestamp ?? ""));
+}
+
+type HistoryTurn = { role: "user" | "assistant"; content: string };
+
+/**
+ * The exchanges with the work results that came back between them, in the order it all happened, each result
+ * labelled with its day. One that landed while Flyd was still answering goes before that answer's exchange, so the
+ * last thing said stays last. Results from before his newest few exchanges are left out: he has moved on, and
+ * `work_status` finds them. Pure.
+ */
+function withWorkResults(exchanges: ReadonlyArray<{ at: string; landed: string; turns: HistoryTurn[] }>, results: readonly ConversationMessage[]): HistoryTurn[] {
+  const from = Date.parse(exchanges.at(-RESULT_EXCHANGES)?.at ?? exchanges[0]?.at ?? "") - RESULT_GRACE_MS;
+  const shown = results.flatMap((result) => {
+    const at = Date.parse(result.timestamp ?? "");
+    if (!Number.isFinite(at) || at < from) return [];
+    return [{ result, after: exchanges.map((exchange) => Date.parse(exchange.landed) <= at).lastIndexOf(true) }];
+  }).slice(-MAX_RESULTS);
+  const landedAfter = (index: number): HistoryTurn[] => shown.filter((item) => item.after === index).map(({ result }) => {
+    const label = `(Work result, ${dayLabel(result.timestamp!)})\n`;
+    const room = index === exchanges.length - 1 ? WORK_RESULT_HISTORY_CHARS : PAST_RESULT_HISTORY_CHARS;
+    return { role: "assistant", content: label + clipKeepingLinks(result.text, room - label.length, 40) };
+  });
+  return [...landedAfter(-1), ...exchanges.flatMap((exchange, index) => [...exchange.turns, ...landedAfter(index)])];
 }
 
 function dayLabel(at: string): string {
@@ -589,7 +619,7 @@ export class FlydDesk {
     const answered = earlier
       .map((item) => {
         const answer = delivered.find((entry) => entry.turnId === `ask:${item.id}` && (entry.sessionId === conversationOf(item) || entry.sessionId === item.sessionId));
-        return answer ? { ...item, answer: answer.text } : item;
+        return answer ? { ...item, answer: answer.text, answeredAt: answer.at } : item;
       })
       .filter((item) => item.answer);
     const earlierAnswered = answered.slice(-HISTORY_EXCHANGES);
@@ -597,14 +627,11 @@ export class FlydDesk {
     const recap = earlierRecap(answered.slice(0, -HISTORY_EXCHANGES));
     const history = [
       ...(recap ? [{ role: "assistant" as const, content: recap }] : []),
-      ...earlierAnswered.flatMap((earlier) => [
-        { role: "user" as const, content: asAsked(earlier, HISTORY_READ_CHARS) },
-        { role: "assistant" as const, content: earlier.artefact && !earlier.answer!.includes(earlier.artefact) ? `${earlier.answer!}\n\n${earlier.artefact}` : earlier.answer! },
-      ]),
       // Genuine CoS outcomes are part of this conversation, not an unseen notification stream.
-      // Whole on screen; the model reads each to WORK_RESULT_HISTORY_CHARS.
-      ...workResultsIn(conversation, this.project(conversation)).slice(-4)
-        .map((event) => ({ role: "assistant" as const, content: clipKeepingLinks(event.text, WORK_RESULT_HISTORY_CHARS, 40) })),
+      ...withWorkResults(earlierAnswered.map((earlier) => ({ at: earlier.at, landed: earlier.answeredAt ?? earlier.at, turns: [
+        { role: "user", content: asAsked(earlier, HISTORY_READ_CHARS) },
+        { role: "assistant", content: earlier.artefact && !earlier.answer!.includes(earlier.artefact) ? `${earlier.answer!}\n\n${earlier.artefact}` : earlier.answer! },
+      ] })), workResultsIn(conversation, this.project(conversation))),
     ];
     // Each attempt is its own: a first attempt's late steps never touch the one asking again.
     const attempt = {};
