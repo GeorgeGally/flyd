@@ -1,8 +1,8 @@
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
-import { SnapshotDiffer } from "../server.js";
+import { describe, expect, it, vi } from "vitest";
+import { ConversationViewServer, SnapshotDiffer } from "../server.js";
 import { digestHash } from "../job-digest.js";
 import { editJob, jobRunFromDomain, jobsFrom, runTitle, type JobRun } from "../jobs.js";
 import { callItems, heldItems, parseBearings, projectFleetDecisions, type FleetArtefact } from "../artefact.js";
@@ -121,10 +121,6 @@ describe("jobsFrom", () => {
       ...screen,
       held: [{ id: "held:lab", kind: "waiting", headline: "Lab hardware pass", why: "", project: "/Users/g/.treehouse/pierre-hardware-lab", status: "paused" }],
     } as unknown as ShowScreen;
-    const first = jobsFrom({ projects: readProjects(path), show, now: NOW });
-    // The server registers whatever the board infers, then draws the board again.
-    applyProjectOps(first.inferred.map((item) => ({ op: "upsert" as const, name: item.name, kind: item.kind, status: "active", what: "" })), { knownRepos: [], path });
-    expect(readProjects(path)).toEqual([]);
     const board = jobsFrom({ projects: readProjects(path), show, now: NOW });
     expect(board.jobs.map((job) => [job.title, job.group, job.state])).toEqual([["Lab hardware pass", "moving", "Paused"]]);
   });
@@ -354,12 +350,12 @@ describe("jobsFrom", () => {
     expect(board.jobs[0]!.links).toEqual([{ label: "Pull request", url: "https://github.com/GeorgeGally/flyd/pull/12" }]);
   });
 
-  it("infers a project from a conversation name without drawing a card that pretends work is open", () => {
+  it("neither draws a card nor proposes a project for a name only a conversation uses", () => {
     const board = jobsFrom({
       sessions: [{ id: "s9", title: "Kickoff", project: "Northwind", updatedAt: "2026-10-26T01:00:00.000Z" }],
       now: NOW,
     });
-    expect(board.inferred).toEqual([{ name: "Northwind", kind: "product" }]);
+    expect(board).not.toHaveProperty("inferred");
     expect(board.jobs).toEqual([]);
   });
 
@@ -536,6 +532,30 @@ describe("jobsFrom", () => {
     const listed = new SnapshotDiffer(undefined, { jobs: () => ({ jobs: [], fleetKnown: true }) }).next({ messages: [], working: false });
     expect(listed.jobs).toEqual([]);
     expect(listed.jobsFleetKnown).toBe(true);
+  });
+});
+
+describe("the served board", () => {
+  it("draws work and conversations under names that are not projects without adding them to his projects", () => {
+    const home = mkdtempSync(join(tmpdir(), "flyd-jobs-"));
+    const path = join(home, "projects.json");
+    vi.stubEnv("FLYD_PROJECTS_PATH", path);
+    vi.stubEnv("FLYD_COMMAND_DIR", join(home, "command"));
+    vi.stubEnv("FLYD_DIR", home);
+    // The registration was skipped under tests, so it was never covered: behave as the running app does.
+    vi.stubEnv("VITEST", "");
+    try {
+      applyProjectOps([{ op: "upsert", name: "Northwind", what: "A kite shop" }], { knownRepos: [], path });
+      const before = readFileSync(path, "utf8");
+      const server = new ConversationViewServer({ assistantLabel: "Flyd", canSend: false } as never) as unknown as {
+        boardRuns: () => JobRun[]; listedSessions: unknown[]; jobBoard: (snapshot: unknown, show: ShowScreen) => { jobs: Array<{ title: string }> };
+      };
+      server.boardRuns = () => [run({ project: "I'm building the kite gallery, one page with a fix", status: "needs_decision", question: "Which kite goes first?", updatedAt: new Date().toISOString() })];
+      server.listedSessions = [{ id: "s1", title: "Kites", project: "kite-scratch", updatedAt: new Date().toISOString() }];
+      const board = server.jobBoard({ messages: [], working: false }, screen);
+      expect(board.jobs).toHaveLength(1);
+      expect(readFileSync(path, "utf8")).toBe(before);
+    } finally { vi.unstubAllEnvs(); }
   });
 });
 
