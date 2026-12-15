@@ -748,81 +748,37 @@ export function plainStatus(run: PlannedRun, objective: Pick<Objective, "triage"
 }
 
 const RECENT_MS = 30 * 24 * 60 * 60_000;
-const FOLLOW_UP_CUE = /\b(?:what happened|what became|last (?:i )?heard|never started|still waiting|did (?:it|that|they) ever|why didn'?t|why did(?:n'?t| not)|that'?s (?:the|it)|days? ago|weeks? ago|ever (?:get|got|started|set up)|any (?:news|update))\b/i;
+const INDEX_FINISHED_MS = 7 * 24 * 60 * 60_000;
+const INDEX_LINES = 20;
+const INDEX_ORDER: Record<Objective["status"], number> = { needs_george: 0, working: 1, intake: 1, done: 2, cancelled: 3 };
 
-const TEAM_NAMES: Partial<Record<PlannedRun["team"], string>> = { knowledge: "librarian library", coding: "firstmate", creative: "design" };
-const GENERIC_STEMS = new Set(["workin", "anythi", "someth", "update", "progre", "status", "please", "really", "should", "before", "alread", "finish"]);
+const closedAt = (objective: Objective): string => objective.finalOutcome?.at || objective.updatedAt;
 
-function stems(text: string): string[] {
-  return (text.replace(/(?:~|\.{1,2})?\/[^\s,;)]+/g, " ").toLowerCase().match(/[a-z0-9]{6,}/g) ?? []).map((word) => word.slice(0, 6)).filter((stem) => !GENERIC_STEMS.has(stem));
-}
-
-const FOLLOW_UP_STATUS = /\b(?:that(?:'s| is) one\b|the (?:others?|rest|remaining)(?:\s+(?:one|ones?|two|three|four|\d+))?\b|what about the (?:others?|rest|remaining)\b)/i;
-
-function followUpQuery(message: string, context = ""): string {
-  const trimmed = context.trim();
-  if (!trimmed || !FOLLOW_UP_CUE.test(message)) return message;
-  return `${message}\n${trimmed}`;
-}
-
-function matchingWork(query: string, now: Date): Objective[] {
-  const asked = query.includes("?") || FOLLOW_UP_CUE.test(query) ? stems(query) : [];
-  const candidates = authorizedObjectives(listObjectives().filter((objective) => OPEN.has(objective.status)
-    || now.getTime() - Math.max(Date.parse(objective.updatedAt), Date.parse(objective.createdAt)) < RECENT_MS));
-  if (FOLLOW_UP_STATUS.test(query)) return candidates.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-  const matched = asked.length ? candidates.filter((objective) => {
-    const named = new Set(stems([
-      objective.words, objective.brief?.outcome ?? "",
-      ...(objective.told ?? []).map((item) => item.line),
-      ...planOf(objective).flatMap((run) => [run.outcome, TEAM_NAMES[run.team] ?? ""]),
-      ...objective.runs.flatMap((ref) => ref.includes(":") ? [] : [readDomainRun(ref)?.result?.brief ?? ""]),
-      standingRecordLine(objective),
-    ].join(" ")));
-    return asked.some((stem) => named.has(stem));
-  }) : [];
-  if (matched.length || !/\b(?:last (?:i )?heard|never started|what became|that'?s the last|did (?:it|that) ever)\b/i.test(query)) return matched;
-  return candidates.filter((objective) => Boolean(objective.standingGap || objective.standingFollowUp));
-}
-
-export function asksAboutWork(message: string, context = "", now = new Date()): boolean {
-  return matchingWork(followUpQuery(message, context), now).length > 0;
-}
-
-export function workStatusForQuestion(message: string, context = "", now = new Date()): string {
-  const query = followUpQuery(message, context);
-  if (FOLLOW_UP_STATUS.test(query)) return workStatus(undefined, now);
-  const matched = matchingWork(query, now).slice(0, 3);
-  if (!matched.length) return "";
-  return ["Last-known CoS records for the work he asked about (not a live domain-boss check):",
-    ...matched.map((objective) => workStatus(objective.id, now))].join("\n\n");
-}
-
-const SHELVED_RECENT_MS = 7 * 24 * 60 * 60_000;
-
-function shelvedOrFailedWork(objective: Objective): boolean {
+function indexLine(objective: Objective): string {
+  const own = objective.followsFrom || objective.initiative || objective.round ? "started by Flyd, " : "";
+  const result = (objective.told ?? []).filter((item) => item.kind !== "took" && item.kind !== "started").at(-1)?.line;
+  const reason = objective.parked?.reason.replace(/^acceptance shortfall:\s*/i, "");
   const outcome = outcomeOf(objective);
-  if (outcome === "short" || outcome === "unverified") return true;
-  if (objective.parked?.failure) return true;
-  return planOf(objective).some((run) => run.state === "failed");
+  const standing = standingRecordLine(objective);
+  const stage = objective.status === "done"
+    ? `${outcome === "short" ? "fell short" : outcomeWords(outcome)}: ${short((outcome === "short" ? reason : undefined) ?? result ?? "no result recorded", 160)} (closed ${closedAt(objective).slice(0, 10)})`
+    : objective.snooze ? `snoozed until ${objective.snooze.until}`
+      : objective.parked ? `parked: ${short(reason!, 160)}`
+        : objective.waitingOn ? `waiting on him: ${short(objective.waitingOn.question, 160)}` : STAGE[objective.status];
+  return `“${short(objective.words, 80)}” — ${own}${stage}${standing ? `. ${short(standing, 240)}` : ""} (${objective.id})`;
 }
 
-/** Earlier work in this chat that was shelved or failed, for the answer prompt. Empty when there is none. */
-export function shelvedWorkForChat(message: string, context = "", sessionId?: string, now = new Date()): string {
-  const chat = (sessionId ?? "").replace(/^view:/, "");
-  const query = followUpQuery(message, context);
-  const matched = new Set(matchingWork(query, now).map((objective) => objective.id));
-  const found = authorizedObjectives(listObjectives().filter((objective) => {
-    if (!shelvedOrFailedWork(objective)) return false;
-    const at = Math.max(Date.parse(objective.updatedAt), Date.parse(objective.createdAt));
-    if (!Number.isFinite(at) || now.getTime() - at > SHELVED_RECENT_MS) return false;
-    const sameChat = Boolean(chat) && (objective.origin.sessionId ?? "").replace(/^view:/, "") === chat;
-    return sameChat || matched.has(objective.id);
-  })).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 3);
-  if (!found.length) return "";
-  return [
-    "Work already requested in this chat was shelved or failed and has not been delivered. Do not improvise a different answer to that request: say plainly that it was shelved or failed, what is missing from the record, and point at the retry (say whether it is being retried automatically). Use these records:",
-    ...found.map((objective) => workStatus(objective.id, now)),
-  ].join("\n\n");
+/**
+ * Every piece of work he handed off that is open, or closed in the last week, one line each: what waits on him first,
+ * then open, then newest closed. Work whose ongoing part never started is still open to him. Read-only.
+ */
+export function workIndexLines(now = new Date()): string[] {
+  const within = (at: string, ms: number) => now.getTime() - Date.parse(at) <= ms;
+  const shown = authorizedObjectives(listObjectives().filter((objective) => OPEN.has(objective.status)
+    || (objective.status === "done" && within(closedAt(objective), objective.standingGap ? RECENT_MS : INDEX_FINISHED_MS))))
+    .sort((a, b) => INDEX_ORDER[a.status] - INDEX_ORDER[b.status] || closedAt(b).localeCompare(closedAt(a)));
+  const more = shown.length - INDEX_LINES;
+  return [...shown.slice(0, INDEX_LINES).map(indexLine), ...(more > 0 ? [`${more} more, listed by work_status`] : [])];
 }
 
 /** What his handed-off work is doing, or one objective's retained result for a follow-up. Read-only. */

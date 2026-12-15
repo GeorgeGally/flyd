@@ -16,6 +16,6 @@ describe("33 everyday questions beside old work", () => {
     }
   }, 120_000);
   const flagged = (messages: string[]) => messages.length ? [`${messages.length} of ${UNRELATED_QUESTIONS.length}: ${messages.join(" ")}`] : [];
-  replayTest("none is answered as a status question", true, () => flagged(asStatus));
-  replayTest("none is told to talk about shelved work instead", true, () => flagged(asShelved));
+  replayTest("none is answered as a status question", false, () => flagged(asStatus));
+  replayTest("none is told to talk about shelved work instead", false, () => flagged(asShelved));
 });

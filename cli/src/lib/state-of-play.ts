@@ -240,14 +240,16 @@ export function playKind(plays: ProjectPlay[]): "decision" | "blocker" | "delive
   return states.has("landed") ? "deliverable" : undefined;
 }
 
-/** The state of play for Flyd's own context, a line per project; empty when nothing is current. */
-export function stateOfPlayBlock(file?: string, now = Date.now()): string {
+/** Each project's current state of play, one line apiece; empty when nothing is current. */
+export function stateOfPlayLines(file?: string, now = Date.now()): string[] {
   // Tests never read his real state of play into a prompt.
-  if (!file && process.env.VITEST) return "";
-  file ??= defaultStateOfPlayFile();
-  let plays: ProjectPlay[] = [];
-  try { plays = new StateOfPlay(file).current(now); } catch { return ""; }
-  if (!plays.length) return "";
-  const lines = plays.slice(0, 8).map((play) => `- ${play.line}`);
+  if (!file && process.env.VITEST) return [];
+  try { return new StateOfPlay(file ?? defaultStateOfPlayFile()).current(now).slice(0, 8).map((play) => play.line); } catch { return []; }
+}
+
+/** The state of play as its own block, for work_status's staff view; empty when nothing is current. */
+export function stateOfPlayBlock(file?: string, now = Date.now()): string {
+  const lines = stateOfPlayLines(file, now).map((line) => `- ${line}`);
+  if (!lines.length) return "";
   return `\n<state-of-play>\nWhere George's work stands, as his staff last reported it (their word, not verified; tell him in your own short words when it bears on what he asks):\n${lines.join("\n")}\n</state-of-play>\n`;
 }

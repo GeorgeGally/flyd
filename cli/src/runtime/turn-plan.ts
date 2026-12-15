@@ -187,7 +187,7 @@ function cosPlan(plan: TurnPlan | null, statusQuestion = false): TurnPlan | null
       ...plan,
       handoffs: new Set(["tell_work"]),
       hidden: new Set([...(plan.hidden ?? []), "hand_off"]),
-      instruction: "This turn is a status question about work he already handed off. Answer from the records supplied just now (the latest CoS snapshot and work_status): for each piece of work he asked about, say where it stands in plain words — done, working, or not started — and what happens next. Do not start, hand off, ask for, or promise any new work. Never call hand_off on a status question. " + KEEP_WHAT_HE_SAYS,
+      instruction: "He is asking where work he handed off stands. Answer from the index of his work; call work_status with a piece's id when its line is not enough. For each piece he asked about, say in plain words whether it is done, working or not started, and what happens next. Anything recorded days ago is history: say when it is from. Start nothing new and promise nothing new. " + KEEP_WHAT_HE_SAYS,
     };
   }
   // With the Chief of Staff on, every route hands work over with hand_off, never managing it itself.

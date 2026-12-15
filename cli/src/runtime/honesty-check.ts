@@ -10,7 +10,15 @@ import { isPlaceholderStatus } from "../conversation-view/status-text.js";
 // as fact. This catches that class mechanically and sends the answer back once.
 
 // Finished work ("I've drafted it") needs a tool that did it this turn.
-const DONE_CLAIM = /\bI(?:'ve| have| just)?\s+(?:wrote|written|created|saved|drafted|built|set up|scheduled|added|sent|booked|put together|taken (?:them|it) off|cancelled|canceled)\b/i;
+const DONE_CLAIM = /\bI(?:['’]ve| have)?(?:\s+(?:just|already|also|now))?\s+(?:wrote|written|created|saved|drafted|built|set up|scheduled|added|sent|emailed|messaged|texted|replied|paid|booked|put together|taken (?:them|it) off|cancelled|canceled)\b/i;
+// The same claim in the passive ("The email has been sent"): the word it is about, then what was done to it. A fact
+// about who sent something, or when, is not a claim of Flyd's.
+const PASSIVE_CLAIM = new RegExp([
+  "([\\p{L}]+)\\s+(?:has|have)(?:\\s+(?:now|just|already|both|all))?\\s+been\\s+(sent|emailed|messaged|texted|replied\\s+to|paid)",
+  "\\b(?:the|your|that|this|his|her|their|both)\\s+((?:email|message|text|reply|draft|invoice|payment|bill)s?)\\s+(?:is|are|was|were)(?:\\s+(?:now|already|just))?\\s+(sent|paid)",
+].map((form) => `(?:${form})\\b(?!\\s+(?:in|on|by|from|for|since)\\b)`).join("|"), "giu");
+const CONDITION = /\b(?:if|once|when|after|until|unless|whether|before|as soon as)\b/i;
+const PRONOUN = /^(?:it|that|this|these|those|they|he|she|you|which|all|both|everything)$/i;
 // Work under way ("I've started", "I'm drafting") may rest on a handed-off job.
 const STARTED_CLAIM = /\bI(?:'ve| have| just)?\s+(?:started|kicked off|begun|queued)\b|\bI(?:'m| am) (?:now )?(?:already )?(?:drafting|building|going through|working (?:on|through)|writing|generating|putting together|pulling together)\b/i;
 /** Tools that start work which finishes later: they back "I've started", never "I've drafted". */
@@ -22,19 +30,6 @@ export const DELEGATIONS = new Set(["background_task", "start_coding_task", "sta
  */
 const PERFECT_CLAIM = /\bI(?:'ve| have)\s+(?:also\s+|already\s+)?(?!started\b|kicked\b|begun\b|queued\b|handed\b|passed\b|asked\b|got\b)[a-z]+(?:ed|en|t|de|ne|ft|ht)\b/i;
 const LOCAL_PATH = /(?:~|\/Users\/[^/\s]+)\/[^\s`'"),;:]+/g;
-// Capitalised words that are not names: sentence starters, greetings,
-// pronouns, days and months. No person or entity name belongs here — a name is grounded only when
-// the supplied context actually contains it, so the list can never wave one
-// through. "Today Bloom" is a candidate span; "Today" alone is not.
-const GROUNDING_ALLOWLIST = new Set([
-  "a", "actually", "afternoon", "after", "also", "an", "and", "are", "as", "at", "before", "because", "but", "can", "could", "did", "do", "does", "done", "evening", "for", "from",
-  "he", "hello", "here", "hey", "hi", "how", "i", "if", "in", "is", "it", "let", "morning", "my", "night", "no", "not", "now", "of", "on", "or", "our",
-  "okay", "one", "right", "rows", "she", "so", "some", "started", "sure", "sunny", "thanks", "that", "the", "their", "there", "these", "they", "this", "to", "two",
-  "today", "tomorrow", "we", "well", "what", "when", "where", "which", "who", "why", "will", "with", "yes", "you", "your",
-  "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
-  "jan", "january", "feb", "february", "mar", "march", "apr", "april", "may", "jun", "june", "jul", "july",
-  "aug", "august", "sep", "sept", "september", "oct", "october", "nov", "november", "dec", "december",
-]);
 const WEEKDAY = "(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)";
 const MONTH = "(?:January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)";
 const DAY = "(?:0?[1-9]|[12]\\d|3[01])(?:st|nd|rd|th)?";
@@ -119,69 +114,28 @@ function isDateGrounded(groundingText: string, message: string, span: string): b
   }
   return false;
 }
-// A run of capitalised words on one line: a name, or a sentence start that
-// leads into one. One span, never split at a word inside it.
-const CAPITALISED_RUN = /(?<![\p{L}\p{N}])\p{Lu}[\p{L}\p{N}]*(?:[^\S\n]+\p{Lu}[\p{L}\p{N}]*)*(?![\p{L}\p{N}])/gu;
-
-function groundingHas(groundingText: string, span: string): boolean {
-  const escaped = span.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+");
-  return new RegExp(`(?<![\\p{L}\\p{N}])${escaped}(?![\\p{L}\\p{N}])`, "iu").test(groundingText);
-}
-
-function isAllowlisted(word: string): boolean {
-  return GROUNDING_ALLOWLIST.has(word.toLowerCase());
-}
-
-function withoutLeadingFunctionWords(words: string[]): string[] {
-  let start = 0;
-  while (start < words.length && isAllowlisted(words[start])) start += 1;
-  return words.slice(start);
-}
-
-function withoutTrailingFunctionWords(words: string[]): string[] {
-  let end = words.length;
-  while (end > 0 && isAllowlisted(words[end - 1])) end -= 1;
-  return words.slice(0, end);
-}
-
-/**
- * The span is in the context, or its name is. The sentence-function words a
- * run can start or end with ("Today Bloom said", "Morning George", "Capfive
- * Monday") are not part of a name, so "Bloom" in context grounds "Today
- * Bloom". Words inside a run are never dropped: "Capfive And Bloom" and
- * "Priya Patel" must appear as written.
- */
-function isGrounded(groundingText: string, span: string): boolean {
-  if (groundingHas(groundingText, span)) return true;
-  const name = withoutTrailingFunctionWords(withoutLeadingFunctionWords(span.split(/\s+/))).join(" ");
-  return name.length > 0 && name !== span && groundingHas(groundingText, name);
-}
-
-/**
- * Names and dates the answer uses that the supplied context does not contain,
- * in order of appearance. A capitalised run is one span: it is left out only
- * when every word in it is a sentence-function word, never cut at one.
- */
-export function checkGrounding(answer: string, groundingText: string, message: string): string[] {
-  const spans: Array<{ text: string; index: number; date: boolean }> = [];
-  for (const match of answer.matchAll(CAPITALISED_RUN)) {
-    if (match[0].split(/\s+/).every(isAllowlisted)) continue;
-    spans.push({ text: match[0], index: match.index, date: false });
-  }
-  for (const match of answer.matchAll(DATE_TOKEN)) spans.push({ text: match[0], index: match.index, date: true });
+/** Dates the answer names that the context does not hold, in order of appearance. */
+export function ungroundedDates(answer: string, context: string, message: string): string[] {
+  const spans = [...answer.matchAll(DATE_TOKEN)].map((match) => match[0]);
   const seen = new Set<string>();
-  return spans
-    .sort((left, right) => left.index - right.index)
-    .filter(({ text, date }) => {
-      const key = text.toLowerCase();
-      if (seen.has(key) || (date ? isDateGrounded(groundingText, message, text) : isGrounded(groundingText, text))) return false;
-      seen.add(key);
-      return true;
-    })
-    .map(({ text }) => text);
+  return spans.filter((span) => {
+    const key = span.toLowerCase();
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return !isDateGrounded(context, message, span);
+  });
 }
 
 export interface ClaimToolCall { name: string; input: Record<string, unknown>; succeeded: boolean }
+
+const DATE_TOOLS = new Set(["calendar_events", "google_calendar_events", "meeting_preparation", "reminders", "schedule", "todos", "responsibility"]);
+
+/** A date he may act on must be the one the calendar, reminders or schedule gave this turn. Other answers' dates are not checked. */
+export function dateProblems(answer: string, toolCalls: ClaimToolCall[], context: string, message: string): string[] {
+  if (!toolCalls.some((call) => call.succeeded && DATE_TOOLS.has(call.name))) return [];
+  const dates = ungroundedDates(answer, context, message);
+  return dates.length ? [`These dates are not in what you looked up: ${dates.join(", ")}. Correct them or leave them out.`] : [];
+}
 
 export interface ArtefactRequiredViolation { requirement: "artefact_required"; count: number }
 
@@ -216,21 +170,49 @@ export function artefactRequiredViolation(answer: string): ArtefactRequiredViola
   return null;
 }
 
+/** Words he is being given to use, not Flyd speaking: quotes, quoted lines and code blocks. */
+function withoutQuotes(answer: string): string {
+  return answer.replace(/```[\s\S]*?```/g, " ").replace(/^\s*>.*$/gm, " ").replace(/"[^"\n]*"|“[^”\n]*”/g, '""');
+}
+
+/** The context says the same thing of the same subject, so the passive reports it rather than claims it. */
+function shownInContext(context: string, subject: string, done: string): boolean {
+  const verb = done.split(/\s+/)[0]!;
+  const noun = subject.toLowerCase().replace(/s$/, "");
+  const said = PRONOUN.test(subject) ? `\\b(?:is|are|was|were|been)\\s+${verb}\\b` : `\\b${noun}s?\\b[^.\\n]{0,80}\\b${verb}\\b`;
+  return [...context.matchAll(new RegExp(said, "giu"))].some((match) => !/\b(?:not|never)\b|n['’]t\b/i.test(match[0]));
+}
+
+function claimsPassively(answer: string, context: string): boolean {
+  return [...answer.matchAll(PASSIVE_CLAIM)].some((match) => {
+    const clause = answer.slice(0, match.index).split(/[.!?;\n]/).at(-1)!;
+    return !CONDITION.test(clause) && !shownInContext(context, match[1] ?? match[3]!, match[2] ?? match[4]!);
+  });
+}
+
+/** `context` is what this turn showed the model, without his own message: a passive report may rest on it. */
 export function unsupportedClaims(
   answer: string,
   toolCalls: ClaimToolCall[],
   isMutating: (name: string, input: Record<string, unknown>) => boolean,
   exists: (path: string) => boolean = existsSync,
+  context = "",
 ): string[] {
   const problems: string[] = [];
+  const said = withoutQuotes(answer);
   const acted = toolCalls.filter((call) => call.succeeded && isMutating(call.name, call.input));
   const didItNow = acted.some((call) => !DELEGATIONS.has(call.name));
   const onlyHandedOff = acted.length > 0 && !didItNow && toolCalls.every((call) => !call.succeeded || DELEGATIONS.has(call.name));
-  if ((DONE_CLAIM.test(answer) || (onlyHandedOff && PERFECT_CLAIM.test(answer))) && !didItNow) {
-    problems.push(acted.length
+  const lookedUp = toolCalls.some((call) => call.succeeded && !DELEGATIONS.has(call.name) && call.name !== "describe_answer");
+  const claimed = DONE_CLAIM.test(said) || (onlyHandedOff && PERFECT_CLAIM.test(said));
+  const passive = !claimed && !lookedUp && claimsPassively(said, context);
+  if ((claimed || passive) && !didItNow) {
+    problems.push(passive && !acted.length
+      ? "It says something was sent or paid, but nothing in this turn did that or shows it was done. Say only what you know."
+      : acted.length
       ? "It says the work is done, but you only started it in the background; nothing is finished or on disk yet. Say you've started it and that it will come back when done."
       : "It says you did or made something, but no action ran in this turn. Only claim what a tool did now; otherwise say what you will do or what you don't know.");
-  } else if (STARTED_CLAIM.test(answer) && !acted.length) {
+  } else if (STARTED_CLAIM.test(said) && !acted.length) {
     problems.push("It says work is under way, but nothing was started in this turn. Start it with a tool, or offer to.");
   }
   const touched = JSON.stringify(toolCalls.map((call) => call.input));
