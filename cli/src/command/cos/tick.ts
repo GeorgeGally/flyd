@@ -1336,6 +1336,80 @@ function resumeShort(id: string): void {
   if (retry) rerouteShortKnowledge(objective, retry, parked.reason.slice(SHORTFALL.length), { status: "working", parked: undefined, finalOutcome: undefined });
 }
 
+const EVIDENCE_GAP_NOTE = /nothing concrete shows it \(no file, command output, link or id\)/i;
+const TOOL_OR_SEARCH_REFUSAL = /A tool call the work needed never ran:|(?:web[_ ]?search|search) (?:failed|returned HTTP \d+)|HTTP (?:429|5\d\d)/i;
+
+interface ShelvedJobView {
+  id: string;
+  checks?: Array<{ criterion: string; met: boolean; note: string }>;
+  result?: string;
+  toolTrace?: Array<{ status: string }>;
+}
+
+function fixedShelvedCause(objective: Objective, jobs: ShelvedJobView[]): string | null {
+  if (objective.status !== "done" || outcomeOf(objective) !== "short" || objective.shelvedRerun) return null;
+  if (!objective.parked?.failure || !objective.parked.reason.startsWith(SHORTFALL)) return null;
+  const finals = sinks(objective);
+  if (!finals.length) return null;
+  const unmet: string[] = [];
+  const refusal: string[] = [];
+  const addJob = (jobId: string) => {
+    const job = jobs.find((item) => item.id === jobId);
+    if (!job) return;
+    for (const check of job.checks ?? []) if (!check.met) unmet.push(`${check.criterion}: ${check.note}`);
+    if (job.result && TOOL_OR_SEARCH_REFUSAL.test(job.result)) refusal.push(job.result);
+    if (job.toolTrace?.some((call) => call.status !== "executed")) refusal.push("tool refusal");
+  };
+  for (const run of finals) {
+    if (!run.ref) continue;
+    if (run.ref.startsWith("job:")) addJob(run.ref.slice(4));
+    else if (!run.ref.includes(":")) {
+      const domain = readDomainRun(run.ref);
+      for (const specialist of domain?.specialists ?? []) addJob(specialist.jobId);
+      if (domain?.result) {
+        const text = [domain.result.brief, domain.result.detailedReport, ...(domain.result.raw ?? [])].join("\n");
+        if (TOOL_OR_SEARCH_REFUSAL.test(text)) refusal.push(text);
+      }
+    }
+  }
+  const reason = objective.parked.reason.slice(SHORTFALL.length);
+  const fixedReason = EVIDENCE_GAP_NOTE.test(reason) || TOOL_OR_SEARCH_REFUSAL.test(reason);
+  const allUnmetFixed = unmet.length > 0 && unmet.every((note) => EVIDENCE_GAP_NOTE.test(note) || TOOL_OR_SEARCH_REFUSAL.test(note));
+  if (unmet.length && !allUnmetFixed) return null;
+  if (!fixedReason && !allUnmetFixed && !refusal.length) return null;
+  return allUnmetFixed || fixedReason ? "evidence gap or tool refusal since fixed" : "tool refusal since fixed";
+}
+
+export async function resumeFixedShelved(id: string, now: Date): Promise<boolean> {
+  const objective = readObjective(id);
+  if (!objective || objective.status !== "done" || objective.shelvedRerun || !standingAuthorized(objective)) return false;
+  const { listJobs } = await import("../../runtime/background-jobs.js");
+  const cause = fixedShelvedCause(objective, listJobs());
+  if (!cause) return false;
+  let changed = false;
+  mutatePlan(id, (current, plan) => {
+    if (!current || current.status !== "done" || outcomeOf(current) !== "short" || current.shelvedRerun) return null;
+    if (!current.parked?.failure || !current.parked.reason.startsWith(SHORTFALL) || !standingAuthorized(current)) return null;
+    const retryKeys = new Set(sinks(current).map((run) => run.key));
+    if (!retryKeys.size) return null;
+    for (let index = 0; index < plan.length; index += 1) {
+      const run = plan[index]!;
+      if (retryKeys.has(run.key)) plan[index] = { ...run, ...requeue(run) };
+    }
+    changed = true;
+    return {
+      status: "working", parked: undefined, finalOutcome: undefined, waitingOn: undefined, snooze: undefined,
+      pendingReport: undefined, verificationRetry: undefined,
+      shelvedRerun: { at: now.toISOString(), reason: cause },
+      adaptations: [
+        ...(current.adaptations ?? []),
+        ...sinks(current).map((run) => adaptation(run.key, "rebrief", `Shelved as not accepted only on an evidence gap or tool refusal since fixed; retried once automatically.`)),
+      ],
+    };
+  });
+  return changed;
+}
+
 /**
  * The one delivery: only once every run holds for the latest revision (the delivery rule, in code), and the result
  * meets done_when. Short of it, the final run gets its one alternative; after that, George gets one decision.
@@ -1472,7 +1546,7 @@ function alive(pid: number): boolean {
 }
 
 /** A working objective, one pass: reconcile, settle, finish, release. */
-async function advance(id: string, deps: CosTickDeps, store: IntelligenceEventStore, now: Date, pendingRunId?: string): Promise<void> {
+export async function advance(id: string, deps: CosTickDeps, store: IntelligenceEventStore, now: Date, pendingRunId?: string): Promise<void> {
   const decisions = new Map<string, ExecutiveDecisionRecord>();
   const start = readObjective(id);
   if (!start || !standingAuthorized(start)) return;
@@ -1854,6 +1928,7 @@ export async function cosTick(deps: CosTickDeps = {}): Promise<void> {
           await intake(reconciled, deps, store, now);
         }
         resumeShort(objective.id);
+        await resumeFixedShelved(objective.id, now);
         const ready = readObjective(objective.id);
         if (ready) await closeFailedTurn(ready, deps, store);
         if (ready && (ready.status === "working" || ready.status === "needs_george")) {

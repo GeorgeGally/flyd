@@ -769,6 +769,34 @@ export function workStatusForQuestion(message: string, context = "", now = new D
     ...matched.map((objective) => workStatus(objective.id, now))].join("\n\n");
 }
 
+const SHELVED_RECENT_MS = 7 * 24 * 60 * 60_000;
+
+function shelvedOrFailedWork(objective: Objective): boolean {
+  const outcome = outcomeOf(objective);
+  if (outcome === "short" || outcome === "unverified") return true;
+  if (objective.parked?.failure) return true;
+  return planOf(objective).some((run) => run.state === "failed");
+}
+
+/** Earlier work in this chat that was shelved or failed, for the answer prompt. Empty when there is none. */
+export function shelvedWorkForChat(message: string, context = "", sessionId?: string, now = new Date()): string {
+  const chat = (sessionId ?? "").replace(/^view:/, "");
+  const query = followUpQuery(message, context);
+  const matched = new Set(matchingWork(query, now).map((objective) => objective.id));
+  const found = authorizedObjectives(listObjectives().filter((objective) => {
+    if (!shelvedOrFailedWork(objective)) return false;
+    const at = Math.max(Date.parse(objective.updatedAt), Date.parse(objective.createdAt));
+    if (!Number.isFinite(at) || now.getTime() - at > SHELVED_RECENT_MS) return false;
+    const sameChat = Boolean(chat) && (objective.origin.sessionId ?? "").replace(/^view:/, "") === chat;
+    return sameChat || matched.has(objective.id);
+  })).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 3);
+  if (!found.length) return "";
+  return [
+    "Work already requested in this chat was shelved or failed and has not been delivered. Do not improvise a different answer to that request: say plainly that it was shelved or failed, what is missing from the record, and point at the retry (say whether it is being retried automatically). Use these records:",
+    ...found.map((objective) => workStatus(objective.id, now)),
+  ].join("\n\n");
+}
+
 /** What his handed-off work is doing, or one objective's retained result for a follow-up. Read-only. */
 export function workStatus(objectiveId?: string, now = new Date()): string {
   if (objectiveId) {
@@ -793,6 +821,7 @@ export function workStatus(objectiveId?: string, now = new Date()): string {
     if (objective.waitingOn) lines.push(`Waiting on him: ${objective.waitingOn.question}`);
     if (objective.snooze) lines.push(`Snoozed until ${objective.snooze.until}`);
     if (objective.parked) lines.push(`Parked: ${objective.parked.reason}`);
+    if (objective.shelvedRerun) lines.push(`Automatic retry: started at ${objective.shelvedRerun.at} (${objective.shelvedRerun.reason})`);
     if (objective.ongoing) lines.push("Meant to keep running");
     const standing = standingRecordLine(objective);
     if (standing) lines.push(standing);
