@@ -315,7 +315,7 @@ function updateFromObjective(record: MeetingPrepRecord, at: Date, dir: string): 
   if (objective.status !== "done") return record;
   const reportId = objective.finalOutcome?.reportId ?? objective.reportIds.at(-1);
   const report = reportId ? readCosReports(defaultIntelligenceDbPath()).find((r) => r.id === reportId) : undefined;
-  const verified = objective.finalOutcome?.state === "verified";
+  const verified = objective.finalOutcome?.state === "verified" || objective.finalOutcome?.state === "delivered";
   const result = clean(report?.outcome ?? "", 2800);
   return { ...record, status: verified && result ? "ready" : "partial",
     result: result || undefined,

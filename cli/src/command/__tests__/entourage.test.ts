@@ -658,6 +658,21 @@ describe("one accepted future checkpoint, not an always-on monitor", () => {
     expect(listResponsibilities()[0]!.checkpoints?.find((entry) => entry.id === checkpoint.id)?.state).toBe("queued");
   });
 
+  it("carries a delivered objective's evidence into the next check-in like a verified one", () => {
+    const remit = owner();
+    const previous = openObjective({ words: remit.desiredOutcome, flydNotes: "", origin: { surface: "chat" }, lead: "mentor", responsibilityId: remit.id });
+    linkResponsibilityObjective(remit.id, previous.id);
+    mutateObjective(previous.id, (o) => o && ({
+      ...o, status: "done", reportIds: ["r:delivered"],
+      finalOutcome: { state: "delivered", reportId: "r:delivered", briefRevision: 0, at: o.updatedAt, evidenceRefs: ["domain-run:delivered-one"] },
+    }));
+    const acceptedAt = new Date();
+    const when = new Date(acceptedAt.getTime() + 86_400_000);
+    const checkpoint = acceptCheckpoint({ responsibilityId: remit.id, userWords: "Review Art & Tech next week and check what's changed.", scheduledAt: when.toISOString() }, acceptedAt);
+    runDueEntourageCheckpoints(new Date(when.getTime() + 1_000));
+    expect(readObjective(checkpoint.objectiveId)!.contextRefs).toContain("domain-run:delivered-one");
+  });
+
   it("never invents permission for an external action or an undated review", () => {
     const remit = owner();
     const date = new Date(Date.now() + 86_400_000).toISOString();

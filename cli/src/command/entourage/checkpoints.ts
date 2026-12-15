@@ -74,7 +74,7 @@ export function cancelPendingCheckpoints(responsibilityId: string, dir = command
 function sourceObjective(record: StandingResponsibility, checkpoint: AcceptedCheckpoint, at: Date): Objective {
   const stamp = at.toISOString();
   const prior = record.objectiveIds.slice(-5).map((id) => readObjective(id)).filter((item): item is Objective => Boolean(item));
-  const priorEvidence = prior.flatMap((item) => item.finalOutcome?.state === "verified"
+  const priorEvidence = prior.flatMap((item) => (item.finalOutcome?.state === "verified" || item.finalOutcome?.state === "delivered")
     && item.finalOutcome.briefRevision === (item.briefRevision ?? 0)
     && item.reportIds.includes(item.finalOutcome.reportId)
     ? item.finalOutcome.evidenceRefs : []).slice(-12);

@@ -273,6 +273,7 @@ async function report(objective: Objective, made: CosReport, deps: CosTickDeps, 
       const refs = planOf(objective).filter((run) => run.ref).map((run) => run.ref!);
       const standing = standingNoteOf(latest);
       const rawResult = [standing, resultOf()].filter(Boolean).join("\n\n");
+      // A delivered report does not auto-start its fixable findings; only verified work does.
       const worded = await answerFrom(objective, rawResult, deps, finalOutcome === "verified" && mayStartFix(objective));
       if (!stillCurrent()) return; // Source changed while the wording model ran.
       const body = worded.long ? decided(objective, worded, deps) : worded.text;

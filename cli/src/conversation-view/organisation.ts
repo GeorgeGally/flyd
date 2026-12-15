@@ -73,7 +73,7 @@ function stateOf(run: PlannedRun, objective: Objective, domain: DomainRun | unde
   if (objective.status === "cancelled" || run.state === "dropped" || run.state === "cancelled" || domain?.status === "cancelled") return "cancelled";
   // A closed goal has nothing waiting and no check coming: it is verified, or closed and not confirmed.
   if (objective.status === "done") {
-    return run.state === "completed" && run.validFor === (objective.briefRevision ?? 0) && outcomeOf(objective) === "verified" ? "done" : "closed";
+    return run.state === "completed" && run.validFor === (objective.briefRevision ?? 0) && (outcomeOf(objective) === "verified" || outcomeOf(objective) === "delivered") ? "done" : "closed";
   }
   if (run.state === "failed" || domain?.status === "failed") return "failed";
   if (run.state === "unknown") return "unknown";
@@ -362,7 +362,7 @@ export function organisationGraph(
       objectiveState = teams.size
         ? aggregate([...teams.values()].flat().map((run) => run.state))
         : objective.status === "cancelled" ? "cancelled"
-          : outcomeOf(objective) === "verified" ? "done"
+          : (outcomeOf(objective) === "verified" || outcomeOf(objective) === "delivered") ? "done"
           : objective.status === "done" ? "closed" : "unknown";
     }
     if (!hasWork) continue;
