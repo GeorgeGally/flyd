@@ -148,7 +148,7 @@ export async function compileContext(input: CompileContextInput): Promise<Compil
     : undefined;
   return {
     generatedAt: new Date().toISOString(),
-    projectSummary: projectsPromptBlock(undefined, readView),
+    projectSummary: projectsPromptBlock(undefined, readView, { message: input.intent, history: input.conversation }),
     interpretation,
     user: { profile: profileCombined, personal: { profile: ownProfile ?? "", memory: curated ?? "", projection: profile }, ...(taste ? { taste } : {}), autonomy: [], communication: [] },
     present,

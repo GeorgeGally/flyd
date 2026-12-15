@@ -41,6 +41,23 @@ describe("original conversation FTS5", () => {
     } finally { store.close(); }
   });
 
+  it("never returns a prompt Flyd wrote for its own job or schedule as something George said", () => {
+    const { store } = fixture();
+    try {
+      const curator = new CognitiveCurator(store);
+      const his = curator.recordConversationTurn({ sessionId: "view:window:a", user: "The Verdigris kite needs a longer tail.", assistant: "" });
+      for (let i = 0; i < 12; i++) {
+        curator.recordConversationTurn({ sessionId: `job-${i}`, user: "Background job you took on for George: Verdigris Verdigris Verdigris", assistant: "" });
+        curator.recordConversationTurn({ sessionId: `agenda-${i}`, user: "Scheduled task George set up earlier (daily): Verdigris Verdigris", assistant: "" });
+      }
+      const noSession = curator.recordConversationTurn({ sessionId: "", user: "Verdigris again, from an older surface.", assistant: "" });
+      // Filtered before the limit: stored robot prompts must not crowd his words out.
+      expect(store.searchConversations(["Verdigris"], [], 4).map((event) => event.sequence).sort()).toEqual([his, noSession].sort());
+      expect(store.recentConversations(4).map((event) => event.sequence)).toEqual([noSession, his]);
+      expect(store.conversationSessions().map((session) => session.sessionId).filter((id) => /^(?:job|agenda)-/.test(id))).toEqual([]);
+    } finally { store.close(); }
+  });
+
   it("shows only surrounding turns in the same session and preserves original order", () => {
     const { store } = fixture();
     try {
