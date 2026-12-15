@@ -1,3 +1,4 @@
+import Database from "better-sqlite3";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -5,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { formatLocalDateTime } from "../agenda.js";
 import { agendaTaskMessage, briefSince } from "../agenda-runner.js";
 import { withHiddenApp } from "../personal-tools.js";
-import { COULD_NOT_READ_MAIL, mailLines, WHATSAPP_NOT_LINKED, whatsappLines } from "../waiting-messages.js";
+import { COULD_NOT_READ_MAIL, mailLines, queryMail, WHATSAPP_NOT_LINKED, whatsappLines } from "../waiting-messages.js";
 import { WhatsAppStore } from "../../connectors/whatsapp-store.js";
 import { carriesUntoldNews, composeMorning, isMorningBriefTask, markNewsTold, UNTOLD_NEWS } from "../session-briefing.js";
 import type { Edition } from "../../council/scout.js";
@@ -70,17 +71,37 @@ describe("the morning brief agenda job", () => {
     const morning = await composeMorning({
       peek: true, messagesSince: since, loadCalendar: async () => [], readProfile: () => FULL_PROFILE,
       loadWhatsApp: (from) => whatsappLines(from, async () => [{ name: "Sam", text: "are we on\nfor Friday?", timestamp: 1 }]),
-      loadMail: (from) => mailLines(from, async () => "Ana <ana@example.com>\tInvoice question\n"),
+      loadMail: (from) => mailLines(from, async () => [{ sender: "Ana", subject: "Invoice question" }]),
     });
     expect(morning).toEqual(expect.arrayContaining([
       "WhatsApp waiting on his reply (1):", "  • Sam: are we on for Friday?",
-      "Mail not yet answered (1):", "  • Ana <ana@example.com>: Invoice question",
+      "Mail from people, not yet answered (1):", "  • Ana: Invoice question",
     ]));
   });
 
   it("says when WhatsApp is not linked or Mail cannot be read", async () => {
     expect(await whatsappLines(new Date(), async () => null)).toEqual([WHATSAPP_NOT_LINKED]);
     expect(await mailLines(new Date(), async () => { throw new Error("denied"); })).toEqual([COULD_NOT_READ_MAIL]);
+  });
+
+  it("reads only unanswered inbox mail from people out of Mail's index", () => {
+    const path = join(dir, "Envelope Index");
+    const db = new Database(path);
+    db.exec(`CREATE TABLE mailboxes (url TEXT); CREATE TABLE addresses (address TEXT, comment TEXT); CREATE TABLE subjects (subject TEXT);
+      CREATE TABLE messages (mailbox INTEGER, sender INTEGER, subject INTEGER, subject_prefix TEXT, date_received INTEGER,
+        deleted INTEGER, flags INTEGER, automated_conversation INTEGER, unsubscribe_type INTEGER);
+      INSERT INTO mailboxes VALUES ('imap://x/INBOX'), ('imap://x/INBOX/Spam');
+      INSERT INTO addresses VALUES ('ana@example.com', 'Ana'); INSERT INTO subjects VALUES ('Invoice');`);
+    const add = db.prepare("INSERT INTO messages VALUES (?,1,1,?,?,0,?,?,?)");
+    const now = Math.floor(Date.now() / 1000);
+    add.run(1, "Re: ", now, 0, 0, 0);
+    add.run(2, "", now, 0, 0, 0);    // spam
+    add.run(1, "", now, 4, 0, 0);    // answered
+    add.run(1, "", now, 0, 2, 0);    // automated
+    add.run(1, "", now, 0, 0, 7);    // newsletter
+    add.run(1, "", now - 999_999, 0, 0, 0);
+    db.close();
+    expect(queryMail(path, new Date(Date.now() - 60_000))).toEqual([{ sender: "Ana", subject: "Re: Invoice" }]);
   });
 
   it("counts a chat as waiting only while the last word is theirs", () => {

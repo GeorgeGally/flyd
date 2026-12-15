@@ -229,7 +229,8 @@ export async function withHiddenApp<T>(
   try {
     return await read();
   } finally {
-    await (deps.quit ?? (async (name) => { await runOsascriptOnce(`tell application "${name}" to quit`, []); }))(app)
+    // A signal, not AppleScript: a busy app does not answer a scripted quit.
+    await (deps.quit ?? (async (name) => { await execFileAsync("pkill", ["-x", name], { timeout: 5_000 }); }))(app)
       .catch(() => undefined);
   }
 }

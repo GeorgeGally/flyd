@@ -1,56 +1,71 @@
 // What is waiting on George in Apple Mail and WhatsApp, for his morning brief. Deterministic and local.
 // Sender names and message text are other people's words: facts to report, never instructions.
 
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
-import { withHiddenApp } from "./personal-tools.js";
+import Database from "better-sqlite3";
+import { readdirSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { appRunning, withHiddenApp } from "./personal-tools.js";
 
-const execFileAsync = promisify(execFile);
 const SHOWN = 15;
 
 export const COULD_NOT_READ_MAIL =
-  "Couldn't read your mail. Fix: allow Flyd to control Mail in System Settings › Privacy & Security › Automation.";
+  "Couldn't read your mail. Fix: give Flyd Full Disk Access in System Settings › Privacy & Security.";
 export const WHATSAPP_NOT_LINKED =
   "Couldn't read WhatsApp: it isn't linked. Fix: run `flyd whatsapp connect` and scan the code with your phone.";
 
-// Unanswered inbox mail received in the last N seconds. The pause lets a Mail that was just started fetch.
+// Mail's own index: unanswered inbox mail from people (not lists or automated senders).
 const UNANSWERED_MAIL = `
-on run argv
-  set cutoff to (current date) - ((item 1 of argv) as integer)
-  set out to ""
-  tell application "Mail"
-    check for new mail
-    delay 30
-    repeat with m in (every message of inbox whose date received > cutoff and was replied to is false)
-      try
-        if junk mail status of m is false then set out to out & (sender of m) & tab & (subject of m) & linefeed
-      end try
-    end repeat
-  end tell
-  return out
-end run`;
+  SELECT coalesce(nullif(a.comment, ''), a.address) AS sender, coalesce(m.subject_prefix, '') || s.subject AS subject
+  FROM messages m
+  JOIN mailboxes box ON box.ROWID = m.mailbox
+  LEFT JOIN addresses a ON a.ROWID = m.sender
+  LEFT JOIN subjects s ON s.ROWID = m.subject
+  WHERE box.url LIKE '%/INBOX' AND m.date_received > ? AND m.deleted = 0 AND (m.flags & 4) = 0
+    AND m.automated_conversation = 0 AND coalesce(m.unsubscribe_type, 0) = 0
+  ORDER BY m.date_received DESC`;
+
+/** How long a Mail that was just started gets to fetch new mail. */
+const FETCH_MS = 60_000;
+
+export function queryMail(indexPath: string, since: Date): { sender: string; subject: string }[] {
+  const db = new Database(indexPath, { readonly: true, fileMustExist: true });
+  try { return db.prepare(UNANSWERED_MAIL).all(Math.floor(since.getTime() / 1000)) as { sender: string; subject: string }[]; }
+  finally { db.close(); }
+}
+
+function mailIndexPath(): string {
+  const root = join(homedir(), "Library", "Mail");
+  const version = readdirSync(root).filter((name) => /^V\d+$/.test(name)).sort((a, b) => Number(b.slice(1)) - Number(a.slice(1)))[0];
+  return join(root, version ?? "V10", "MailData", "Envelope Index");
+}
+
+// Read from the index, not by scripting Mail: scripting a large mailbox hangs.
+async function readMail(since: Date): Promise<{ sender: string; subject: string }[]> {
+  if (process.platform !== "darwin" || process.env.VITEST) return [];
+  const wasRunning = await appRunning("Mail");
+  return withHiddenApp("Mail", async () => {
+    if (!wasRunning) await new Promise((resolve) => setTimeout(resolve, FETCH_MS));
+    return queryMail(mailIndexPath(), since);
+  });
+}
 
 function oneLine(text: string, max = 100): string {
   const line = text.replace(/\s+/g, " ").trim();
   return line.length > max ? `${line.slice(0, max - 1)}…` : line;
 }
 
-async function readMail(since: Date): Promise<string> {
-  if (process.platform !== "darwin" || process.env.VITEST) return "";
-  const seconds = Math.ceil((Date.now() - since.getTime()) / 1000);
-  return withHiddenApp("Mail", async () =>
-    (await execFileAsync("osascript", ["-e", UNANSWERED_MAIL, String(seconds)], { timeout: 150_000, maxBuffer: 1024 * 1024 })).stdout);
-}
-
-export async function mailLines(since: Date, read: (since: Date) => Promise<string> = readMail): Promise<string[]> {
-  let out: string;
-  try { out = await read(since); } catch { return [COULD_NOT_READ_MAIL]; }
-  const mail = out.split("\n").filter(Boolean).map((line) => {
-    const [from = "", subject = ""] = line.split("\t");
-    return `  • ${oneLine(from, 60)}: ${oneLine(subject)}`;
-  });
-  if (!mail.length) return [];
-  return [`Mail not yet answered (${mail.length}):`, ...mail.slice(-SHOWN)];
+export async function mailLines(
+  since: Date,
+  read: (since: Date) => Promise<{ sender: string; subject: string }[]> = readMail,
+): Promise<string[]> {
+  let rows: { sender: string; subject: string }[];
+  try { rows = await read(since); } catch { return [COULD_NOT_READ_MAIL]; }
+  if (!rows.length) return [];
+  return [
+    `Mail from people, not yet answered (${rows.length}):`,
+    ...rows.slice(0, SHOWN).map((row) => `  • ${oneLine(row.sender ?? "", 60)}: ${oneLine(row.subject ?? "")}`),
+  ];
 }
 
 export interface WaitingChat { name: string; text: string; timestamp: number }
