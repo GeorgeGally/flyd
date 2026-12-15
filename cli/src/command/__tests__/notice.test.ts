@@ -604,6 +604,33 @@ describe("notifyRun", () => {
     ]);
   });
 
+  it("answers a FirstMate hand-back on Flyd's own self-improvement itself, while a real outward call still reaches George", async () => {
+    const sent: string[] = [];
+    const notes: string[] = [];
+    const notify = async (_title: string, message: string) => { sent.push(message); };
+    const own = (id: string, question: string): DomainRun => {
+      const base = run(JSON.stringify({ status: "needs_decision", brief: question }));
+      return {
+        ...base, id, updatedAt: new Date().toISOString(), transport: { kind: "firstmate", requestId: id },
+        request: { ...base.request, id, source: "self-improvement", originalMessage: "Flyd self-improvement: Block escalation of internal implementation choices", intendedOutcome: "Self-improvement for Flyd: Block escalation of internal implementation choices" },
+      };
+    };
+    const deliver = (async ({ run, kind, body }: { run: DomainRun; kind: "decision" | "question"; body: string }) => {
+      notes.push(body);
+      const at = new Date().toISOString();
+      return { delivered: true, run: { ...run, messages: [...(run.messages ?? []), { id: "m-own", kind, body, from: "flyd" as const, at, deliveredAt: at }] } };
+    }) as typeof sendRunMessage;
+    const decide = (item: DomainRun, send: typeof sendRunMessage) => decideRun(item, send, async () => "{}");
+    await notifyRun(own("domain-own-1", "Not started. This request is from 12 December, more than 3 days old, and needs George's OK before any work begins."), notify, deliver, decide, () => false);
+    expect(notes).toHaveLength(1);
+    expect(notes[0]).toMatch(/Flyd decides it|merge|push/i);
+    expect(sent).toEqual([]);
+
+    await notifyRun(own("domain-own-2", "The fix is ready. Should I publish it to production?"), notify, deliver, decide, () => false);
+    expect(sent).toHaveLength(1);
+    expect(notes).toHaveLength(1);
+  });
+
   it("announces each finished FirstMate run once under its own id, unless its reply already shows in the open conversation", async () => {
     const sent: string[] = [];
     const notify = async (_title: string, message: string) => { sent.push(message); };

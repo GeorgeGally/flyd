@@ -11,7 +11,7 @@ import { judgeOperationalQuestion } from "./cos/operational-judgment.js";
 import type { GeorgeKind } from "../lib/reaches-george.js";
 import { commandDir, listDomainRuns, mutateDomainRun, readDomainRun, updateDomainRun } from "./store.js";
 import { cameBack, isOpen, isSettled, staleRequest } from "./run-state.js";
-import type { DomainRun } from "./types.js";
+import { flydOriginatedRequest, type DomainRun } from "./types.js";
 import { readObjective } from "./cos/objectives.js";
 import { cosBridgeEnabled } from "./cos/enabled.js";
 import { changesNothing } from "./cos/digest.js";
@@ -108,7 +108,7 @@ export async function decideRun(
     state: run.status,
     label: run.request.intendedOutcome,
     request: hisWords(run.request),
-    staleRequest: staleRequest(run, new Date().toISOString()),
+    staleRequest: !flydOriginatedRequest(run.request) && staleRequest(run, new Date().toISOString()),
     detail: [detail, ...(result?.evidence ?? [])].join("\n"),
     evidenceRefs: [`domain-run:${run.id}`],
     authority: authorityForStaffRun({
@@ -117,9 +117,9 @@ export async function decideRun(
       active,
       autonomy: (await import("../runtime/tool-policy.js")).autonomyLevel(),
       ...(standing !== undefined ? { standing } : {}),
-      selfStartedCall: run.request.generated && run.status === "needs_decision",
     }),
     sentToBoss: notesSentToBoss(run.messages),
+    flydOriginated: flydOriginatedRequest(run.request),
     ...(standing !== undefined ? { standing } : {}),
     ...(result?.unresolvedQuestions?.length || result?.risks?.length ? { unresolved: true } : {}),
     ...(report ? { requested: true, verification: { status: "verified" as const, evidenceRefs: [`domain-report:${run.id}`] } } : {}),
@@ -236,7 +236,9 @@ export async function notifyRun(
   // His own message from the conversation window: with the window open on that conversation the reply shows under it
   // there, so a notice would say it twice; otherwise he hears it like any other result.
   // Flyd's own note to the staff, and its own fixes, are backstage: their replies settle them and are never his to hear.
-  if (quietRun(run, windowIsOpen)) {
+  // A decision handed back on Flyd's or CoS's own request is still reviewed and answered for it, never surfaced as his.
+  const ownDecision = run.status === "needs_decision" && backstageRun(run) && flydOriginatedRequest(run.request);
+  if (quietRun(run, windowIsOpen) && !ownDecision) {
     // Recorded as handled, so nothing tells it later either.
     if (run.status === "completed") markTold([finishedKey(run.id, from?.since)]);
     mutateDomainRun(run.id, (current) => {

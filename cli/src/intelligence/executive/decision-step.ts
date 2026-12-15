@@ -5,6 +5,7 @@ import { validateEnvelope, type ContextEnvelope } from "../context-envelope.js";
 import type { IntelligenceEventStore, StoredEvent } from "../event-store.js";
 import { plainQuestionFor, showsMachinery } from "./plain-question.js";
 import { settleCall, STANDING_ANSWER_MARK, STANDING_RULES_POLICY, type StandingSettlement } from "./standing-rules.js";
+import { flydOwnCallMessage, georgeOwnedDecision } from "../../command/cos/operational-judgment.js";
 
 export const EXECUTIVE_DECISION_VERSION = "flyd.executive-decision.v1";
 export const EXECUTIVE_DISPOSITIONS = ["handle_internally", "ask_george", "backstage"] as const;
@@ -62,6 +63,8 @@ export interface ExecutiveDecisionInput {
   takenBack?: boolean;
   /** The work it is about, in a few words. */
   label?: string;
+  /** Flyd or its Chief of Staff started this request itself, so its internal calls are theirs to decide. */
+  flydOriginated?: boolean;
   /** The tasks whose calls are open for him right now. */
   openCalls?: readonly string[];
   /** The work reported finished, and what Flyd's own check of it found (finished-check.ts). */
@@ -261,6 +264,19 @@ function decide(input: ExecutiveDecisionInput, now = new Date()): ExecutiveDecis
     const grounded = containsEvidence(input.sourceText, proposal.questionEvidence);
     const alternativesGrounded = options.length >= 2 && options.length <= 6
       && options.every((option) => containsEvidence(proposal.questionEvidence, option));
+    const recommended = proposal.recommendation && options.includes(proposal.recommendation.option)
+      && containsEvidence(input.sourceText, proposal.recommendation.evidence) ? proposal.recommendation.option : undefined;
+    const asked = alternativesGrounded && proposal.question.trim() ? proposal.question.trim() : proposal.questionEvidence.trim() || proposal.question.trim();
+    const ownQuestion = { domain: "coding" as const, goal: input.label ?? proposal.summary, question: asked, options, ...(recommended ? { recommendation: recommended } : {}) };
+    const georgeOwns = georgeOwnedDecision(ownQuestion);
+    // Flyd's or CoS's own request: its internal build or process calls are decided and answered by Flyd/CoS, not put to George.
+    if (input.flydOriginated && !georgeOwns) {
+      const message = flydOwnCallMessage(ownQuestion);
+      if (!input.sentToBoss?.includes(message)) {
+        const answered = toBoss(input, { ...decision, reason: "internal call on a Flyd- or CoS-originated request, answered by Flyd/CoS" }, message, "internal call on Flyd's or CoS's own request answered for it");
+        if (answered !== decision) return answered;
+      }
+    }
     // News discovery inputs are delegated to Flyd. Keep the decision record and send it back
     // through the existing authorized boss path, even if a model would ask George.
     const newsChoice = `${proposal.questionEvidence} ${proposal.question}`;
@@ -269,27 +285,25 @@ function decide(input: ExecutiveDecisionInput, now = new Date()): ExecutiveDecis
       return toBoss(input, { ...decision, reason: "news input choice belongs to Flyd" }, HANDLE_IT_YOURSELF, "news input choice returned to its boss");
     }
     // What his own recorded words already settle is answered for him, before anyone weighs whether to ask him.
-    const byRule = grounded ? settledByRule(input, decision, proposal.questionEvidence,
-      proposal.recommendation && options.includes(proposal.recommendation.option) && containsEvidence(input.sourceText, proposal.recommendation.evidence) ? proposal.recommendation.option : undefined) : null;
+    const byRule = grounded ? settledByRule(input, decision, proposal.questionEvidence, recommended) : null;
     if (byRule) return byRule;
     if (!grounded || judgment?.route === "backstage" && confidence >= MIN_CONFIDENCE) {
       return { ...decision, reason: grounded ? "Jev judged the item backstage" : "question or alternatives were not grounded in source evidence" };
     }
-    if (!input.sentToBoss?.includes(HANDLE_IT_YOURSELF) && (judgment?.route !== "ask_george" || confidence < MIN_CONFIDENCE)) {
+    if (!(input.flydOriginated && georgeOwns) && !input.sentToBoss?.includes(HANDLE_IT_YOURSELF) && (judgment?.route !== "ask_george" || confidence < MIN_CONFIDENCE)) {
       const returned = toBoss(input, decision, HANDLE_IT_YOURSELF, "not judged George's; returned to its boss once");
       if (returned !== decision) return returned;
     }
-    const recommendation = proposal.recommendation && options.includes(proposal.recommendation.option)
-      && containsEvidence(input.sourceText, proposal.recommendation.evidence)
-      ? { option: proposal.recommendation.option, rationale: proposal.recommendation.rationale.trim() }
+    const recommendation = recommended
+      ? { option: recommended, rationale: proposal.recommendation!.rationale.trim() }
       : { rationale: "I recommend holding this choice open; the evidence does not support a preference yet." };
     // Said to him, once, without paths, task ids or pipeline words; what no rule makes plain the final check holds.
-    const asked = alternativesGrounded && proposal.question.trim() ? proposal.question.trim() : proposal.questionEvidence.trim();
+    const question = asked;
     return {
       ...decision,
       disposition: "ask_george",
       reason: "a source-grounded choice remains George's",
-      question: plainQuestionFor(asked, [...(input.taskId ? [input.taskId] : []), ...(input.openCalls ?? [])]) ?? asked,
+      question: plainQuestionFor(question, [...(input.taskId ? [input.taskId] : []), ...(input.openCalls ?? [])]) ?? question,
       options: alternativesGrounded ? options : [],
       recommendation: alternativesGrounded ? recommendation : { rationale: "I recommend clarifying the alternatives before acting." },
       verification: { status: "unknown", evidenceRefs: [] },

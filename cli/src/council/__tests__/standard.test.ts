@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { checkSaid, isIdleNotice, isPlaceholder, judgeSaid, NOTIFICATION_CHARS, notificationLine, oversizedListSummary, reviewSaid, screenBeforeDisplay, voiceRules } from "../standard.js";
+import { checkSaid, isIdleNotice, isPlaceholder, judgeSaid, NOTIFICATION_CHARS, notificationLine, oversizedListSummary, requirement, reviewSaid, screenBeforeDisplay, voiceRules } from "../standard.js";
 import { collectSaid, noteSaid, readVerdicts, reviewEvidence, runReplyReview, scorecard, screenOutgoing } from "../reply-review.js";
 import { gatherEvidence } from "../../crew/self-improve.js";
 import { deliverNotification } from "../../runtime/agenda.js";
@@ -233,6 +233,29 @@ describe("the chief-of-staff checks", () => {
       "The capfive-intranet-map run failed. Retry or drop it, your decision.",
     ]) {
       expect(checkSaid({ surface: "relay", text }).map((item) => item.requirement), text).toEqual(["decisions_handled"]);
+    }
+  });
+
+  it("handles start-screen choices internally under decisions_handled, while still escalating George's own decision", () => {
+    const decisionRule = requirement("decisions_handled");
+    expect(decisionRule.title).toBe("Handle internal calls; bring him only his decisions");
+    expect(decisionRule.rule).toContain("Only decisions about what he wants, his money, his name, people, or irreversible outward actions reach him");
+    for (const text of [
+      "I need your remaining Dead Internet Radio design choices. I recommend Round key, all remaining intro buttons, and keypad messages; choose the extra start buttons and clarify the two unclear board notes.",
+      "Choose the remaining start-screen buttons and message style.",
+      "Should I pick the start-screen buttons or keep the current ones?",
+    ]) {
+      expect(checkSaid({ surface: "relay", text }).map((item) => item.requirement), text).toEqual(["decisions_handled"]);
+      expect(screenOutgoing({ surface: "relay", source: "relay:staff", text }).send, text).toBe(false);
+    }
+    for (const text of [
+      ...HIS_ASKS,
+      "Which do you prefer for your homepage, the sunrise photo or the dark one?",
+      "Should I merge the start-screen buttons now, or hold them for your final look?",
+      "Should the site use the new start screen, or wait until you have seen it?",
+    ]) {
+      expect(checkSaid({ surface: "relay", text }).map((item) => item.requirement), text).not.toContain("decisions_handled");
+      expect(screenOutgoing({ surface: "relay", source: "relay:staff", text }).send, text).toBe(true);
     }
   });
 

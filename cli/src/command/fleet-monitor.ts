@@ -8,7 +8,7 @@ import { sendRunMessage } from "./messages.js";
 import { commandDir, listDomainRuns, mutateDomainRun } from "./store.js";
 import { isSettled, staleRequest } from "./run-state.js";
 import { quietReport } from "./report.js";
-import type { DomainRun } from "./types.js";
+import { flydOriginatedRequest, type DomainRun } from "./types.js";
 
 // Flyd watches its coding staff (FirstMate) from Core, read-only: the staff's
 // own readiness (`fm-inbox.sh ready`), its home summary (state/home-summary.json:
@@ -423,7 +423,7 @@ export class StaffMonitor {
       const now = this.now();
       const at = new Date(now).toISOString();
       for (const run of listDomainRuns(this.dir())) {
-        if (run.transport.kind !== "firstmate" || run.request.source === "flyd" || run.status === "completed" || run.status === "cancelled" || !staleRequest(run, at)) continue;
+        if (run.transport.kind !== "firstmate" || run.request.source === "flyd" || flydOriginatedRequest(run.request) || run.status === "completed" || run.status === "cancelled" || !staleRequest(run, at)) continue;
         mutateDomainRun(run.id, (current) => current && current.status !== "completed" && current.status !== "cancelled" && staleRequest(current, at)
           ? { ...current, status: "cancelled", updatedAt: at, closedBy: { by: "firstmate", reason: "the request is stale", evidenceRefs: ["stale-request"], at }, report: quietReport("cancelled", at) }
           : null, this.dir());

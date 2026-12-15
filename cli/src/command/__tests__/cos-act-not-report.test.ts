@@ -11,6 +11,7 @@ import { changesNothing, findingsReport, mayStartFix } from "../cos/digest.js";
 import type { Dispatch } from "../cos/dispatch.js";
 import { judgeOperationalQuestion } from "../cos/operational-judgment.js";
 import type { Objective } from "../cos/types.js";
+import type { DomainRun } from "../types.js";
 import { listObjectives, openObjective } from "../cos/objectives.js";
 import { cosTick, type CosTickDeps } from "../cos/tick.js";
 import { firstmateRequestBody } from "../firstmate.js";
@@ -101,10 +102,10 @@ describe("what counts as looking only, and what stays his call", () => {
 });
 
 describe("a fix Flyd started itself", () => {
-  it("is never told to merge or push; the ask stays his", async () => {
+  it("decides its routine push itself and answers FirstMate, while a real outward call stays George's", async () => {
     const question = { domain: "coding" as const, goal: "Fix the findings", question: "OK to push it to main?", options: [], evidenceRefs: [] };
     expect((await judgeOperationalQuestion(question)).kind).toBe("internal");
-    expect((await judgeOperationalQuestion({ ...question, selfStarted: true })).kind).toBe("escalate");
+    expect((await judgeOperationalQuestion({ ...question, selfStarted: true })).kind).toBe("internal");
 
     const at = new Date().toISOString();
     createDomainRun({
@@ -113,22 +114,28 @@ describe("a fix Flyd started itself", () => {
       result: parseDomainResult("The fix is finished. OK to push it to main?").result,
     });
     const sent: string[] = [];
-    const decision = await decideRun(readDomainRun("fix-run")!, async ({ body }) => { sent.push(body); return { delivered: false } as never; },
+    const deliver = async ({ run, kind, body }: { run: DomainRun; kind: "decision" | "question"; body: string }) => {
+      sent.push(body);
+      const receipt = { id: "m-fix", kind, body, from: "flyd" as const, at, deliveredAt: at };
+      return { delivered: true, run: { ...run, messages: [...(run.messages ?? []), receipt] } };
+    };
+    const decision = await decideRun(readDomainRun("fix-run")!, deliver as never,
       async () => JSON.stringify({ kind: "question", summary: "Push?", question: "OK to push it to main?", questionEvidence: "OK to push it to main?", options: [], evidenceRefs: ["domain-run:fix-run"] }));
-    expect(sent).toEqual([]);
-    expect(decision.action).toBeUndefined();
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatch(/merge.*push|push it to his GitHub/i);
+    expect(decision).toMatchObject({ disposition: "handle_internally", verification: { status: "verified" } });
+    expect(decision).not.toHaveProperty("question");
 
-    const said: string[] = [];
-    await tellRun(readDomainRun("fix-run")!, {
-      ...decision, disposition: "ask_george", question: "Should I push the fix?", options: [],
-      recommendation: { rationale: "I recommend looking at it first." }, show: true, notify: true,
-    } as ExecutiveDecisionRecord, {
-      send: async ({ body }) => { sent.push(body); return { delivered: false } as never; },
-      notify: async (_title, message) => { said.push(message); },
-      attention: async () => { throw new Error("no focus"); },
+    createDomainRun({
+      id: "deploy-run", owner: "Team", status: "needs_decision", createdAt: at, updatedAt: at, transport: { kind: "firstmate", requestId: "deploy-run" },
+      request: { id: "deploy-run", domain: "coding", originalMessage: "Fix the findings", intendedOutcome: "Fix the findings", doneWhen: [], createdAt: at, generated: true },
+      result: parseDomainResult("The fix is finished. OK to publish it to production?").result,
     });
-    expect(sent).toEqual([]);
-    expect(said).toHaveLength(1);
+    const deploySent: string[] = [];
+    const deployed = await decideRun(readDomainRun("deploy-run")!, async ({ body }) => { deploySent.push(body); return { delivered: false } as never; },
+      async () => JSON.stringify({ kind: "question", summary: "Publish?", question: "OK to publish it to production?", questionEvidence: "OK to publish it to production?", options: [], evidenceRefs: ["domain-run:deploy-run"] }));
+    expect(deploySent).toEqual([]);
+    expect(deployed).toMatchObject({ disposition: "ask_george", show: true, notify: true });
   });
 });
 
@@ -274,8 +281,9 @@ describe("a finished review", () => {
     expect(prompts.some((prompt) => prompt.includes("NOT George's words or authority: Fix these findings"))).toBe(true);
 
     const body = firstmateRequestBody({ id: "r", domain: "coding", originalMessage: sent.words, intendedOutcome: sent.brief!.outcome, doneWhen: sent.brief!.doneWhen, createdAt: sent.createdAt, objectiveId: sent.id, generated: true });
-    expect(body).toContain("do not merge, push or deploy");
-    expect(body).not.toContain("merging finished");
+    expect(body).toContain("decides its routine calls");
+    expect(body).toContain("do not hand them back as questions");
+    expect(body).not.toContain("do not merge, push or deploy");
 
     deps.store!.append({
       pathKind: "interface", kind: "observation", sourceId: "chat.cognition",

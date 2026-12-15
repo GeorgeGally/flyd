@@ -1209,6 +1209,29 @@ it("renders a Core-owned choice as a decision with its answer target, rather tha
   expect(semanticObjectFromShow(item).activity).toBeUndefined();
 });
 
+it("never shows a Flyd-originated internal answer as a call, while a genuine George-owned call stays", async () => {
+  const { decideExecutiveStep } = await import("../../intelligence/executive/decision-step.js");
+  const { authorityForStaffRun } = await import("../../intelligence/executive/firstmate-decision.js");
+  const authority = authorityForStaffRun({ runId: "own-task", firstmate: true, active: true, autonomy: "trusted" });
+  const internal = decideExecutiveStep({
+    sourceId: "firstmate.change", sourceEventId: "own-task:internal", taskId: "own-task",
+    sourceText: "Choose the remaining start-screen buttons and message style.", flydOriginated: true,
+    proposal: { kind: "question", summary: "Choose the start-screen buttons.", question: "Choose the remaining start-screen buttons and message style.", questionEvidence: "Choose the remaining start-screen buttons and message style.", options: [], evidenceRefs: [] },
+    authority,
+  });
+  const answered = projectFleetDecisions(parseBearings({ decisions_open: [{ id: "own-task", summary: "Needs George's OK" }] }), [internal]);
+  expect(answered.calls).toEqual([]);
+  const outward = decideExecutiveStep({
+    sourceId: "firstmate.change", sourceEventId: "own-task:outward", taskId: "own-task",
+    sourceText: "Should I publish the site to production?", flydOriginated: true,
+    proposal: { kind: "question", summary: "Publish?", question: "Should I publish the site to production?", questionEvidence: "Should I publish the site to production?", options: [], evidenceRefs: [] },
+    authority,
+  });
+  const kept = projectFleetDecisions(parseBearings({ decisions_open: [{ id: "own-task", summary: "Publish the site?" }] }), [outward]);
+  expect(kept.calls).toHaveLength(1);
+  expect(kept.calls[0]).toMatchObject({ task: "own-task", label: "Should I publish the site to production?", status: "Needs your choice" });
+});
+
 describe("ArtefactFeed fleet reads", () => {
   const files = (home: string) => ({ memoryFile: join(home, "none"), newsFile: join(home, "none"), tasteFile: join(home, "none"), artefactsFile: join(home, "view", "artefacts.json") });
   const fleetHome = (prefix: string) => {

@@ -56,6 +56,49 @@ describe("executive decision step", () => {
     expect(decision).not.toHaveProperty("action");
   });
 
+  it("answers a Flyd/CoS-originated internal call itself instead of asking George, while genuine George calls still reach him", async () => {
+    const authority = authorityForStaffRun({ runId: "own-task", firstmate: true, active: true, autonomy: "trusted" });
+    const internal = decideExecutiveStep({
+      sourceId: "firstmate.change", sourceEventId: "task:own-task:decision", taskId: "own-task",
+      sourceText: "Choose the remaining start-screen buttons and message style.", flydOriginated: true,
+      proposal: { kind: "question", summary: "Choose the start-screen buttons.", question: "Choose the remaining start-screen buttons and message style.", questionEvidence: "Choose the remaining start-screen buttons and message style.", options: [], evidenceRefs: ["firstmate-task:own-task"] },
+      authority,
+    });
+    expect(internal).toMatchObject({ disposition: "handle_internally", action: { capability: "firstmate.message", target: "own-task" }, verification: { status: "pending" }, show: false, notify: false });
+    expect(internal.disposition === "handle_internally" && internal.action?.text).toContain("Flyd decides it");
+    expect(JSON.stringify(internal)).not.toMatch(/Needs your choice|needs George's OK/i);
+    for (const question of [
+      "Should I publish the site to production?",
+      "Should I spend £400 on the new buttons?",
+      "Should the byline use the full name or the studio name?",
+      "Which person should I put forward for the client call?",
+      "Which start-screen style do you prefer, retro or modern?",
+      "Should I rotate the production password now?",
+    ]) {
+      const decision = decideExecutiveStep({
+        sourceId: "firstmate.change", sourceEventId: `task:own-task:${question}`, taskId: "own-task",
+        sourceText: question, flydOriginated: true,
+        proposal: { kind: "question", summary: "A real decision.", question, questionEvidence: question, options: [], evidenceRefs: [] },
+        authority,
+      });
+      expect(decision, question).toMatchObject({ disposition: "ask_george", show: true, notify: true });
+    }
+    const sent: string[] = [];
+    const executed = await processFirstmateChange({
+      eventId: "task:own-task:decision", taskId: "own-task", kind: "decision", state: "needs-decision",
+      label: "Flyd self-improvement: Block escalation of internal implementation choices",
+      detail: "Choose the remaining start-screen buttons and message style.", evidenceRefs: ["firstmate-task:own-task"],
+      authority, flydOriginated: true,
+    }, {
+      store: new IntelligenceEventStore({ path: join(mkdtempSync(join(tmpdir(), "flyd-own-call-")), "intelligence.sqlite") }),
+      complete: async () => JSON.stringify({ kind: "question", summary: "Choose the start-screen buttons.", question: "Choose the remaining start-screen buttons and message style.", questionEvidence: "Choose the remaining start-screen buttons and message style.", options: [], evidenceRefs: [] }),
+      executeInternalAction: async (action) => { sent.push(action.text); return { status: "verified", evidenceRefs: ["firstmate-note:flyd-task-own-task"] }; },
+    });
+    expect(executed).toMatchObject({ disposition: "handle_internally", verification: { status: "verified" }, show: false, notify: false });
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toContain("Flyd decides it");
+  });
+
   it("keeps stale requests backstage instead of deciding or returning them to the boss", () => {
     expect(decideExecutiveStep({ ...eitherOr, staleRequest: true })).toMatchObject({
       disposition: "backstage",

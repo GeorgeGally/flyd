@@ -420,7 +420,7 @@ function decided(objective: Objective, worded: Worded, deps: CosTickDeps): strin
   if (!started && fix.length) {
     openObjective({
       words: `Fix these findings from “${shortWords(objective.words)}”:\n${fix.map((item) => `- ${item}`).join("\n")}`,
-      flydNotes: `Flyd started this itself from a finished review. The full report is at ${kept.path}. Leave the change for George's review: nothing goes live, and nothing destructive, security-sensitive or costly.`,
+      flydNotes: `Flyd started this itself from a finished review. The full report is at ${kept.path}. Flyd and the Chief of Staff hold their own approval for its routine calls, including merging and pushing finished, reviewed, green work; nothing goes live, and nothing destructive, security-sensitive or costly.`,
       origin: { surface: objective.origin.surface, ...(objective.origin.sessionId ? { sessionId: objective.origin.sessionId } : {}) },
       contextRefs: [`objective:${objective.id}`], followsFrom: objective.id,
       ...(objective.brief?.project ? { project: objective.brief.project } : {}),

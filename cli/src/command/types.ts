@@ -66,6 +66,14 @@ export interface DomainRequest {
   background?: boolean;
 }
 
+/** A FirstMate task title or detail saying Flyd or the Chief of Staff asked for it. */
+export const FLYD_ORIGINATED_TASK = /\b(?:flyd self-improvement|self-improvement for flyd|from flyd\b|flyd's note\b|flyd domain-)\b/i;
+
+/** Whether Flyd or its Chief of Staff started this request itself, rather than George. */
+export function flydOriginatedRequest(request: Pick<DomainRequest, "source" | "generated" | "carriesGeorgesWords">): boolean {
+  return request.source === "self-improvement" || request.generated === true || (request.source === "flyd" && !request.carriesGeorgesWords);
+}
+
 export interface DomainRecommendation {
   action: string;
   reasoning?: string;
