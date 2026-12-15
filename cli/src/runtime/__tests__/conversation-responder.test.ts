@@ -12,6 +12,7 @@ import { IntelligenceEventStore } from "../../intelligence/event-store.js";
 import { EXPERIENCE_SOURCE_ID } from "../experience-trace.js";
 import { loadLatestTurnReceipt, persistTurnReceipt } from "../turn-receipt.js";
 import { configureTransitionStore } from "../../transitions/writer.js";
+import type { ToolCallOutcome } from "../tool-policy.js";
 
 // These suites exercise the prompt and the tool loop, not routing: turns run
 // unplanned, as with the room reading switched off. Routing tests inject
@@ -1977,6 +1978,32 @@ describe("conversation action tools", () => {
     expect(agendaJob).toMatch(/background run does not open it/);
     expect(evaluation).toBe("No open reminders.");
     expect(await readReminders("eval-calendar", "calendar_events", { from: "2026-10-21" })).toBe("No calendar events from 2026-10-21 for 1 day(s).");
+  });
+
+  it("gives a background job's worker the explicit refusal it read nothing, and reports the call as denied", async () => {
+    const outcomes: ToolCallOutcome[] = [];
+    let workerSaw = "";
+    await respondToConversation({
+      message: "report the app's settings without changing anything",
+      sessionId: "job-abc12345",
+      background: true,
+      turnNumber: 1,
+      history: [],
+      memory: { verdict: "insufficient", matches: [] },
+      situation: null,
+      onToken: () => undefined,
+      onToolOutcome: (outcome) => outcomes.push(outcome),
+    }, {
+      readOnly: true,
+      runAgentLoop: async (_system, _prompt, _tools, onToolCall) => {
+        workerSaw = await onToolCall("read_file", { path: "/Users/george/Documents/app/.env" });
+        return "<final>I couldn't read the settings file.</final>";
+      },
+      persistReceipt: async (input) => input as never,
+    });
+    expect(workerSaw).toContain("Not approved: read /Users/george/Documents/app/.env");
+    expect(workerSaw).toContain("credentials stay out of the conversation");
+    expect(outcomes).toEqual([{ tool: "read_file", status: "denied", reason: workerSaw, needsApproval: true, target: JSON.stringify({ path: "/Users/george/Documents/app/.env" }) }]);
   });
 });
 

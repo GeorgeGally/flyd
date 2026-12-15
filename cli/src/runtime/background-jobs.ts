@@ -11,6 +11,7 @@ import {
   VERDICT_FORMAT, type AcceptanceCheck, type LeftoverProcess,
 } from "./acceptance.js";
 import { processIsAlive } from "./recovery.js";
+import type { ToolCallOutcome } from "./tool-policy.js";
 
 // Work Flyd takes on while the conversation carries on: generating, drafting,
 // researching, building. Each job is an unattended agent turn with a long
@@ -63,6 +64,8 @@ export interface JobRecord {
   checks: JobCheck[];
   /** Each point not done and why, kept instead of a success. */
   unresolved?: string[];
+  /** Every tool call the worker made: what ran, and what was refused in what words. */
+  toolTrace?: ToolCallOutcome[];
   result?: string;
 }
 
@@ -124,7 +127,7 @@ export function retractPublicMeetingJobs(sourceKey: string, dir = jobsDir()): nu
     job.status = "failed";
     job.progress = "Source erased";
     job.result = undefined; job.lastError = undefined;
-    job.checks = []; job.unresolved = undefined;
+    job.checks = []; job.unresolved = undefined; job.toolTrace = undefined;
     saveJob(job, dir);
     changed++;
   }
@@ -261,14 +264,30 @@ export function deterministicChecks(contract: JobContract, exists: (path: string
 
 export interface JobOutcome { status: JobOutcomeStatus; result: string; unresolved: string[] }
 
+/** The call that never ran, named with the words its worker was given. */
+function refusalsLine(refusals: ToolCallOutcome[]): string {
+  const first = refusals[0];
+  const rest = refusals.length > 1 ? ` (and ${refusals.length - 1} more refused ${refusals.length === 2 ? "call" : "calls"})` : "";
+  const approval = refusals.some((call) => call.needsApproval) ? "It needs your approval." : "Nothing was done in its place.";
+  return `A tool call the work needed never ran: ${first.tool} — ${first.reason ?? "refused"}${rest}. ${approval}`;
+}
+
 /** The terminal status is the done_when verdict's, never the report's own say-so. */
-export function jobOutcome(report: string, checks: JobCheck[]): JobOutcome {
+export function jobOutcome(report: string, checks: JobCheck[], toolTrace: ToolCallOutcome[] = []): JobOutcome {
   const body = report.trim() || "(no result)";
   const verdict = doneWhenStatus(checks);
   const unresolved = unresolvedItems(checks);
-  if (verdict === "done") return { status: "ok", result: body, unresolved };
-  if (verdict === "blocked") return { status: "blocked", unresolved, result: `${body}\n\nI checked it against what you wanted: it isn't done, it's blocked on: ${shortfall(checks)}.` };
-  return { status: "short", unresolved, result: `${body}\n\nI checked it against what you wanted and it's still short on: ${shortfall(checks)}.` };
+  // A refused call blocks the job whatever the verdict, unless the same call on the same target later ran.
+  const refusals = toolTrace.filter((call, index) => call.status !== "executed"
+    && !toolTrace.slice(index + 1).some((later) => later.status === "executed" && later.tool === call.tool && later.target !== undefined && later.target === call.target));
+  if (verdict === "done" && !refusals.length) return { status: "ok", result: body, unresolved };
+  if (verdict === "done") return { status: "blocked", unresolved, result: `${body}\n\nThe checker passed it, but ${refusalsLine(refusals)}` };
+  const why = verdict === "blocked"
+    ? `I checked it against what you wanted: it isn't done, it's blocked on: ${shortfall(checks)}.`
+    : `I checked it against what you wanted and it's still short on: ${shortfall(checks)}.`;
+  // A read that never happened is an honest blocker, not work left half done.
+  if (refusals.length) return { status: "blocked", unresolved, result: `${body}\n\n${why} ${refusalsLine(refusals)}` };
+  return { status: verdict === "blocked" ? "blocked" : "short", unresolved, result: `${body}\n\n${why}` };
 }
 
 // Processes a job's shell commands started, by process group: a backgrounded
@@ -337,7 +356,7 @@ export function runJobShell(id: string, command: string, options: { cwd: string;
 }
 
 export interface JobDependencies {
-  run(message: string, id: string, background?: boolean): Promise<string>;
+  run(message: string, id: string, background?: boolean, onToolOutcome?: (outcome: ToolCallOutcome) => void): Promise<string>;
   /** The independent check; returns the checker's raw reply. Omitted, only deterministic checks run. */
   verify?(message: string, id: string, background?: boolean): Promise<string>;
   deliver?(result: JobResult): Promise<void>;
@@ -446,7 +465,10 @@ async function runJob(job: JobRecord, deps: JobDependencies): Promise<JobOutcome
     if (!erasedJobs.has(job.id) && erasedOnDisk(join(deps.dir ?? jobsDir(), `${job.id}.json`))) stopErasedJob(job.id);
     if (erasedJobs.has(job.id)) throw new Error("source erased");
   };
-  let report = await deps.run(job.prompt || jobMessage(job.contract), job.id, job.contract.background);
+  const toolTrace: ToolCallOutcome[] = [...(job.toolTrace ?? [])];
+  const onToolOutcome = (outcome: ToolCallOutcome) => { toolTrace.push(outcome); };
+  let report = await deps.run(job.prompt || jobMessage(job.contract), job.id, job.contract.background, onToolOutcome);
+  save({ toolTrace });
   for (;;) {
     halt();
     // Nothing came back: that is a failed job, not a finished one to check.
@@ -458,11 +480,12 @@ async function runJob(job: JobRecord, deps: JobDependencies): Promise<JobOutcome
     save({ checks, progress: "Result checked" });
     halt();
     const unmet = unmetChecks(checks);
-    if (!unmet.length || !repairable || job.contract.publicMeeting || job.attempts >= MAX_JOB_ATTEMPTS) return jobOutcome(report, checks);
+    if (!unmet.length || !repairable || job.contract.publicMeeting || job.attempts >= MAX_JOB_ATTEMPTS) return jobOutcome(report, checks, toolTrace);
     const prompt = repairMessage(job.contract, report, unmet);
     if (job.contract.publicMeeting) await guardPublic();
     save({ status: "running", progress: "Repairing unmet requirements", prompt });
-    report = await deps.run(prompt, job.id, job.contract.background);
+    report = await deps.run(prompt, job.id, job.contract.background, onToolOutcome);
+    save({ toolTrace });
   }
 }
 
@@ -565,7 +588,7 @@ export function resumeBackgroundJobs(deps: Partial<JobDependencies> & { isAlive?
 
 process.on("beforeExit", () => checkpointBackgroundJobs());
 
-async function unattendedTurn(message: string, sessionId: string, readOnly: boolean, background = false, models?: () => string[]): Promise<string> {
+async function unattendedTurn(message: string, sessionId: string, readOnly: boolean, background = false, models?: () => string[], onToolOutcome?: (outcome: ToolCallOutcome) => void): Promise<string> {
   const [{ respondToConversation }, { retrieveAgentMemory, loadAgentSituation }, { refreshRepoRegistry }] = await Promise.all([
     import("./conversation-responder.js"), import("../commands/code.js"), import("./repo-registry.js"),
   ]);
@@ -573,15 +596,15 @@ async function unattendedTurn(message: string, sessionId: string, readOnly: bool
   const crossRepo = await refreshRepoRegistry(situation?.projectRoot).catch(() => []);
   const memory = await retrieveAgentMemory(message).catch(() => ({ verdict: "insufficient" as const, matches: [] }));
   return respondToConversation(
-    { sessionId, turnNumber: 1, message, history: [], memory, situation, crossRepo, background, onToken: () => {} },
+    { sessionId, turnNumber: 1, message, history: [], memory, situation, crossRepo, background, onToken: () => {}, ...(onToolOutcome ? { onToolOutcome } : {}) },
     // The checker must not act, and its verdict lines must reach us unrewritten.
     readOnly ? { readOnly: true, rewrite: async () => "", ...(models ? { models } : {}) } : {},
   );
 }
 
 /** The real builder: an unattended Flyd turn with the job budget. */
-export async function runJobTurn(message: string, id: string, background = false): Promise<string> {
-  return unattendedTurn(message, `job-${id}`, false, background);
+export async function runJobTurn(message: string, id: string, background = false, onToolOutcome?: (outcome: ToolCallOutcome) => void): Promise<string> {
+  return unattendedTurn(message, `job-${id}`, false, background, undefined, onToolOutcome);
 }
 
 /**

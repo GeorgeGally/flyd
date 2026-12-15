@@ -273,6 +273,7 @@ function clip(text: string, max = 160): string {
 function describe(name: string, input: Record<string, unknown>): string {
   switch (name) {
     case "bash": return `run: ${clip(String(input.command ?? ""))}`;
+    case "read_file": return `read ${clip(String(input.path ?? ""), 80)}`;
     case "edit_file": return `edit ${clip(String(input.path ?? ""), 80)}`;
     case "write_file": return `write ${clip(String(input.path ?? ""), 80)}`;
     case "remember": return `save to memory: "${clip(String(input.text ?? ""), 80)}"`;
@@ -400,6 +401,42 @@ export function touchesSecret(name: string, input: Record<string, unknown>): boo
     : ["read_file", "edit_file", "write_file", "list_files", "grep", "glob"].includes(name) ? `${String(input.path ?? "")} ${String(input.pattern ?? "")}`
     : "";
   return Boolean(text) && SECRET.test(text);
+}
+
+/** What became of one requested tool call, in the words its worker was given. */
+export type ToolCallStatus = "executed" | "denied" | "unavailable" | "skipped";
+
+export interface ToolCallOutcome {
+  tool: string;
+  status: ToolCallStatus;
+  /** The refusal the worker saw; absent when the call ran. */
+  reason?: string;
+  /** Someone could approve this refusal: the work waits for George, not another attempt. */
+  needsApproval?: boolean;
+  /** The call's input, so a later identical call that ran can be told apart from other targets. */
+  target?: string;
+}
+
+// The exact openings the tool handler returns for a call it did not run.
+const TOOL_REFUSALS: Array<{ status: ToolCallStatus; pattern: RegExp; needsApproval?: boolean }> = [
+  { status: "denied", needsApproval: true, pattern: /^Not approved:/ },
+  { status: "denied", pattern: /^Access denied:/ },
+  { status: "skipped", pattern: /^Skipped\b/ },
+  { status: "unavailable", pattern: /^Unknown tool:/ },
+  { status: "unavailable", pattern: /^Error: this capability requires a connected Mac/ },
+  { status: "unavailable", pattern: /^Error: (?:new team work goes through the chief of staff|hand delegated work to the chief of staff)/ },
+  { status: "skipped", pattern: /^Error: you don't change files or code from the shell/ },
+];
+
+/** A skipped or refused call is never passed off as a read that happened. */
+export function toolCallOutcome(tool: string, result: string, input?: Record<string, unknown>): ToolCallOutcome {
+  const text = result.trim();
+  const target = input ? { target: JSON.stringify(input) } : {};
+  for (const refusal of TOOL_REFUSALS) {
+    if (!refusal.pattern.test(text)) continue;
+    return { tool, status: refusal.status, reason: text, ...(refusal.needsApproval ? { needsApproval: true } : {}), ...target };
+  }
+  return { tool, status: "executed", ...target };
 }
 
 export function decideToolCall(
