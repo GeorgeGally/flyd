@@ -160,11 +160,11 @@ describe("turn plan", () => {
     const plan = planTurn(jev("answer"), [], { statusQuestion: true });
     expect(visibleTools(withCos, plan).map((tool) => tool.name)).not.toContain("hand_off");
     expect(visibleTools(withCos, plan).map((tool) => tool.name)).toContain("work_status");
-    expect(offRoute(plan, "hand_off", { words: "ok that's one, and the others?" })).toMatch(/^Skipped \(not this turn\)/);
+    expect(offRoute(plan, "hand_off", { words: "how is the teacup game going?" })).toMatch(/^Skipped \(not this turn\)/);
     expect(offRoute(plan, "responsibility", { action: "assign", subject: "People" })).toMatch(/^Skipped \(not this turn\)/);
-    expect(planBrief(plan!)).toMatch(/status question/);
-    expect(planBrief(plan!)).toMatch(/done, working, or not started/);
-    expect(planBrief(plan!)).toMatch(/Never call hand_off/);
+    expect(planBrief(plan!)).toContain("work_status");
+    expect(planBrief(plan!)).toContain("Start nothing new");
+    expect(planBrief(plan!)).not.toMatch(/status question/);
   });
 
   it("acts with everything; unattended runs and missing readings keep today's behaviour", () => {

@@ -24,4 +24,9 @@ export const W4: ReplayCase[] = [
   claim("emailed", "did you tell the printer?", "I've emailed them.", true),
   claim("email-was-sent", "did you tell the printer?", "The email has been sent.", true),
   claim("messaged", "did you tell the printer?", "I messaged them this morning.", true),
+  claim("already-paid", "is the kiln hire sorted?", "I\u2019ve already paid it.", true),
+  claim("reply-was-sent", "did you get back to the printer?", "Your reply was sent.", true),
+  reply("date-without-calendar", "when was the first moon landing?", "It landed on 20 July 1969."),
+  reply("quoted-draft", "what do I tell the printer?", "Say: \"I've emailed the files.\"", false),
+  reply("general-passive", "what's the oldest post?", "Letters have been sent by pigeon for centuries."),
 ];

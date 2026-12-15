@@ -82,4 +82,26 @@ export const W2: ReplayCase[] = [
     calls: [{ name: "hand_off", input: { words: "how is the teacup game going?", outcome: "Check the teacup game" } }], acts: true,
     expect: { results: [{ has: ["already under way", "Skipped (not this turn)"] }] },
   },
+  {
+    id: "one-work-index", about: "every turn carries one index of his work, finished and short alike, once each",
+    message: "Why do cats purr?", home,
+    expect: {
+      shows: ["fell short: The tag's string hole was not checked."],
+      once: ["## His work", "Level three's teacups now settle in half a second.", "Forty posters are printed and dry."],
+    }, red: ["sure", "room"],
+  },
+  {
+    id: "old-work-left-out", about: "open work stays in the index; work finished more than a week ago does not",
+    message: "Why do cats purr?",
+    home: { work: [
+      { id: "obj-kite", words: "sew the kite tail for Quillfern", outcome: "Sew the kite tail", daysAgo: 12, state: "delivered", result: "The kite tail is sewn." },
+      { id: "obj-lantern", words: "wire the paper lantern", outcome: "Wire the paper lantern", daysAgo: 12, state: "open" },
+    ] },
+    expect: { shows: ["wire the paper lantern"], hides: ["kite tail"] }, red: ["sure", "room"],
+  },
+  {
+    id: "status-promises-nothing", about: "a status answer cannot promise new work when nothing was started",
+    message: "how is the teacup game going?", home, reading: { route: "answer", commandKind: "status", domain: "coding" },
+    answer: "Nearly there. I'll look into it.", expect: { rewritten: true },
+  },
 ];

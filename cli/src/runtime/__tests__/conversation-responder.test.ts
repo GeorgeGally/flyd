@@ -561,155 +561,59 @@ describe("buildConversationPrompt", () => {
     }
   });
 
-  it("regenerates once for ungrounded names and dates, then hedges if they remain", async () => {
-    let rewrites = 0;
+  async function checkedTurn(message: string, answer: string, rewritten: string, options: { call?: [string, Record<string, unknown>] } = {}) {
+    const agenda = mkdtempSync(join(tmpdir(), "flyd-date-check-"));
+    vi.stubEnv("FLYD_AGENDA_DIR", agenda);
+    writeFileSync(join(agenda, "agenda.json"), JSON.stringify([{
+      id: "kiln-visit", task: "Remind him of the kiln visit", nextRunAt: new Date(2027, 2, 14, 10).toISOString(), repeat: "none", enabled: true, createdAt: new Date(2027, 0, 1).toISOString(), runs: 0,
+    }]));
+    const prompts: string[] = [];
+    const outputs: string[] = [];
     const receipts: Array<Record<string, unknown>> = [];
-    const answer = await respondToConversation({
-      message: "When is the release?",
-      history: [],
-      memory: { verdict: "insufficient", matches: [] },
-      situation: null,
-      sessionId: "grounding-hedged",
-      turnNumber: 1,
-      onToken: () => undefined,
-    }, {
-      readOnly: true,
-      runAgentLoop: async () => "<final>The launch for Bloom and Capfive is on October 25.</final>",
-      rewrite: async (prompt) => {
-        rewrites += 1;
-        expect(prompt).toContain("Bloom");
-        expect(prompt).toContain("Capfive");
-        expect(prompt).toContain("October 25");
-        expect(prompt).toContain("not found in context — remove or ground these");
-        return "<final>The launch for Bloom and Capfive is on October 25.</final>";
-      },
-      persistReceipt: async (input) => { receipts.push(input as never); return input as never; },
-    });
-
-    expect(rewrites).toBe(1);
-    expect(answer).toBe("The launch for Bloom and Capfive is on October 25.\n\nI can't verify those names or dates from the context I have.");
-    expect(receipts[0]?.grounding).toEqual({ flagged: ["Bloom", "Capfive", "October 25"], outcome: "hedged", remaining: ["Bloom", "Capfive", "October 25"] });
-  });
-
-  it("never sends an ungrounded name as written: the rewrite drops it and the receipt records it", async () => {
-    const receipts: Array<Record<string, unknown>> = [];
-    const answer = await respondToConversation({
-      message: "Who is handling the deck?",
-      history: [],
-      memory: { verdict: "insufficient", matches: [] },
-      situation: null,
-      sessionId: "grounding-rewritten",
-      turnNumber: 1,
-      onToken: () => undefined,
-    }, {
-      readOnly: true,
-      runAgentLoop: async () => "<final>Priya is handling the deck, George.</final>",
-      rewrite: async (prompt) => {
-        // Priya is flagged; George, known from who Flyd is, is not.
-        expect(prompt).toContain("remove or ground these: Priya.");
-        return "<final>I don't know who is handling the deck, George.</final>";
-      },
-      persistReceipt: async (input) => { receipts.push(input as never); return input as never; },
-    });
-
-    expect(answer).toBe("I don't know who is handling the deck, George.");
-    expect(receipts[0]?.grounding).toEqual({ flagged: ["Priya"], outcome: "rewritten" });
-  });
-
-  it("grounds George's own name and Flyd's from who they are, not from an allowlist", async () => {
-    let rewrites = 0;
-    const receipts: Array<Record<string, unknown>> = [];
-    const answer = await respondToConversation({
-      message: "morning",
-      history: [],
-      memory: { verdict: "insufficient", matches: [] },
-      situation: null,
-      sessionId: "grounding-known",
-      turnNumber: 1,
-      onToken: () => undefined,
-    }, {
-      readOnly: true,
-      runAgentLoop: async () => "<final>Morning George. Flyd is all yours today.</final>",
-      rewrite: async () => { rewrites += 1; return ""; },
-      persistReceipt: async (input) => { receipts.push(input as never); return input as never; },
-    });
-
-    expect(rewrites).toBe(0);
-    expect(answer).toBe("Morning George. Flyd is all yours today.");
-    expect(receipts[0]?.grounding).toBeUndefined();
-  });
-
-  it("grounds the date and project names Flyd itself put in front of the model this turn", async () => {
-    let rewrites = 0;
-    const receipts: Array<Record<string, unknown>> = [];
-    const answer = await respondToConversation({
-      message: "what's the date, and what's on?",
-      history: [],
-      memory: { verdict: "insufficient", matches: [] },
-      situation: null,
-      weather: "Sunny in Lisbon",
-      now: () => new Date(2026, 9, 26, 10, 0),
-      sessionId: "grounding-own-context",
-      turnNumber: 1,
-      onToken: () => undefined,
-    }, {
-      readOnly: true,
-      runAgentLoop: async () => "<final>It's Monday 26 October, and it's sunny in Lisbon.</final>",
-      rewrite: async () => { rewrites += 1; return ""; },
-      persistReceipt: async (input) => { receipts.push(input as never); return input as never; },
-    });
-
-    expect(rewrites).toBe(0);
-    expect(answer).toBe("It's Monday 26 October, and it's sunny in Lisbon.");
-    expect(receipts[0]?.grounding).toBeUndefined();
-  });
-
-  it("does not ground an answer with names and dates from an earlier turn", async () => {
-    let rewrites = 0;
-    const answer = await respondToConversation({
-      message: "What should I plan for this week?",
-      history: [{ role: "user", content: "Bloom and Capfive launch on October 25." }],
-      memory: { verdict: "insufficient", matches: [] },
-      situation: null,
-      onToken: () => undefined,
-    }, {
-      readOnly: true,
-      runAgentLoop: async () => "<final>The launch for Bloom and Capfive is on October 25.</final>",
-      rewrite: async () => { rewrites += 1; return "<final>The launch for Bloom and Capfive is on October 25.</final>"; },
-      persistReceipt: async (input) => input as never,
-    });
-
-    expect(rewrites).toBe(1);
-    expect(answer).toBe("The launch for Bloom and Capfive is on October 25.\n\nI can't verify those names or dates from the context I have.");
-  });
-
-  it("grounds named entities and dates in successful tool output", async () => {
-    const root = mkdtempSync(join(process.cwd(), ".grounding-test-"));
-    const file = join(root, "evidence.md");
-    writeFileSync(file, "Bloom and Capfive launch on October 25.");
-    let rewrites = 0;
     try {
-      const answer = await respondToConversation({
-        message: "Read the source code and tell me the release date.",
-        history: [],
-        memory: { verdict: "insufficient", matches: [] },
-        situation: null,
-        onToken: () => undefined,
+      const said = await respondToConversation({
+        message, history: [], memory: { verdict: "insufficient", matches: [] }, situation: null, sessionId: "answer-check", turnNumber: 1, onToken: () => undefined,
       }, {
         readOnly: true,
-        runAgentLoop: async (_system, _prompt, _tools, onToolCall) => {
-          await onToolCall("read_file", { path: `${basename(root)}/evidence.md` });
-          return "<final>Bloom and Capfive launch on October 25.</final>";
+        runAgentLoop: async (_system, _prompt, _tools, call) => {
+          if (options.call) outputs.push(await call(...options.call));
+          return `<final>${answer}</final>`;
         },
-        rewrite: async () => { rewrites += 1; return ""; },
-        persistReceipt: async (input) => input as never,
+        rewrite: async (prompt) => { prompts.push(prompt); return rewritten; },
+        persistReceipt: async (input) => { receipts.push(input as never); return input as never; },
       });
-
-      expect(rewrites).toBe(0);
-      expect(answer).toBe("Bloom and Capfive launch on October 25.");
+      return { said, prompts, outputs, receipt: receipts[0]! };
     } finally {
-      rmSync(root, { recursive: true, force: true });
+      rmSync(agenda, { recursive: true, force: true });
     }
+  }
+
+  it("sends names and dates out as written when no calendar, reminder or schedule tool ran", async () => {
+    const answer = "Priya Patel is launching Bloom on October 25.";
+    const turn = await checkedTurn("When is the release?", answer, "wrong");
+    expect(turn.prompts).toEqual([]);
+    expect(turn.said).toBe(answer);
+    expect(turn.receipt.rewrite).toBeUndefined();
+  });
+
+  it("sends back a date the schedule it read does not hold, and keeps both texts on the receipt", async () => {
+    const turn = await checkedTurn("when is the kiln visit?", "The kiln visit is on 15 March.", "The kiln visit is on 14 March.", { call: ["schedule", { action: "list" }] });
+    expect(turn.outputs[0]).toContain("kiln");
+    expect(turn.prompts).toHaveLength(1);
+    expect(turn.prompts[0]).toContain("15 March");
+    expect(turn.said).toBe("The kiln visit is on 14 March.");
+    expect(turn.receipt.rewrite).toEqual({ problems: [expect.stringContaining("15 March")], original: "The kiln visit is on 15 March.", final: "The kiln visit is on 14 March." });
+  });
+
+  it("passes a date the schedule does hold", async () => {
+    const turn = await checkedTurn("when is the kiln visit?", "The kiln visit is on 14 March.", "wrong", { call: ["schedule", { action: "list" }] });
+    expect(turn.prompts).toEqual([]);
+  });
+
+  it("never bolts a disclaimer onto an answer the rewrite could not fix", async () => {
+    const turn = await checkedTurn("when is the kiln visit?", "The kiln visit is on 15 March.", "", { call: ["schedule", { action: "list" }] });
+    expect(turn.said).toBe("The kiln visit is on 15 March.");
+    expect(turn.receipt.rewrite).toMatchObject({ original: "The kiln visit is on 15 March.", final: "The kiln visit is on 15 March." });
   });
 
   it("answers a long enumeration whole in the chat and keeps a copy in Artefacts", async () => {
@@ -1578,7 +1482,7 @@ describe("conversation action tools", () => {
     }
   }
 
-  it("puts the whole record of work finished days ago into the prompt when he asks what became of it", async () => {
+  it("keeps work whose standing part never started in the prompt, however long ago the rest closed", async () => {
     vi.stubEnv("FLYD_COS", "1");
     const root = mkdtempSync(join(tmpdir(), "flyd-old-work-"));
     vi.stubEnv("FLYD_COMMAND_DIR", root);
@@ -1602,12 +1506,11 @@ describe("conversation action tools", () => {
         memory: { verdict: "insufficient", matches: [] }, situation: null, onToken: () => undefined,
       }, {
         routeTurn: async () => ({ route: "answer", commandKind: "question", confidence: 1, source: "jev", decided: true, needsCode: false }),
-        runAgentLoop: async (capturedSystem) => { systemPrompt = capturedSystem; return "<final>You last heard a baseline from Nov 4; the hourly updates never started.</final>"; },
+        runAgentLoop: async (capturedSystem, capturedPrompt) => { systemPrompt = `${capturedSystem}\n${capturedPrompt}`; return "<final>You last heard a baseline from Nov 4; the hourly updates never started.</final>"; },
         persistReceipt: async (input) => input as never,
       });
       expect(systemPrompt).toContain("Keep track of Polybot");
       expect(systemPrompt).toContain("hourly updates never started");
-      expect(systemPrompt).toContain("historical, not current");
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
@@ -1638,7 +1541,7 @@ describe("conversation action tools", () => {
     expect(result.answer).not.toContain("Nothing new was started");
   });
 
-  it("answers a status follow-up about the other handed-off work from the records and refuses to dispatch new work", async () => {
+  it("answers a question Jev reads as status from the work index and refuses to dispatch new work", async () => {
     vi.stubEnv("FLYD_COS", "1");
     vi.stubEnv("FLYD_FIRSTMATE", "0");
     const root = mkdtempSync(join(tmpdir(), "flyd-status-question-"));
@@ -1658,13 +1561,14 @@ describe("conversation action tools", () => {
     let system = "";
     try {
       await respondToConversation({
-        message: "ok that's one, and the others?", history: [], memory: { verdict: "insufficient", matches: [] }, situation: null,
+        message: "where do those three stand?", history: [], memory: { verdict: "insufficient", matches: [] }, situation: null,
         onToken: () => undefined,
       }, {
-        runAgentLoop: async (systemPrompt, _prompt, tools, onToolCall) => {
-          system = systemPrompt;
+        routeTurn: async () => ({ route: "answer", commandKind: "status", confidence: 0.93, source: "jev", decided: true, needsCode: false }),
+        runAgentLoop: async (systemPrompt, prompt, tools, onToolCall) => {
+          system = `${systemPrompt}\n${prompt}`;
           offered = tools.map((tool) => tool.name);
-          outputs.push(await onToolCall("hand_off", { words: "ok that's one, and the others?", notes: "ask about the other three" }));
+          outputs.push(await onToolCall("hand_off", { words: "where do those three stand?", notes: "ask about all three" }));
           return "<final>Here is where each one stands.</final>";
         },
         persistReceipt: async (input) => input as never,
@@ -1672,9 +1576,8 @@ describe("conversation action tools", () => {
       expect(offered).not.toContain("hand_off");
       expect(outputs[0]).toMatch(/^Skipped \(not this turn\)/);
       expect(readdirSync(dir).filter((file) => file.endsWith(".json"))).toHaveLength(3);
-      expect(system).toContain("Last-known CoS snapshot");
-      expect(system).toMatch(/done, working, or not started/);
-      expect(system).toMatch(/do not start, hand off, or ask anyone to look into work that already has a record/i);
+      for (const id of ["obj-status-done", "obj-status-working", "obj-status-intake"]) expect(system.split(`(${id})`)).toHaveLength(2);
+      expect(system).toContain("Start nothing new");
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

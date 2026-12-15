@@ -7,7 +7,7 @@ import { dueReport, shownLine } from "../report.js";
 import { notifyRun, tellDue, tellHeld } from "../scheduler.js";
 import { readDomainRun, saveDomainRun, updateDomainRun } from "../store.js";
 import { parseDomainResult } from "../result.js";
-import { deliveredPromptBlock } from "../../runtime/delivery.js";
+import { workIndexBlock } from "../../runtime/delivery.js";
 import { deliveryState, heldReports } from "../../runtime/delivered.js";
 import type { DomainRun } from "../types.js";
 import type { ExecutiveDecisionRecord } from "../../intelligence/executive/decision-step.js";
@@ -135,7 +135,7 @@ describe("the report record", () => {
     expect(after.map((item) => item.report?.state)).toEqual(["screened", "shown"]);
     expect(shownLine(after[0]!)).toBeUndefined();
     // Only the shown one is what he was sent.
-    const block = deliveredPromptBlock(new Date("2026-11-10T10:00:00.000Z"), after);
+    const block = workIndexBlock(new Date("2026-11-10T10:00:00.000Z"), { runs: after, plays: [] });
     expect(block.match(/^- /gm)).toHaveLength(1);
     expect(block).toContain(LINE);
   });
