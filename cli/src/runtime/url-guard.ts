@@ -60,6 +60,9 @@ export async function publicUrlProblem(raw: string, lookup: HostLookup = default
   return privateAddress ? `${host} resolves to private address ${privateAddress}` : null;
 }
 
+/** The address is not public web, so nothing may fetch it on Flyd's behalf. */
+export class BlockedUrlError extends Error {}
+
 export interface GuardedFetchOptions {
   signal?: AbortSignal;
   headers?: Record<string, string>;
@@ -78,7 +81,7 @@ export async function fetchPublicUrl(
 ): Promise<Response> {
   if (options.method === "POST") {
     const problem = await publicUrlProblem(raw, options.lookup);
-    if (problem) throw new Error(`Blocked ${raw}: ${problem}. read_url only fetches the public web.`);
+    if (problem) throw new BlockedUrlError(`Blocked ${raw}: ${problem}. read_url only fetches the public web.`);
     return fetchFn(raw, {
       method: "POST",
       body: options.body,
@@ -91,7 +94,7 @@ export async function fetchPublicUrl(
   let current = raw;
   for (let hop = 0; hop <= (options.maxRedirects ?? 5); hop += 1) {
     const problem = await publicUrlProblem(current, options.lookup);
-    if (problem) throw new Error(`Blocked ${current}: ${problem}. read_url only fetches the public web.`);
+    if (problem) throw new BlockedUrlError(`Blocked ${current}: ${problem}. read_url only fetches the public web.`);
     const response = await fetchFn(current, {
       signal: options.signal,
       redirect: "manual",

@@ -2,6 +2,7 @@ import {
   buildEvidenceDoctorReport,
   formatEvidenceDoctorReport,
 } from "../evidence/doctor.js";
+import { webSearchHealth } from "../evidence/web-search.js";
 import { chatModelChain } from "../lib/config.js";
 import { probeChatModel, type ModelProbe } from "../lib/llm.js";
 import { formatModelSetup, modelSetup } from "../lib/model-setup.js";
@@ -33,11 +34,11 @@ export function formatChatModelReport(probes: ModelProbe[]): string {
 }
 
 export async function runDoctor(options: { json?: boolean } = {}): Promise<void> {
-  const [report, chatModels, models] = await Promise.all([buildEvidenceDoctorReport(), probeChatModels(), modelSetup()]);
+  const [report, chatModels, models, webSearch] = await Promise.all([buildEvidenceDoctorReport(), probeChatModels(), modelSetup(), webSearchHealth()]);
   const jev = jevRuntimeStatus();
   if (options.json) {
-    process.stdout.write(`${JSON.stringify({ ...report, chatModels, models, jev }, null, 2)}\n`);
+    process.stdout.write(`${JSON.stringify({ ...report, chatModels, models, jev, webSearch }, null, 2)}\n`);
     return;
   }
-  process.stdout.write(`${formatModelSetup(models)}\n\n${formatChatModelReport(chatModels)}\n\nJev\n  ${jev.message}${jev.health ? ` (last checked ${jev.health.checkedAt})` : ""}\n\n${formatEvidenceDoctorReport(report)}\n`);
+  process.stdout.write(`${formatModelSetup(models)}\n\n${formatChatModelReport(chatModels)}\n\nJev\n  ${jev.message}${jev.health ? ` (last checked ${jev.health.checkedAt})` : ""}\n\n${webSearch}\n\n${formatEvidenceDoctorReport(report)}\n`);
 }

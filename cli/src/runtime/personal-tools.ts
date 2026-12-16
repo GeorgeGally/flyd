@@ -2,7 +2,7 @@ import { redactSensitiveText } from "./context-redactor.js";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import type { FetchLike } from "../evidence/adapters/common.js";
-import { JinaSearchAdapter } from "../evidence/adapters/web-jina.js";
+import { webSearch } from "../evidence/web-search.js";
 import type { AgentTool } from "../lib/llm.js";
 
 // First-class personal-assistant tools for CLI chat. Without them the model
@@ -319,108 +319,6 @@ async function archivedCandidates(query: string): Promise<import("../context/can
   } catch {
     return []; // The archive index is one source of several: the rest still answer.
   }
-}
-
-async function braveSearch(fetchFn: FetchLike, apiKey: string, query: string, count: number): Promise<string | null> {
-  const url = `https://api.search.brave.com/res/v1/web/search?q=${encodeURIComponent(query)}&count=${count}`;
-  const response = await fetchFn(url, {
-    headers: { Accept: "application/json", "X-Subscription-Token": apiKey },
-    signal: AbortSignal.timeout(12_000),
-  });
-  if (!response.ok) throw new Error(`Brave search HTTP ${response.status}`);
-  const body = await response.json() as {
-    web?: { results?: Array<{ title?: string; url?: string; description?: string; age?: string }> };
-  };
-  const results = body.web?.results ?? [];
-  if (results.length === 0) return null;
-  return results.slice(0, count).map((result, index) => {
-    const snippet = (result.description ?? "").replace(/<[^>]+>/g, "").trim();
-    return `${index + 1}. ${result.title ?? result.url}${result.age ? ` (${result.age})` : ""}\n${result.url}\n${snippet}`;
-  }).join("\n\n");
-}
-
-async function jinaSearch(fetchFn: FetchLike, apiKey: string, query: string, count: number): Promise<string | null> {
-  const items = await new JinaSearchAdapter({ fetchFn, apiKey }).search({ query, queryLabel: "chat web_search", limit: count });
-  if (items.length === 0) return null;
-  return items.map((item, index) =>
-    `${index + 1}. ${item.title ?? item.locator}\n${item.locator}\n${(item.content ?? "").slice(0, 400)}`).join("\n\n");
-}
-
-/**
- * OpenAI's hosted web search. Slower than a raw index but returns a cited
- * synthesis; scraped HTML engines served junk to unauthenticated clients.
- */
-/** The model behind OpenAI's hosted web search: FLYD_WEB_SEARCH_MODEL, else the default. */
-export function webSearchModel(): string {
-  return process.env.FLYD_WEB_SEARCH_MODEL?.trim() || "gpt-5.6-luna";
-}
-
-async function openAIWebSearch(fetchFn: FetchLike, apiKey: string, query: string): Promise<string | null> {
-  const response = await fetchFn("https://api.openai.com/v1/responses", {
-    method: "POST",
-    headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-    body: JSON.stringify({
-      model: webSearchModel(),
-      reasoning: { effort: "low" },
-      tools: [{ type: "web_search" }],
-      input: `Search the web and report the key current facts for: ${query}\nBe concise. Include dates and cite source URLs inline.`,
-    }),
-    signal: AbortSignal.timeout(45_000),
-  });
-  if (!response.ok) throw new Error(`OpenAI web search HTTP ${response.status}`);
-  const body = await response.json() as {
-    output?: Array<{ type: string; content?: Array<{ type: string; text?: string }> }>;
-  };
-  const text = (body.output ?? [])
-    .filter((item) => item.type === "message")
-    .flatMap((item) => item.content ?? [])
-    .map((part) => part.text ?? "")
-    .join("\n")
-    .replace(/\?utm_source=openai/g, "")
-    .trim();
-  return text || null;
-}
-
-/** Providers whose key was rejected stay skipped for the process lifetime. */
-const rejectedSearchProviders = new Set<string>();
-
-/** Web search backends in the order they are tried, each with the key that turns it on. */
-const WEB_SEARCH_PROVIDERS = [
-  { name: "brave", label: "Brave Search", key: "BRAVE_SEARCH_API_KEY" },
-  { name: "jina", label: "Jina Search", key: "JINA_API_KEY" },
-  { name: "openai", label: "OpenAI web search", key: "OPENAI_API_KEY" },
-] as const;
-
-/** The web search backends this machine has keys for, in the order they are tried; names only. */
-export function webSearchOrder(): Array<{ name: string; label: string }> {
-  return WEB_SEARCH_PROVIDERS.filter((provider) => process.env[provider.key]?.trim()).map(({ name, label }) => ({ name, label }));
-}
-
-export async function webSearch(query: string, count: number, fetchFn: FetchLike = fetch): Promise<string> {
-  const errors: string[] = [];
-  const search = {
-    brave: (key: string) => braveSearch(fetchFn, key, query, count),
-    jina: (key: string) => jinaSearch(fetchFn, key, query, count),
-    openai: (key: string) => openAIWebSearch(fetchFn, key, query),
-  };
-  const providers: Array<[string, () => Promise<string | null>]> = [];
-  for (const provider of WEB_SEARCH_PROVIDERS) {
-    const key = process.env[provider.key]?.trim();
-    if (key) providers.push([provider.name, () => search[provider.name](key)]);
-  }
-  for (const [name, run] of providers) {
-    if (rejectedSearchProviders.has(name)) continue;
-    try {
-      const results = await run();
-      if (results) return `Web results for "${query}" (${name}):\n\n${results}`;
-      errors.push(`${name}: no results`);
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      if (/HTTP (?:401|402|403|422)\b/.test(message)) rejectedSearchProviders.add(name);
-      errors.push(`${name}: ${message}`);
-    }
-  }
-  return `Error: web search failed (${errors.join("; ")})`;
 }
 
 const LOCAL_DATE_TIME = /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{1,2}):(\d{2}))?$/;

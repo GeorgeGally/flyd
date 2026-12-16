@@ -1,0 +1,210 @@
+import { describe, expect, it } from "vitest";
+import type { FetchLike } from "../adapters/common.js";
+import { JinaReaderAdapter } from "../adapters/web-jina.js";
+import { PublicSearchAdapter } from "../adapters/web-public-search.js";
+import { createDefaultEvidenceRegistry } from "../default-registry.js";
+import { EvidenceEngine } from "../evidence-engine.js";
+import { READER as READER_NAME } from "../jina-reader.js";
+import { ProviderCooldowns } from "../provider-cooldown.js";
+import { parseDuckDuckGo, webSearch, webSearchHealth, webSearchState } from "../web-search.js";
+
+// Synthetic pages in the shape DuckDuckGo's HTML endpoint serves.
+const hit = (url: string, title: string, snippet: string) => `<div class="result results_links web-result">
+  <h2 class="result__title"><a rel="nofollow" class="result__a" href="//duckduckgo.com/l/?uddg=${encodeURIComponent(url)}&amp;rut=abc">${title}</a></h2>
+  <a class="result__snippet" href="//duckduckgo.com/l/?uddg=${encodeURIComponent(url)}&amp;rut=abc">${snippet}</a></div>`;
+const page = (...hits: string[]) => `<html><body><div id="links" class="results">${hits.join("\n")}</div></body></html>`;
+const GOOD = page(hit("https://example.org/a?b=1", "Example &amp; Sons", "The <b>current</b> version is 9.&#x27;"), hit("https://example.net/", "Second", "Two"));
+const json = (status: number, body: unknown, headers: Record<string, string> = {}) =>
+  new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json", ...headers } });
+
+type Reply = () => Response | Promise<Response>;
+/** Routes by host, counts calls, and rejects any host a test did not expect. */
+function network(routes: Record<string, Reply>) {
+  const hosts: string[] = [];
+  const fetchFn: FetchLike = async (input) => {
+    const host = new URL(String(input)).host;
+    hosts.push(host);
+    const reply = routes[host];
+    if (!reply) throw new TypeError("fetch failed", { cause: { code: "ENOTFOUND" } });
+    return reply();
+  };
+  return { fetchFn, hosts };
+}
+function clock(start = 1_000_000) {
+  let time = start;
+  return { now: () => time, advance: (ms: number) => { time += ms; } };
+}
+const DDG = "html.duckduckgo.com", READER = "r.jina.ai", BRAVE = "api.search.brave.com", OPENAI = "api.openai.com", WIKI = "en.wikipedia.org";
+const reader = (html: string): Reply => () => json(200, { data: { html, httpStatus: 200 } });
+
+describe("DuckDuckGo results", () => {
+  it("unwraps links, decodes text and drops ads", () => {
+    const ad = `<h2><a class="result__a" href="https://duckduckgo.com/y.js?ad_domain=example.com">Buy</a></h2>`;
+    expect(parseDuckDuckGo(page(ad, hit("https://example.org/a?b=1", "Example &amp; Sons", "The <b>current</b> one")))).toEqual([
+      { title: "Example & Sons", url: "https://example.org/a?b=1", snippet: "The current one" },
+    ]);
+  });
+  it("tells an empty result page from a page that is not a result page", () => {
+    expect(parseDuckDuckGo(page())).toEqual([]);
+    expect(parseDuckDuckGo("<html><body>Select all squares containing a duck</body></html>")).toBeNull();
+  });
+});
+
+describe("web search chain", () => {
+  it("answers without any key", async () => {
+    const { fetchFn, hosts } = network({ [DDG]: () => new Response(GOOD) });
+    const out = await webSearch("example version", 5, fetchFn, { env: {}, cooldowns: new ProviderCooldowns() });
+    expect(out).toContain('Web results for "example version" (DuckDuckGo)');
+    expect(out).toContain("https://example.org/a?b=1");
+    expect(hosts).toEqual([DDG]);
+  });
+
+  it("falls to the next provider on a 429 and leaves the limited one alone until its cooldown ends", async () => {
+    const time = clock();
+    const cooldowns = new ProviderCooldowns({ now: time.now, random: () => 0.5 });
+    const { fetchFn, hosts } = network({ [DDG]: () => new Response("slow down", { status: 429, headers: { "Retry-After": "120" } }), [READER]: reader(GOOD) });
+    const run = () => webSearch("q", 5, fetchFn, { env: {}, cooldowns });
+    expect(await run()).toContain("(DuckDuckGo through Jina Reader)");
+    time.advance(119_000);
+    await run();
+    expect(hosts).toEqual([DDG, READER, READER]);
+    time.advance(2_000);
+    await run();
+    expect(hosts.slice(3)).toEqual([DDG, READER]);
+  });
+
+  it("reaches DuckDuckGo through the reader when this network blocks it", async () => {
+    const { fetchFn } = network({ [READER]: reader(GOOD) });
+    expect(await webSearch("q", 5, fetchFn, { env: {}, cooldowns: new ProviderCooldowns() })).toContain("https://example.net/");
+  });
+
+  it("takes a human check as a no: moves on, and does not ask that way again while it rests", async () => {
+    const { fetchFn, hosts } = network({ [DDG]: () => new Response("<p>Select all ducks</p>", { status: 202 }), [READER]: () => json(200, { data: { html: "<p>Select all ducks</p>", httpStatus: 202 } }), [BRAVE]: () =>
+      json(200, { web: { results: [{ title: "B", url: "https://example.org/b", description: "from brave" }] } }) });
+    const cooldowns = new ProviderCooldowns();
+    const options = { env: { BRAVE_SEARCH_API_KEY: "k" }, cooldowns };
+    expect(await webSearch("q", 5, fetchFn, options)).toContain("(Brave Search)");
+    await webSearch("q2", 5, fetchFn, options);
+    expect(hosts).toEqual([DDG, READER, BRAVE, BRAVE]);
+    expect(cooldowns.blocked(READER_NAME)).toBeNull(); // the reader itself did nothing wrong
+  });
+
+  it("tries a provider that only lost its connection again, instead of refusing while it cools down", async () => {
+    let online = false;
+    const cooldowns = new ProviderCooldowns({ now: clock().now });
+    const fetchFn: FetchLike = async (input) => {
+      if (!online) throw new TypeError("fetch failed");
+      return new URL(String(input)).host === DDG ? new Response(GOOD) : json(500, {});
+    };
+    expect(await webSearch("q", 5, fetchFn, { env: {}, cooldowns })).toMatch(/^Error: web search failed/);
+    online = true;
+    expect(await webSearch("q", 5, fetchFn, { env: {}, cooldowns })).toContain("(DuckDuckGo)");
+  });
+
+  it("says in plain words what failed at each step, and shows no key", async () => {
+    const cooldowns = new ProviderCooldowns();
+    const { fetchFn } = network({
+      [READER]: () => new Response("", { status: 429 }),
+      [BRAVE]: () => json(422, { error: { code: "SUBSCRIPTION_TOKEN_INVALID" } }),
+      [OPENAI]: () => json(429, { error: { code: "insufficient_quota" } }),
+      [WIKI]: () => new Response("", { status: 503 }),
+    });
+    const env = { BRAVE_SEARCH_API_KEY: "secret-brave", OPENAI_API_KEY: "secret-openai" };
+    const out = await webSearch("q", 5, fetchFn, { env, cooldowns });
+    expect(out).toMatch(/^Error: web search failed \(/);
+    expect(out).toContain("DuckDuckGo: could not connect");
+    expect(out).toContain("DuckDuckGo through Jina Reader: too many requests");
+    expect(out).toContain("Brave Search: its key was rejected");
+    expect(out).toContain("OpenAI web search: its account is out of credit");
+    expect(out).toContain("Wikipedia: the service is down");
+    expect(out).toContain("Nothing was checked online");
+    expect(out).not.toContain("secret-");
+    const again = await webSearch("q", 5, fetchFn, { env, cooldowns });
+    expect(again).toContain("Brave Search: its key was rejected");
+  });
+
+  it("does not write a key off because one query was refused", async () => {
+    let calls = 0;
+    const { fetchFn } = network({ [BRAVE]: () => { calls += 1; return json(422, { error: { code: "VALIDATION" } }); } });
+    const options = { env: { BRAVE_SEARCH_API_KEY: "k" }, cooldowns: new ProviderCooldowns() };
+    await webSearch("q", 5, fetchFn, options);
+    await webSearch("q2", 5, fetchFn, options);
+    expect(calls).toBe(2);
+  });
+
+  it("merges the open sources when no full web search answers, and says they are narrower", async () => {
+    const rss = `<rss><channel><title>feed</title><item><title>Ducks return &amp; stay - Example Times</title><link>https://news.example/1</link><pubDate>Mon, 27 Jul 2026 07:00:00 GMT</pubDate><source url="https://news.example">Example Times</source></item></channel></rss>`;
+    const { fetchFn } = network({
+      [WIKI]: () => json(200, { query: { search: [{ title: "Duck pond", snippet: "A <span>pond</span>" }] } }),
+      "news.google.com": () => new Response(rss),
+      "api.mwmbl.org": () => json(200, [{ url: "https://example.org/ducks", title: [{ value: "Duck " }, { value: "guide" }], extract: [{ value: "All about ducks" }] }, { url: "https://example.org/2", title: [{ value: "Two" }], extract: [] }]),
+    });
+    const out = await webSearch("duck pond", 4, fetchFn, { env: {}, cooldowns: new ProviderCooldowns() });
+    expect(out).toContain("(Mwmbl, Google News, Wikipedia; open sources only, narrower than a full web search)");
+    expect(out).toContain("1. Duck guide\nhttps://example.org/ducks\nAll about ducks");
+    expect(out).toContain("2. Ducks return & stay - Example Times (2026-07-27)\nhttps://news.example/1");
+    expect(out).toContain("3. Duck pond\nhttps://en.wikipedia.org/wiki/Duck_pond\nA pond");
+    expect(out).toContain("4. Two");
+  });
+});
+
+describe("cooldowns", () => {
+  it("doubles with repeated limits, jitters, stays bounded, and clears on success", () => {
+    const time = clock();
+    const cooldowns = new ProviderCooldowns({ now: time.now, random: () => 1 });
+    const wait = () => cooldowns.blocked("p")!.until - time.now();
+    cooldowns.fail("p", "rate");
+    expect(wait()).toBe(72_000);
+    cooldowns.fail("p", "rate");
+    expect(wait()).toBe(144_000);
+    for (let i = 0; i < 20; i += 1) cooldowns.fail("p", "rate");
+    expect(wait()).toBeLessThanOrEqual(36 * 60_000);
+    cooldowns.succeed("p");
+    expect(cooldowns.blocked("p")).toBeNull();
+    cooldowns.fail("p", "rate", 10 * 24 * 3_600_000);
+    expect(wait()).toBeLessThanOrEqual(3_600_000);
+  });
+});
+
+describe("web search health", () => {
+  it("names the working provider and why the others were passed over, on one line", async () => {
+    const { fetchFn } = network({ [READER]: reader(GOOD) });
+    const options = { env: {}, cooldowns: new ProviderCooldowns() };
+    expect(webSearchState(options.cooldowns)).toBe("not used yet since Flyd started");
+    const line = await webSearchHealth(fetchFn, options);
+    expect(line).toBe("Web search: working, using DuckDuckGo through Jina Reader (DuckDuckGo: could not connect)");
+    expect(webSearchState(options.cooldowns)).toMatch(/^working, last answered by DuckDuckGo through Jina Reader at /);
+  });
+  it("says it is down when nothing answers", async () => {
+    const line = await webSearchHealth(network({}).fetchFn, { env: {}, cooldowns: new ProviderCooldowns() });
+    expect(line).toMatch(/^Web search: NOT working \(DuckDuckGo: could not connect/);
+    expect(line).not.toContain("\n");
+  });
+});
+
+describe("Evidence Engine web search", () => {
+  it("searches without a key", async () => {
+    const { fetchFn } = network({ [DDG]: () => new Response(GOOD) });
+    const items = await new PublicSearchAdapter({ fetchFn, cooldowns: new ProviderCooldowns() }).search({ query: "q", queryLabel: "main", limit: 1 });
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({ capability: "web", locator: "https://example.org/a?b=1", title: "Example & Sons" });
+  });
+  it("lets the reader rest everywhere after one caller meets its limit", async () => {
+    const cooldowns = new ProviderCooldowns();
+    const { fetchFn, hosts } = network({ [READER]: () => new Response("", { status: 429 }) });
+    const adapter = new JinaReaderAdapter({ fetchFn, cooldowns });
+    await expect(adapter.read({ locator: "https://example.org/" })).rejects.toThrow(/429/);
+    expect((await adapter.probe()).status).toBe("degraded");
+    expect(await webSearch("q", 5, fetchFn, { env: {}, cooldowns })).toContain("through Jina Reader: too many requests");
+    expect(hosts.filter((host) => host === READER)).toHaveLength(1);
+  });
+  it("uses the keyless search when Jina Search fails on the query itself", async () => {
+    const { fetchFn } = network({ [DDG]: () => new Response(GOOD), "s.jina.ai": () => new Response("", { status: 200 }) });
+    const flaky: FetchLike = async (input, init) => String(input).includes("s.jina.ai") && init?.method === "POST"
+      ? new Response("", { status: 429 }) : fetchFn(input, init);
+    const registry = createDefaultEvidenceRegistry({ env: { JINA_API_KEY: "k" }, fetchFn: flaky, commandRunner: async () => { throw new Error("absent"); }, socialMinimumIntervalMs: 0, cooldowns: new ProviderCooldowns() });
+    const bundle = await new EvidenceEngine(registry).research("latest example version", "quick");
+    expect(bundle.evidence.map((item) => item.backend)).toContain("web:public-search");
+    expect(bundle.gaps.filter((gap) => gap.capability === "web")).toEqual([]);
+  });
+});

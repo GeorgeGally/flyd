@@ -25,7 +25,7 @@ describe("default evidence capability registry", () => {
       "x",
       "youtube",
     ]);
-    expect(registry.adaptersFor("web").flatMap((adapter) => adapter.operations)).toEqual(["read", "search", "read"]);
+    expect(registry.adaptersFor("web").flatMap((adapter) => adapter.operations)).toEqual(["read", "search", "read", "search"]);
     expect(registry.adaptersFor("github")[0].operations).toEqual(["read", "search"]);
     expect(registry.adaptersFor("hackernews")[0].operations).toEqual(["read", "search"]);
     expect(registry.adaptersFor("reddit")[0].operations).toEqual(["read", "search"]);
@@ -59,12 +59,12 @@ describe("default evidence capability registry", () => {
     )?.status;
 
     expect(status("web", "read")).toBe("ready");
-    expect(status("web", "search")).toBe("auth_required");
+    expect(status("web", "search")).toBe("degraded"); // keyless search
     expect(status("github", "search")).toBe("degraded");
     expect(status("hackernews", "search")).toBe("ready");
     expect(status("reddit", "search")).toBe("degraded");
     expect(status("x", "read")).toBe("auth_required");
     expect(status("x", "search")).toBe("auth_required");
-    expect(report.summary.auth_required).toBe(3);
+    expect(report.summary.auth_required).toBe(2);
   });
 });

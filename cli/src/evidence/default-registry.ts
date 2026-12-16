@@ -5,9 +5,11 @@ import { RedditAdapter } from "./adapters/reddit.js";
 import { RssAdapter } from "./adapters/rss.js";
 import { JinaReaderAdapter, JinaSearchAdapter } from "./adapters/web-jina.js";
 import { PublicPageReaderAdapter } from "./adapters/web-public.js";
+import { PublicSearchAdapter } from "./adapters/web-public-search.js";
 import { XApiAdapter } from "./adapters/x-api.js";
 import { YoutubeYtDlpAdapter } from "./adapters/youtube-ytdlp.js";
 import type { CommandRunner, FetchLike } from "./adapters/common.js";
+import type { ProviderCooldowns } from "./provider-cooldown.js";
 
 export interface DefaultEvidenceRegistryOptions {
   env?: NodeJS.ProcessEnv;
@@ -15,6 +17,7 @@ export interface DefaultEvidenceRegistryOptions {
   commandRunner?: CommandRunner;
   now?: () => Date;
   socialMinimumIntervalMs?: number;
+  cooldowns?: ProviderCooldowns;
 }
 
 export function createDefaultEvidenceRegistry(
@@ -31,6 +34,7 @@ export function createDefaultEvidenceRegistry(
   return new CapabilityRegistry([
     new JinaReaderAdapter({
       ...sharedHttp,
+      cooldowns: options.cooldowns,
       apiKey: env.JINA_API_KEY,
     }),
     new PublicPageReaderAdapter(sharedHttp),
@@ -38,6 +42,7 @@ export function createDefaultEvidenceRegistry(
       ...sharedHttp,
       apiKey: env.JINA_API_KEY,
     }),
+    new PublicSearchAdapter({ ...sharedHttp, env, cooldowns: options.cooldowns }),
     new GitHubRestAdapter({
       ...sharedHttp,
       token: env.GITHUB_TOKEN || env.GH_TOKEN,

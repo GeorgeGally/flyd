@@ -5,6 +5,8 @@ import type {
   EvidenceReadRequest,
   EvidenceSearchRequest,
 } from "../types.js";
+import { READER } from "../jina-reader.js";
+import { responseFailure, sharedCooldowns, type ProviderCooldowns } from "../provider-cooldown.js";
 import {
   fetchJson,
   fetchWithTimeout,
@@ -44,10 +46,18 @@ interface JinaAdapterOptions {
   fetchFn?: FetchLike;
   apiKey?: string;
   now?: () => Date;
+  cooldowns?: ProviderCooldowns;
 }
 
 function authHeaders(apiKey: string | undefined): Record<string, string> {
   return apiKey ? { Authorization: `Bearer ${apiKey}` } : {};
+}
+
+/** Remembers a 429 from the reader, so search, read_url and the Evidence Engine all give it the same rest. */
+async function noteReaderLimit(response: Response, cooldowns: ProviderCooldowns): Promise<void> {
+  if (response.status !== 429) return;
+  const failure = await responseFailure(response.clone(), false);
+  cooldowns.fail(READER, failure.kind, failure.retryAfterMs, failure.message);
 }
 
 export class JinaReaderAdapter implements CapabilityAdapter {
@@ -60,17 +70,21 @@ export class JinaReaderAdapter implements CapabilityAdapter {
   private readonly fetchFn: FetchLike;
   private readonly apiKey?: string;
   private readonly now: () => Date;
+  private readonly cooldowns: ProviderCooldowns;
 
   constructor(options: JinaAdapterOptions = {}) {
     this.fetchFn = options.fetchFn ?? fetch;
     this.apiKey = options.apiKey;
     this.now = options.now ?? (() => new Date());
+    this.cooldowns = options.cooldowns ?? sharedCooldowns;
   }
 
   async probe(): Promise<CapabilityProbe> {
     // Jina Reader serves reads as POST requests. Its root HEAD endpoint can be
     // rejected by an edge node even when the actual reader is healthy, so probe
     // the same operation Flyd uses rather than reporting a false outage.
+    const resting = this.cooldowns.blocked(READER);
+    if (resting?.kind === "rate") return { status: "degraded", reason: "remote rate limit reached" };
     try {
       const response = await fetchWithTimeout(this.fetchFn, READER_ENDPOINT, {
         method: "POST",
@@ -81,6 +95,7 @@ export class JinaReaderAdapter implements CapabilityAdapter {
         },
         body: JSON.stringify({ url: "https://example.com" }),
       }, 4_000);
+      await noteReaderLimit(response, this.cooldowns);
       if (response.status === 401 || response.status === 403) {
         return this.apiKey
           ? { status: "auth_required", reason: `HTTP ${response.status}` }
@@ -98,7 +113,13 @@ export class JinaReaderAdapter implements CapabilityAdapter {
   }
 
   async read(request: EvidenceReadRequest): Promise<EvidenceItem[]> {
-    const payload = await fetchJson<JinaReaderPayload>(this.fetchFn, READER_ENDPOINT, {
+    if (this.cooldowns.blocked(READER)?.kind === "rate") throw new Error("Jina Reader is resting after a rate limit");
+    const watched: FetchLike = async (input, init) => {
+      const response = await this.fetchFn(input, init);
+      await noteReaderLimit(response, this.cooldowns);
+      return response;
+    };
+    const payload = await fetchJson<JinaReaderPayload>(watched, READER_ENDPOINT, {
       method: "POST",
       headers: {
         Accept: "application/json",

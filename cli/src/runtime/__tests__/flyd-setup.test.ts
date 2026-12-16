@@ -61,7 +61,7 @@ describe("Flyd's own setup", () => {
     expect(report).toMatch(/Deciding who answers[^\n]*openai:gpt-5\.6-sol \[[^\]]*models\.json jobs\.quick\]/);
     expect(report).toMatch(/Speaking replies aloud: gpt-4o-mini-tts-2025-12-15 \[FLYD_TTS_MODEL\]/);
     expect(report).toMatch(/LIVE voice sessions[^\n]*gpt-realtime-2\.1, transcribing George with gpt-realtime-whisper/);
-    expect(report).toMatch(/Web search: Brave Search, then OpenAI web search on gpt-5\.6-luna/);
+    expect(report).toMatch(/Web search: DuckDuckGo, then DuckDuckGo through Jina Reader, then Brave Search, then OpenAI web search on gpt-5\.6-luna, then Mwmbl, then Google News, then Wikipedia; right now: /);
     expect(report).toMatch(/Summaries of long replies[^\n]*grok-4-fast-non-reasoning/);
     expect(report).toContain("Coding crewmates");
     expect(report).toMatch(/claude\/opus \[[^\]]*models\.json jobs\.crew\]/);
