@@ -260,6 +260,25 @@ describe("erasing one chat reaches a merged note, and tidying never loses an ent
     expect(JSON.parse(readFileSync(paths.sources, "utf8"))[entryId("The blue dinghy has a sail")]).toEqual([second]);
   });
 
+  it("a merged note worded from both chats goes when either chat is erased, and the other original returns with its own source", () => {
+    const [first, second] = [chat("the dinghy is blue"), chat("the blue dinghy has a sail")];
+    add("The dinghy is blue", first);
+    add("The blue dinghy has a sail", second);
+    const merged = "The dinghy is blue, the blue dinghy has a sail";
+    expect(applyMemoryOps([{ op: "merge", ids: texts().map(entryId), text: merged }], { paths, auto: true, mergeRelated: true }).merged).toBe(1);
+    expect(texts()).toEqual([merged]);
+    const db = new Database(defaultIntelligenceDbPath());
+    db.prepare("UPDATE personal_events SET erased = 1 WHERE id = ?").run(first.slice("event:".length));
+    db.close();
+    expect(readMemoryEntries(paths)).toEqual([]);
+    expect(purgeRevokedCuratedMemory(store, paths)).toBe(1);
+    purgeRevokedArchivedMemory(store, paths);
+    expect(texts()).toEqual(["The blue dinghy has a sail"]);
+    expect(readMemoryEntries(paths).map((entry) => entry.text)).toEqual(["The blue dinghy has a sail"]);
+    expect(JSON.parse(readFileSync(paths.sources, "utf8"))[entryId("The blue dinghy has a sail")]).toEqual([second]);
+    expect(readFileSync(paths.archive, "utf8")).not.toContain("The dinghy is blue");
+  });
+
   it("an eviction made to fit the budget has an undo receipt, and undoing a backfill restores it", () => {
     const filler = Array.from({ length: 40 }, (_, i) => `The kiln number ${i} holds ${"glaze ".repeat(70)}batch ${i}`);
     writeFileSync(paths.memory, `## Facts\n${filler.map((text) => `- ${text} <!--a:2026-12-01-->`).join("\n")}\n`);
