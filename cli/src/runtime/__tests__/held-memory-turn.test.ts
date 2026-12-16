@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CognitiveCurator } from "../../cognition/curator/curator.js";
 import { IntelligenceEventStore } from "../../intelligence/event-store.js";
-import { applyMemoryOps, memoryPaths, pendingMemoryReviews, readMemoryEntries } from "../../council/memory-store.js";
+import { applyMemoryOps, memoryPaths, pendingMemoryReviews, readMemoryEntries, readMemoryUndoReceipts } from "../../council/memory-store.js";
 import { respondToConversation } from "../conversation-responder.js";
 
 vi.setConfig({ testTimeout: 30_000 });
@@ -98,6 +98,36 @@ describe("held memory in a real chat turn", () => {
       persistReceipt: async (input) => input as never,
     });
     expect(prompt).not.toContain(held.id);
+  });
+});
+
+describe("what the Librarian saved from his words", () => {
+  it("reaches the next answer once, and is not repeated after he was told", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "flyd-saved-turn-"));
+    roots.push(dir);
+    vi.stubEnv("FLYD_DIR", dir);
+    vi.stubEnv("FLYD_MEMORY_DIR", dir);
+    const store = new IntelligenceEventStore();
+    const ref = "event:" + new CognitiveCurator(store).recordConversationTurn({ sessionId: "earlier", user: "I prefer short replies", assistant: "Sure." });
+    store.close();
+    const paths = memoryPaths(dir);
+    applyMemoryOps([{ op: "add", section: "Who he is", text: "George prefers short replies", sources: [ref] }], { paths, auto: true });
+    const ask = async (turnNumber: number, answer: string) => {
+      let sent = "";
+      await respondToConversation({
+        message: "What time does the venue open on Saturday?", sessionId: "saved-1", turnNumber, history: [],
+        memory: { verdict: "insufficient", matches: [] }, situation: null, onToken: () => undefined,
+      }, {
+        routeTurn: answerRoute,
+        runAgentLoop: async (system, prompt) => { sent = system + "\n" + prompt; return `<final>${answer}</final>`; },
+        persistReceipt: async (input) => input as never,
+      });
+      return sent;
+    };
+    expect(await ask(1, "9am.")).toContain("Saved to memory since he last wrote");
+    expect(await ask(2, "9am. Noted: you prefer short replies.")).toContain("Saved to memory since he last wrote");
+    await vi.waitFor(() => expect(readMemoryUndoReceipts(paths)[0]?.told).toBe(true));
+    expect(await ask(3, "9am.")).not.toContain("Saved to memory since he last wrote");
   });
 });
 

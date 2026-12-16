@@ -117,7 +117,7 @@ const PASS_ON = ["pass_on_question"];
 // remember out of sight the fact was lost while Flyd said "Got it".
 const HEARS_HIM = new Set(["work_model", "retire_card", "remember"]);
 // What an answer or a question back must still do when he tells Flyd something about his life.
-const KEEP_WHAT_HE_SAYS = "If he tells you or corrects a fact about himself, his life or his people, save it with remember in this turn as one self-contained sentence in his terms (\"George's wife Erica is Singaporean\"), then reply.";
+const KEEP_WHAT_HE_SAYS = "If he tells you or corrects a fact about himself, his life or his people, save it with remember in this turn as one self-contained sentence in his terms (\"George's wife Erica is Singaporean\"), then confirm it in a few words (\"Noted.\") as you reply.";
 
 // A short reply is his answer to what was just said or asked: a yes or no, a
 // pick from the options offered, or an acknowledgement.

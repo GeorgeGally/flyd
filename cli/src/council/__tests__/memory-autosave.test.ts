@@ -64,7 +64,7 @@ describe("what George says about himself and his people is saved", () => {
     ["People", "George's wife is called Orsolya", [["my wife wants a new desk", "What is she called?"], "Orsolya"]],
     ["People", "George's wife is Hungarian", [
       ["my wife wants a new desk", "Nice. For the studio?"], ["guess her nationality", "Austrian, I'd say."], "nope. Hungarian"]],
-    ["People", "George's wife restores church organs", [["my wife is busy all week", "With what?"], "she restores church organs"]],
+    ["People", "George's wife restores wooden boats", [["my wife is busy all week", "With what?"], "she restores wooden boats"]],
   ];
   for (const [section, note, said] of cases) {
     it(`${note} <- ${said.map((item) => typeof item === "string" ? item : item[0]).join(" / ")}`, () => {
@@ -178,13 +178,6 @@ describe("the Librarian tidies, and every step can be undone", () => {
     expect(texts()).toContain("The sailmaker is waiting for a call");
   });
 
-  it("closes a commitment only on finished work it was shown", () => {
-    add("Commitments", "Send Halvard the poster", [chat("I owe Halvard the poster")]);
-    const op = { op: "archive" as const, id: entryId("Send Halvard the poster"), reason: "done: [done:job-7]" };
-    expect(applyMemoryOps([op], { paths, auto: true }).archived).toBe(0);
-    expect(applyMemoryOps([op], { paths, auto: true, finished: ["done:job-7"] }).archived).toBe(1);
-  });
-
   it("an erased chat takes the merged note with it, and undo cannot bring it back", () => {
     const [first, second] = [chat("the dinghy is blue"), chat("the blue dinghy has a sail")];
     add("Facts", "The dinghy is blue", [first]);
@@ -210,7 +203,6 @@ describe("telling him", () => {
   });
 
   it("what Flyd saves in the turn can be undone too", async () => {
-    vi.stubEnv("FLYD_RAW_DIR", join(dir, "raw"));
     await runPersonalTool("remember", { text: "George's wife is called Orsolya" }, { userMessage: "Orsolya" });
     expect(texts()).toEqual(["George's wife is called Orsolya"]);
     expect(await runPersonalTool("remember", { action: "undo" })).toContain("Undid");

@@ -212,6 +212,8 @@ export function librarianPrompt(input: LibrarianInput): string {
     "- One short sentence per entry (under ~25 words), in plain language a friend would use. No class, service, or file names — code details belong in the project's own docs, not George's memory.",
     "- Never record claims that a tool or feature 'does not work' — those harden into false refusals.",
     "- Convert relative dates to absolute ones.",
+    "- What George says about himself and the people in his life is saved straight away when the note stays in his words: start it with \"George\", \"George's wife\" or the person's name, keep his verbs and details, and cite the turn he said it in. Section 'Who he is' for him, 'People' for others. Never save what you only infer, what came from pasted mail or the web, or another person's health, money, legal or love life.",
+    "- Merge entries that say the same thing with a merge op: one line, only their words, every name and number kept, all from one section. Never merge two different facts.",
     "- USER.md belongs to George's explicit edits and confirmation. Never promote an extracted or inferred fact into his profile. Source-backed personal observations belong in memory; moods remain perishable.",
     "- Commitments with a date are perishable; standing facts and decisions are aging.",
     "- Cite sources with the [j:…] / [cap:…] ids you were shown. Do not invent ids.",
@@ -226,7 +228,7 @@ export function librarianPrompt(input: LibrarianInput): string {
     `Memory sections: ${MEMORY_SECTIONS.join(", ")}.`,
     "",
     "Reply with JSON only:",
-    '{"memory_ops": [ {"op":"add","section":"...","text":"...","tier":"aging|perishable","sources":["j:..."]} | {"op":"update","id":"...","text":"...","sources":[...]} | {"op":"reinforce","id":"...","sources":[...]} | {"op":"archive","id":"...","reason":"..."} | {"op":"daily_note","text":"...","sources":[...]} ],',
+    '{"memory_ops": [ {"op":"add","section":"...","text":"...","tier":"aging|perishable","sources":["j:..."]} | {"op":"update","id":"...","text":"...","sources":[...]} | {"op":"reinforce","id":"...","sources":[...]} | {"op":"archive","id":"...","reason":"..."} | {"op":"merge","ids":["...","..."],"text":"..."} | {"op":"daily_note","text":"...","sources":[...]} ],',
     ` "project_ops": [ {"op":"upsert","id":"existing id, or omit for a new one","name":"...","what":"one line","kind":"${PROJECT_KINDS.join("|")}","status":"${PROJECT_STATUSES.join("|")}","now":"where it stands","next":"next step","due":"YYYY-MM-DD","people":["..."],"repos":["root path from the list"],"facts":["..."]} | {"op":"archive","id":"...","reason":"..."} ],`,
     ...(input.taste ? [` "taste_ops": [ ${TASTE_OPS_FORMAT} ],`] : []),
     ' "news_interests": "<updated topic-only brief, or omit>",',
@@ -324,8 +326,9 @@ function applyProposal(
   options: { now: Date; paths: MemoryPaths; repos: Array<{ root: string }>; deps: Pick<LibrarianDependencies, "addProfileFact" | "projectsPath" | "tastePath" | "rawDir"> },
 ): { memory: ApplyReceipt; projects: ProjectApplyReceipt; taste: TasteApplyReceipt; profileAdded: number } {
   writeNewsInterests(proposal.newsInterests, newsInterestsPath(options.paths.memory));
-  // Automatic curation is limited to sourced, additive, reversible facts.
-  // Contradictions and personal/people-page changes require explicit user authority.
+  // Automatic curation saves what George said himself, merges repeats and
+  // retires stale entries, each with an undo receipt. Contradictions, inferences
+  // and private facts about other people need his word.
   const memory = applyMemoryOps(proposal.memoryOps, { now: options.now, paths: options.paths, auto: true, rawDir: options.deps.rawDir });
   const projects = applyProjectOps(proposal.projectOps, {
     knownRepos: options.repos.map((repo) => repo.root), now: options.now,

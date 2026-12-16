@@ -58,10 +58,10 @@ describe("investigator", () => {
       recall: async () => `- [older] I have Sunday dinner with Sam. (event:${source})`,
       now: () => new Date("2026-09-27T10:00:00Z"),
     });
-    // People-page changes now need human authority, even when the Investigator found an original.
-    expect(result).toEqual({ status: "done", area: expect.stringContaining("people"), added: 0 });
+    // He said it himself, so it is saved without asking.
+    expect(result).toEqual({ status: "done", area: expect.stringContaining("people"), added: 1 });
     const { readMemoryEntries, memoryPaths } = await import("../memory-store.js");
-    expect(readMemoryEntries(memoryPaths(process.env.FLYD_MEMORY_DIR!), false)).toEqual([]);
+    expect(readMemoryEntries(memoryPaths(process.env.FLYD_MEMORY_DIR!), false).map((entry) => entry.text)).toEqual(["George has Sunday dinner with Sam."]);
     expect((await investigate({ complete, now: () => new Date("2026-09-27T12:00:00Z") })).status).toBe("not_due");
   });
 });
