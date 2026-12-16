@@ -35,7 +35,7 @@ import { oversizedListItems, oversizedListSummary } from "../council/standard.js
 import { artefactRequiredViolation, dateProblems, DELEGATIONS, honestyRewritePrompt, retiredPhraseProblems, retiredPhrasesIn, roleProblems, styleProblems, unsupportedClaims } from "./honesty-check.js";
 import { isMutatingToolCall, PERSONAL_TOOL_NAMES, personalTools, runPersonalTool, type PersonalToolDependencies } from "./personal-tools.js";
 import { ASSISTANT_TOOL_NAMES, assistantTools, runAssistantTool, type AssistantToolContext } from "./assistant-tools.js";
-import { fetchPublicUrl } from "./url-guard.js";
+import { htmlToText, readPage } from "./page-reader.js";
 import { withSecurityAudit } from "./code-audit.js";
 import { agendaPromptBlock } from "./session-briefing.js";
 import { coordinatePreparation, type InitiativeDependencies } from "./conversational-initiative.js";
@@ -658,31 +658,6 @@ function extractMetaContent(html: string, property: string): string | undefined 
   return content ? decodeHtmlEntities(content).trim() : undefined;
 }
 
-function metaRefreshTarget(html: string): string | undefined {
-  const tag = html.match(/<meta[^>]+http-equiv=["']?refresh["']?[^>]*>/i)?.[0];
-  if (!tag) return undefined;
-  const content = tag.match(/content=["'][^"']*url\s*=\s*([^"']+)["']?/i)?.[1];
-  return content?.trim();
-}
-
-function htmlToText(html: string): string {
-  return html
-    .replace(/<script[\s\S]*?<\/script>/gi, " ")
-    .replace(/<style[\s\S]*?<\/style>/gi, " ")
-    .replace(/<[^>]+>/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
-async function readUrlHtml(fetchFn: FetchLike, url: string, signal: AbortSignal): Promise<string> {
-  const response = await fetchPublicUrl(fetchFn as (input: string, init?: RequestInit) => Promise<Response>, url, {
-    signal,
-    headers: { "User-Agent": "Mozilla/5.0 (compatible; Flyd)" },
-  });
-  if (!response.ok) throw new Error(`HTTP ${response.status} for ${url}`);
-  return await response.text();
-}
-
 function truncateText(text: string, max: number): string {
   return text.length > max ? `${text.slice(0, max)}\n... (truncated)` : text;
 }
@@ -903,21 +878,13 @@ function createToolHandler(
       case "read_url": {
         const url = String(input.url ?? "").trim();
         if (!/^https?:\/\//i.test(url)) return `Error: read_url requires an absolute http(s) URL`;
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 12_000);
         try {
-          let html = await readUrlHtml(fetchFn, url, controller.signal);
-          const refreshTarget = metaRefreshTarget(html);
-          if (refreshTarget) {
-            const target = new URL(refreshTarget, url).toString();
-            if (target !== url) {
-              try {
-                html = await readUrlHtml(fetchFn, target, controller.signal);
-              } catch {
-                return `Error: meta-refresh to ${target} failed for ${url}`;
-              }
-            }
+          const page = await readPage(fetchFn, url);
+          if (page.via === "reader") {
+            const body = [page.title, page.body].filter(Boolean).join("\n\n");
+            return withSecurityAudit(truncateText(body, 8000), url, page.body);
           }
+          const html = page.body;
           const title = extractMetaContent(html, "og:title") ?? extractMetaContent(html, "title");
           const description = extractMetaContent(html, "og:description") ?? extractMetaContent(html, "description");
           const text = htmlToText(html);
@@ -937,8 +904,6 @@ function createToolHandler(
         } catch (e) {
           const message = e instanceof Error ? e.message : String(e);
           return `Error fetching ${url}: ${message}`;
-        } finally {
-          clearTimeout(timer);
         }
       }
       default:

@@ -26,6 +26,12 @@ export type CommandRunner = (
 ) => Promise<CommandResult>;
 
 export const DEFAULT_HTTP_TIMEOUT_MS = 8_000;
+/** What an ordinary browser sends; some sites refuse a request without them. */
+export const BROWSER_HEADERS: Record<string, string> = {
+  "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36",
+  Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+  "Accept-Language": "en-US,en;q=0.9",
+};
 const DEFAULT_COMMAND_TIMEOUT_MS = 12_000;
 const MAX_COMMAND_BUFFER = 8 * 1024 * 1024;
 const MAX_EVIDENCE_CONTENT_CHARS = 24_000;

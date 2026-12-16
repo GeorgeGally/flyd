@@ -1,10 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { appleScriptError, isMutatingToolCall, runPersonalTool, webSearch } from "../personal-tools.js";
-import type { FetchLike } from "../../evidence/adapters/common.js";
-
-function jsonResponse(status: number, body: unknown): Response {
-  return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
-}
+import { appleScriptError, isMutatingToolCall, runPersonalTool } from "../personal-tools.js";
 
 describe("personal tools", () => {
   it("never executes AppleScript from the test runner", async () => {
@@ -165,27 +160,6 @@ describe("personal tools", () => {
     expect(isMutatingToolCall("bash", { command: "ls" })).toBe(true);
     expect(isMutatingToolCall("web_search", { query: "x" })).toBe(false);
     expect(isMutatingToolCall("read_file", { path: "x" })).toBe(false);
-  });
-
-  it("falls through a rejected search key to the next provider and stops retrying it", async () => {
-    vi.stubEnv("BRAVE_SEARCH_API_KEY", "bad");
-    vi.stubEnv("JINA_API_KEY", "");
-    vi.stubEnv("OPENAI_API_KEY", "oa");
-    const hosts: string[] = [];
-    const fetchFn: FetchLike = async (input) => {
-      const url = String(input);
-      hosts.push(new URL(url).host);
-      if (url.includes("brave.com")) return jsonResponse(422, { error: "SUBSCRIPTION_TOKEN_INVALID" });
-      return jsonResponse(200, {
-        output: [{ type: "message", content: [{ type: "output_text", text: "Antonelli won (formula1.com?utm_source=openai)" }] }],
-      });
-    };
-    const first = await webSearch("latest F1 winner", 5, fetchFn);
-    expect(first).toContain("(openai)");
-    expect(first).toContain("Antonelli won (formula1.com)");
-    hosts.length = 0;
-    await webSearch("another query", 5, fetchFn);
-    expect(hosts).toEqual(["api.openai.com"]);
   });
 
   it("extracts the AppleScript error instead of an empty trailing line", () => {

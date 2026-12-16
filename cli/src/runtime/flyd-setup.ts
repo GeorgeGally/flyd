@@ -80,7 +80,7 @@ export async function flydModelAssignments(): Promise<ModelAssignment[]> {
     { turnRouteJevModel },
     { jevModel },
     { crewModel },
-    { webSearchModel, webSearchOrder },
+    { webSearchModel, webSearchOrder, webSearchState },
     { queryExpansionModel },
     { summaryModels },
     { predictionModel },
@@ -96,7 +96,7 @@ export async function flydModelAssignments(): Promise<ModelAssignment[]> {
     import("./turn-plan.js"),
     import("../cognition/system-one/jev.js"),
     import("../crew/crew.js"),
-    import("./personal-tools.js"),
+    import("../evidence/web-search.js"),
     import("../lib/query-expansion.js"),
     import("../conversation-view/summaries.js"),
     import("../conversation-view/composer-predictions.js"),
@@ -179,9 +179,7 @@ export async function flydModelAssignments(): Promise<ModelAssignment[]> {
   const searches = webSearchOrder();
   add({
     job: "Web search",
-    model: searches.length
-      ? searches.map((search) => (search.name === "openai" ? `${search.label} on ${webSearchModel()}` : search.label)).join(", then ")
-      : "none (no BRAVE_SEARCH_API_KEY, JINA_API_KEY or OPENAI_API_KEY)",
+    model: `${searches.map((search) => (search.name === "openai" ? `${search.label} on ${webSearchModel()}` : search.label)).join(", then ")}; right now: ${webSearchState()}`,
     settings: ["FLYD_WEB_SEARCH_MODEL"],
   });
 

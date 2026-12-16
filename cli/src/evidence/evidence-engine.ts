@@ -94,6 +94,7 @@ async function runSubqueries(
   inspectionByCapability: Map<CapabilityName, CapabilityInspection>,
   streams: EvidenceStream[],
   gaps: EvidenceGap[],
+  registry: CapabilityRegistry,
 ): Promise<void> {
   await Promise.all(subqueries.flatMap((subquery) =>
     subquery.capabilities.map(async (capability) => {
@@ -108,11 +109,16 @@ async function runSubqueries(
         return;
       }
 
+      const request = { query: subquery.query, queryLabel: subquery.label, limit: maxPerStream };
       try {
-        const items = await search.call(inspection.adapter, {
-          query: subquery.query,
-          queryLabel: subquery.label,
-          limit: maxPerStream,
+        const items = await search.call(inspection.adapter, request).catch(async (error: unknown) => {
+          // A healthy probe cannot guarantee this query: the next registered web search gets it.
+          const primary = inspection.adapter!;
+          const next = capability === "web"
+            ? registry.adaptersFor(capability).find((adapter) => adapter.priority > primary.priority && adapter.search)
+            : undefined;
+          if (!next?.search) throw error;
+          return next.search(request);
         });
         streams.push({
           label: subquery.label,
@@ -214,7 +220,7 @@ export class EvidenceEngine {
         if (gap) addGapOnce(gaps, gap);
       }
 
-      await runSubqueries(plan.subqueries, plan.maxPerStream, inspectionByCapability, streams, gaps);
+      await runSubqueries(plan.subqueries, plan.maxPerStream, inspectionByCapability, streams, gaps, this.registry);
 
       if (depth === "deep" && streams.some((stream) => stream.items.length > 0)) {
         const preliminaryPlan = fusionPlanForStreams(plan, streams, depth);
@@ -226,7 +232,7 @@ export class EvidenceEngine {
           ...followUp,
           capabilities: topAvailable,
         }));
-        await runSubqueries(drillSubqueries, Math.min(8, plan.maxPerStream), inspectionByCapability, streams, gaps);
+        await runSubqueries(drillSubqueries, Math.min(8, plan.maxPerStream), inspectionByCapability, streams, gaps, this.registry);
         plan = { ...plan, subqueries: [...plan.subqueries, ...drillSubqueries] };
       }
     }
