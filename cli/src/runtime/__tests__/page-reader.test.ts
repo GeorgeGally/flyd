@@ -69,6 +69,39 @@ describe("reading a page", () => {
     for (const net of [redirect, signed]) expect(net.asked.some((line) => line.startsWith("reader"))).toBe(false);
   });
 
+  it.each([
+    "https://example.org/s/Xk3jQ9vL2mNpR7tW",
+    "https://example.org/d/1A2b3C4d5E6f7G8h9I0j/view",
+    "https://example.org/share/anything",
+    "https://example.org/files/9f1c2d3e-4b5a-6789-abcd-ef0123456789",
+    "https://example.org/x/aB3dE6gH9jK2mN5pQ8sT1vW4yZ",
+    "https://docs.google.com/document/d/abc/edit",
+    "https://www.notion.so/page",
+    "https://www.dropbox.com/s/abc/file.pdf",
+  ])("does not forward a private-looking link to the reader: %s", async (link) => {
+    const net = network(() => new Response("", { status: 403 }));
+    await expect(net.read(link)).rejects.toThrow(/private link/);
+    expect(net.asked.some((line) => line.startsWith("reader"))).toBe(false);
+  });
+
+  it("still reads a private-looking link directly", async () => {
+    const net = network(() => new Response("<p>Plenty of words here.</p>"));
+    expect(await net.read("https://example.org/s/Xk3jQ9vL2mNpR7tW")).toMatchObject({ via: "direct" });
+  });
+
+  it("does not forward a page whose meta refresh points at a private link", async () => {
+    const net = network(() => new Response(`<meta http-equiv="refresh" content="0;url=/share/abc">`));
+    const result = await net.read("https://example.org/");
+    expect(result.via).toBe("direct");
+    expect(net.asked.some((line) => line.startsWith("reader"))).toBe(false);
+  });
+
+  it("still forwards ordinary article slugs and numeric ids to the reader", async () => {
+    const net = network(() => new Response("", { status: 403 }));
+    await net.read("https://example.org/2026/12/some-long-article-title-about-ducks-and-ponds-1234567890").catch(() => undefined);
+    expect(net.asked.some((line) => line.startsWith("reader"))).toBe(true);
+  });
+
   it("follows a meta refresh", async () => {
     const pages = [new Response(`<meta http-equiv="refresh" content="0;url=index.php">`), new Response("<p>Home</p>")];
     const net = network(() => pages.shift()!);

@@ -132,20 +132,57 @@ describe("web search chain", () => {
     expect(calls).toBe(2);
   });
 
-  it("merges the open sources when no full web search answers, and says they are narrower", async () => {
-    const rss = `<rss><channel><title>feed</title><item><title>Ducks return &amp; stay - Example Times</title><link>https://news.example/1</link><pubDate>Mon, 27 Jul 2026 07:00:00 GMT</pubDate><source url="https://news.example">Example Times</source></item></channel></rss>`;
-    const { fetchFn } = network({
-      [WIKI]: () => json(200, { query: { search: [{ title: "Duck pond", snippet: "A <span>pond</span>" }] } }),
-      "news.google.com": () => new Response(rss),
-      "api.mwmbl.org": () => json(200, [{ url: "https://example.org/ducks", title: [{ value: "Duck " }, { value: "guide" }], extract: [{ value: "All about ducks" }] }, { url: "https://example.org/2", title: [{ value: "Two" }], extract: [] }]),
+  it("asks the open sources one at a time and stops at the first that answers", async () => {
+    const net = network({
+      "api.mwmbl.org": () => json(200, [{ url: "https://example.org/ducks", title: [{ value: "Duck guide" }], extract: [{ value: "All about ducks" }] }]),
+      "news.google.com": () => new Response("<rss></rss>"),
+      [WIKI]: () => json(200, { query: { search: [] } }),
     });
-    const out = await webSearch("duck pond", 4, fetchFn, { env: {}, cooldowns: new ProviderCooldowns() });
-    expect(out).toContain("(Mwmbl, Google News, Wikipedia; open sources only, narrower than a full web search)");
+    const out = await webSearch("duck pond", 4, net.fetchFn, { env: {}, cooldowns: new ProviderCooldowns() });
+    expect(out).toContain("(Mwmbl; open sources only, narrower than a full web search)");
     expect(out).toContain("1. Duck guide\nhttps://example.org/ducks\nAll about ducks");
-    expect(out).toContain("2. Ducks return & stay - Example Times (2026-07-27)\nhttps://news.example/1");
-    expect(out).toContain("3. Duck pond\nhttps://en.wikipedia.org/wiki/Duck_pond\nA pond");
-    expect(out).toContain("4. Two");
+    expect(net.hosts).not.toContain("news.google.com");
+    expect(net.hosts).not.toContain(WIKI);
   });
+
+  it("falls to the next open source only after the earlier one failed", async () => {
+    const net = network({ [WIKI]: () => json(200, { query: { search: [{ title: "Duck pond", snippet: "A pond" }] } }) });
+    const out = await webSearch("duck pond", 4, net.fetchFn, { env: {}, cooldowns: new ProviderCooldowns() });
+    expect(out).toContain("(Wikipedia; open sources only");
+    expect(net.hosts.indexOf("api.mwmbl.org")).toBeLessThan(net.hosts.indexOf("news.google.com"));
+  });
+
+  it.each([
+    "email jane.doe@example.org about the invoice",
+    "call +44 20 7946 0958 back",
+    "who owns 415-555-0132",
+    "is sk_test4eC39HqLyjWDarjtT1zdp7dc leaked",
+    "token a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6 meaning",
+  ])("never sends a query with private details to a provider without the owner's key: %s", async (query) => {
+    const net = network({});
+    const out = await webSearch(query, 3, net.fetchFn, { env: {}, cooldowns: new ProviderCooldowns() });
+    expect(net.hosts).toEqual([]);
+    expect(out).toContain("skipped to protect private details");
+    expect(out).not.toContain("example.org");
+  });
+
+  it("still uses a keyed provider for a query with private details, and never rests the keyless ones", async () => {
+    const cooldowns = new ProviderCooldowns();
+    const net = network({ [BRAVE]: () => json(200, { web: { results: [{ title: "T", url: "https://example.org/x", description: "d" }] } }) });
+    const out = await webSearch("find jane.doe@example.org", 3, net.fetchFn, { env: { BRAVE_SEARCH_API_KEY: "k" }, cooldowns });
+    expect(net.hosts).toEqual([BRAVE]);
+    expect(out).toContain("Brave Search");
+    expect(cooldowns.all()).toEqual([]);
+  });
+
+  it("does not mistake ordinary queries for private details", async () => {
+    for (const query of ["flight BA2490 on 2026-12-16 costs $1,299.99", "node 24.22.3 release notes", "Supercalifragilisticexpialidocious meaning", "some-long-article-title-about-2026-results"]) {
+      const net = network({ [DDG]: () => new Response(GOOD) });
+      await webSearch(query, 3, net.fetchFn, { env: {}, cooldowns: new ProviderCooldowns() });
+      expect(net.hosts).toEqual([DDG]);
+    }
+  });
+});
 });
 
 describe("cooldowns", () => {

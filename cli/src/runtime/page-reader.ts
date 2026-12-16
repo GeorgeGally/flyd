@@ -9,6 +9,13 @@ import { BlockedUrlError, fetchPublicUrl, type HostLookup } from "./url-guard.js
 const DIRECT_TIMEOUT_MS = 12_000;
 /** Answers about the page itself, which a second reader cannot change. */
 const FINAL_STATUS = new Set([401, 404, 410]);
+// Privacy policy: a page is read directly first. It goes to the reader service
+// only when it is not a private link: no secret query parameter, no share or
+// token style path, no signed URL, and not a host that serves private content.
+/** Hosts whose pages belong to one person's account or share link. */
+const PRIVATE_HOST = /(?:^|\.)(?:docs\.google\.com|drive\.google\.com|mail\.google\.com|notion\.so|notion\.site|dropbox\.com|dropboxusercontent\.com|outlook\.live\.com|outlook\.office\.com|outlook\.office365\.com|mail\.yahoo\.com|mail\.proton\.me|icloud\.com)$/i;
+/** Path segments that announce a token or an unlisted link in the segment after them. */
+const TOKEN_LEAD = /^(?:s|d|t|k|sh|share|shared|invite|invites|reset|verify|token|unsubscribe)$/i;
 /** Query names that make a link private to whoever holds it: never passed to another service. */
 const SECRET_PARAM = /(?:^|[-_])(?:token|key|apikey|sig|signature|auth|password|passwd|secret|code|session|sid|jwt|credential)$/i;
 
@@ -52,8 +59,20 @@ async function readDirect(fetchFn: FetchLike, url: string, signal: AbortSignal, 
   return await response.text();
 }
 
+function randomLooking(segment: string): boolean {
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(segment)) return true;
+  return /^[A-Za-z0-9_]{24,}$/.test(segment) && /\d/.test(segment) && /[A-Za-z]/.test(segment);
+}
+
 function hasSecret(url: string): boolean {
-  return [...new URL(url).searchParams.keys()].some((name) => SECRET_PARAM.test(name));
+  const { hostname, pathname, searchParams } = new URL(url);
+  if (PRIVATE_HOST.test(hostname)) return true;
+  if ([...searchParams.keys()].some((name) => SECRET_PARAM.test(name))) return true;
+  const segments = pathname.split("/").filter(Boolean);
+  return segments.some((segment, index) => {
+    if (/^(?:share|shared)$/i.test(segment) || randomLooking(segment)) return true;
+    return TOKEN_LEAD.test(segment) && (segments[index + 1]?.length ?? 0) >= 12;
+  });
 }
 
 export async function readPage(fetchFn: FetchLike, url: string, options: PageOptions = {}): Promise<Page> {
@@ -76,7 +95,7 @@ export async function readPage(fetchFn: FetchLike, url: string, options: PageOpt
     if (error instanceof BlockedUrlError || (error instanceof PageFailure && error.final)) throw error;
     problem = error instanceof PageFailure ? error.message : asFailure(error).message;
   }
-  if (hasSecret(target)) {
+  if (hasSecret(url) || hasSecret(target)) {
     if (html) return { via: "direct", body: html };
     throw new Error(`${problem}; not sent to the reader service because it looks like a private link`);
   }

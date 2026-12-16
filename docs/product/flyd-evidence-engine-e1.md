@@ -26,7 +26,7 @@ Rails code remaining in the repository is legacy only. It is not an Evidence Eng
 |---|---|---|---|
 | Web | Jina Reader | `read` | works anonymously at basic limits; optional `JINA_API_KEY` |
 | Web | Jina Search | `search` | `JINA_API_KEY` required |
-| Web | DuckDuckGo (direct, then through Jina Reader), else Mwmbl, Google News RSS and Wikipedia together | `search` | zero configuration; used when Jina Search has no key or fails |
+| Web | DuckDuckGo (direct, then through Jina Reader), else Mwmbl, Google News RSS, then Wikipedia, one at a time; queries with emails, phone numbers or key-like strings skip keyless providers | `search` | zero configuration; used when Jina Search has no key or fails |
 | GitHub | GitHub REST | `read`, `search` | public unauthenticated access; `GITHUB_TOKEN`/`GH_TOKEN` raises limits |
 | RSS/Atom | Flyd native parser | `read` | zero configuration |
 | YouTube | `yt-dlp` | `read`, `search` | local `yt-dlp` binary required |

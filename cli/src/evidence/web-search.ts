@@ -6,7 +6,13 @@ import { asFailure, ProviderFailure, responseFailure, sharedCooldowns, type Prov
 // Flyd's web search: one ordered chain, so a dead key or a busy provider moves
 // the question to the next one instead of ending it. DuckDuckGo leads, keyed
 // providers join only when their key is configured, and open sources that
-// welcome programs answer together when no full web search can.
+// welcome programs are asked one at a time when no full web search can answer.
+//
+// Privacy policy: a query goes to one provider at a time and never fans out to
+// several third parties. A query holding an email address, phone number or
+// key-like string is never sent to a provider the owner did not key; the search
+// is skipped and says so. Flyd has no marker for personal-context queries that
+// reaches this call, so none is checked here.
 
 export interface WebResult { title: string; url: string; snippet: string; date?: string }
 export interface WebSearchOptions { env?: NodeJS.ProcessEnv; cooldowns?: ProviderCooldowns }
@@ -16,7 +22,7 @@ interface Provider {
   label: string;
   /** The environment variable that turns this provider on; absent means it needs no key. */
   key?: string;
-  /** An open source narrower than a web search: these run together, after every web search has failed. */
+  /** An open source narrower than a web search: these are asked one at a time, in order, after every web search has failed. */
   narrow?: boolean;
   /** Whose cooldown applies, when another provider carries the request. */
   carrier?: string;
@@ -25,6 +31,20 @@ interface Provider {
 }
 
 const NO_RESULTS = "no results";
+const PRIVATE_SKIP = "skipped to protect private details in the question";
+const PRIVATE_QUERY = [
+  /[^\s@]+@[^\s@]+\.[a-z]{2,}/i,
+  /\+\d[\d\s().-]{8,}\d/,
+  /(?<![\d.-])\(?\d{3}\)?[\s.-]\d{3}[\s.-]\d{4}(?![\d-])/,
+  /\b(?:sk|pk|ghp|gho|github_pat|xox[bpa]|AKIA)[-_]?[A-Za-z0-9_]{16,}/,
+  /\b[0-9a-f]{32,}\b/i,
+];
+
+/** True when the query holds something that must not reach a third party the owner did not choose. */
+export function hasPrivateDetail(query: string): boolean {
+  if (PRIVATE_QUERY.some((pattern) => pattern.test(query))) return true;
+  return query.split(/\s+/).some((word) => word.length >= 20 && /^[A-Za-z0-9+/=]+$/.test(word) && /\d/.test(word) && /[A-Za-z]/.test(word));
+}
 /** Said with every answer the open sources give, so it is not mistaken for a full web search. */
 const NARROW_NOTE = "open sources only, narrower than a full web search";
 
@@ -196,22 +216,13 @@ export function webSearchOrder(env: NodeJS.ProcessEnv = process.env): Array<{ na
 
 interface Answer { by: string; narrow: boolean; found: WebResult[] | string }
 
-/** One result from each list in turn, so no source crowds out the others; the same page is kept once. */
-function interleave(lists: WebResult[][], count: number): WebResult[] {
-  const merged = new Map<string, WebResult>();
-  for (let rank = 0; merged.size < count && lists.some((list) => rank < list.length); rank += 1) {
-    for (const list of lists) {
-      const result = list[rank];
-      if (result && merged.size < count && !merged.has(result.url)) merged.set(result.url, result);
-    }
-  }
-  return [...merged.values()];
-}
-
 /** Runs the chain until a provider answers; `steps` says what went wrong on the way. */
-async function runChain(providers: Provider[], request: Omit<Request, "key">): Promise<{ answer: Answer | null; steps: string[] }> {
+async function runChain(all: Provider[], request: Omit<Request, "key">): Promise<{ answer: Answer | null; steps: string[] }> {
   const { cooldowns, env } = request;
   const failures = new Map<string, string>();
+  const guarded = hasPrivateDetail(request.query);
+  const providers = guarded ? all.filter((provider) => provider.key) : all;
+  if (guarded && providers.length < all.length) failures.set("Providers without a key", PRIVATE_SKIP);
   const finish = (answer: Answer | null) => {
     if (answer) cooldowns.lastAnswer = { provider: answer.by, at: cooldowns.time() };
     return { answer, steps: [...failures].map(([label, why]) => `${label}: ${why}`) };
@@ -242,10 +253,11 @@ async function runChain(providers: Provider[], request: Omit<Request, "key">): P
     if (found) return finish({ by: provider.label, narrow: false, found });
   }
   const open = providers.filter((provider) => provider.narrow);
-  const answers = await Promise.all(open.map(ask));
-  const lists = answers.map((found) => Array.isArray(found) ? found : []);
-  const found = interleave(lists, request.count);
-  return finish(found.length ? { by: open.filter((_, index) => lists[index].length).map(({ label }) => label).join(", "), narrow: true, found } : null);
+  for (const provider of open) {
+    const found = await ask(provider);
+    if (found) return finish({ by: provider.label, narrow: true, found });
+  }
+  return finish(null);
 }
 
 function setup(options: WebSearchOptions): { env: NodeJS.ProcessEnv; cooldowns: ProviderCooldowns } {
