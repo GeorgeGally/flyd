@@ -10,7 +10,7 @@ import { backfillStatements, undoBackfill } from "../memory-backfill.js";
 import { applyConsolidation, planConsolidation } from "../memory-consolidation.js";
 import { markSavedNoticeShown, savedNoticeBrief, selectSavedNotice } from "../memory-saved-notice.js";
 import {
-  applyMemoryOps, entryId, memoryPaths, pendingMemoryReviews, purgeRevokedArchivedMemory, purgeRevokedCuratedMemory,
+  applyMemoryOps, entryId, memoryPaths, pendingMemoryReviews, purgeRevokedArchivedMemory, purgeRevokedCuratedMemory, purgeRevokedDailyNotes,
   readMemoryEntries, undoCuratedAddition, type MemoryPaths,
 } from "../memory-store.js";
 
@@ -370,6 +370,28 @@ describe("one consolidation of Who he is", () => {
     expect(readFileSync(done.backup, "utf8")).toBe(before);
     expect(undoBackfill(done.receipt, paths).undone).toBe(2);
     expect(texts()).toHaveLength(4);
+  });
+
+  it("erasing the source chat leaves no trace of consolidated lines in memory, archive, daily notes or receipts", async () => {
+    const ref = chat("I sail", "I sail dinghies", "I once ate a pear");
+    writeFileSync(paths.memory, "");
+    for (const text of ["George sails", "George sails dinghies", "George once ate a pear"]) {
+      applyMemoryOps([{ op: "add", section: "Who he is", text, sources: [ref] }], { paths });
+    }
+    mkdirSync(paths.dailyDir, { recursive: true });
+    writeFileSync(join(paths.dailyDir, "2026-12-10.md"), `- The pear was a Conference pear (${ref})\n- The kiln is ready\n`);
+    const reply = JSON.stringify({ merge: [{ ids: ["George sails", "George sails dinghies"].map(entryId), text: "George sails dinghies" }], retire: [entryId("George once ate a pear")] });
+    applyConsolidation(await planConsolidation({ complete: async () => reply, paths }), { paths });
+    expect(texts()).toEqual(["George sails dinghies"]);
+    store.eraseSource("chat.cognition");
+    purgeRevokedCuratedMemory(store, paths);
+    purgeRevokedArchivedMemory(store, paths);
+    expect(purgeRevokedDailyNotes(store, paths)).toBe(1);
+    expect(texts()).toEqual([]);
+    const everything = [paths.memory, paths.archive, join(paths.dailyDir, "2026-12-10.md"), join(dir, "memory-undo.json")]
+      .map((file) => (existsSync(file) ? readFileSync(file, "utf8") : "")).join("\n");
+    for (const gone of ["sails", "pear", "Conference"]) expect(everything).not.toContain(gone);
+    expect(readFileSync(join(paths.dailyDir, "2026-12-10.md"), "utf8")).toContain("The kiln is ready");
   });
 
   it("refuses a plan made against memory that has changed since", async () => {

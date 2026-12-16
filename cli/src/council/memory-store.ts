@@ -294,6 +294,25 @@ export function purgeRevokedArchivedMemory(
   return removed;
 }
 
+/** Drop daily-note lines whose only provenance is chat that has since been erased. Unsourced lines and lines with another surviving source stay. */
+export function purgeRevokedDailyNotes(store: IntelligenceEventStore, paths = memoryPaths()): number {
+  if (!existsSync(paths.dailyDir)) return 0;
+  let removed = 0;
+  for (const file of readdirSync(paths.dailyDir).filter(name => name.endsWith(".md"))) {
+    const path = join(paths.dailyDir, file);
+    const lines = readFileSync(path, "utf8").split("\n");
+    const kept = lines.filter(line => {
+      if (!line.startsWith("- ")) return true;
+      const refs = line.match(NOTE_SOURCES)?.[1]?.split(", ") ?? [];
+      if (refsSurvive(refs, store, false)) return true;
+      removed += 1;
+      return false;
+    });
+    if (kept.length !== lines.length) atomicWrite(path, kept.join("\n"));
+  }
+  return removed;
+}
+
 function atomicWrite(path: string, content: string): void {
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
   const temporary = `${path}.${process.pid}.tmp`;

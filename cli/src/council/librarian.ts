@@ -20,7 +20,7 @@ import { commandDir } from "../command/store.js";
 import { listObjectives } from "../command/cos/objectives.js";
 import { defaultIntelligenceDbPath } from "../intelligence/event-store.js";
 import {
-  applyMemoryOps, localDay, MEMORY_SECTIONS, memoryPaths, prunePendingMemoryReviews, purgeRevokedArchivedMemory, purgeRevokedCuratedMemory, readMemoryEntries, staleEntries,
+  applyMemoryOps, localDay, MEMORY_SECTIONS, memoryPaths, prunePendingMemoryReviews, purgeRevokedArchivedMemory, purgeRevokedCuratedMemory, purgeRevokedDailyNotes, readMemoryEntries, staleEntries,
   type ApplyReceipt, type MemoryOp, type MemoryPaths,
 } from "./memory-store.js";
 
@@ -357,6 +357,7 @@ export async function runLibrarian(deps: LibrarianDependencies): Promise<Librari
     // candidates, so erased originals cannot be relearned from MEMORY.md.
     purgeRevokedCuratedMemory(knowledgeStore, deps.memoryPaths ?? memoryPaths());
     purgeRevokedArchivedMemory(knowledgeStore, deps.memoryPaths ?? memoryPaths());
+    purgeRevokedDailyNotes(knowledgeStore, deps.memoryPaths ?? memoryPaths());
     prunePendingMemoryReviews(knowledgeStore, deps.memoryPaths ?? memoryPaths(), deps.rawDir ?? RAW_DIR);
     // Source-erased generated skill lessons cannot remain indefinitely in
     // local SKILL.md after they have been suppressed by the runtime reader.
