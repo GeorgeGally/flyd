@@ -249,7 +249,7 @@ describe("erasing one chat reaches a merged note, and tidying never loses an ent
     applyMemoryOps([{ op: "merge", ids: texts().map(entryId), text: "The blue dinghy has a sail" }], { paths, auto: true });
     expect(texts()).toEqual(["The blue dinghy has a sail"]);
     const db = new Database(defaultIntelligenceDbPath());
-    db.prepare("UPDATE personal_events SET erased = 1 WHERE id = ?").run(first.slice("event:".length));
+    db.prepare("UPDATE personal_events SET erased = 1 WHERE sequence = ?").run(first.slice("event:".length));
     db.close();
     expect(texts()).toEqual(["The blue dinghy has a sail"]);
     expect(readMemoryEntries(paths)).toEqual([]);
@@ -268,7 +268,7 @@ describe("erasing one chat reaches a merged note, and tidying never loses an ent
     expect(applyMemoryOps([{ op: "merge", ids: texts().map(entryId), text: merged }], { paths, auto: true, mergeRelated: true }).merged).toBe(1);
     expect(texts()).toEqual([merged]);
     const db = new Database(defaultIntelligenceDbPath());
-    db.prepare("UPDATE personal_events SET erased = 1 WHERE id = ?").run(first.slice("event:".length));
+    db.prepare("UPDATE personal_events SET erased = 1 WHERE sequence = ?").run(first.slice("event:".length));
     db.close();
     expect(readMemoryEntries(paths)).toEqual([]);
     expect(purgeRevokedCuratedMemory(store, paths)).toBe(1);
