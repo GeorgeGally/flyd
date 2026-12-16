@@ -60,7 +60,6 @@ describe("turn plan", () => {
     expect(planBrief(answer!)).toContain("pass_on_question");
     // Asking him what he means comes before passing anything on.
     expect(visibleTools(withPassOn, planTurn(jev("clarify"))).map((tool) => tool.name)).not.toContain("pass_on_question");
-    expect(offCode(false, "read_file", { path: "x" }, [])).toMatch(/pass the question on with pass_on_question/);
   });
 
   it("hands work off at once: only the hand-offs are in reach, the reading is the crewmate's", () => {
@@ -70,6 +69,22 @@ describe("turn plan", () => {
     expect(offRoute(plan, "read_file", { path: "screen.ts" })).toMatch(/whoever takes it does the reading/);
     expect(offRoute(plan, "edit_file", { path: "screen.ts" })).toMatch(/^Skipped \(not this turn\)/);
     expect(planBudget({ iterations: 25, toolCalls: 30, answerMs: 1 }, plan)).toEqual({ iterations: 3, toolCalls: 2, answerMs: 1 });
+  });
+
+  it("lets a hand-off turn look something up first, and always keeps room for the hand-off", () => {
+    vi.stubEnv("FLYD_COS", "1");
+    const offered = [...tools, { name: "recall" }, { name: "hand_off" }];
+    const plan = planTurn(jev("delegate", "coding"));
+    expect(visibleTools(offered, plan).map((tool) => tool.name)).toEqual(["read_file", "bash", "recall", "hand_off"]);
+    expect(offRoute(plan, "recall", { query: "teacup" })).toBeNull();
+    expect(offRoute(plan, "bash", { command: "git log -3" })).toBeNull();
+    for (const command of ["touch x", "npm test"]) expect(offRoute(plan, "bash", { command }), command).toMatch(/^Skipped \(not this turn\)/);
+    for (const name of ["edit_file", "web_search"]) expect(offRoute(plan, name, {}), name).toMatch(/^Skipped/);
+    expect(plan!.budget!.toolCalls).toBe(5);
+    expect(offRoute(plan, "recall", { query: "teacup" }, 3)).toMatch(/hand it off now/i);
+    expect(offRoute(plan, "hand_off", { words: "fix it" }, 3)).toBeNull();
+    // A short reply only has one call, and that one carries it where it goes.
+    expect(visibleTools(offered, planTurn(jev("delegate", "coding"), [], { shortReply: true })).map((tool) => tool.name)).toEqual(["hand_off"]);
   });
 
   it("narrows a confident delegated turn to its domain boss", () => {
@@ -194,11 +209,21 @@ describe("tool contracts", () => {
 
 describe("project talk isn't code", () => {
   const roots = ["/Users/g/Documents/cleanx"];
-  it("keeps him out of the repo on a turn about the project, not its code", () => {
-    expect(offCode(false, "read_file", { path: "README.md" }, roots)).toMatch(/talking about the project, not its code/);
-    expect(offCode(false, "bash", { command: "cd /Users/g/Documents/cleanx && ls docs" }, roots)).toMatch(/^Skipped/);
-    expect(offCode(false, "bash", { command: "ls", repo: "/Users/g/Documents/cleanx" }, roots)).toMatch(/^Skipped/);
-    expect(offCode(false, "bash", { command: "git log -3" }, roots)).toMatch(/^Skipped/);
+  it("lets a turn about the project look in its repo", () => {
+    for (const name of ["read_file", "list_files", "grep", "git_log"]) expect(offCode(false, name, { path: "README.md" }, roots), name).toBeNull();
+    expect(offCode(false, "bash", { command: "cd /Users/g/Documents/cleanx && ls docs" }, roots)).toBeNull();
+    expect(offCode(false, "bash", { command: "ls", repo: "/Users/g/Documents/cleanx" }, roots)).toBeNull();
+    expect(offCode(false, "bash", { command: "git log -3" }, roots)).toBeNull();
+    expect(offCode(false, "bash", { command: "git status" }, roots)).toBeNull();
+  });
+
+  it("still keeps a turn about the project from changing its repo or running its scripts", () => {
+    expect(offCode(false, "edit_file", { path: "README.md" }, roots)).toMatch(/^Skipped \(not this turn\)/);
+    expect(offCode(false, "write_file", { path: "README.md" }, roots)).toMatch(/^Skipped/);
+    for (const command of ["git commit -am x", "git branch new", "cd /Users/g/Documents/cleanx && touch x", "cd /Users/g/Documents/cleanx && npm test", "git status; FOO=1 npm run build", "git status | xargs npm test"]) {
+      expect(offCode(false, "bash", { command }, roots), command).toMatch(/^Skipped/);
+    }
+    expect(offCode(false, "bash", { command: "npm run build", repo: "/Users/g/Documents/cleanx" }, roots)).toMatch(/^Skipped/);
     expect(offCode(false, "bash", { command: "mdfind -name glasses" }, roots)).toBeNull();
     expect(offCode(false, "calendar_events", {}, roots)).toBeNull();
   });

@@ -43,6 +43,12 @@ describe("isReadOnlyCommand", () => {
     "echo \"a > b; c | d\"",
     "git -C cli check-ignore -v dist",
     "(test -d dist && echo yes && du -sh dist) || echo missing",
+    "env | grep NODE",
+    "git branch --contains abc123",
+    "git -C /tmp/repo branch --show-current",
+    "git log 2>&1 | head",
+    "ls &>/dev/null",
+    "sed --quiet 1,5p file.ts",
   ])("allows %j", (command) => {
     expect(isReadOnlyCommand(command)).toBe(true);
   });
@@ -70,6 +76,18 @@ describe("isReadOnlyCommand", () => {
     "pmset sleepnow",
     "top",
     "node -e \"require('fs').writeFileSync('x','y')\"",
+    "ls & rm notes.txt",
+    "env rm notes.txt",
+    "env FOO=1 touch x",
+    "git branch new-branch",
+    "git branch -f main HEAD~3",
+    "git reflog expire --all",
+    "git diff --output=x.patch",
+    "git remote update",
+    "sort -o notes.txt notes.txt",
+    "tree -o files.txt",
+    "sed --in-place s/a/b/ file",
+    "find . -fprintf out.txt %p",
   ])("requires approval for %j", (command) => {
     expect(isReadOnlyCommand(command)).toBe(false);
   });
