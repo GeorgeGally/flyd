@@ -230,6 +230,6 @@ export function projectsPromptBlock(path = projectsPath(), snapshot?: EffectiveK
   return [
     "## His projects (what you know; answer project talk from this)",
     ...live.map((project) => `- [${project.id}] ${named.has(project) ? describeProject(project) : indexLine(project)}`),
-    "Open a project's code only when he asks about the code itself (what changed, where something is, fixing or building it).",
+    "When this doesn't answer him, look in the project's files or git history before you reply.",
   ].join("\n");
 }

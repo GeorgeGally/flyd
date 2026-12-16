@@ -34,11 +34,11 @@ describe("projects", () => {
     expect(projectsPromptBlock(path)).toBe("");
   });
 
-  it("tells chat what it knows about each project, and to open code only for code questions", () => {
+  it("tells chat what it knows about each project, and to look in its files when that is not enough", () => {
     applyProjectOps([{ op: "upsert", name: "DIR", what: "AI radio station", kind: "creative", now: "24 mixes done, nothing released" }], { knownRepos, now, path });
     const block = projectsPromptBlock(path, undefined, { message: "how is DIR going?" });
     expect(block).toContain("- [dir] DIR (creative, active; no code) — AI radio station Now: 24 mixes done, nothing released");
-    expect(block).toContain("Open a project's code only when he asks about the code itself");
+    expect(block).toContain("When this doesn't answer him, look in the project's files or git history");
   });
 
   describe("in the chat prompt", () => {

@@ -79,17 +79,29 @@ const READ_ONLY_GIT = new Set([
   "check-ignore", "ls-tree", "ls-remote", "count-objects", "var", "whatchanged",
 ]);
 
-/** Verification is how edits get checked; it runs repo code but changes nothing George owns. */
-const VERIFY = /^(?:npm\s+(?:test|run\s+(?:test|lint|build|typecheck|check)\b)|npx\s+(?:vitest|tsc\s+--noEmit|eslint)\b|yarn\s+(?:test|lint)\b|pnpm\s+(?:test|lint)\b|bundle\s+exec\s+(?:rspec|rails\s+test)\b|(?:bin\/)?rails\s+test\b|pytest\b|go\s+(?:test|vet)\b|cargo\s+(?:test|check)\b|swift\s+build\b|make\s+(?:test|check|lint)\b|node\s+(?:-v|--version)\b|npm\s+(?:-v|--version|ls|list|view)\b|tsc\s+--noEmit\b)/;
+/** Package questions that run none of the repo's code. */
+const PACKAGE_READ = /^npm\s+(?:ls|list|view)\b/;
 
-function segmentIsReadOnly(segment: string): boolean {
+/** Verification is how edits get checked; it runs repo code but changes nothing George owns. */
+const VERIFY = /^(?:npm\s+(?:test|run\s+(?:test|lint|build|typecheck|check)\b)|npx\s+(?:vitest|tsc\s+--noEmit|eslint)\b|yarn\s+(?:test|lint)\b|pnpm\s+(?:test|lint)\b|bundle\s+exec\s+(?:rspec|rails\s+test)\b|(?:bin\/)?rails\s+test\b|pytest\b|go\s+(?:test|vet)\b|cargo\s+(?:test|check)\b|swift\s+build\b|make\s+(?:test|check|lint)\b|tsc\s+--noEmit\b)/;
+
+/** The git subcommand and its arguments, past any `-C <dir>`. */
+function gitArgs(text: string): string[] {
+  const args = text.split(/\s+/).slice(1);
+  while (args[0] === "-C") args.splice(0, 2);
+  return args;
+}
+
+/** `verify` lets the repo's own tests and builds count as reading. */
+function segmentIsReadOnly(segment: string, verify: boolean): boolean {
   // Subshell grouping "( … )" does not change what the command does.
   let text = segment.trim().replace(/^[({]\s*/, "").replace(/\s*[)}]$/, "").trim();
   if (!text) return true;
   // Leading VAR=value assignments (e.g. TZ=America/New_York date) do not change the head.
   while (/^[A-Za-z_][A-Za-z0-9_]*=\S*\s+/.test(text)) text = text.replace(/^[A-Za-z_][A-Za-z0-9_]*=\S*\s+/, "");
-  if (VERIFY.test(text)) return true;
-  const [head, sub, ...rest] = text.split(/\s+/);
+  if (VERIFY.test(text)) return verify;
+  if (PACKAGE_READ.test(text)) return true;
+  const head = text.split(/\s+/)[0];
   if (head === "cd") return true;
   // `<tool> --version` only prints (unlike e.g. `npm version`, which bumps).
   if (/^[\w.+-]+\s+(?:--version|-V|-v)$/.test(text)) return true;
@@ -100,17 +112,30 @@ function segmentIsReadOnly(segment: string): boolean {
       const flag = tokens.shift()!;
       if (/^-[InPLsE]$/.test(flag)) tokens.shift();
     }
-    return tokens.length > 0 && segmentIsReadOnly(tokens.join(" "));
+    return tokens.length > 0 && segmentIsReadOnly(tokens.join(" "), verify);
+  }
+  if (head === "env") {
+    // So is env: alone it prints, with a command it runs it.
+    const command = text.replace(/^env\s*/, "");
+    return !command || (!command.startsWith("-") && segmentIsReadOnly(command, verify));
   }
   if (head === "git") {
-    const gitSub = sub === "-C" ? rest[1] : sub;
+    const [gitSub, ...rest] = gitArgs(text);
     if (gitSub === "add" && /\s(?:--dry-run|-n)\b/.test(text)) return true;
     if (!READ_ONLY_GIT.has(gitSub ?? "")) return false;
     // Subcommands that are read-only only without write flags.
-    if (gitSub === "branch" && /\s-(?:d|D|m|M|c|C)\b|--delete|--move/.test(text)) return false;
+    if (/\s--output\b/.test(text)) return false;
+    if (gitSub === "branch") {
+      // A bare name creates a branch; with a filter it only narrows the list.
+      const filtered = rest.some((arg) => /^(?:-l|--(?:list|contains|no-contains|merged|no-merged|points-at|sort|format)(?:=.*)?)$/.test(arg));
+      return rest.every((arg) => (arg.startsWith("-")
+        ? /^(?:-[alrvq]+|--(?:all|list|remotes|verbose|show-current|contains|no-contains|merged|no-merged|points-at|sort|format|column|no-column|color|no-color|abbrev|no-abbrev|ignore-case)(?:=.*)?)$/.test(arg)
+        : filtered));
+    }
+    if (gitSub === "reflog" && /^(?:expire|delete|drop)$/.test(rest[0] ?? "")) return false;
     if (gitSub === "stash" && !/\bstash\s+(?:list|show)\b/.test(text)) return false;
     if (gitSub === "tag" && !/\btag\s*(?:$|-l\b|--list\b)/.test(text)) return false;
-    if (gitSub === "remote" && /\bremote\s+(?:add|remove|rm|rename|set-url|prune)\b/.test(text)) return false;
+    if (gitSub === "remote" && !/^(?:|-v|--verbose|show|get-url)$/.test(rest[0] ?? "")) return false;
     if (gitSub === "config" && !/--(?:get|list|get-all)\b|\s-l\b/.test(text)) return false;
     if (gitSub === "worktree" && !/\bworktree\s+list\b/.test(text)) return false;
     return true;
@@ -125,13 +150,15 @@ function segmentIsReadOnly(segment: string): boolean {
   if (head === "pmset" || head === "scutil") return /\s-g\b|--get\b|--dns\b|--proxy\b/.test(text);
   if (head === "log") return /^log\s+(?:show|stream)\b/.test(text);
   if (head === "top") return /\s-l\s*\d/.test(text);
-  if (head === "sed") return !/\s-[a-zA-Z]*i/.test(text);
-  if (head === "find") return !/-(?:delete|exec|execdir|ok|fprint)\b/.test(text);
-  if (head === "awk") return !/\bsystem\s*\(|>\s*"/.test(text);
+  if (head === "sort" || head === "tree") return !/\s(?:-[a-zA-Z]*o|--output)/.test(text);
+  if (head === "rg") return !/\s--pre\b/.test(text);
+  if (head === "sed") return !/\s(?:-[a-zA-Z]*i|--in-place)/.test(text);
+  if (head === "find") return !/-(?:delete|exec|execdir|ok|okdir|fprint0?|fprintf|fls)\b/.test(text);
+  if (head === "awk") return !/\bsystem\s*\(|>\s*"|\bprintf?\b[^;}]*[>|]/.test(text);
   return READ_ONLY_HEADS.has(head ?? "");
 }
 
-/** Split on shell operators (&&, ||, ;, |, newline) that sit outside quotes. */
+/** Split on shell operators (&&, ||, ;, |, &, newline) that sit outside quotes. */
 export function splitShellSegments(command: string): string[] {
   const segments: string[] = [];
   let current = "";
@@ -148,7 +175,9 @@ export function splitShellSegments(command: string): string[] {
     if (char === "\\") { current += char + (command[index + 1] ?? ""); index += 1; continue; }
     const pair = command.slice(index, index + 2);
     if (pair === "&&" || pair === "||") { segments.push(current); current = ""; index += 1; continue; }
-    if (char === ";" || char === "|" || char === "\n") { segments.push(current); current = ""; continue; }
+    // "&" sends a command to the background, except inside a redirect (2>&1, &>/dev/null).
+    const background = char === "&" && command[index - 1] !== ">" && command[index + 1] !== ">";
+    if (char === ";" || char === "|" || char === "\n" || background) { segments.push(current); current = ""; continue; }
     current += char;
   }
   segments.push(current);
@@ -163,13 +192,18 @@ function unquoted(command: string, keepDouble = false): string {
 }
 
 /** True when every piece of a shell command only reads or verifies. */
-export function isReadOnlyCommand(command: string): boolean {
+export function isReadOnlyCommand(command: string, verify = true): boolean {
   // Output redirection to a file writes; /dev/null and fd duplication do not.
   const withoutSafeRedirects = unquoted(command).replace(/\d?>&\d|&?>{1,2}\s*\/dev\/null/g, "");
   if (/>{1,2}/.test(withoutSafeRedirects)) return false;
   // Substitution runs inside double quotes too; only single quotes neutralize it.
   if (/`|\$\(/.test(unquoted(command, true))) return false;
-  return splitShellSegments(command).every(segmentIsReadOnly);
+  return splitShellSegments(command).every((segment) => segmentIsReadOnly(segment, verify));
+}
+
+/** True for a call that only looks: it changes nothing and runs none of a repo's own scripts, tests or builds. */
+export function isLookup(name: string, input: Record<string, unknown>): boolean {
+  return name === "bash" ? isReadOnlyCommand(String(input.command ?? ""), false) : classifyToolCall(name, input) === "read";
 }
 
 /** AppleScript that sends, deletes, buys, or posts leaves the machine or cannot be undone. */
