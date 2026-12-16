@@ -9,8 +9,6 @@ import { randomUUID } from "node:crypto";
  */
 export interface RuntimeTaskRequest {
   requestId: string;
-  /** Temporary alias used by the legacy /delegation/complete receipt path. */
-  delegationId: string;
   invocationId?: string;
   intendedOutcome: string;
   taskIntent: "scout" | "ship";
@@ -34,10 +32,8 @@ export function buildRuntimeTaskRequest(input: {
   const intendedOutcome = input.intent.trim();
   if (!intendedOutcome) throw new Error("Runtime task request requires an intended outcome");
 
-  const requestId = `task-request-${randomUUID()}`;
   return {
-    requestId,
-    delegationId: requestId,
+    requestId: `task-request-${randomUUID()}`,
     invocationId: input.invocationId,
     intendedOutcome,
     taskIntent: input.taskIntent ?? "ship",
@@ -50,19 +46,4 @@ export function buildRuntimeTaskRequest(input: {
     confirmationRequired: true,
     source: input.source ?? "manifest",
   };
-}
-
-/**
- * Temporary compatibility classifier for the dormant manifest delegation path.
- * Product routing should eventually decide scout/ship from resolved intent rather
- * than requiring delegation-specific phrasing.
- */
-export function isExplicitDelegationRequest(intent: string): boolean {
-  return [
-    /delegate\s+/i,
-    /spawn\s+(a|an)\s+agent\s+(to|for)\s+/i,
-    /run\s+(a|an)\s+agent\s+(to|for)\s+/i,
-    /create\s+(a|an)\s+agent\s+(to|for)\s+/i,
-    /do\s+this\s+in\s+the\s+background/i,
-  ].some((pattern) => pattern.test(intent));
 }

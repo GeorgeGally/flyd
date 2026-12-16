@@ -4,7 +4,7 @@ import { parsePreparationReading, type PreparationReading, type RemitSummary } f
 import { evaluatePredicates, JEV_PINNED_MODEL, projectJevState } from "../cognition/system-one/jev.js";
 import { familyEgress, predicateThreshold, questionFor, questionFingerprint } from "../cognition/system-one/registry.js";
 import type { RoutingTrace } from "./routing-learning.js";
-import { classifyToolCall, type ActionCategory } from "./tool-policy.js";
+import { classifyToolCall, isLookup, type ActionCategory } from "./tool-policy.js";
 
 // What kind of turn this is, decided once before the loop and enforced by
 // the harness, not argued out by the model mid-loop.
@@ -86,6 +86,8 @@ export interface TurnPlan {
   allows: Set<ActionCategory>;
   /** Tools allowed on this route even though they start work (the hand-offs). */
   handoffs: Set<string>;
+  /** Tools a hand-off turn may look something up with before it hands over; their changing calls stay off. */
+  lookups?: Set<string>;
   budget: TurnBudget | null;
   instruction: string;
   /**
@@ -102,6 +104,10 @@ export interface TurnPlan {
 // list) stay visible and the gate stops their writes.
 const CHANGE_ONLY = ["whatsapp_draft", "whatsapp_send", "email_draft", "drive_compose", "edit_file", "write_file", "remember", "speaking_style", "background_task", "start_coding_task", "start_knowledge_task", "start_design_task", "pass_on_question"];
 const HANDOFFS = ["background_task", "start_coding_task", "start_knowledge_task", "start_design_task"];
+// What a hand-off may check first, so the brief names the right thing instead of guessing it. Left to explore, the
+// model reads until its budget runs out and never hands off, so the last calls are always kept for the hand-off.
+const LOOKUPS = ["recall", "read_file", "grep", "list_files", "git_log", "bash"];
+const MAX_LOOKUPS = 3;
 // A question Flyd can't answer from what it can look up goes to the agent who
 // can (code and repos to the coding boss, research to the knowledge boss) in
 // the same turn, rather than an offer to look that leaves him to ask again.
@@ -164,6 +170,8 @@ function lightPlan(plan: TurnPlan): TurnPlan {
   return {
     ...plan,
     light: true,
+    // Its one call carries the reply where it goes.
+    lookups: undefined,
     budget: plan.budget
       ? { iterations: Math.min(plan.budget.iterations, LIGHT_BUDGET.iterations), toolCalls: Math.min(plan.budget.toolCalls, LIGHT_BUDGET.toolCalls) }
       : LIGHT_BUDGET,
@@ -198,7 +206,8 @@ function cosPlan(plan: TurnPlan | null, statusQuestion = false): TurnPlan | null
     instruction: (plan.route === "delegate" ? "If George explicitly entrusts an ongoing area or project to Flyd (look after/own/take care of), call responsibility(action=assign) with one accountable leader and exact subject, rather than creating a one-off hand_off. For an ordinary one-off task use hand_off as usual. If George explicitly schedules one read-only review of an already owned area, call responsibility(action=checkpoint, due_at=ISO future time) and do not invent a schedule, a recurring cadence, or another effect grant. A standing responsibility never grants new source access, external sends or effect permissions. " : "To answer who owns a standing area, use responsibility(action=list/status); to pause or revoke one he specifically names, use responsibility with his explicit wording. A user-requested, dated read-only check of a standing area uses responsibility(action=checkpoint, due_at=ISO time), not a new recurring scheduler. ") + plan.instruction
       .replace("pass it on in this turn with pass_on_question, then give a short natural acknowledgment only if useful; do not explain the handoff", "hand it off in this turn with hand_off, send no holding line or unprompted defensive statement; the result will answer him")
       .replace("pass it on in this turn with pass_on_question", "hand it off in this turn with hand_off")
-      .replace("goes to start_coding_task or background_task instead", "goes to hand_off instead"),
+      .replace("goes to start_coding_task or background_task instead", "goes to hand_off instead")
+      .replace("to start_coding_task with the project's repo when it touches one of his projects (the crew can send email through the project's own mailer and look figures up in its data), else to background_task", "with hand_off (a team can send email through a project's own mailer and look figures up in its data)"),
   };
 }
 
@@ -223,8 +232,8 @@ function basePlan(reading: Pick<RouteReading, "route" | "source" | "domain"> | n
       // With the Chief of Staff on, Flyd hands the work over whole: the CoS chooses the team and writes the brief.
       if (cosEnabled()) {
         return {
-          route, source, cover, allows: new Set(), handoffs: new Set(["hand_off"]), budget: { iterations: 3, toolCalls: 2 }, hidden: null,
-          instruction: "This is work to hand off now, not to do or research inline. Hand it to his Chief of Staff with hand_off in your first step: his exact words, and what you know that the brief needs (project, people, taste, urgency). Then acknowledge the accepted work only if useful, in one natural sentence, and only after hand_off has returned Work recorded; never say you will fix or look into it when you have not handed it off. Do not narrate delegation or management. A message about work already under way goes to tell_work instead.",
+          route, source, cover, allows: new Set(), handoffs: new Set(["hand_off"]), lookups: new Set(LOOKUPS), budget: { iterations: 5, toolCalls: 5 }, hidden: null,
+          instruction: "This is work to hand off now, not to do or research inline. If you aren't sure which project, person or thing he means, look it up first in a call or two; never guess it. Otherwise hand it to his Chief of Staff with hand_off in your first step: his exact words, and what you know that the brief needs (project, people, taste, urgency). Then acknowledge the accepted work only if useful, in one natural sentence, and only after hand_off has returned Work recorded; never say you will fix or look into it when you have not handed it off. Do not narrate delegation or management. A message about work already under way goes to tell_work instead.",
         };
       }
       // Reading the code is the crewmate's job, not the dispatcher's: given
@@ -249,15 +258,16 @@ function basePlan(reading: Pick<RouteReading, "route" | "source" | "domain"> | n
 /** The tools the model sees on this turn. */
 export function visibleTools<T extends { name: string }>(tools: T[], plan: TurnPlan | null): T[] {
   if (!plan) return tools;
-  if (plan.hidden === null) return tools.filter((tool) => plan.handoffs.has(tool.name));
+  if (plan.hidden === null) return tools.filter((tool) => plan.handoffs.has(tool.name) || plan.lookups?.has(tool.name));
   return plan.hidden.size ? tools.filter((tool) => !plan.hidden!.has(tool.name)) : tools;
 }
 
 /**
  * The gate for one call: null to run it, or the reason it's off this turn.
  * Hiding a tool is a nudge; this is the rule (a bash that writes is still bash).
+ * `called` is how many tool calls the turn has made, so a hand-off turn stops looking while it can still hand off.
  */
-export function offRoute(plan: TurnPlan | null, name: string, input: Record<string, unknown>): string | null {
+export function offRoute(plan: TurnPlan | null, name: string, input: Record<string, unknown>, called = 0): string | null {
   if (!plan) return null;
   if (plan.handoffs.has(name)) return null;
   if (HEARS_HIM.has(name) && plan.hidden !== null) return null;
@@ -265,6 +275,9 @@ export function offRoute(plan: TurnPlan | null, name: string, input: Record<stri
   if (name === "remember" && (input.action === "confirm" || input.action === "dismiss" || String(input.action).startsWith("reminder_"))) return null;
   const category = classifyToolCall(name, input);
   if (plan.allows.has(category)) return null;
+  if (plan.lookups?.has(name) && isLookup(name, input)) {
+    return called < MAX_LOOKUPS ? null : "Skipped (not this turn): that's enough looking. Hand it off now with what you have.";
+  }
   const why = plan.route === "delegate"
     ? "this turn hands the work off; whoever takes it does the reading. Use the visible domain handoff now with an outcome and done_when points."
     : "this turn is for answering him, not changing anything. Offer it in one line; he'll say if he wants it.";
@@ -392,21 +405,20 @@ export async function routeWithJev(
   };
 }
 
-/** Tools that read or change a codebase; out of reach on a turn that isn't about code. */
-export const CODE_TOOLS = new Set(["read_file", "grep", "list_files", "git_log", "edit_file", "write_file"]);
+/** Tools that change a codebase; out of reach on a turn that isn't about code. */
+export const CODE_CHANGES = new Set(["edit_file", "write_file"]);
 
 /**
  * On a turn about a project rather than its code ("stuck on the CleanX
- * launch"), the answer comes from what Flyd knows about the project. A
- * prompt rule saying so was ignored run after run, so the harness holds it:
- * code tools are out of sight, and a shell command that goes into one of his
- * repos or runs git is stopped.
+ * launch"), Flyd may look in the repo but not change it: the edit tools are
+ * out of sight, and a shell command that goes into one of his repos or runs
+ * git is stopped unless it only looks.
  */
 export function offCode(codeTurn: boolean, name: string, input: Record<string, unknown>, repoRoots: string[]): string | null {
   if (codeTurn) return null;
-  const why = "Skipped (not this turn): he's talking about the project, not its code. Answer from what you know about it (His projects); if only the code can answer it, pass the question on with pass_on_question now rather than offering to look.";
-  if (CODE_TOOLS.has(name)) return why;
-  if (name !== "bash") return null;
+  const why = "Skipped (not this turn): he's talking about the project, not asking for a change to its code. Read whatever answers him, but don't edit anything or run its scripts.";
+  if (CODE_CHANGES.has(name)) return why;
+  if (name !== "bash" || isLookup(name, input)) return null;
   if (String(input.repo ?? "").trim()) return why;
   const command = String(input.command ?? "");
   if (/(?:^|[\s;&|(])git\s/.test(command)) return why;

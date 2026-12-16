@@ -8,8 +8,6 @@
  * - route_divergence → misroutes the regex router was making (classifier
  *   and regex disagreed; classifier won)
  * - consequential rate spiking → over-gating
- * - completion rejections nonzero → runners claiming unverified work,
- *   caught exactly where the completion rule intends
  */
 
 export interface OverlayMetricsSnapshot {
@@ -20,9 +18,6 @@ export interface OverlayMetricsSnapshot {
   route_source_regex_unconfigured: number;
   route_divergence: number;
   consequential_flagged: number;
-  delegation_completions_accepted: number;
-  delegation_completions_rejected_validation: number;
-  delegation_completions_rejected_reverification: number;
 }
 
 function zeroed(): OverlayMetricsSnapshot {
@@ -34,10 +29,7 @@ function zeroed(): OverlayMetricsSnapshot {
     route_source_regex_unconfigured: 0,
     route_divergence: 0,
     consequential_flagged: 0,
-    delegation_completions_accepted: 0,
-    delegation_completions_rejected_validation: 0,
-    delegation_completions_rejected_reverification: 0,
-  };
+        };
 }
 
 let counters = zeroed();
@@ -62,12 +54,6 @@ export function recordRouteDivergence(): void {
 
 export function recordConsequentialFlagged(): void {
   counters.consequential_flagged += 1;
-}
-
-export function recordDelegationCompletion(outcome: "accepted" | "rejected_validation" | "rejected_reverification"): void {
-  if (outcome === "accepted") counters.delegation_completions_accepted += 1;
-  else if (outcome === "rejected_validation") counters.delegation_completions_rejected_validation += 1;
-  else counters.delegation_completions_rejected_reverification += 1;
 }
 
 export function overlayMetricsSnapshot(): OverlayMetricsSnapshot {

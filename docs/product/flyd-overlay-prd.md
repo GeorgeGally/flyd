@@ -33,7 +33,7 @@ FLYD CORE — persistent intelligence (memory, beliefs, behaviours, skills, reas
 │
 ├── LIVE (M3) — Ctrl×3. Persistent realtime session. Visually unambiguous. GPT-Realtime-2.
 │
-├── DELEGATED (dormant) — server infrastructure behind FLYD_DELEGATION_ENABLED. Adapter not implemented.
+├── DELEGATED (deferred) — the earlier server endpoints were removed. Adapter not implemented.
 │
 └── COMPOSED (existing + M5) — Flyd creates a surface. Escalation when existing interfaces can't express the problem.
 ```
@@ -52,7 +52,7 @@ FLYD CORE — persistent intelligence (memory, beliefs, behaviours, skills, reas
 | PRESENT | Foreground app, window, focused element, UI structure, selection metadata. OS notification-based observation. | Always running | Zero | M0 |
 | INVOKED | One-shot intelligence. Environment capture + intent → deterministic routing → frontier resolution. | fn double-tap | Cheapest sufficient path | M2 |
 | LIVE | Persistent realtime session. Continuous voice, tool calls. Visually unambiguous state. | Ctrl×3 | GPT-Realtime-2 (expensive) | M3 |
-| DELEGATED | Coding/research agents with verification, context envelopes, grant boundaries. | Server infrastructure dormant behind FLYD_DELEGATION_ENABLED. | Per-task LLM usage | Server only |
+| DELEGATED | Coding/research agents with verification, context envelopes, grant boundaries. | Deferred; the earlier server endpoints were removed. | Per-task LLM usage | Server only |
 | COMPOSED | Flyd creates a surface. Multi-source synthesis, decisions, investigations. | INVOKED or LIVE escalation | One composition call | Existing + M5 |
 
 ## Privacy invariants (enforced in code from M0)
