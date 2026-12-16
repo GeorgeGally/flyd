@@ -89,6 +89,7 @@ describe("Flyd asked about its own setup", () => {
     expect(given).not.toContain("Models, by job:");
     expect(given).toContain("hand it off in this turn with hand_off");
     expect(offered).toContain("hand_off");
-    expect(offered).not.toContain("read_file");
+    expect(offered).toContain("read_file");
+    expect(offered).not.toContain("edit_file");
   });
 });

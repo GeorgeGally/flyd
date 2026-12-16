@@ -19,16 +19,14 @@ import { provisionalLearn, createMemoryReceipt, createLearningReceipt, acknowled
 import { persistReceipt, persistLearnings, persistLearningReceipt } from "./memory-persistence.js";
 import { resolve, routeIntent, shouldRunWorkIntelligence, ManifestRequest } from "./resolve.js";
 import { requestPurposeFromRoute } from "./router.js";
-import { isDelegationIntent, buildDelegationEnvelope, validateDelegationCompletion, type DelegationCompletion } from "./delegation.js";
 import { buildTaskPlanResponse, handOffLiveTask, resolveLiveTaskIntent, runtimeTaskStore } from "./runtime/live-task-intake.js";
 import { buildIntelligenceState } from "./export-state.js";
 import type { Resolution, ResolutionOutcome } from "./resolve-types.js";
 import { validateResolution } from "./resolve-types.js";
 import { loadFlydWorkerConfig, loadFlydRouterConfig } from "./runtime/flyd-worker-config.js";
-import { checkUrlResponds, checkArtifacts } from "./artifact-check.js";
+import { checkUrlResponds } from "./artifact-check.js";
 import { evidenceSurfaceIdForResolution, evidenceSurfaceSemanticObject, evidenceSurfaceUrl } from "./evidence/compose-surface.js";
-import type { ArtifactClaim } from "./verification-types.js";
-import { overlayMetricsSnapshot, recordDelegationCompletion } from "./overlay-metrics.js";
+import { overlayMetricsSnapshot } from "./overlay-metrics.js";
 import { checkVoiceSetup, startTranscriptionServer, stopTranscriptionServer } from "./transcription.js";
 import { startRealtimeServer, stopRealtimeServer } from "./realtime-session.js";
 import { synthesizeSpeech, TtsNotConfiguredError } from "./tts.js";
@@ -100,7 +98,6 @@ import { recordKept } from "./council/reply-review.js";
 const PORT = 4815;
 const HOST = "127.0.0.1";
 const AUTH_TOKEN_PATH = join(homedir(), ".flyd", "overlay", "auth-token");
-const DELEGATION_ENABLED = process.env.FLYD_DELEGATION_ENABLED === "true";
 const repositoryActionJobs = new RepositoryActionJobStore<RepositoryActionResult>({ durable: true });
 
 function recordRepositoryTerminalOutcome(
@@ -179,7 +176,6 @@ interface ResolvedContext {
   timestamp: number;
 }
 const resolvedContexts = new Map<string, ResolvedContext>();
-const completedDelegations = new Map<string, { completion: DelegationCompletion; timestamp: number }>();
 
 function stageOverlayTransition(input: {
   invocationId: string;
@@ -231,9 +227,6 @@ setInterval(() => {
   const cutoff = Date.now() - 60 * 60 * 1000;
   for (const [key, ctx] of resolvedContexts) {
     if (ctx.timestamp < cutoff) resolvedContexts.delete(key);
-  }
-  for (const [key, entry] of completedDelegations) {
-    if (entry.timestamp < cutoff) completedDelegations.delete(key);
   }
 }, 5 * 60 * 1000).unref();
 
@@ -588,20 +581,6 @@ async function handleManifest(req: IncomingMessage, res: ServerResponse) {
         resolution.composeRationale = undefined;
         resolution.composeUrl = undefined;
       }
-    }
-
-    if (isDelegationIntent(parsed.intent) && DELEGATION_ENABLED) {
-      const worldState = buildIntelligenceState();
-      const envelope = buildDelegationEnvelope(
-        parsed.intent,
-        worldState as unknown as Record<string, unknown>,
-        parsed.environment.focused_element?.ref ? [parsed.environment.focused_element.ref] : [],
-        parsed.environment.application?.bundle_id || null
-      );
-      resolution.delegationEnvelope = envelope as unknown as Record<string, unknown>;
-      // Delegated work always requires user confirmation before launch,
-      // regardless of how the intent was classified.
-      resolution.requiresConfirmation = true;
     }
 
     sendJson(res, 200, {
@@ -1147,90 +1126,6 @@ async function handleSkillifyRequest(req: IncomingMessage, res: ServerResponse, 
   }
 }
 
-async function handleDelegationComplete(req: IncomingMessage, res: ServerResponse) {
-  if (!DELEGATION_ENABLED) {
-    sendJson(res, 501, { error: "delegation not enabled", hint: "set FLYD_DELEGATION_ENABLED=true" });
-    return;
-  }
-  if (req.method !== "POST") {
-    sendJson(res, 405, { error: "Method not allowed" });
-    return;
-  }
-
-  let body: string;
-  try {
-    body = await parseBody(req);
-  } catch {
-    sendJson(res, 413, { error: "Request body too large" });
-    return;
-  }
-
-  let completion: DelegationCompletion;
-  try {
-    completion = JSON.parse(body);
-  } catch {
-    sendJson(res, 400, { error: "Invalid JSON" });
-    return;
-  }
-
-  const validationError = validateDelegationCompletion(completion);
-  if (validationError) {
-    recordDelegationCompletion("rejected_validation");
-    sendJson(res, 422, { error: validationError });
-    return;
-  }
-
-  // Trust but re-verify: the reporter's own checks are necessary but not
-  // sufficient. Core re-runs every file/url claim before accepting a
-  // completion — a deleted file or dead URL between runner-check and claim
-  // fails here, not in front of the user.
-  if (completion.status === "completed" && completion.verification) {
-    const recheckable: ArtifactClaim[] = completion.verification.artifactChecks
-      .map((check) => check.claim)
-      .filter((claim) => claim.kind === "file" || claim.kind === "url");
-    if (recheckable.length > 0) {
-      const rechecks = await checkArtifacts(recheckable);
-      const failed = rechecks.filter((check) => !check.passed);
-      if (failed.length > 0) {
-        recordDelegationCompletion("rejected_reverification");
-        sendJson(res, 422, {
-          error: "reverification_failed",
-          failures: failed.map((check) => ({
-            claim: check.claim.description,
-            checks: check.failures,
-          })),
-        });
-        return;
-      }
-    }
-  }
-
-  recordDelegationCompletion("accepted");
-  completedDelegations.set(completion.delegationId, {
-    completion,
-    timestamp: Date.now(),
-  });
-  console.log(
-    `[Flyd Core] Delegation ${completion.delegationId.slice(0, 8)} → ${completion.status}` +
-      (completion.blocker ? ` (blocked: ${completion.blocker})` : "")
-  );
-  sendJson(res, 200, { acknowledged: true });
-}
-
-function handleDelegationCompletions(req: IncomingMessage, res: ServerResponse) {
-  if (!DELEGATION_ENABLED) {
-    sendJson(res, 501, { error: "delegation not enabled", hint: "set FLYD_DELEGATION_ENABLED=true" });
-    return;
-  }
-  if (req.method !== "GET") {
-    sendJson(res, 405, { error: "Method not allowed" });
-    return;
-  }
-  sendJson(res, 200, {
-    completions: [...completedDelegations.values()].map((entry) => entry.completion),
-  });
-}
-
 function handleHealth(_req: IncomingMessage, res: ServerResponse) {
   // `metrics` is counters only — privacy invariant #9 forbids string fields in telemetry.
   // `buildCommit` is build identity, not telemetry: it carries no user-derived content.
@@ -1430,14 +1325,6 @@ export async function startServer(port = 4815, host = "127.0.0.1", options: { so
         });
         break;
       }
-      case "/delegation/complete":
-        if (!checkAuth(req)) { sendUnauthorized(res); break; }
-        handleDelegationComplete(req, res);
-        break;
-      case "/delegation/completions":
-        if (!checkAuth(req)) { sendUnauthorized(res); break; }
-        handleDelegationCompletions(req, res);
-        break;
       case "/runtime/agentrun/status": {
         if (!checkAuth(req)) { sendUnauthorized(res); break; }
         if (req.method !== "GET") { sendJson(res, 405, { error: "Method not allowed" }); break; }

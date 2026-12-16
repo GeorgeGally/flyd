@@ -66,7 +66,7 @@ Compatibility may preserve old names or schemas, but semantic ownership must rem
 Examples now enforced:
 
 - `ProjectTodo` may still live in the historical SQLite `tasks` table, but it is not an `AgentTask`.
-- `DelegationEnvelope` remains a deprecated type alias only; product routing cannot launch it.
+- `DelegationEnvelope` and the legacy delegation endpoints are removed.
 - `PROJECT.md` may be explicitly imported as planning todos, but it is not automatically rewritten and is not runtime truth.
 
 ### 4. Work and the checks on it are one piece of work
@@ -137,7 +137,6 @@ Architectural singularity does not require a single database.
 | `intelligence.sqlite` | **KEEP** | durable personal/world meaning and provenance-bearing intelligence events |
 | `work-index.sqlite` | **KEEP AS PROJECTION/CACHE** | repository registry/observations, work hypothesis support, project/manual todos; never execution authority |
 | Git repositories | **KEEP EXTERNAL AUTHORITY** | source, Git history, canonical project docs, AGENTS.md |
-| Legacy delegation in-memory completion bridge | **COMPATIBILITY ONLY** | no execution authority; product routing is disabled |
 | `PROJECT.md` task import | **COMPATIBILITY / USER-INVOKED** | optional planning input only |
 | Work-intelligence job/filesystem receipts | **KEEP WHERE DOMAIN-SPECIFIC** | job scheduling/audit artifacts only; not task or Present authority |
 
@@ -148,7 +147,7 @@ Storage may be consolidated later if it simplifies operations, but there is no r
 The consolidation goals from the Operational Architecture PRD are implemented:
 
 1. Repository observations have explicit fingerprint/cache semantics and high-level consumers use Repository Intelligence.
-2. Delegated work is owned by Chief of Staff `Objective`s and their domain runs; `AgentTask` remains the live task-plan model; legacy delegation routing is inert.
+2. Delegated work is owned by Chief of Staff `Objective`s and their domain runs; `AgentTask` remains the live task-plan model; legacy delegation routing is removed.
 3. Operational decisions are first-class and cannot be buried by worker chatter.
 4. Restart recovery is reattach/reconcile-first.
 5. Continuous deterministic supervision runs without model polling.

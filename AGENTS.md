@@ -111,7 +111,7 @@ Flyd Core is the intelligence runtime in TypeScript (`cli/src/server.ts` + frien
 
 Resolution outcomes (Core outcomes, not adapter modes): **Native** (insert/replace in the focused element), **Augment** (explanation/choice/annotation cards), **Compose** (generated Flyd surface; shipped for evidence dossiers through Core — renderer must never be Rails), **Task** (live `task_plan` utterance → tracked canonical `AgentTask` + rendered plan, `requires_task`). All shipped.
 
-Deferred: DELEGATED (legacy envelope) is dormant behind `FLYD_DELEGATION_ENABLED`; `/delegation/complete` returns 501 without it. Live task intake is the supported path.
+The legacy DELEGATED envelope and its `/delegation/*` endpoints are removed. Live task intake is the supported path.
 
 **Voice is a modality. LIVE is a consciousness/runtime state.**
 
@@ -129,8 +129,7 @@ TypeScript Core (intelligence, memory, evidence, resolution)
     │   every predicate is declared in cognition/system-one/registry.ts and scored by the replay bench before any call site uses it
     ├── Memory: unified cognitive facade; legacy archive retrieval is background evidence
     ├── Evidence Engine → Compose (loopback-only, short-lived evidence dossiers)
-    ├── Live task intake: `task_plan` → canonical `AgentTask` + plan
-    └── Delegation: legacy intent pattern matching → capability envelope (dormant)
+    └── Live task intake: `task_plan` → canonical `AgentTask` + plan
 ```
 
 ### Evidence Engine (`cli/src/evidence/`)

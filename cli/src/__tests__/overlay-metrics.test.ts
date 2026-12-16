@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import {
   overlayMetricsSnapshot,
-  recordDelegationCompletion,
   recordDeterministicResolution,
   recordRouteDivergence,
   recordRouteSource,
@@ -46,16 +45,6 @@ describe("overlay metrics counters", () => {
     expect(snap.route_source_classifier).toBe(2);
     expect(snap.route_source_regex_fallback).toBe(1);
     expect(snap.route_source_regex_unconfigured).toBe(1);
-  });
-
-  it("buckets delegation completion outcomes", () => {
-    recordDelegationCompletion("accepted");
-    recordDelegationCompletion("rejected_validation");
-    recordDelegationCompletion("rejected_reverification");
-    const snap = overlayMetricsSnapshot();
-    expect(snap.delegation_completions_accepted).toBe(1);
-    expect(snap.delegation_completions_rejected_validation).toBe(1);
-    expect(snap.delegation_completions_rejected_reverification).toBe(1);
   });
 
   it("counts divergence independently of source", () => {

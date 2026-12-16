@@ -36,7 +36,6 @@ export interface Resolution {
   composeUrl?: string;
   /** Native semantic work object behind a composed surface, when one exists. */
   semantic?: SemanticObject;
-  delegationEnvelope?: Record<string, unknown>;
   consequence?: ConsequenceAssessment;
   requiresConfirmation?: boolean;
   handoff?: HandoffReport;
