@@ -183,7 +183,6 @@ describe("web search chain", () => {
     }
   });
 });
-});
 
 describe("cooldowns", () => {
   it("doubles with repeated limits, jitters, stays bounded, and clears on success", () => {
