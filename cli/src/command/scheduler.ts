@@ -6,7 +6,7 @@ import { FirstmateDomainTransport, syncFirstmateDomainRuns } from "./firstmate.j
 import { DESIGN_MATE, syncDesignBoards, syncDesignMateRuns } from "./design-mate.js";
 import { syncLibrarianDomainRuns } from "./librarian.js";
 import { sendRunMessage } from "./messages.js";
-import { gateNotice, noticeKind, overdueNoteReports, type GatedNotice } from "./notice.js";
+import { gateNotice, noticeKind, overdueNoteReports, quotedWork, type GatedNotice } from "./notice.js";
 import { judgeOperationalQuestion } from "./cos/operational-judgment.js";
 import type { GeorgeKind } from "../lib/reaches-george.js";
 import { commandDir, listDomainRuns, mutateDomainRun, readDomainRun, updateDomainRun } from "./store.js";
@@ -15,6 +15,7 @@ import { flydOriginatedRequest, type DomainRun } from "./types.js";
 import { readObjective } from "./cos/objectives.js";
 import { cosBridgeEnabled } from "./cos/enabled.js";
 import { changesNothing } from "./cos/digest.js";
+import { withoutPriorResult } from "./cos/result-copy.js";
 import { followsRun } from "./cos/plan.js";
 import { deliver, reportFromRun } from "../runtime/delivery.js";
 import type { IntelligenceEventStore } from "../intelligence/event-store.js";
@@ -106,7 +107,7 @@ export async function decideRun(
     taskId: run.id,
     kind: run.status === "needs_decision" ? "decision" : "reply",
     state: run.status,
-    label: run.request.intendedOutcome,
+    label: withoutPriorResult(run.request.intendedOutcome),
     request: hisWords(run.request),
     staleRequest: !flydOriginatedRequest(run.request) && staleRequest(run, new Date().toISOString()),
     detail: [detail, ...(result?.evidence ?? [])].join("\n"),
@@ -359,13 +360,14 @@ function reportState(state: DeliveryState | undefined): RunReport["state"] {
 export async function tellRun(
   run: DomainRun,
   decision: ExecutiveDecisionRecord,
-  options: { notify?: Notify; attention?: ReadAttention; key?: string; send?: typeof sendRunMessage; judge?: typeof judgeOperationalQuestion } = {},
+  options: { notify?: Notify; attention?: ReadAttention; key?: string; hisCall?: boolean; send?: typeof sendRunMessage; judge?: typeof judgeOperationalQuestion } = {},
 ): Promise<{ notice: string | null; owed: boolean; waiting: boolean }> {
   // Settled once George was told, or quietly when nothing is left for him or Flyd; otherwise Flyd holds it in view.
-  const gated = noticeForDecision(run, decision);
+  // A call the Chief of Staff settled as his own is told to him: it is never taken back as Flyd's to make.
+  const gated = options.hisCall ? noticeForDecision(run, decision, true) : noticeForDecision(run, decision);
   // Finished work on a request he last spoke to days before it finished is old news: recorded, never rung, and not held in view.
   const stale = run.status === "completed" && decision.delivery !== undefined && staleRequest(run, run.report?.since ?? run.updatedAt);
-  let notice = stale ? null : gated.text;
+  let notice = stale ? null : gated.text ?? (options.hisCall ? `I need your decision on ${quotedWork(run.request.intendedOutcome) || "some of your work"}.` : null);
   // An implementation call is Flyd's: the Chief of Staff makes it and tells the boss. One it will not take, or could
   // not deliver, is brought to George, screened like any notice, never left quiet.
   let madeCall = false;

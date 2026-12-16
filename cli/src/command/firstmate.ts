@@ -4,11 +4,11 @@ import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { firstmateHome, firstmateInboxScript } from "../lib/firstmate-home.js";
 import { FLYD_DIR } from "../lib/config.js";
-import { defaultProseJudge, parseDomainResult, proseOutcomeByWords, type ProseJudge, type ProseOutcome } from "./result.js";
+import { defaultProseJudge, parseDomainResult, proseOutcomeByWords, teamAsks, type ProseJudge, type ProseOutcome } from "./result.js";
 import { commitDomainRun, listDomainRuns, mutateDomainRun, readDomainRun } from "./store.js";
 import { cameBack, staleRequest, isSettled } from "./run-state.js";
 import { dueReport, quietReport } from "./report.js";
-import { decisionsLines, flydOriginatedRequest, type DomainMessage, type DomainRequest, type DomainRun, type DomainRunStatus } from "./types.js";
+import { decisionsLines, flydOriginatedRequest, type DomainMessage, type DomainRequest, type DomainResult, type DomainRun, type DomainRunStatus } from "./types.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -191,10 +191,18 @@ export class FirstmateDomainTransport {
    * Hands one request to FirstMate as a durable inbox note under the request's id and records its DomainRun.
    * `body` replaces the default note text (the view's desk note keeps George's words, attachments and
    * Flyd's brief in its own shape, with the return contract under them); `onSavedDespite` hears the
-   * error of a note that was saved though the script then failed (its wake).
+   * error of a note that was saved though the script then failed (its wake). `replay` is a request that may already
+   * have been handed over: FirstMate's receipts are read for it before anything is sent.
    */
-  async submit(request: DomainRequest, owner = "FirstMate", options: { body?: string; onSavedDespite?: (detail: string) => void } = {}): Promise<DomainRun> {
+  async submit(request: DomainRequest, owner = "FirstMate", options: { body?: string; replay?: boolean; onSavedDespite?: (detail: string) => void } = {}): Promise<DomainRun> {
     return (await this.handOff(request, owner, options)).run;
+  }
+
+  /** The note FirstMate's own receipts hold for this request id, when they can be read and hold one. */
+  private async heldNote(requestId: string): Promise<NoteReceipt | undefined> {
+    const receipts = await this.receipts().catch(() => undefined);
+    const found = [...(receipts?.pending ?? []), ...(receipts?.handled ?? [])].find((note) => note.request_id === requestId);
+    return found && { id: found.id, saved: true, acknowledged: found.acknowledged === true, outcome: "replay" };
   }
 
   /**
@@ -242,13 +250,20 @@ export class FirstmateDomainTransport {
   }
 
   /** As `submit`, also saying whether the request was handed over before (its run is on record, or the inbox replayed it). */
-  private async handOff(request: DomainRequest, owner: string, options: { body?: string; onSavedDespite?: (detail: string) => void }): Promise<{ run: DomainRun; replayed: boolean }> {
+  private async handOff(request: DomainRequest, owner: string, options: { body?: string; replay?: boolean; onSavedDespite?: (detail: string) => void }): Promise<{ run: DomainRun; replayed: boolean }> {
     if (request.domain !== "coding") throw new Error("FirstMate currently owns only the coding domain");
     const existing = readDomainRun(request.id, this.dir);
     if (existing?.transport.kind === "firstmate" && existing.transport.externalId) return { run: existing, replayed: true };
+    const held = options.replay ? await this.heldNote(request.id) : undefined;
     const readiness = await this.ready();
-    if (!readiness.available) throw new Error(readiness.reason ?? "FirstMate is unavailable");
-    const receipt = await this.note(request.id, options.body ?? firstmateRequestBody(request), options.onSavedDespite);
+    if (!held && !readiness.available) throw new Error(readiness.reason ?? "FirstMate is unavailable");
+    const receipt = held ?? await this.note(request.id, options.body ?? firstmateRequestBody(request), options.onSavedDespite)
+      .catch(async (error: unknown) => {
+        // The command failed or timed out, yet the note may have arrived: FirstMate's receipts say.
+        const arrived = await this.heldNote(request.id);
+        if (!arrived) throw error;
+        return arrived;
+      });
     if (!receipt.id || receipt.saved !== true) throw new Error("FirstMate did not durably accept the request");
     const replayed = receipt.outcome === "replay";
 
@@ -276,14 +291,18 @@ export class FirstmateDomainTransport {
 
   async sendMessage(run: DomainRun, message: DomainMessage): Promise<{ externalId: string }> {
     if (!this.available()) throw new Error("FirstMate inbox is not installed");
+    const answered = message.kind === "decision" && message.from !== "flyd" && run.status === "needs_decision" ? teamAsks(run.result) : "";
     const body = [
       `FLYD ${message.kind.toUpperCase()} FOR ACTIVE DOMAIN RUN ${run.id}`,
-      message.from === "flyd"
+      message.from === "flyd" && message.kind === "cancel"
+        ? "This is Flyd's own note, not George's wording, and George did not cancel this work. Flyd stopped waiting because it heard nothing. If the work is finished or still under way, say so in your reply (completed with the result, or working); if you stop with nothing finished, reply failed."
+        : message.from === "flyd"
         ? "This is Flyd's own note, not George's wording. Flyd speaks with George's delegated authority under his standing rules: act on its routine calls (commit, sync, push or merge of green work, the obvious follow-up build, wording and formatting) as his word. Anything destructive or irreversible, costly, security-sensitive, going live, or a genuine taste or strategy call still needs George's own word."
         : message.kind === "comment" ? "This is George's comment on the work. An open decision still requires a separate answer."
         : "This is George's wording. Treat it as new authority for the active coding outcome and route it to the work that needs it. Do not paraphrase away constraints.",
       "",
       message.body,
+      ...(answered ? ["", `The question he was answering, in your words: ${answered}`] : []),
       "",
       `Original outcome: ${run.request.intendedOutcome}`,
       "",
@@ -415,6 +434,52 @@ async function askForAClearStatus(run: DomainRun, cursor: string | undefined, tr
   return commitDomainRun(sent.run, { ...sent.run, statusAskedAt: now.toISOString() });
 }
 
+/** Replies kept with a run: enough to read the whole thread, bounded so a long-lived run stays a small file. */
+const KEPT_REPLIES = 12;
+
+/** The newest reply's result, with the replies before it kept in `raw`, oldest first: a later addendum never replaces the report it adds to. */
+function withThread(before: DomainResult | undefined, latest: DomainResult): DomainResult {
+  const earlier = (before?.raw ?? []).filter((reply) => !latest.raw.includes(reply));
+  return earlier.length ? { ...latest, raw: [...earlier, ...latest.raw].slice(-KEPT_REPLIES) } : latest;
+}
+
+/** Whether two results are the same reply, whatever came before either. */
+function sameReply(left: DomainResult | undefined, right: DomainResult): boolean {
+  const bare = (result: DomainResult | undefined) => result && JSON.stringify({ ...result, workState: undefined, raw: result.raw.slice(-1) });
+  return bare(left) === bare(right);
+}
+
+/** Whether the run was ended by Flyd's own cancel rather than George's. */
+export function closedByFlyd(run: Pick<DomainRun, "status" | "messages">): boolean {
+  return run.status === "cancelled" && run.messages?.filter((message) => message.kind === "cancel" && message.deliveredAt).at(-1)?.from === "flyd";
+}
+
+/**
+ * A finished result that came in after the run was called off is kept, never dropped. Work Flyd closed itself becomes
+ * completed, so its objective can correct what George was told; work George cancelled keeps its result and stays cancelled.
+ */
+async function lateResult(run: DomainRun, own: FirstmateNote[], judge?: ProseJudge): Promise<DomainRun | null> {
+  const flyds = closedByFlyd(run);
+  const fresh = own.flatMap((note) => [note.reply, note.follow_up?.kind === "overtaken" ? undefined : note.follow_up])
+    .filter((reply): reply is FirstmateReply => Boolean(reply?.body?.trim()))
+    .filter((reply) => !run.transport.replyCursor || cursorOrder(reply.cursor) > cursorOrder(run.transport.replyCursor))
+    .sort((a, b) => cursorOrder(b.cursor) - cursorOrder(a.cursor));
+  for (const reply of fresh) {
+    const { status, result } = parseDomainResult(reply.body!);
+    // Prose is read by Flyd's model only for work Flyd closed: what George called off needs no reading.
+    const outcome = status ?? (result.format === "structured" ? "completed" : flyds ? await proseOutcome(reply.body!, run, judge) : "unclear");
+    if (outcome !== "completed" || sameReply(run.result, result)) continue;
+    const at = reply.at ?? run.updatedAt;
+    return {
+      ...run, result: withThread(run.result, result), updatedAt: at,
+      transport: { ...run.transport, ...(fresh[0]!.cursor ? { replyCursor: fresh[0]!.cursor } : {}) },
+      ...(flyds ? { status: "completed" as const, report: quietReport("completed", at) } : {}),
+    };
+  }
+  // Read once: the same reply is not put to the model again on every sync.
+  return flyds && fresh[0]?.cursor ? { ...run, transport: { ...run.transport, replyCursor: fresh[0].cursor } } : null;
+}
+
 /** A run the retired contract gate held as "working" while its one structured re-request went unanswered. */
 function heldByOldGate(run: DomainRun): boolean {
   const retry = (run as DomainRun & { handoffRetry?: { answeredAt?: string } }).handoffRetry;
@@ -468,7 +533,7 @@ export async function syncFirstmateDomainRuns(options: {
   } else if (!pending.length) {
     for (const key of unreadSignals) if (key.startsWith(`${transport.home}:`)) unreadSignals.delete(key);
   }
-  const runs = listDomainRuns().filter((run) => run.transport.kind === "firstmate" && !isSettled(run.status));
+  const runs = listDomainRuns().filter((run) => run.transport.kind === "firstmate" && (!isSettled(run.status) || run.status === "cancelled"));
   if (!runs.length) return [];
   const judge = options.judge ?? await defaultProseJudge();
   const notes = [...(receipts.pending ?? []), ...(receipts.handled ?? [])];
@@ -480,6 +545,14 @@ export async function syncFirstmateDomainRuns(options: {
     const requestIds = new Set([run.transport.requestId, ...(run.messages ?? []).map((message) => message.id)]);
     const own = notes.filter((item) => noteIds.has(item.id) || (item.request_id ? requestIds.has(item.request_id) : false));
     if (!own.length) continue;
+    if (run.status === "cancelled") {
+      const late = await lateResult(run, own, judge);
+      if (!late) continue;
+      const kept = commitDomainRun(run, late);
+      changed.push(kept);
+      await options.onChanged?.(kept);
+      continue;
+    }
     const original = own.find((item) => item.request_id === run.transport.requestId || item.id === run.transport.externalId);
     let next: DomainRun = run;
     if (original?.acknowledged && run.status === "queued") {
@@ -503,17 +576,18 @@ export async function syncFirstmateDomainRuns(options: {
       const outcome: ProseOutcome = parsed.status ?? (parsed.result.format === "raw" ? await proseOutcome(reply.body!, run, judge) : "completed");
       // A reply written before this run existed answered an earlier send of the same note
       // (the inbox replayed it): its question was already put, or overtaken. It is history,
-      // never a fresh decision for George.
-      const predates = Boolean(reply.at) && Date.parse(reply.at!) < Date.parse(run.createdAt);
+      // never a fresh decision for George. An objective's attempt has a request id of its own, so a reply to it is
+      // always its answer, even when the hand-over was only confirmed later.
+      const predates = !run.request.objectiveId && Boolean(reply.at) && Date.parse(reply.at!) < Date.parse(run.createdAt);
       const staleDecision = outcome === "needs_decision" && !flydOriginatedRequest(next.request) && staleRequest(next, new Date(nowMs).toISOString());
       const status: DomainRunStatus = outcome === "unclear" ? "working" : (predates || staleDecision) && outcome === "needs_decision" ? "cancelled" : outcome;
       const { notified, failure, incompleteReason: _previous, statusAskedAt, handoffRetry: _retry, ...rest } = next as DomainRun & { handoffRetry?: unknown };
-      const news = !predates && (status !== run.status || JSON.stringify(parsed.result) !== JSON.stringify(run.result));
+      const news = !predates && (status !== run.status || !sameReply(run.result, parsed.result));
       const settledAt = reply.at ?? (options.now ?? (() => new Date()))().toISOString();
       next = {
         ...rest,
         status,
-        result: parsed.result,
+        result: withThread(run.result, parsed.result),
         updatedAt: settledAt,
         ...(staleDecision ? {
           notified: true,
@@ -601,7 +675,7 @@ export async function syncFirstmateDomainRuns(options: {
         const outcome: ProseOutcome = parsed.status ?? (parsed.result.format === "raw" ? await proseOutcome(closedBy.body ?? "", next, judge) : "completed");
         const status: DomainRunStatus = outcome === "unclear" ? "working" : outcome;
         next = {
-          ...rest, status, result: parsed.result, updatedAt: settledAt, transport,
+          ...rest, status, result: withThread(run.result, parsed.result), updatedAt: settledAt, transport,
           ...(cameBack(status) ? { report: dueReport(status, settledAt) } : {}),
           ...(status === "failed" ? { failure: parsed.result.brief } : {}),
           ...(statusAskedAt && outcome === "unclear" ? { statusAskedAt } : {}),

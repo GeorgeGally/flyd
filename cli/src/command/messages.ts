@@ -73,7 +73,7 @@ export async function sendRunMessage(input: {
         ...withPending,
         messages: withPending.messages!.map((message) => message.id === id ? delivered : message),
         ...(input.kind !== "comment" ? { updatedAt: delivered.deliveredAt! } : {}),
-        // George's cancel is the outcome; FirstMate has it, and the run stops being active.
+        // A cancel ends the run; one Flyd sent itself (`from`) still takes a finished result that comes in later.
         ...(input.kind === "cancel" ? { status: "cancelled" as const } : {}),
       };
       return { delivered: true, run: commitDomainRun(withPending, next) };

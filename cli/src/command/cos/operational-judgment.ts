@@ -34,6 +34,8 @@ const PROTECTED = /\b(?:merge|push(?!\s+back\b)|publish|post publicly|deploy|rel
 const PERSONAL = /\b(?:george(?:'s|’s)? (?:personal|taste|preference|decision|choice)|only george|his own word|personal preference|subjective brand direction|client promise)\b/i;
 /** What is genuinely George's even on Flyd's or CoS's own request: taste, his name, people, money, security, outward effects. */
 const GEORGE_OWNED = /\b(?:prefer(?:ence|s|red)?|favourite|favorite|would you rather|taste|byline|brand name|product name|studio name|company name|your name|george(?:'s|’s)? name|which name|choose a name|pick a name|name (?:on|for) (?:it|the\b)|people|person|who should|which person|customer|client|supplier|vendor|partner|spend|spending|buy|buying|price|pricing|cost|costs|budget|refund|subscri\w*|renew\w*|invoice\w*|charge\w*|purchase\w*|pay|paying|payment\w*)\b|[$£€]\s?\d/i;
+/** Linking, signing in to or granting access to an account or a device: always his own word. */
+const ACCOUNT = /\b(?:link(?:ing)?|connect(?:ing)?|pair(?:ing)?|sign(?:ing)? in|log(?:ging)? in|grant(?:ing)?|re-?authori[sz](?:e|ing))\b[^.?!]{0,60}\b(?:accounts?|inbox|mailbox|calendar|contacts|whatsapp|telegram|gmail|icloud|phone|device)\b(?!\s+(?:page|screen|view|module|component|form|menu|table|model|api))/i;
 const INTERNAL = /\b(?:test|lint|typescript|library|framework|package|implementation|function|component|layout|code|refactor|bug|fix|build|module|dependency|migration|coverage|review|debug|research|method|approach|design iteration|style rules|visual hierarchy)\b/i;
 
 function questionText(question: OperationalQuestion): string {
@@ -52,7 +54,7 @@ export function protectedOperationalQuestion(question: OperationalQuestion): boo
   if (question.domain === "life") return true;
   if (routineCodingStep(question)) return false;
   const text = questionText(question);
-  return PROTECTED.test(text) || PERSONAL.test(text);
+  return PROTECTED.test(text) || PERSONAL.test(text) || ACCOUNT.test(text);
 }
 
 /** A decision only George can make, even on Flyd's or CoS's own request. Pure. */
@@ -60,7 +62,15 @@ export function georgeOwnedDecision(question: Pick<OperationalQuestion, "domain"
   if (question.domain === "life") return true;
   if (routineCodingStep(question as OperationalQuestion)) return false;
   const text = questionText(question as OperationalQuestion);
-  return PROTECTED.test(text) || PERSONAL.test(text) || GEORGE_OWNED.test(text);
+  return PROTECTED.test(text) || PERSONAL.test(text) || ACCOUNT.test(text) || GEORGE_OWNED.test(text);
+}
+
+/**
+ * A question nobody may answer in George's name: one that is protected, or turns on his taste, money, name or people
+ * without being about the implementation. It is put to him as asked, before any judgment or standing rule. Pure.
+ */
+export function onlyGeorgeAnswers(question: OperationalQuestion): boolean {
+  return protectedOperationalQuestion(question) || (georgeOwnedDecision(question) && !INTERNAL.test(questionText(question)));
 }
 
 function routineRuleMessage(): string {
@@ -109,7 +119,7 @@ export async function judgeOperationalQuestion(input: OperationalQuestion, deps:
       reason: "routine git step under George's standing rule",
     };
   }
-  if (protectedOperationalQuestion(input)) {
+  if (onlyGeorgeAnswers(input)) {
     return { kind: "escalate", reason: "requires scoped authorization or personal judgment" };
   }
   const contextual = [input.goal, input.question, ...input.options].join(" ");

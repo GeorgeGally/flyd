@@ -344,7 +344,7 @@ export function organisationGraph(
     let hasWork = teams.size > 0;
     const quietFor = now - Date.parse(objective.progressAt ?? objective.updatedAt);
     // Work that never started and asked for more words more than a day ago is no longer waiting on him.
-    const staleIntake = objective.status === "needs_george" && !teams.size && !objective.plan?.length && objective.waitingOn?.kind === "intake"
+    const staleIntake = objective.status === "needs_george" && !teams.size && !objective.plan?.length && objective.waitingOn?.kind === "intake" && !objective.clarified
       && now - Date.parse(objective.waitingOn.at ?? objective.updatedAt) > STALE_AFTER_MS;
     if (staleIntake) continue;
     if (objective.status === "needs_george") {

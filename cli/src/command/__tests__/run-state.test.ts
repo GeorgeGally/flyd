@@ -16,7 +16,7 @@ const ALLOWED: Record<DomainRunStatus | "none", DomainRunStatus[]> = {
   incomplete: ["working", "needs_decision", "completed", "incomplete", "failed", "cancelled"],
   failed: ["working", "failed", "cancelled"],
   completed: ["completed"],
-  cancelled: ["cancelled"],
+  cancelled: ["completed", "cancelled"],
 };
 
 const MEANING: Record<DomainRunStatus, { atWork: boolean; cameBack: boolean; settled: boolean; final: boolean; open: boolean }> = {

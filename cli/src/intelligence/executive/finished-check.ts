@@ -109,7 +109,13 @@ export interface PullProof {
   facts: string;
   /** Titles, file names and check names as written on GitHub: data, never Flyd's words. */
   quoted: string;
+  /** Pictures committed in those pull requests, opened read-only: the recorded proof of visual work. */
+  pictures?: Array<{ name: string; data: string }>;
 }
+
+/** Committed pictures opened for one check, and the largest GitHub's contents reading returns whole. */
+const MAX_COMMITTED_PICTURES = 4;
+const PICTURE = /\.(png|jpe?g|webp)$/i;
 
 interface PullRead { merged?: boolean; merged_at?: string; title?: string; changed_files?: number; head?: { sha?: string } }
 interface CheckList { total_count?: number; check_runs?: Array<{ name?: string; conclusion?: string | null }> }
@@ -146,6 +152,11 @@ export async function pullProof(text: string, work: { repos: string[]; since: st
           : notExecuted.length ? `${runs.length - notExecuted.length} of ${runs.length} checks passed; ${notExecuted.length} skipped or neutral (not run/passed)`
           : `all ${runs.length} checks passed`;
     const names = (files ?? []).flatMap((file) => file.filename ?? []);
+    const pictures = await Promise.all(names.filter((name) => sha && PICTURE.test(name)).slice(0, MAX_COMMITTED_PICTURES).map(async (name) => {
+      const file = await read(`repos/${repo}/contents/${name.split("/").map(encodeURIComponent).join("/")}?ref=${sha}`) as { encoding?: string; content?: string } | null;
+      const type = PICTURE.exec(name)![1]!.toLowerCase().replace("jpg", "jpeg");
+      return file?.encoding === "base64" && file.content ? [{ name: name.split("/").at(-1)!, data: `data:image/${type};base64,${file.content.replace(/\s+/g, "")}` }] : [];
+    }));
     let shown = names.length;
     while (names.slice(0, shown).join(", ").length > 1_500) shown -= 1;
     const total = Math.max(pull!.changed_files ?? 0, names.length);
@@ -154,10 +165,12 @@ export async function pullProof(text: string, work: { repos: string[]; since: st
     return {
       facts: `${url}: merged; ${checked}`,
       quoted: `${url}: title: ${pull!.title ?? ""}; ${changed}${notPassed.length ? `; not passed: ${notPassed.map((run) => `${run.name} (${run.result})`).join(", ")}` : ""}`,
+      pictures: pictures.flat(),
     };
   }));
-  if (landed.length > 3) lines.push({ facts: `${landed.length - 3} more merged pull requests were not read`, quoted: "" });
-  return { facts: lines.map((line) => line.facts).join("\n"), quoted: lines.map((line) => line.quoted).filter(Boolean).join("\n") };
+  if (landed.length > 3) lines.push({ facts: `${landed.length - 3} more merged pull requests were not read`, quoted: "", pictures: [] });
+  const pictures = lines.flatMap((line) => line.pictures).slice(0, MAX_COMMITTED_PICTURES);
+  return { facts: lines.map((line) => line.facts).join("\n"), quoted: lines.map((line) => line.quoted).filter(Boolean).join("\n"), ...(pictures.length ? { pictures } : {}) };
 }
 
 /** Readers that read nothing: tests and evals never reach GitHub unless they pass their own. */
