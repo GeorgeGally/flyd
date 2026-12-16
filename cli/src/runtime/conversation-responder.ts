@@ -1404,11 +1404,17 @@ export async function respondToConversation(
     } catch { return null; }
   })();
   const reviewBrief = reviewCheck ? (await import("../council/memory-review-checks.js")).reviewCheckBrief(reviewCheck) : "";
+  // What the Librarian saved from his own words is told to him once, in one short line; never beside a question about a held one.
+  const savedNotice = reviewCheck || dependencies.readOnly || unattended || input.outside || input.article ? null : await (async () => {
+    try { return (await import("../council/memory-saved-notice.js")).selectSavedNotice(roomNow); } catch { return null; }
+  })();
+  const savedBrief = savedNotice ? (await import("../council/memory-saved-notice.js")).savedNoticeBrief(savedNotice) : "";
   const planBlock = [
     understanding ? presenceBrief(understanding) : "",
     input.jobComment ? "This is an ordinary comment on a specific job. Answer questions from evidence. If the comment is intended for the team, forward its exact words with tell_work. Any open choice stays open and a separate answer is required." : input.targetTaskId ? "This message was written on a specific work item. If it corrects or steers that work, use tell_work; the runtime will match the item by its recorded identity and will not guess. If it is only a question, answer it from evidence without sending a correction." : "",
     ...turnBriefParts({ plan, skill, fastNote, surface: "chat" }),
     reviewBrief,
+    savedBrief,
     domainDeliveryNote,
     preparationNote,
     selfSetup ? `He's asking about you, Flyd. This is your setup, looked up from this process now. Answer the question from the relevant facts below, and distinguish the intended chain from the enabled state. For anything it doesn't cover, read your own code at the path it gives, pass the question on, or say what you cannot verify.\n\n${selfSetup}` : "",
@@ -1684,6 +1690,9 @@ export async function respondToConversation(
       void import("../council/memory-review-checks.js").then(({ answerAskedAbout, markReviewAsked }) => {
         if (answerAskedAbout(reviewCheck, final)) markReviewAsked(reviewCheck.review.id, roomNow);
       }).catch(() => undefined);
+    }
+    if (savedNotice) {
+      void import("../council/memory-saved-notice.js").then(({ markSavedNoticeShown }) => markSavedNoticeShown(savedNotice, final)).catch(() => undefined);
     }
     if (raisedAdvisory && !dependencies.readOnly) {
       // Selected for a prompt is not shown. Only the emitted answer can

@@ -136,10 +136,10 @@ describe("librarian", () => {
     expect(prompts[0]).toContain("George: I moved the CleanX launch to 3 October");
     expect(prompts[0]).toContain("[cap:2026-09-27-note] Maya's birthday");
     expect(prompts[0]).not.toContain("worker finished");
-    // Unverifiable legacy journal label and people-page mutation cannot create auto memory.
-    expect(readMemoryEntries().map((entry) => entry.text)).toEqual([]);
+    // What he wrote about her himself is saved; the unverifiable legacy journal label is not.
+    expect(readMemoryEntries().map((entry) => entry.text)).toEqual(["Maya's birthday is 12 March; she loves orchids"]);
     expect(result.memory?.rejected).toEqual(expect.arrayContaining([
-      expect.stringContaining("protected_personal_or_people_page"),
+      expect.stringContaining("automatic write held"),
     ]));
     expect(existsSync(process.env.FLYD_USER_PROFILE!)).toBe(false);
     // Nothing new → no second model call.

@@ -48,18 +48,21 @@ describe("reversibility-first write boundary", () => {
     } finally { store.close(); }
   });
 
-  it("holds updates and changes to people/profile pages even with valid original evidence", () => {
+  it("saves what he said about his people, and holds updates and unsupported profile claims", () => {
     const { store, source, paths } = fixture();
     try {
       const ref = source("My sister Maya visits in October.");
-      const people = applyMemoryOps([{ op: "add", section: "People", text: "Maya visits in October.", sources: [ref] }], { paths, auto: true });
+      const said = applyMemoryOps([{ op: "add", section: "People", text: "Maya visits in October.", sources: [ref] }], { paths, auto: true });
+      expect(said.added).toBe(1);
+      expect(undoCuratedAddition("latest", paths).status).toBe("undone");
+      const people = applyMemoryOps([{ op: "add", section: "People", text: "Maya dislikes October.", sources: [ref] }], { paths, auto: true });
       expect(people.added).toBe(0);
       expect(people.rejected[0]).toContain("protected_personal_or_people_page");
       const pending = pendingMemoryReviews(paths);
       expect(pending).toHaveLength(1);
       expect(pending[0]).toMatchObject({ section: "People", reason: "protected_personal_or_people_page", sourceRef: ref });
       const pointerFile = readFileSync(join(paths.memory, "..", "memory-review-pointers.json"), "utf8");
-      expect(pointerFile).not.toContain("Maya visits");
+      expect(pointerFile).not.toContain("Maya");
       const who = applyMemoryOps([{ op: "add", section: "Who he is", text: "George likes October.", sources: [ref] }], { paths, auto: true });
       expect(who.added).toBe(0);
       const statement = "Exhibition uses paper walls.";
@@ -132,13 +135,12 @@ describe("reversibility-first write boundary", () => {
     } finally { store.close(); }
   });
 
-  it("holds Facts about a person named on the People page or referred to by pronoun", () => {
+  it("saves a fact he stated about a person on the People page, and holds one that names nobody", () => {
     const { store, source, paths } = fixture();
     try {
       applyMemoryOps([{ op: "add", section: "People", text: "Sam runs the market with George." }], { paths });
       const named = applyMemoryOps([{ op: "add", section: "Facts", text: "Sam prefers morning market setups.", sources: [source("Sam prefers morning market setups.")] }], { paths, auto: true });
-      expect(named.added).toBe(0);
-      expect(named.rejected[0]).toContain("protected_personal_or_people_page");
+      expect(named.added).toBe(1);
       const pronoun = applyMemoryOps([{ op: "add", section: "Facts", text: "Her studio uses paper walls.", sources: [source("Her studio uses paper walls.")] }], { paths, auto: true });
       expect(pronoun.added).toBe(0);
       expect(pronoun.rejected[0]).toContain("protected_personal_or_people_page");
@@ -172,9 +174,9 @@ describe("reversibility-first write boundary", () => {
       ], { paths });
       const ordinary = applyMemoryOps([{ op: "add", section: "Facts", text: "The exhibition walls are made of paper.", sources: [source("The exhibition walls are made of paper.")] }], { paths, auto: true });
       expect(ordinary.added).toBe(1);
-      const named = applyMemoryOps([{ op: "add", section: "Facts", text: "Maya prefers the north gallery.", sources: [source("Maya prefers the north gallery.")] }], { paths, auto: true });
+      const named = applyMemoryOps([{ op: "add", section: "Facts", text: "Maya prefers the north gallery.", sources: [source("Somebody prefers the north gallery.")] }], { paths, auto: true });
       expect(named.rejected[0]).toContain("protected_personal_or_people_page");
-      const balinese = applyMemoryOps([{ op: "add", section: "Facts", text: "Made collects rent quarterly.", sources: [source("Made collects rent quarterly.")] }], { paths, auto: true });
+      const balinese = applyMemoryOps([{ op: "add", section: "Facts", text: "Made collects rent quarterly.", sources: [source("The office collects rent quarterly.")] }], { paths, auto: true });
       expect(balinese.rejected[0]).toContain("protected_personal_or_people_page");
     } finally { store.close(); }
   });

@@ -1,7 +1,8 @@
 import { createHash, randomUUID } from "node:crypto";
 import { assessCurationWrite, splitSentences } from "./memory-write-gate.js";
+import { canStandFor, type ChatTurn } from "./memory-own-words.js";
 import { effectiveLegacyClaim, effectiveLegacyText, isGovernedLegacyFact, readEffectiveKnowledge } from "../cognition/effective-knowledge.js";
-import { IntelligenceEventStore, defaultIntelligenceDbPath } from "../intelligence/event-store.js";
+import { IntelligenceEventStore, defaultIntelligenceDbPath, type StoredEvent } from "../intelligence/event-store.js";
 import type { EffectiveKnowledge } from "../cognition/effective-knowledge.js";
 import { groundedProperty } from "../cognition/knowledge-facts.js";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
@@ -132,36 +133,60 @@ function legacyJournalSource(ref: string): boolean {
 const restsOnOriginals = (refs: string[]): boolean =>
   refs.length > 0 && refs.every(ref => canonicalOriginalReference(ref) !== null || legacyJournalSource(ref));
 
+/** The same chat up to a message, oldest first, so a short answer can be read with its question. */
+export function chatBefore(store: IntelligenceEventStore, event: StoredEvent): ChatTurn[] {
+  return store.conversationWindow(event.sequence, 10).filter(turn => turn.sequence < event.sequence).flatMap(turn => {
+    const said = turn.payload?.conversation as { user?: unknown; assistant?: unknown } | undefined;
+    return typeof said?.user === "string" ? [{ user: said.user, assistant: typeof said.assistant === "string" ? said.assistant : "" }] : [];
+  });
+}
+
+/** A retired line in memory-archive.md. The text may itself hold a dash, so the section is the last part before the tier. */
+const ARCHIVED = /^- (.+) — ([^—,\n]+), (aging|perishable|pinned), last confirmed (\d{4}-\d{2}-\d{2})/;
+
+/** Whether one line's provenance still stands: machine claims backed only by chat originals need one of them intact. */
+function refsSurvive(refs: string[], store: IntelligenceEventStore | null, unreadable: boolean): boolean {
+  // Unsourced, user-edited, and independently sourced authorial text is
+  // retained; a machine claim backed *only* by events fails closed.
+  if (!refs.length) return true;
+  // A store that will not open cannot show that chat was never erased.
+  const revoked = unreadable || (!!store && store.latestTombstone("chat.cognition") !== null);
+  const originalOnly = refs.every(ref => canonicalOriginalReference(ref) ||
+    (legacyJournalSource(ref) && revoked));
+  if (!originalOnly) return true;
+  if (!store) return false;
+  return refs.some(ref => {
+    const id = canonicalOriginalReference(ref);
+    if (!id) return false;
+    const original = store.getByEventReference(id);
+    return !!original && !original.erased && !original.redacted && !!original.payload;
+  });
+}
+
 /** A revoked original must not be reintroduced by machine-curated legacy prose. */
 export function survivingSourced<T>(
   lines: T[], refsOf: (line: T) => string[], store: IntelligenceEventStore | null,
   unreadable = !store,
 ): T[] {
-  return lines.filter(line => {
-    const refs = refsOf(line);
-    // Unsourced, user-edited, and independently sourced authorial text is
-    // retained; a machine claim backed *only* by events fails closed.
-    if (!refs.length) return true;
-    // A store that will not open cannot show that chat was never erased.
-    const revoked = unreadable || (!!store && store.latestTombstone("chat.cognition") !== null);
-    const originalOnly = refs.every(ref => canonicalOriginalReference(ref) ||
-      (legacyJournalSource(ref) && revoked));
-    if (!originalOnly) return true;
-    if (!store) return false;
-    return refs.some(ref => {
-      const id = canonicalOriginalReference(ref);
-      if (!id) return false;
-      const original = store.getByEventReference(id);
-      return !!original && !original.erased && !original.redacted && !!original.payload;
-    });
-  });
+  return lines.filter(line => refsSurvive(refsOf(line), store, unreadable));
 }
+
+/** What a merged line was made from: each original's id and own source refs (never text); null when never merged. */
+const mergeKey = (id: string): string => `merge:${id}`;
+function mergedFrom(sources: Record<string, string[]>, id: string): Array<{ id: string; refs: string[] }> | null {
+  return sources[mergeKey(id)]?.map(part => ({ id: part.slice(0, part.indexOf("=")), refs: part.slice(part.indexOf("=") + 1).split(",").filter(Boolean) })) ?? null;
+}
+
+/** A merged line holds words from every original, so it stands only while each original's own sources do. */
+const mergeIntact = (sources: Record<string, string[]>, id: string, store: IntelligenceEventStore | null, unreadable: boolean): boolean =>
+  (mergedFrom(sources, id) ?? []).every(part => refsSurvive(part.refs, store, unreadable));
 
 export function readMemoryEntries(paths = memoryPaths(), effective = true, snapshot?: EffectiveKnowledge): MemoryEntry[] {
   const entries = existsSync(paths.memory) ? parseMemory(readFileSync(paths.memory, "utf8")) : [];
   if (!effective || !entries.length) return entries;
   const sources = readSources(paths);
-  const needsOriginals = entries.some(entry => restsOnOriginals(sources[entry.id] ?? []));
+  const needsOriginals = entries.some(entry =>
+    [sources[entry.id] ?? [], ...(mergedFrom(sources, entry.id) ?? []).map(part => part.refs)].some(restsOnOriginals));
   let store: IntelligenceEventStore | null = null;
   let unreadable = false;
   if (needsOriginals && existsSync(defaultIntelligenceDbPath())) {
@@ -171,7 +196,8 @@ export function readMemoryEntries(paths = memoryPaths(), effective = true, snaps
     // Reuse the one canonical snapshot connection for both claims and source
     // validity when possible, instead of opening SQLite twice per turn.
     const view = snapshot ?? (unreadable ? undefined : readEffectiveKnowledge(store ?? undefined));
-    const surviving = survivingSourced(entries, entry => sources[entry.id] ?? [], store, unreadable);
+    const surviving = survivingSourced(entries, entry => sources[entry.id] ?? [], store, unreadable)
+      .filter(entry => mergeIntact(sources, entry.id, store, unreadable));
     // Without a view no correction or retraction can be checked. Reading is all
     // this does, so hidden lines stay in the file.
     if (!view) return surviving.filter(entry => !groundedProperty(entry.text));
@@ -199,27 +225,40 @@ export function purgeRevokedCuratedMemory(
   const entries = readMemoryEntries(paths, false);
   const sources = readSources(paths);
   const remove = new Set<string>();
+  const parts: Array<{ id: string; refs: string[] }> = [];
   for (const entry of entries) {
+    const made = mergedFrom(sources, entry.id);
+    if (made) {
+      if (mergeIntact(sources, entry.id, store, false)) continue;
+      remove.add(entry.id);
+      parts.push(...made.filter(part => refsSurvive(part.refs, store, false)));
+      continue;
+    }
     const refs = sources[entry.id] ?? [];
-    if (!refs.length) continue;
-    const revoked = store.latestTombstone("chat.cognition") !== null;
-    if (!refs.every(ref => canonicalOriginalReference(ref) !== null || (legacyJournalSource(ref) && revoked))) continue;
-    const valid = refs.some(ref => {
-      const id = canonicalOriginalReference(ref);
-      if (!id) return false;
-      const original = store.getByEventReference(id);
-      return original && !original.erased && !original.redacted && !!original.payload;
-    });
-    if (!valid) remove.add(entry.id);
+    if (refs.length && !refsSurvive(refs, store, false)) remove.add(entry.id);
   }
   if (!remove.size) return 0;
+  const archivedLines = existsSync(paths.archive) ? readFileSync(paths.archive, "utf8").split("\n") : [];
   const surviving = entries.filter(entry => !remove.has(entry.id));
-  for (const id of remove) delete sources[id];
+  const brought: MemoryEntry[] = [];
+  const count = remove.size;
+  for (const part of parts) {
+    if (surviving.some(item => item.id === part.id) || brought.some(item => item.id === part.id)) continue;
+    const same = entries.find(item => item.id === part.id && remove.has(part.id));
+    const line = same ? null : [...archivedLines].reverse().map(text => text.match(ARCHIVED)).find(match => match && entryId(match[1]!) === part.id);
+    if (same) brought.push(same);
+    else if (line) brought.push({ id: part.id, section: line[2]!, text: line[1]!, tier: line[3] as Tier, date: line[4]! });
+    else continue;
+    remove.delete(part.id);
+    sources[part.id] = part.refs;
+  }
+  for (const id of remove) { delete sources[id]; delete sources[mergeKey(id)]; }
+  for (const part of brought) delete sources[mergeKey(part.id)];
   // Atomic writes preserve all non-retracted user-edited/unsourced entries.
   // Erased material is removed, NEVER appended to memory-archive.md.
-  atomicWrite(paths.memory, renderMemory(surviving));
+  atomicWrite(paths.memory, renderMemory([...surviving, ...brought]));
   atomicWrite(paths.sources, JSON.stringify(sources, null, 2) + "\n");
-  return remove.size;
+  return count;
 }
 
 /**
@@ -236,7 +275,7 @@ export function purgeRevokedArchivedMemory(
   const lines = readFileSync(paths.archive, "utf8").split("\n");
   let removed = 0;
   const surviving = lines.filter(line => {
-    const match = line.match(/^- (.+?) — [^,\n]+, (?:aging|perishable|pinned), last confirmed /);
+    const match = line.match(ARCHIVED);
     if (!match) return true;
     const refs = sources[entryId(match[1]!)] ?? [];
     if (!refs.length || !refs.every(ref => canonicalOriginalReference(ref) ||
@@ -252,6 +291,25 @@ export function purgeRevokedArchivedMemory(
     return false;
   });
   if (removed) atomicWrite(paths.archive, surviving.join("\n"));
+  return removed;
+}
+
+/** Drop daily-note lines whose only provenance is chat that has since been erased. Unsourced lines and lines with another surviving source stay. */
+export function purgeRevokedDailyNotes(store: IntelligenceEventStore, paths = memoryPaths()): number {
+  if (!existsSync(paths.dailyDir)) return 0;
+  let removed = 0;
+  for (const file of readdirSync(paths.dailyDir).filter(name => name.endsWith(".md"))) {
+    const path = join(paths.dailyDir, file);
+    const lines = readFileSync(path, "utf8").split("\n");
+    const kept = lines.filter(line => {
+      if (!line.startsWith("- ")) return true;
+      const refs = line.match(NOTE_SOURCES)?.[1]?.split(", ") ?? [];
+      if (refsSurvive(refs, store, false)) return true;
+      removed += 1;
+      return false;
+    });
+    if (kept.length !== lines.length) atomicWrite(path, kept.join("\n"));
+  }
   return removed;
 }
 
@@ -301,11 +359,19 @@ export function clearMemoryVeto(text: string, paths = memoryPaths()): void {
   atomicWrite(vetoPath(paths), JSON.stringify([...vetoes].sort()) + "\n");
 }
 
-interface MemoryUndoReceipt {
+const UNDO_LIMIT = 500;
+
+export interface MemoryUndoReceipt {
   token: string;
   entryId: string;
   textDigest: string;
   createdAt: string;
+  /** "stated": he said it in the chat and Flyd saved it there. "retired": a merge or an archive. Otherwise an automatic addition. */
+  kind?: "stated" | "retired";
+  /** Entries to bring back from memory-archive.md, by id: the receipt never holds their text. */
+  restores?: string[];
+  /** He has been told, or never needs to be. */
+  told?: boolean;
 }
 
 /** A pending review contains NO inferred personal statement. COS can revisit
@@ -390,7 +456,7 @@ function memoryUndoPath(paths: MemoryPaths): string {
   return join(dirname(paths.sources), "memory-undo.json");
 }
 
-function readMemoryUndoReceipts(paths: MemoryPaths): MemoryUndoReceipt[] {
+export function readMemoryUndoReceipts(paths: MemoryPaths): MemoryUndoReceipt[] {
   try {
     const data: unknown = JSON.parse(readFileSync(memoryUndoPath(paths), "utf8"));
     if (!Array.isArray(data)) return [];
@@ -400,23 +466,72 @@ function readMemoryUndoReceipts(paths: MemoryPaths): MemoryUndoReceipt[] {
       return typeof x.token === "string" && /^[0-9a-f-]{36}$/i.test(x.token) &&
         typeof x.entryId === "string" && /^[0-9a-f]{6}$/.test(x.entryId) &&
         typeof x.textDigest === "string" && /^[0-9a-f]{64}$/.test(x.textDigest) &&
-        typeof x.createdAt === "string";
-    }).slice(-200);
+        typeof x.createdAt === "string" &&
+        (x.restores === undefined || Array.isArray(x.restores) && x.restores.every(id => /^[0-9a-f]{6}$/.test(String(id))));
+    }).slice(-UNDO_LIMIT);
   } catch { return []; }
 }
 
+/** Note that he was told about these, so they are not mentioned again. */
+export function markUndoReceiptsTold(tokens: readonly string[], paths = memoryPaths()): void {
+  const history = readMemoryUndoReceipts(paths);
+  if (!history.some(item => tokens.includes(item.token) && !item.told)) return;
+  atomicWrite(memoryUndoPath(paths), JSON.stringify(history.map(item => tokens.includes(item.token) ? { ...item, told: true } : item), null, 2) + "\n");
+}
+
+/** Remembers, as an opaque hash, that he undid the retiring of this entry. */
+const keepHash = (id: string): string => memoryVetoHash(`keep:${id}`);
+
 /**
+ * Bring back what a merge or an archive retired, from memory-archive.md. An
+ * original erased since is gone from there too, so it cannot return. The
+ * entries are then left alone by later automatic tidying.
+ */
+function undoRetirement(selected: MemoryUndoReceipt, history: MemoryUndoReceipt[], paths: MemoryPaths): { status: "undone" | "not_found" | "modified"; entryId?: string } {
+  const entries = readMemoryEntries(paths, false);
+  const sources = readSources(paths);
+  const restores = selected.restores ?? [];
+  const merged = entries.find(item => item.id === selected.entryId);
+  // A merged line he has since edited or removed is his; leave it and its originals alone.
+  if (!restores.includes(selected.entryId) && (!merged || merged.tier === "pinned" || memoryVetoHash(merged.text) !== selected.textDigest)) return { status: "modified" };
+  const retired = new Map<string, MemoryEntry>();
+  for (const line of existsSync(paths.archive) ? readFileSync(paths.archive, "utf8").split("\n") : []) {
+    const match = line.match(ARCHIVED);
+    if (!match || !restores.includes(entryId(match[1]!))) continue;
+    retired.set(entryId(match[1]!), { id: entryId(match[1]!), section: match[2]!, text: match[1]!, tier: match[3] as Tier, date: localDay(new Date()) });
+  }
+  const back = [...retired.values()].filter(item => !entries.some(entry => entry.id === item.id));
+  if (!back.length) return { status: "not_found" };
+  const remaining = entries.filter(item => restores.includes(item.id) || item.id !== selected.entryId);
+  if (!restores.includes(selected.entryId)) { delete sources[selected.entryId]; delete sources[mergeKey(selected.entryId)]; }
+  const vetoes = readMemoryVetoes(paths);
+  for (const id of restores) vetoes.add(keepHash(id));
+  atomicWrite(vetoPath(paths), JSON.stringify([...vetoes].sort()) + "\n");
+  atomicWrite(paths.memory, renderMemory([...remaining, ...back]));
+  atomicWrite(paths.sources, JSON.stringify(sources, null, 2) + "\n");
+  atomicWrite(memoryUndoPath(paths), JSON.stringify(history.filter(item => item.token !== selected.token), null, 2) + "\n");
+  try { logMemoryUsage(paths, { action: "undo", at: new Date().toISOString() }); }
+  catch { /* local metric best-effort */ }
+  return { status: "undone", entryId: selected.entryId };
+}
+
+/**
+ * Undo one automatic change. "latest" is the newest thing saved and "tidy" the
+ * newest merge or archive, so a quiet tidy never hides what he was just told.
+ *
  * Exact-content undo of one model-added local fact. Never rewrites user-owned
  * USER/TASTE, older edited entries, or the original source conversation.
  * Veto prevents the next Librarian cycle from restoring the rejected claim.
  */
-export function undoCuratedAddition(token: string | "latest" = "latest", paths = memoryPaths()): {
+export function undoCuratedAddition(token: string | "latest" | "tidy" = "latest", paths = memoryPaths()): {
   status: "undone" | "not_found" | "modified";
   entryId?: string;
 } {
   const history = readMemoryUndoReceipts(paths);
-  const selected = token === "latest" ? history.at(-1) : history.find(item => item.token === token);
+  const newest = (retired: boolean) => [...history].reverse().find(item => (item.kind === "retired") === retired);
+  const selected = token === "latest" ? newest(false) : token === "tidy" ? newest(true) : history.find(item => item.token === token);
   if (!selected) return { status: "not_found" };
+  if (selected.kind === "retired") return undoRetirement(selected, history, paths);
   const entries = readMemoryEntries(paths, false);
   const entry = entries.find(item => item.id === selected.entryId);
   const sources = readSources(paths);
@@ -424,8 +539,9 @@ export function undoCuratedAddition(token: string | "latest" = "latest", paths =
   // The user may have independently confirmed the same text after the
   // machine added it. That changes ownership even if the digest did not.
   if (!entry || memoryVetoHash(entry.text) !== selected.textDigest
-    || entry.tier === "pinned"
-    || currentRefs.some(ref => ref.startsWith("user:explicit-"))) return { status: "modified" };
+    || selected.kind !== "stated" && (entry.tier === "pinned"
+    || currentRefs.some(ref => ref.startsWith("user:explicit-")))
+    || currentRefs.includes("user:explicit-correction")) return { status: "modified" };
   const remaining = entries.filter(item => item.id !== selected.entryId);
   delete sources[selected.entryId];
   const vetoes = readMemoryVetoes(paths);
@@ -495,6 +611,8 @@ export type MemoryOp =
   | { op: "update"; id: string; text: string; sources?: string[]; userConfirmed?: boolean }
   | { op: "reinforce"; id: string; sources?: string[] }
   | { op: "archive"; id: string; reason: string; userConfirmed?: boolean }
+  /** Several entries that say much the same become one line; the originals go to the archive. */
+  | { op: "merge"; ids: string[]; text: string }
   | { op: "daily_note"; text: string; sources?: string[] };
 
 export interface ApplyReceipt {
@@ -502,9 +620,10 @@ export interface ApplyReceipt {
   updated: number;
   reinforced: number;
   archived: number;
+  merged: number;
   notes: number;
   rejected: string[];
-  /** Opaque receipts for reverting automatic safe additions. */
+  /** Opaque receipts for reverting what was saved, merged or retired. */
   undoTokens?: string[];
 }
 
@@ -514,7 +633,15 @@ export interface ApplyReceipt {
  * provenance. Entries left stale long past their clock retire on their own so
  * memory cannot grow without bound when curation stalls.
  */
-export function applyMemoryOps(ops: MemoryOp[], options: { now?: Date; paths?: MemoryPaths; auto?: boolean; rawDir?: string } = {}): ApplyReceipt {
+export function applyMemoryOps(ops: MemoryOp[], options: {
+  now?: Date; paths?: MemoryPaths; auto?: boolean; rawDir?: string;
+  /** Keep undo receipts for a write he asked for. */
+  undoable?: boolean;
+  /** Do not tell him about these in chat. */
+  quiet?: boolean;
+  /** Entries may be merged because they are related, not only because they repeat each other. */
+  mergeRelated?: boolean;
+} = {}): ApplyReceipt {
   const now = options.now ?? new Date();
   const paths = options.paths ?? memoryPaths();
   const today = localDay(now);
@@ -523,9 +650,17 @@ export function applyMemoryOps(ops: MemoryOp[], options: { now?: Date; paths?: M
   const sources = readSources(paths);
   const vetoes = readMemoryVetoes(paths);
   let vetoesChanged = false;
-  const receipt: ApplyReceipt = { added: 0, updated: 0, reinforced: 0, archived: 0, notes: 0, rejected: [] };
+  const receipt: ApplyReceipt = { added: 0, updated: 0, reinforced: 0, archived: 0, merged: 0, notes: 0, rejected: [] };
   const automatic = options.auto === true;
   const originalStore = automatic ? new IntelligenceEventStore() : null;
+  let mergeStore = null as IntelligenceEventStore | null;
+  /** Where entries came from, by kind: erasing one kind must never leave its words in a line that also rests on another. */
+  const evidenceKind = (refs: string[]): string => [...new Set(refs.map(ref => {
+    const original = canonicalOriginalReference(ref);
+    if (!original) return ref.split(":")[0]!;
+    const store = originalStore ?? (mergeStore ??= new IntelligenceEventStore());
+    return store.getByEventReference(original)?.sourceId ?? "missing";
+  }))].sort().join("+");
   const readOriginalCapture = (ref: string): string | null => {
     if (!/^cap:[a-zA-Z0-9_-]{3,150}$/.test(ref)) return null;
     const file = join(options.rawDir ?? RAW_DIR, ref.slice(4) + ".md");
@@ -541,6 +676,14 @@ export function applyMemoryOps(ops: MemoryOp[], options: { now?: Date; paths?: M
   const gateHolds: Record<string, number> = {};
   const archived: Array<{ entry: MemoryEntry; reason: string }> = [];
   const notes: string[] = [];
+  const evict = (entry: MemoryEntry, reason: string) => {
+    archived.push({ entry, reason });
+    receipt.archived += 1;
+    if (automatic || options.undoable) undoReceipts.push({
+      token: randomUUID(), entryId: entry.id, textDigest: memoryVetoHash(entry.text),
+      createdAt: now.toISOString(), kind: "retired", restores: [entry.id], told: true,
+    });
+  };
   const byId = () => new Map(entries.map((entry, index) => [entry.id, index]));
   const addSources = (id: string, more?: string[]) => {
     if (!more?.length) return;
@@ -548,8 +691,18 @@ export function applyMemoryOps(ops: MemoryOp[], options: { now?: Date; paths?: M
   };
 
   for (const op of ops) {
-    if (automatic && op.op !== "reinforce") {
-      const gate = assessCurationWrite(op, entries, ref => originalStore?.getByEventReference(ref) ?? null, readOriginalCapture);
+    if (automatic && op.op === "archive") {
+      const entry = entries.find(item => item.id === op.id);
+      const why = entry && vetoes.has(keepHash(entry.id)) ? "kept_apart_by_user"
+        : entry && entry.tier !== "pinned" && memoryEntryIsStale(entry, now) ? "" : "not_stale";
+      if (why) {
+        gateHolds[why] = (gateHolds[why] ?? 0) + 1;
+        receipt.rejected.push(`archive: automatic write held (${why})`);
+        continue;
+      }
+    } else if (automatic && op.op !== "reinforce" && op.op !== "merge") {
+      const gate = assessCurationWrite(op, entries, ref => originalStore?.getByEventReference(ref) ?? null, readOriginalCapture,
+        event => originalStore ? chatBefore(originalStore, event) : []);
       if (gate.decision !== "safe_add") {
         gateHolds[gate.reason] = (gateHolds[gate.reason] ?? 0) + 1;
         if (op.op === "add" && (gate.reason === "protected_personal_or_people_page" || gate.reason === "possible_conflict")) {
@@ -607,11 +760,13 @@ export function applyMemoryOps(ops: MemoryOp[], options: { now?: Date; paths?: M
           vetoesChanged = true;
         }
         const section = (MEMORY_SECTIONS as readonly string[]).find((name) => name.toLowerCase() === String(op.section ?? "").toLowerCase()) ?? "Facts";
-        entries.push({ id, section, text, tier: op.userConfirmed && op.tier === "pinned" ? "pinned" : op.tier === "perishable" ? "perishable" : "aging", date: today });
+        entries.push({ id, section, text, tier: op.userConfirmed && op.tier === "pinned" ? "pinned" : op.tier === "perishable" || section === "Lately" ? "perishable" : "aging", date: today });
         addSources(id, op.sources);
-        if (automatic) undoReceipts.push({
+        if (automatic || options.undoable) undoReceipts.push({
           token: randomUUID(), entryId: id, textDigest: memoryVetoHash(text),
-          createdAt: now.toISOString(),
+          createdAt: now.toISOString(), ...(automatic ? {} : { kind: "stated" as const }),
+          // What he said in the chat is confirmed there, by the answer itself.
+          ...(options.quiet || !automatic ? { told: true } : {}),
         });
         receipt.added += 1;
         break;
@@ -642,7 +797,9 @@ export function applyMemoryOps(ops: MemoryOp[], options: { now?: Date; paths?: M
         } else {
           sources[next.id] = [...(sources[previous.id] ?? []), ...(op.sources ?? [])].slice(-12);
         }
-        if (next.id !== previous.id) delete sources[previous.id];
+        const madeOf = sources[mergeKey(previous.id)];
+        if (next.id !== previous.id) { delete sources[previous.id]; delete sources[mergeKey(previous.id)]; }
+        if (madeOf && !op.userConfirmed) sources[mergeKey(next.id)] = madeOf;
         archived.push({ entry: previous, reason: `superseded by [${next.id}]` });
         receipt.updated += 1;
         break;
@@ -662,7 +819,46 @@ export function applyMemoryOps(ops: MemoryOp[], options: { now?: Date; paths?: M
           vetoesChanged = true;
         }
         archived.push({ entry, reason: op.reason || "retired" });
+        if ((automatic || options.undoable) && !op.userConfirmed) undoReceipts.push({
+          token: randomUUID(), entryId: entry.id, textDigest: memoryVetoHash(entry.text),
+          createdAt: now.toISOString(), kind: "retired", restores: [entry.id], told: true,
+        });
         receipt.archived += 1;
+        break;
+      }
+      case "merge": {
+        const ids = [...new Set(Array.isArray(op.ids) ? op.ids.map(String) : [])];
+        const merging = ids.flatMap(id => entries.find(entry => entry.id === id) ?? []);
+        const text = op.text?.replace(/\s+/g, " ").trim() ?? "";
+        const id = entryId(text);
+        const why = merging.length !== ids.length || ids.length < 2 || ids.length > 8 ? "unknown_or_too_few_entries"
+          : ids.some(item => vetoes.has(keepHash(item))) ? "kept_apart_by_user"
+          : merging.some(entry => entry.tier === "pinned") ? "pinned_by_user"
+          : new Set(merging.map(entry => entry.section)).size > 1 ? "different_sections"
+          : new Set(merging.map(entry => evidenceKind(sources[entry.id] ?? []))).size > 1 ? "different_evidence"
+          : text.length > 220 || vetoes.has(memoryVetoHash(text)) || entries.some(entry => entry.id === id && !ids.includes(id))
+            || !canStandFor(text, merging.map(entry => entry.text), options.mergeRelated) ? "not_the_same_fact" : "";
+        if (why) {
+          gateHolds[why] = (gateHolds[why] ?? 0) + 1;
+          receipt.rejected.push(`merge: held (${why})`);
+          break;
+        }
+        const newest = merging.reduce((a, b) => b.date > a.date ? b : a);
+        const at = entries.indexOf(merging[0]!);
+        const kept = { ...newest, id, text, tier: merging.some(entry => entry.tier === "aging") ? "aging" as const : "perishable" as const };
+        const refs = [...new Set(merging.flatMap(entry => sources[entry.id] ?? []))].slice(-24);
+        const parts = merging.flatMap(entry => mergedFrom(sources, entry.id) ?? [{ id: entry.id, refs: sources[entry.id] ?? [] }]);
+        sources[mergeKey(id)] = parts.map(part => `${part.id}=${part.refs.join(",")}`);
+        entries.splice(at, 0, kept);
+        for (const entry of merging) entries.splice(entries.indexOf(entry), 1);
+        // The originals keep their own sources, so erasing a chat still reaches them in the archive.
+        if (refs.length) sources[id] = refs;
+        for (const entry of merging) if (entry.id !== id) archived.push({ entry, reason: `merged into [${id}]` });
+        undoReceipts.push({
+          token: randomUUID(), entryId: id, textDigest: memoryVetoHash(text), createdAt: now.toISOString(),
+          kind: "retired", restores: ids, told: true,
+        });
+        receipt.merged += 1;
         break;
       }
       case "daily_note": {
@@ -677,6 +873,7 @@ export function applyMemoryOps(ops: MemoryOp[], options: { now?: Date; paths?: M
     }
   }
 
+  mergeStore?.close();
   originalStore?.close();
 
   // Backstop decay: twice past its clock and still unconfirmed means retire.
@@ -687,9 +884,8 @@ export function applyMemoryOps(ops: MemoryOp[], options: { now?: Date; paths?: M
     if (entry.tier === "pinned" || entry.tier === "aging" && ENDURING_MEMORY_SECTIONS.has(entry.section)) continue;
     const limit = (entry.tier === "perishable" ? PERISHABLE_DAYS : AGING_DAYS) * 2;
     if (daysBetween(entry.date, today) >= limit) {
-      archived.push({ entry, reason: `unconfirmed for ${limit}+ days` });
       entries.splice(index, 1);
-      receipt.archived += 1;
+      evict(entry, `unconfirmed for ${limit}+ days`);
     }
   }
 
@@ -703,8 +899,7 @@ export function applyMemoryOps(ops: MemoryOp[], options: { now?: Date; paths?: M
     const shipped = entries.filter((entry) => entry.section === "Shipped");
     const oldest = shipped.reduce((a, b) => (rank(b) < rank(a) || (rank(b) === rank(a) && b.date < a.date) ? b : a));
     entries.splice(entries.indexOf(oldest), 1);
-    archived.push({ entry: oldest, reason: "over the Shipped share of memory (oldest confirmation)" });
-    receipt.archived += 1;
+    evict(oldest, "over the Shipped share of memory (oldest confirmation)");
   }
   while (renderMemory(entries).length > MEMORY_BUDGET_CHARS && entries.length > 0) {
     // User-requested memory cannot be silently discarded to fit a prompt.
@@ -713,8 +908,7 @@ export function applyMemoryOps(ops: MemoryOp[], options: { now?: Date; paths?: M
     if (!eligible.length) break;
     const oldest = eligible.reduce((a, b) => (rank(b) < rank(a) || (rank(b) === rank(a) && b.date < a.date) ? b : a));
     entries.splice(entries.indexOf(oldest), 1);
-    archived.push({ entry: oldest, reason: "over memory budget (oldest confirmation)" });
-    receipt.archived += 1;
+    evict(oldest, "over memory budget (oldest confirmation)");
   }
 
   // Write-ahead receipt: a local automatic addition may never become visible
@@ -722,7 +916,7 @@ export function applyMemoryOps(ops: MemoryOp[], options: { now?: Date; paths?: M
   // receipt is harmless; the undo API checks the current entry and text hash.
   if (undoReceipts.length) {
     const history = readMemoryUndoReceipts(paths);
-    atomicWrite(memoryUndoPath(paths), JSON.stringify([...history, ...undoReceipts].slice(-200), null, 2) + "\n");
+    atomicWrite(memoryUndoPath(paths), JSON.stringify([...history, ...undoReceipts].slice(-UNDO_LIMIT), null, 2) + "\n");
     receipt.undoTokens = undoReceipts.map(item => item.token);
   }
   if (heldPointers.length) {
@@ -742,7 +936,7 @@ export function applyMemoryOps(ops: MemoryOp[], options: { now?: Date; paths?: M
   // Usage statistics are diagnostic, not an authority boundary. A broken
   // telemetry sink must never make a successful memory write fail/retry.
   if (automatic) {
-    try { logMemoryUsage(paths, { action: "curation", at: now.toISOString(), added: undoReceipts.length, held: gateHolds }); }
+    try { logMemoryUsage(paths, { action: "curation", at: now.toISOString(), added: receipt.added, held: gateHolds }); }
     catch { /* local metric best-effort */ }
   }
   if (archived.length) {

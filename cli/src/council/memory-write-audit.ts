@@ -4,7 +4,7 @@ import { IntelligenceEventStore, defaultIntelligenceDbPath } from "../intelligen
 import { RAW_DIR } from "../lib/config.js";
 import { parse } from "../lib/frontmatter.js";
 import { assessCurationWrite } from "./memory-write-gate.js";
-import { memoryPaths, readMemoryEntries, type MemoryPaths } from "./memory-store.js";
+import { chatBefore, memoryPaths, readMemoryEntries, type MemoryPaths } from "./memory-store.js";
 
 export interface MemoryWriteAudit {
   evaluated: number;
@@ -59,7 +59,7 @@ export function auditMemoryWrites(
       // Leave out its own entry so the audit measures the intake decision,
       // without inventing a duplicate conflict with itself.
       const verdict = assessCurationWrite(op, entries.filter(item => item.id !== entry.id),
-        ref => store?.getByEventReference(ref) ?? null, capture);
+        ref => store?.getByEventReference(ref) ?? null, capture, event => store ? chatBefore(store, event) : []);
       result.evaluated++;
       if (verdict.decision === "safe_add") result.wouldAutoAdd++;
       else {
