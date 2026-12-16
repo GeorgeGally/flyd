@@ -46,8 +46,8 @@ export function settleVerdict({ addresses, defect, unproven }: ReviewVerdict, { 
   return { state: "delivered", caveat: `${line[0]!.toUpperCase()}${line.slice(1)}.` };
 }
 
-const PROOF = String.raw`(?:proof|evidence|screenshots?|pictures?|recordings?)`;
-const PROOF_MISSING = new RegExp(String.raw`\b(?:no|without|missing|lacks?|lacking)\s+(?:any\s+|a\s+|the\s+)?(?:visual\s+|independent\s+|direct\s+)?${PROOF}\b|\b${PROOF}\s+(?:is|are|was|were)\s+(?:missing|absent|not\s+(?:shown|provided|attached|included|supplied))\b|^(?:i|we)?\s*(?:can(?:no|['’])t|could\s*n(?:o|['’])t|unable to)\s+(?:confirm|verify)\b`, "i");
+const PROOF = String.raw`(?:screenshots?|pictures?|recordings?)`;
+const PROOF_MISSING = new RegExp(String.raw`\b(?:no|without|missing|lacks?|lacking)\s+(?:any\s+|a\s+|the\s+)?(?:visual\s+|independent\s+|direct\s+)?${PROOF}\b|\b${PROOF}\s+(?:is|are|was|were)\s+(?:missing|absent|not\s+(?:shown|provided|attached|included|supplied))\b`, "i");
 const CUT_OFF = /\b(?:cuts? off|cut short|truncated|incomplete (?:copy|text)|(?:ends|stops) (?:mid|abruptly))\b/i;
 
 /**

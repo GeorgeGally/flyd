@@ -57,6 +57,13 @@ describe("what the reviewer may hold against the work", () => {
     expect(fairVerdict(missing, { proof: false, cut: false })).toEqual(missing);
   });
 
+  it("keeps a defect that is not about missing pictures even when a picture was supplied", () => {
+    for (const defect of ["no evidence the checkout form validates", "can't confirm the prices were updated", "missing proof the email sends"]) {
+      const real = verdict({ addresses: false, defect });
+      expect(fairVerdict(real, { proof: true, cut: false })).toEqual(real);
+    }
+  });
+
   it("never blames the work for Flyd's own cut, and keeps a real defect", () => {
     expect(fairVerdict(verdict({ addresses: false, defect: "the report is cut off" }), { proof: false, cut: true }).defect).toBeNull();
     const real = verdict({ addresses: false, defect: "the button does nothing" });

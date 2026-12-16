@@ -1340,7 +1340,7 @@ async function accept(objective: Objective, finals: PlannedRun[], deps: CosTickD
       images = [];
     }
     if (!verdict) continue;
-    verdict = fairVerdict(verdict, { proof: pictures.length > 0 || unopened.length > 0, cut });
+    verdict = fairVerdict(verdict, { proof: pictures.length > 0, cut });
     // What he is told of it holds no path or internal wording; a gap that can't be shown is still said to be one.
     const plain = verdict.unproven && bareNames(plainLine(verdict.unproven));
     const unproven = plain && fitToShow(plain) ? plain : verdict.unproven && "in real use";
