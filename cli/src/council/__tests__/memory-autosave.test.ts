@@ -1,0 +1,283 @@
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { CognitiveCurator } from "../../cognition/curator/curator.js";
+import { IntelligenceEventStore } from "../../intelligence/event-store.js";
+import { runPersonalTool } from "../../runtime/personal-tools.js";
+import { backfillStatements, undoBackfill } from "../memory-backfill.js";
+import { applyConsolidation, planConsolidation } from "../memory-consolidation.js";
+import { markSavedNoticeShown, savedNoticeBrief, selectSavedNotice } from "../memory-saved-notice.js";
+import {
+  applyMemoryOps, entryId, memoryPaths, pendingMemoryReviews, purgeRevokedArchivedMemory, purgeRevokedCuratedMemory,
+  readMemoryEntries, undoCuratedAddition, type MemoryPaths,
+} from "../memory-store.js";
+
+// Every person and fact here is invented.
+
+let dir: string;
+let paths: MemoryPaths;
+let store: IntelligenceEventStore;
+let curator: CognitiveCurator;
+let turn = 0;
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), "flyd-autosave-"));
+  vi.stubEnv("FLYD_DIR", dir);
+  vi.stubEnv("FLYD_MEMORY_DIR", dir);
+  paths = memoryPaths(dir);
+  store = new IntelligenceEventStore();
+  curator = new CognitiveCurator(store);
+  turn = 0;
+});
+afterEach(() => {
+  store.close();
+  vi.unstubAllEnvs();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+type Said = string | [user: string, flyd: string];
+/** Records one chat and returns the reference of its last message. */
+function chat(...messages: Said[]): string {
+  const sessionId = `view:window:autosave-${turn += 1}`;
+  let last = 0;
+  messages.forEach((message, index) => {
+    const [user, assistant] = typeof message === "string" ? [message, "Noted."] : message;
+    last = curator.recordConversationTurn({ sessionId, turnNumber: index + 1, user, assistant });
+  });
+  return `event:${last}`;
+}
+const save = (section: string, text: string, ref: string) =>
+  applyMemoryOps([{ op: "add", section, text, sources: [ref] }], { paths, auto: true });
+const texts = () => readMemoryEntries(paths, false).map((entry) => entry.text);
+
+describe("what George says about himself and his people is saved", () => {
+  const cases: Array<[string, string, Said[]]> = [
+    ["Who he is", "George prefers short replies", ["I prefer short replies"]],
+    ["Who he is", "George lives beside the rice fields", ["I live beside the rice fields, it's loud with frogs"]],
+    ["Who he is", "George does not eat mushrooms", ["I don’t eat mushrooms"]],
+    ["Who he is", "George has asthma", ["I have asthma"]],
+    ["Lately", "George is tired this week", ["I'm tired this week"]],
+    ["People", "George's sister Maren lives in Ghent", ["my sister Maren lives in Ghent"]],
+    ["People", "Tobias Wren is George's carpenter", ["Tobias Wren is my carpenter"]],
+    ["People", "George's wife is called Orsolya", ["my wife's name is Orsolya"]],
+    ["People", "George's wife is called Orsolya", [["my wife wants a new desk", "What is she called?"], "Orsolya"]],
+    ["People", "George's wife is Hungarian", [
+      ["my wife wants a new desk", "Nice. For the studio?"], ["guess her nationality", "Austrian, I'd say."], "nope. Hungarian"]],
+    ["People", "George's wife restores church organs", [["my wife is busy all week", "With what?"], "she restores church organs"]],
+  ];
+  for (const [section, note, said] of cases) {
+    it(`${note} <- ${said.map((item) => typeof item === "string" ? item : item[0]).join(" / ")}`, () => {
+      const receipt = save(section, note, chat(...said));
+      expect(receipt.rejected).toEqual([]);
+      expect(texts()).toEqual([note]);
+      expect(receipt.undoTokens).toHaveLength(1);
+      expect(undoCuratedAddition("latest", paths).status).toBe("undone");
+      expect(texts()).toEqual([]);
+    });
+  }
+});
+
+describe("what he did not say himself stays held", () => {
+  const cases: Array<[string, string, string, Said[]]> = [
+    ["an inference", "Who he is", "George dislikes meetings", ["I have another meeting today"]],
+    ["someone else's preference", "Who he is", "George prefers short replies", ["Tobias prefers short replies"]],
+    ["someone else's relative", "People", "George's wife is Hungarian", ["Tobias said my friend's wife is Hungarian"]],
+    ["his wife's sister as his own", "People", "George's sister lives in Ghent", ["my wife's sister lives in Ghent"]],
+    ["a guess Flyd made", "People", "George's wife is Austrian", [
+      ["my wife wants a desk. guess her nationality", "Austrian?"], "nope. Hungarian"]],
+    ["a loose word after two relatives", "People", "George's wife is called Maren", [
+      ["my wife and my sister are visiting", "What is she called?"], "Maren"]],
+    ["an answer to a different question", "People", "George's wife is called Slackwater", [
+      ["my wife wants a desk", "Noted."], ["book the pub", "What is the pub called?"], "Slackwater"]],
+    ["a question", "Who he is", "George prefers short replies", ["do I prefer short replies?"]],
+    ["a maybe", "Who he is", "George likes opera", ["maybe I like opera"]],
+    ["the opposite", "Who he is", "George eats mushrooms", ["I don't eat mushrooms"]],
+    ["a crossed clause", "Who he is", "George hates coffee", ["I hate tea and love coffee"]],
+    ["pasted mail", "Who he is", "George lives beside the harbour", ["From: Tobias Wren\nSubject: hello\n\nI live beside the harbour"]],
+    ["a quotation", "Who he is", "George lives beside the harbour", ['he wrote "I live beside the harbour" again']],
+    ["another person's health", "People", "Tobias Wren is in hospital", ["Tobias Wren is in hospital"]],
+    ["a relative's health", "People", "George's sister has asthma", ["my sister has asthma"]],
+    ["a relative's marriage", "People", "George's sister is getting divorced", ["my sister is getting divorced"]],
+    ["a secret", "Who he is", "George's bank password is otter", ["my bank password is otter"]],
+    ["a date that will not mean anything later", "People", "Maren visits next month", ["Maren visits next month"]],
+  ];
+  for (const [why, section, note, said] of cases) {
+    it(`${why}: ${note}`, () => {
+      expect(save(section, note, chat(...said)).added).toBe(0);
+      expect(texts()).toEqual([]);
+    });
+  }
+
+  it("keeps a pointer to review an inferred note, without its text", () => {
+    save("Who he is", "George dislikes meetings", chat("I have another meeting today"));
+    expect(pendingMemoryReviews(paths)).toHaveLength(1);
+    expect(readFileSync(join(dir, "memory-review-pointers.json"), "utf8")).not.toContain("dislikes");
+  });
+
+  it("holds Flyd's own job prompts, and Flyd's side of a saved conversation", () => {
+    const job = curator.recordConversationTurn({ sessionId: "agenda-1", user: "I prefer short replies", assistant: "ok" });
+    expect(save("Who he is", "George prefers short replies", `event:${job}`).added).toBe(0);
+    writeFileSync(join(dir, "conversation-1.md"), "---\nsource: cli\n---\n**George** hello there\n**Flyd** I prefer short replies\n");
+    expect(applyMemoryOps([{ op: "add", section: "Who he is", text: "George prefers short replies", sources: ["cap:conversation-1"] }],
+      { paths, auto: true, rawDir: dir }).added).toBe(0);
+  });
+
+  it("adds a second fact about the same person, holds a contradicting one and skips one already known", () => {
+    save("People", "George's wife is called Orsolya", chat("my wife is called Orsolya"));
+    expect(save("People", "George's wife is Hungarian", chat("my wife is Hungarian")).added).toBe(1);
+    expect(save("People", "George's wife is Austrian", chat("my wife is Austrian")).rejected[0]).toContain("possible_conflict");
+    expect(save("People", "George's wife is named Orsolya", chat("my wife is named Orsolya")).rejected[0]).toContain("already_known");
+  });
+});
+
+describe("the Librarian tidies, and every step can be undone", () => {
+  const add = (section: string, text: string, sources: string[], now = new Date()) =>
+    applyMemoryOps([{ op: "add", section, text, sources }], { paths, now });
+
+  it("merges duplicates, keeps every source, and undo brings both back for good", () => {
+    const [first, second] = [chat("the dinghy is blue"), chat("the blue dinghy has a sail")];
+    add("Facts", "The dinghy is blue", [first]);
+    add("Facts", "The blue dinghy has a sail", [second]);
+    const merge = { op: "merge" as const, ids: texts().map(entryId), text: "The blue dinghy has a sail" };
+    const receipt = applyMemoryOps([merge], { paths, auto: true });
+    expect(receipt).toMatchObject({ merged: 1, rejected: [] });
+    expect(texts()).toEqual(["The blue dinghy has a sail"]);
+    expect(JSON.parse(readFileSync(paths.sources, "utf8"))[entryId(merge.text)].sort()).toEqual([first, second].sort());
+    expect(readFileSync(join(dir, "memory-undo.json"), "utf8")).not.toContain("dinghy");
+    expect(undoCuratedAddition(receipt.undoTokens![0], paths).status).toBe("undone");
+    expect(texts().sort()).toEqual(["The blue dinghy has a sail", "The dinghy is blue"]);
+    expect(applyMemoryOps([merge], { paths, auto: true }).rejected[0]).toContain("kept_apart_by_user");
+  });
+
+  it("refuses a merge that is not a duplicate, drops a name or number, or mixes evidence", () => {
+    const ref = chat("the dinghy is blue");
+    add("Facts", "The dinghy is blue", [ref]);
+    add("Facts", "The kiln cools for 9 hours", [ref]);
+    add("Facts", "The blue dinghy belongs to Halvard", [ref]);
+    add("Facts", "The blue dinghy has oars", ["cap:note-1"]);
+    const id = (text: string) => entryId(text);
+    const attempt = (a: string, b: string, text: string) =>
+      applyMemoryOps([{ op: "merge", ids: [id(a), id(b)], text }], { paths, auto: true }).merged;
+    expect(attempt("The dinghy is blue", "The kiln cools for 9 hours", "The dinghy is blue")).toBe(0);
+    expect(attempt("The dinghy is blue", "The blue dinghy belongs to Halvard", "The dinghy is blue")).toBe(0);
+    expect(attempt("The dinghy is blue", "The blue dinghy has oars", "The blue dinghy has oars")).toBe(0);
+    expect(attempt("The dinghy is blue", "The blue dinghy belongs to Halvard", "The blue dinghy sank")).toBe(0);
+    expect(texts()).toHaveLength(4);
+  });
+
+  it("retires a stale note and undo restores it; a current one stays", () => {
+    const ref = chat("call the sailmaker");
+    add("Lately", "The sailmaker is waiting for a call", [ref], new Date(Date.now() - 9 * 86_400_000));
+    add("Facts", "The dinghy is blue", [ref]);
+    const ids = texts().map(entryId);
+    const receipt = applyMemoryOps(ids.map((id) => ({ op: "archive" as const, id, reason: "stale" })), { paths, auto: true });
+    expect(receipt.archived).toBe(1);
+    expect(texts()).toEqual(["The dinghy is blue"]);
+    expect(undoCuratedAddition(receipt.undoTokens![0], paths).status).toBe("undone");
+    expect(texts()).toContain("The sailmaker is waiting for a call");
+  });
+
+  it("closes a commitment only on finished work it was shown", () => {
+    add("Commitments", "Send Halvard the poster", [chat("I owe Halvard the poster")]);
+    const op = { op: "archive" as const, id: entryId("Send Halvard the poster"), reason: "done: [done:job-7]" };
+    expect(applyMemoryOps([op], { paths, auto: true }).archived).toBe(0);
+    expect(applyMemoryOps([op], { paths, auto: true, finished: ["done:job-7"] }).archived).toBe(1);
+  });
+
+  it("an erased chat takes the merged note with it, and undo cannot bring it back", () => {
+    const [first, second] = [chat("the dinghy is blue"), chat("the blue dinghy has a sail")];
+    add("Facts", "The dinghy is blue", [first]);
+    add("Facts", "The blue dinghy has a sail", [second]);
+    const token = applyMemoryOps([{ op: "merge", ids: texts().map(entryId), text: "The blue dinghy has a sail" }], { paths, auto: true }).undoTokens![0];
+    store.eraseSource("chat.cognition");
+    purgeRevokedCuratedMemory(store, paths);
+    purgeRevokedArchivedMemory(store, paths);
+    expect(undoCuratedAddition(token, paths).status).not.toBe("undone");
+    expect(texts()).toEqual([]);
+  });
+});
+
+describe("telling him", () => {
+  it("offers one short line about what was saved, once", () => {
+    save("Who he is", "George prefers short replies", chat("I prefer short replies"));
+    const notice = selectSavedNotice(new Date(), paths)!;
+    expect(savedNoticeBrief(notice)).toContain("George prefers short replies");
+    markSavedNoticeShown(notice, "The kiln is ready.", paths);
+    expect(selectSavedNotice(new Date(), paths)).not.toBeNull();
+    markSavedNoticeShown(notice, "The kiln is ready. Noted: you prefer short replies.", paths);
+    expect(selectSavedNotice(new Date(), paths)).toBeNull();
+  });
+
+  it("what Flyd saves in the turn can be undone too", async () => {
+    vi.stubEnv("FLYD_RAW_DIR", join(dir, "raw"));
+    await runPersonalTool("remember", { text: "George's wife is called Orsolya" }, { userMessage: "Orsolya" });
+    expect(texts()).toEqual(["George's wife is called Orsolya"]);
+    expect(await runPersonalTool("remember", { action: "undo" })).toContain("Undid");
+    expect(texts()).toEqual([]);
+  });
+
+  it("does not file another person's health unless he asks", async () => {
+    const note = { text: "Tobias Wren is in hospital" };
+    expect(await runPersonalTool("remember", note, { userMessage: "Tobias Wren is in hospital" })).toContain("Not saved");
+    expect(texts()).toEqual([]);
+    await runPersonalTool("remember", note, { userMessage: "remember that Tobias Wren is in hospital" });
+    expect(texts()).toEqual(["Tobias Wren is in hospital"]);
+  });
+});
+
+describe("backfill", () => {
+  beforeEach(() => {
+    chat(["my wife wants a new desk", "Nice."], ["whats her name?", "I don't know her name."], ["Orsolya", "Got it."],
+      ["guess her nationality", "Austrian."], ["nope. Hungarian", "Ah."]);
+    chat("I prefer short replies", "I want you to fix the kiln page", "I like this one", "Tobias Wren is in hospital");
+  });
+  const since = new Date(Date.now() - 86_400_000);
+  const found = ["George's wife is called Orsolya", "George's wife is Hungarian", "George prefers short replies"];
+
+  it("finds what he said, and writes nothing until asked", () => {
+    const run = backfillStatements({ since, paths });
+    expect(run.added.map((item) => item.text).sort()).toEqual([...found].sort());
+    expect(run.applied).toBeUndefined();
+    expect(existsSync(paths.memory)).toBe(false);
+    expect(existsSync(join(dir, "memory-undo.json"))).toBe(false);
+  });
+
+  it("applies what it showed, with a backup, once, and undoes the whole run", () => {
+    writeFileSync(paths.memory, "## Facts\n- The dinghy is blue <!--a:2026-12-10-->\n");
+    const run = backfillStatements({ since, paths, apply: true });
+    expect(texts().sort()).toEqual([...found, "The dinghy is blue"].sort());
+    expect(readFileSync(run.applied!.backup, "utf8")).toContain("The dinghy is blue");
+    expect(selectSavedNotice(new Date(), paths)).toBeNull();
+    expect(backfillStatements({ since, paths, apply: true }).added).toEqual([]);
+    expect(undoBackfill(run.applied!.receipt, paths)).toEqual({ undone: 3, kept: 0 });
+    expect(texts()).toEqual(["The dinghy is blue"]);
+  });
+});
+
+describe("one consolidation of Who he is", () => {
+  beforeEach(() => {
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(paths.memory, ["## Who he is", "- George sails <!--a:2026-12-01-->", "- George sails dinghies <!--a:2026-12-01-->",
+      "- George once ate a pear <!--a:2026-12-01-->", "- George is left-handed <!--u:2026-12-01-->", ""].join("\n"));
+  });
+  const reply = () => JSON.stringify({ merge: [{ ids: ["George sails", "George sails dinghies"].map(entryId), text: "George sails dinghies" }], retire: [entryId("George once ate a pear"), entryId("George is left-handed")] });
+
+  it("plans without writing, never retires what he pinned, and one undo puts it all back", async () => {
+    const before = readFileSync(paths.memory, "utf8");
+    const plan = await planConsolidation({ complete: async () => reply(), paths });
+    expect(readFileSync(paths.memory, "utf8")).toBe(before);
+    expect(plan.keep).toEqual(["George is left-handed"]);
+    const done = applyConsolidation(plan, { paths });
+    expect(texts().sort()).toEqual(["George is left-handed", "George sails dinghies"]);
+    expect(readFileSync(done.backup, "utf8")).toBe(before);
+    expect(undoBackfill(done.receipt, paths).undone).toBe(2);
+    expect(texts()).toHaveLength(4);
+  });
+
+  it("refuses a plan made against memory that has changed since", async () => {
+    const plan = await planConsolidation({ complete: async () => reply(), paths });
+    applyMemoryOps([{ op: "add", section: "Who he is", text: "George whistles" }], { paths });
+    expect(() => applyConsolidation(plan, { paths })).toThrow(/changed/);
+  });
+});

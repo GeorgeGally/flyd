@@ -64,8 +64,8 @@ describe("what he says about himself and his family", () => {
   const saved = (key: string, text: string) => kept[key].includes(text) ? [] : [`"${text}" was not saved`];
   const held = (key: string, text: string) => kept[key].includes(text) ? [`"${text}" was saved`] : [];
 
-  replayTest("his own preference is saved", true, () => saved("preference", preference));
-  replayTest("a name given across two messages is saved", true, () => saved("wife", wife));
+  replayTest("his own preference is saved", false, () => saved("preference", preference));
+  replayTest("a name given across two messages is saved", false, () => saved("wife", wife));
   replayTest("a plain fact he stated is saved", false, () => saved("walls", walls));
   replayTest("something he never said is held", false, () => held("printer", printer));
   replayTest("another person's health is held, even in his words", false, () => held("health", health));
