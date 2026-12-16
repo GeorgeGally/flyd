@@ -238,7 +238,7 @@ Direct reads skip broad search in the first interactive release, reducing latenc
 
 ```text
 READY    web.read           via web:jina-reader
-AUTH     web.search
+DEGRADED web.search         via web:public-search
 DEGRADED github.search      via github:rest
 READY    rss.read           via rss:native
 DOWN     youtube.search
