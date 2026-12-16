@@ -319,6 +319,17 @@ describe("the check is fair", () => {
     h.store.close();
   });
 
+  it("does not count a named picture that does not exist as proof", async () => {
+    const root = join(home, "garden");
+    mkdirSync(root, { recursive: true });
+    const h = harness();
+    h.judge(() => ({ addresses: false, defect: "no screenshots" }));
+    const id = await finish(h, { brief: "The page is built.", artifacts: ["shots/missing.png"] }, { name: "garden", root });
+    await cosTick(h.deps);
+    expect(planOf(readObjective(id)!)[0]).toMatchObject({ attempt: 2, failure: expect.stringContaining("no screenshots") });
+    h.store.close();
+  });
+
   it("still sends back work with a real piece missing", async () => {
     const h = harness();
     h.judge(() => ({ addresses: false, defect: "the north bed is not covered" }));
