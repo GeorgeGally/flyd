@@ -142,7 +142,8 @@ export function assessCurationWrite(
   const unsaid: CurationWriteDecision = { decision: "hold", reason: privateToHim ? "sensitive_or_external_effect" : "protected_personal_or_people_page" };
   if (personal && op.section !== "Lately" && RELATIVE_DATE.test(text)) return unsaid;
   if (personal && existing.some(item => alreadySays(item.text, text))) return { decision: "hold", reason: "already_known" };
-  if (CHANGE.test(text)) return { decision: "hold", reason: "possible_conflict" };
+  // "He used to play the cello" is history he told, not a change to what is stored.
+  if (CHANGE.test(personal ? text.replace(/\bused to\b/gi, "") : text)) return { decision: "hold", reason: "possible_conflict" };
   const key = personal ? null : factKey(text);
   if (personal && existing.some(item => contradicts(item.text, text))) return { decision: "hold", reason: "possible_conflict" };
   if (key && existing.some(item => {

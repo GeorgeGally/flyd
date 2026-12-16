@@ -78,6 +78,53 @@ describe("what George says about himself and his people is saved", () => {
   }
 });
 
+describe("plain statements the way he types them", () => {
+  const saved: Array<[said: string, note: string]> = [
+    ["im left handed", "George is left-handed"],
+    ["i'm from Riga", "George is from Riga"],
+    ["we live in Ghent", "George lives in Ghent"],
+    ["i grew up in Riga", "George grew up in Riga"],
+    ["i have two kids", "George has two kids"],
+    ["we have a dog called Biscuit", "George has a dog called Biscuit"],
+    ["i dont like phone calls", "George doesn't like phone calls"],
+    ["i used to play the cello", "George used to play the cello"],
+    ["I'd rather get a short answer", "George would rather get a short answer"],
+    ["btw i have ADHD so keep it short", "George has ADHD"],
+    ["my studio is in the old mill", "George's studio is in the old mill"],
+    ["my wifes name is Orsolya", "George's wife is named Orsolya"],
+    ["my wife Orsolya is Hungarian", "Orsolya is George's wife"],
+    ["my wife's birthday is 12 March", "George's wife's birthday is 12 March"],
+    ["my wife doesn't eat meat", "George's wife doesn't eat meat"],
+    ["my mom is 82", "George's mother is 82"],
+    ["my dad was a sailor", "George's father was a sailor"],
+    ["i have a sister called Maren", "George's sister is called Maren"],
+    ["Tobias is one of my oldest friends, we met in Riga", "Tobias is one of George's oldest friends"],
+    ["my accountant is Ilse Marrow", "Ilse Marrow is George's accountant"],
+    ["i started Lanternworks with Tobias", "George started Lanternworks with Tobias"],
+  ];
+  for (const [said, note] of saved) {
+    it(`saves "${note}" from "${said}"`, () => expect(save("People", note, chat(said)).rejected).toEqual([]));
+  }
+
+  const held: Array<[said: string, note: string]> = [
+    ["my sister hates cheese", "George hates cheese"],
+    ["my friend's dad was a sailor", "George's father was a sailor"],
+    ["my brother lives in Oslo, his wife is a chef", "George's brother is a chef"],
+    ["i work with Tobias, my brother is in Oslo", "Tobias is George's brother"],
+    ["i called my brother, Tobias was out", "Tobias is George's brother"],
+    ["my wife met Orsolya", "George's wife is Orsolya"],
+    ["i have a friend with two kids", "George has two kids"],
+    ["i have a friend whose sister is called Maren", "George's sister is called Maren"],
+    ["i used to eat meat", "George eats meat"],
+    ["i want to live in Ghent", "George lives in Ghent"],
+    ["i'm in Riga", "George is from Riga"],
+    ["i stopped eating eggs", "George eats eggs"],
+  ];
+  for (const [said, note] of held) {
+    it(`holds "${note}" from "${said}"`, () => expect(save("People", note, chat(said)).added).toBe(0));
+  }
+});
+
 describe("what he did not say himself stays held", () => {
   const cases: Array<[string, string, string, Said[]]> = [
     ["an inference", "Who he is", "George dislikes meetings", ["I have another meeting today"]],

@@ -46,7 +46,7 @@ export function notesFrom(message: string, before: () => readonly ChatTurn[]): A
     }
     const trait = said.match(/^i(?:'?m| am)\s+(.+)$/i);
     if (trait && TRAIT.test(trait[1]!) && !POINTING.test(trait[1]!)) add("Who he is", `George is ${trait[1]}`);
-    const named = said.match(new RegExp(`\\bmy (${RELATION})(?:'?s name is| is (?:called|named)|,? (?=[A-Z]\\p{Ll}))\\s*([\\p{L}'-]+)`, "iu"));
+    const named = said.match(new RegExp(`\\bmy (${RELATION})(?:'?s name is| is (?:called|named)| (?=[A-Z]\\p{Ll}))\\s*([\\p{L}'-]+)`, "iu"));
     // "my wife Orsolya" names her only when the name is written as one.
     if (named && !NOT_A_NAME.test(named[2]!) && (/(?:name is|called|named)/i.test(named[0]) || /^\p{Lu}/u.test(named[2]!))) add("People", `George's ${named[1]!.toLowerCase()} is called ${titled(named[2]!)}`);
     const relative = said.match(new RegExp(`^my (${RELATION})\\s+((?:is|was born|lives|works|likes|loves|hates|speaks|teaches|makes|comes)\\s+.+)$`, "i"));

@@ -17,12 +17,12 @@ const FIRST_PERSON = new Set(["i", "me", "my", "mine", "myself", "we", "us", "ou
 /** Words that may stand between a subject and what is said about it without changing who it is about. */
 const FILLER = new Set(["is", "am", "are", "was", "were", "be", "been", "being", "has", "have", "had", "having", "do", "does", "did", "not", "never", "always", "usually", "really", "also", "still", "just", "quite", "very", "a", "an", "the", "currently", "often", "sometimes", "generally", "definitely", "absolutely", "actually", "much", "so", "who", "s", "called", "named", "name", "all"]);
 /** Words a note adds that carry no fact of their own. */
-const NO_FACT = new Set([...FILLER, "george", "flyd", "in", "on", "at", "to", "of", "for", "and", "or", "by", "as", "it", "its", "with", "from", "that", "this", "his", "her", "their", "he", "she", "they"]);
+const NO_FACT = new Set([...FILLER, "george", "flyd", "in", "on", "at", "to", "of", "for", "and", "or", "by", "as", "it", "its", "with", "that", "this", "his", "her", "their", "he", "she", "they"]);
 NO_FACT.delete("not"); NO_FACT.delete("never");
 /** Said of "my X" without making X somebody else. */
 const PLAIN_ADJECTIVE = new Set(["own", "dear", "lovely", "beautiful", "older", "younger", "big", "little"]);
 const JOINERS = new Set(["and", "or", "then", "while", "because", "when"]);
-const UNSURE = /\b(?:maybe|might|perhaps|if|unless|guess|suppose|imagine|pretend|jok(?:e|ing)|kidding|probably|possibly|wish|would|could|said|says|told|thinks|thought|reckons|claims|heard)\b/i;
+const UNSURE = /\b(?:maybe|might|perhaps|if|unless|guess|suppose|imagine|pretend|jok(?:e|ing)|kidding|probably|possibly|wish|would(?! rather)|could|said|says|told|thinks|thought|reckons|claims|heard)\b/i;
 const NEGATED = /\b(?:not|no|never|none|nobody|nothing|neither|nor|without)\b/i;
 const PRONOUN = /\b(?:he|she|him|her|his|hers)\b/i;
 const ASKS = /\?|\b(?:guess|what|whats|who|whos|which|where)\b/i;
@@ -38,9 +38,11 @@ function plain(text: string): string {
     .replace(/\bcan(?:'t|not)\b/gi, "can not").replace(/\bwon't\b/gi, "will not").replace(/n't\b/gi, " not")
     .replace(/\b(do|does|did|is|are|was|were|has|have|had)nt\b/gi, "$1 not")
     .replace(/\bim\b/gi, "I am").replace(/\bive\b/gi, "I have")
-    .replace(/'(?:m|re|ve|ll|d|s)\b/gi, "");
+    .replace(/'d rather\b/gi, " would rather").replace(/'(?:m|re|ve|ll|d|s)\b/gi, "");
 }
 const tokens = (text: string): string[] => plain(text).match(/[\p{L}\p{N}]+/gu) ?? [];
+/** With commas kept: "I called my brother, Tobias was out" does not name his brother. */
+const tokensAndCommas = (text: string): string[] => plain(text).match(/[\p{L}\p{N}]+|,/gu) ?? [];
 
 /** What he wrote himself: nothing pasted, no quoted lines or passages, and only his side of a saved chat. Null when the message is somebody else's text. */
 export function ownText(message: string): string | null {
@@ -63,16 +65,20 @@ export function statements(text: string): string[] {
 }
 
 const stem = (word: string): string => word.length > 3 && !word.endsWith("ss") ? word.replace(/s$/, "") : word;
+const SAME_PERSON: Record<string, string> = { mum: "mother", mom: "mother", dad: "father" };
+const person = (word: string): string => SAME_PERSON[word] ?? word;
 /** A name must match exactly; other words may differ in ending ("restore", "restores"). */
 function same(note: string, source: string): boolean {
   const a = note.toLowerCase(), b = source.toLowerCase();
-  if (stem(a) === stem(b)) return true;
+  if (stem(a) === stem(b) || person(a) === person(b)) return true;
   if (note !== a || a.length < 5 || b.length < 5) return false;
   return a.slice(0, 5) === b.slice(0, 5) && Math.abs(a.length - b.length) <= 3;
 }
 
 interface Note {
   content: string[];
+  /** Every word of the note, so its own small words ("in", "of") may sit between the parts. */
+  all: Set<string>;
   /** Who it is about: George, "George's <thing>", or somebody named. */
   kind: "self" | "his" | "named";
   /** The word after each "George's". */
@@ -89,7 +95,7 @@ function readNote(text: string): Note | null {
   const owned = [...note.matchAll(/\bGeorge's\s+(.+)/g)].flatMap((match) =>
     tokens(match[1]!).find((word) => !NO_FACT.has(word.toLowerCase())) ?? []);
   return {
-    content, owned,
+    content, owned, all: new Set(tokens(note).map((word) => word.toLowerCase()).filter((word) => !JOINERS.has(word))),
     kind: /^George's\b/.test(note) ? "his" : /^George\b/.test(note) ? "self" : "named",
     mentionsGeorge: /\bGeorge\b(?!')/.test(note.replace(/^George\b/, "")),
     negated: NEGATED.test(plain(note)),
@@ -101,9 +107,10 @@ const between = (clause: string[], a: number, b: number): string[] => clause.sli
 const onlyFiller = (words: string[], extra: (word: string) => boolean = () => false): boolean =>
   words.every((word) => FILLER.has(word.toLowerCase()) || extra(word));
 
-/** "my sister", "my older sister"; never "my wife's sister" or "my friend's wife". */
+/** "my sister", "my older sister", "I have a sister"; never "my wife's sister" or "my friend's wife". */
 function isOwn(word: string, clause: string[], note: Note): boolean {
   return places(word, clause).some((at) => {
+    if (/\b(?:i|we) (?:have|have got|got) (?:an?|one) $/i.test(`${clause.slice(0, at).join(" ")} `)) return true;
     for (let index = at - 1; index >= 0 && index >= at - 3; index -= 1) {
       const said = clause[index]!;
       if (/^(?:my|our)$/i.test(said)) return true;
@@ -122,7 +129,8 @@ function unbroken(content: string[], clause: string[], anchor: number): boolean 
 }
 
 function clauseSupports(note: Note, text: string): boolean {
-  const clause = tokens(text);
+  const clause = tokensAndCommas(text);
+  const small = (word: string) => FILLER.has(word.toLowerCase()) || (note.all.has(word.toLowerCase()) && word.length < 4);
   if (NEGATED.test(plain(text)) !== note.negated) return false;
   if (!note.content.every((word) => places(word, clause).length)) return false;
   if (!note.owned.every((word) => isOwn(word, clause, note))) return false;
@@ -131,7 +139,7 @@ function clauseSupports(note: Note, text: string): boolean {
   if (note.kind === "self") {
     return places(first, clause).some((at) => {
       let subject = at - 1;
-      while (subject >= 0 && FILLER.has(clause[subject]!.toLowerCase())) subject -= 1;
+      while (subject >= 0 && small(clause[subject]!)) subject -= 1;
       return subject >= 0 && /^(?:i|we)$/i.test(clause[subject]!) && unbroken(note.content, clause, subject);
     });
   }
@@ -140,7 +148,7 @@ function clauseSupports(note: Note, text: string): boolean {
   const swappable = note.kind === "named" && note.owned.length > 0;
   return places(first, clause).some((subject) => places(note.kind === "named" && swappable ? note.owned[0]! : second, clause).some((said) =>
     (said > subject || swappable)
-    && onlyFiller(between(clause, subject, said), (word) => /^my$/i.test(word) || note.content.some((item) => same(item, word)))
+    && onlyFiller(between(clause, subject, said), (word) => /^my$/i.test(word) || small(word) || note.content.some((item) => same(item, word)))
     && unbroken(note.content, clause, subject)));
 }
 
@@ -151,7 +159,7 @@ const only = (found: Set<string>, relation: string): boolean => found.size === 1
 function meant(relation: string, before: readonly ChatTurn[]): boolean {
   const last = before.at(-1);
   if (!last) return false;
-  const hisOwn = before.some((turn) => isOwn(relation, tokens(ownText(turn.user) ?? ""), { content: [], kind: "his", owned: [], mentionsGeorge: false, negated: false }));
+  const hisOwn = before.some((turn) => isOwn(relation, tokens(ownText(turn.user) ?? ""), { content: [], all: new Set(), kind: "his", owned: [], mentionsGeorge: false, negated: false }));
   if (!hisOwn) return false;
   const exchange = `${last.user}\n${last.assistant}`;
   const named = relationsIn(exchange);
