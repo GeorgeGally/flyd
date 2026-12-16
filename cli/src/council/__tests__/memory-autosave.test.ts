@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Database from "better-sqlite3";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { CognitiveCurator } from "../../cognition/curator/curator.js";
 import { defaultIntelligenceDbPath, IntelligenceEventStore } from "../../intelligence/event-store.js";
 import { runPersonalTool } from "../../runtime/personal-tools.js";
@@ -17,6 +17,14 @@ import {
 // Every person and fact here is invented.
 
 let dir: string;
+const captureGate = vi.hoisted(() => ({ hold: null as Promise<void> | null }));
+vi.mock("../../commands/capture.js", () => ({
+  runCapture: async () => {
+    if (captureGate.hold) await captureGate.hold;
+    return "/tmp/cap-test.md";
+  },
+}));
+
 let paths: MemoryPaths;
 let store: IntelligenceEventStore;
 let curator: CognitiveCurator;
@@ -297,6 +305,29 @@ describe("erasing one chat reaches a merged note, and tidying never loses an ent
 });
 
 describe("telling him", () => {
+  // The first import of the capture path can be slow on a loaded machine.
+  beforeAll(async () => { await import("../../commands/capture.js"); }, 30_000);
+
+  it("a save still waiting on capture lands in the memory it began in, not the next one", async () => {
+    let release!: () => void;
+    captureGate.hold = new Promise<void>((resolve) => { release = resolve; });
+    const firstDir = dir;
+    const pending = runPersonalTool("remember", { text: "George's wife is called Orsolya" }, { userMessage: "Orsolya" });
+    // The next test starts with its own directory while the save is still waiting.
+    const secondDir = mkdtempSync(join(tmpdir(), "flyd-autosave-next-"));
+    try {
+      vi.stubEnv("FLYD_DIR", secondDir);
+      vi.stubEnv("FLYD_MEMORY_DIR", secondDir);
+      captureGate.hold = null;
+      release();
+      await pending;
+      expect(readMemoryEntries(memoryPaths(firstDir), false).map((entry) => entry.text)).toEqual(["George's wife is called Orsolya"]);
+      expect(readMemoryEntries(memoryPaths(secondDir), false)).toEqual([]);
+    } finally {
+      rmSync(secondDir, { recursive: true, force: true });
+    }
+  }, 30_000);
+
   it("offers one short line about what was saved, once", () => {
     save("Who he is", "George prefers short replies", chat("I prefer short replies"));
     const notice = selectSavedNotice(new Date(), paths)!;

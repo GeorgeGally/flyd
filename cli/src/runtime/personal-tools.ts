@@ -11,6 +11,7 @@ import type { AgentTool } from "../lib/llm.js";
 
 import { connectorTools, CONNECTOR_TOOL_NAMES, CONNECTOR_WRITE_TOOLS, runConnectorTool } from "../connectors/tools.js";
 import type { MailDependencies } from "../connectors/mail.js";
+import { memoryPaths } from "../council/memory-store.js";
 import { workModelAction } from "./work-model-tool.js";
 
 const execFileAsync = promisify(execFile);
@@ -654,6 +655,8 @@ export async function runPersonalTool(
       if (!said) return "Error: remember needs text";
       const outside = input.from_outside === true;
       const text = outside ? outsideNote(said) : said;
+      // Fixed before the first await so a slow capture cannot move the write into a later directory.
+      const paths = memoryPaths();
       try {
         // Somebody else's health, money, law or love life is kept only when he asks for it to be.
         if (!outside && !deps.capture) {
@@ -672,13 +675,13 @@ export async function runPersonalTool(
           const refs = /^[-a-zA-Z0-9_]+\.md$/.test(file)
             ? ["user:explicit-remember", "cap:" + file.slice(0, -3)]
             : ["user:explicit-remember"];
-          applyMemoryOps([{ op: "add", section: "Facts", text, tier: "pinned", userConfirmed: true, sources: refs }], { undoable: true });
+          applyMemoryOps([{ op: "add", section: "Facts", text, tier: "pinned", userConfirmed: true, sources: refs }], { undoable: true, paths });
         }
         // A new explicit remembered fact can overrule an earlier exact veto;
         // quoted outside content cannot do this.
         if (!outside) {
           const { clearMemoryVeto } = await import("../council/memory-store.js");
-          clearMemoryVeto(text);
+          clearMemoryVeto(text, paths);
         }
         // Old tool payloads may contain about_george/section. Neither a model
         // flag nor a remembered note confers authority to edit his profile.
