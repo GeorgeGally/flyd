@@ -62,7 +62,7 @@ export const briefDispatcher = (teams: DispatchTeams = {}): Dispatch => async (o
       const firstmate = new FirstmateDomainTransport();
       if (process.env.FLYD_FIRSTMATE !== "0" && firstmate.available()) {
         const { dispatchCodingDomain } = await import("../coding.js");
-        const dispatched = await dispatchCodingDomain({ ...common, source: "chat", ...(brief.project ? { project: brief.project } : {}), transport: firstmate });
+        const dispatched = await dispatchCodingDomain({ ...common, source: "chat", ...(brief.project ? { project: brief.project } : {}), transport: firstmate, ...(options.replay ? { replay: true } : {}) });
         if (dispatched.status === "refused") return { refused: dispatched.reason };
         return { ref: dispatched.run.id };
       }

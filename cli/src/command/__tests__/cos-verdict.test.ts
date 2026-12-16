@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { readVerdict, settleVerdict, type ReviewVerdict } from "../cos/verdict.js";
+import { fairVerdict, readVerdict, settleVerdict, type ReviewVerdict } from "../cos/verdict.js";
 
 // The reviewer says what it saw; this pure function decides what happens. Invented results, shaped like real shortfalls.
 const verdict = (extra: Partial<ReviewVerdict> = {}): ReviewVerdict => ({ addresses: true, defect: null, unproven: null, ...extra });
@@ -47,5 +47,24 @@ describe("reading the reviewer's reply", () => {
 
   it("refuses a reply without the answer, the old pass or fail shape included", () => {
     for (const raw of ["not json", "null", '{"met":false,"missing":"no source"}', '{"defect":"x"}']) expect(readVerdict(raw)).toBeNull();
+  });
+});
+
+describe("what the reviewer may hold against the work", () => {
+  it("turns proof called missing into an open point only when proof was supplied", () => {
+    const missing = verdict({ addresses: false, defect: "no screenshots" });
+    expect(settleVerdict(fairVerdict(missing, { proof: true, cut: false })).state).toBe("delivered");
+    expect(fairVerdict(missing, { proof: false, cut: false })).toEqual(missing);
+  });
+
+  it("never blames the work for Flyd's own cut, and keeps a real defect", () => {
+    expect(fairVerdict(verdict({ addresses: false, defect: "the report is cut off" }), { proof: false, cut: true }).defect).toBeNull();
+    const real = verdict({ addresses: false, defect: "the button does nothing" });
+    expect(fairVerdict(real, { proof: true, cut: true })).toEqual(real);
+  });
+
+  it("reads a point not met as the defect, and one not checked as unproven", () => {
+    expect(readVerdict('{"addresses":false,"defect":null,"points":[{"point":"a","state":"not_met","why":"no prices"},{"point":"b","state":"not_checked","why":"on a phone"},{"point":"c","state":"met","why":"fine"}]}'))
+      .toMatchObject({ defect: "no prices", unproven: "on a phone" });
   });
 });

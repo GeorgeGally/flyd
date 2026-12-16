@@ -607,7 +607,8 @@ export async function runAssistantTool(
           return sent.delivered ? "The legacy boss accepted the instruction; application is not yet verified. Do not send it again or claim the change is complete." : "Nothing was sent to the existing work. Tell George it could not be delivered.";
         }
         const outcome = await tellWork({
-          message: String(context.targetTaskId ? context.userMessage ?? input.message ?? "" : input.message ?? context.userMessage ?? ""),
+          // An answer reaches the team in George's own words; only a retry he confirmed carries the earlier words it names.
+          message: String(context.targetTaskId || (input.kind === "decision" && !/^(?:try|send it) (?:again|another way)$/i.test(String(input.choice ?? "").trim())) ? context.userMessage ?? input.message ?? "" : input.message ?? context.userMessage ?? ""),
           ...(context.attachmentRefs?.length ? { contextRefs: context.attachmentRefs } : {}),
           ...(target?.request.objectiveId ? { objectiveId: target.request.objectiveId, runId: target.id } : targetObjective ? { objectiveId: targetObjective.id } : input.objective_id ? { objectiveId: String(input.objective_id) } : {}),
           ...(kinds.includes(String(input.kind)) ? { kind: input.kind as "correction" } : {}),

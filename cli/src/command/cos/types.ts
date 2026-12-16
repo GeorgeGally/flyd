@@ -99,6 +99,10 @@ export interface PlannedRun extends Omit<RunBrief, "after"> {
   reconciled?: boolean;
   /** Its team reported a second result after the first was kept; the first stands. */
   reportedTwice?: boolean;
+  /** A question of its that waits for George to answer another run's first (`<ref>:<status>:<updatedAt>`). */
+  heldQuestion?: string;
+  /** Flyd stopped waiting on it after silence, without George saying so: a finished result that comes in later corrects what he was told. */
+  closedQuiet?: true;
   /** When it was left `unknown`, so the wait to confirm it is bounded. */
   unknownAt?: string;
 }
@@ -225,6 +229,8 @@ export interface Objective {
   /** He took a result that fell short as it is (its finals' reviewed keys): delivered without another check. */
   takenAsIs?: string;
   reportIds: string[];
+  /** Its closing answer was corrected later, so the correction shows in his chat beside the answer under his message. */
+  corrected?: true;
   /** Each milestone and report the Chief of Staff told Flyd, once each (by id), oldest first. */
   told?: Told[];
   /** Durable exclusive claim for one report delivery; lease allows recovery after process death. */
@@ -238,7 +244,7 @@ export interface Objective {
     verifiedState?: "verified" | "delivered" | "short" | "unverified" | "accepted_as_is";
     /** Set only in the same Objective write that first makes this wait actionable. */
     committedWait?: true;
-    wait?: { kind: WaitKind; question: string; runId?: string; sourceVersion?: string };
+    wait?: { kind: WaitKind; question: string; recommendation?: string; runId?: string; sourceVersion?: string };
   };
   /** Independent acceptance recorded with the terminal report at the current brief revision. */
   finalOutcome?: { state: "verified" | "delivered" | "short" | "unverified" | "accepted_as_is"; reportId: string; briefRevision: number; at: string; evidenceRefs: string[] };
@@ -291,8 +297,12 @@ export interface Waiting {
   sourceVersion?: string;
   kind: WaitKind;
   question: string;
+  /** What the team recommends, in its own words: advice he reads beside the question, never an approval. */
+  recommendation?: string;
   options?: string[];
   at: string;
+  /** When he was reminded of it, once. */
+  remindedAt?: string;
 }
 
 export type CosReportKind = "done" | "decision" | "blocked" | "credential" | "irreversible";
@@ -305,6 +315,8 @@ export interface CosReport {
   outcome: string;
   /** On delivered work, the one line saying what was not checked; `outcome` carries it too. */
   caveat?: string;
+  /** Corrects an answer he already had (work that finished after Flyd stopped waiting): a message of its own. */
+  correction?: true;
   /** L1: what matters and why. */
   detail: string;
   recommendation?: string;

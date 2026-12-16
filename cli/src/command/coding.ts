@@ -30,6 +30,8 @@ export interface CodingDispatchInput {
   requestId?: string;
   objectiveId?: string;
   decisions?: BriefDecisions;
+  /** It may already have been handed over: FirstMate's receipts are read before anything is sent again. */
+  replay?: boolean;
   generated?: true;
   now?: Date;
 }
@@ -60,5 +62,5 @@ export async function dispatchCodingDomain(input: CodingDispatchInput): Promise<
     ...(input.decisions ? { decisions: input.decisions } : {}),
     ...(input.generated ? { generated: true } : {}),
   };
-  return { status: "accepted", run: await (input.transport ?? new FirstmateDomainTransport()).submit(request) };
+  return { status: "accepted", run: await (input.transport ?? new FirstmateDomainTransport()).submit(request, undefined, input.replay ? { replay: true } : {}) };
 }

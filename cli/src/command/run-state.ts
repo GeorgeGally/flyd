@@ -25,7 +25,8 @@ export const RUN_MOVES: Readonly<Record<DomainRunStatus, readonly DomainRunStatu
   // A message the staff took restarts it; George can still call it off.
   failed: ["working", "cancelled"],
   completed: [],
-  cancelled: [],
+  // Work Flyd closed itself after silence can still come back finished.
+  cancelled: ["completed"],
 };
 
 /** Whether a run may go from `from` (null: not yet on record) to `to`. */
@@ -62,8 +63,13 @@ export function isOpen(status: DomainRunStatus): boolean {
 /** How long a request stays his recent work: one he last spoke to longer ago than this is old news. */
 const STALE_REQUEST_MS = 3 * 24 * 60 * 60_000;
 
-/** Whether, at `at`, George last spoke to this request (made it, or wrote on it since) more than three days before. */
-export function staleRequest(run: Pick<DomainRun, "createdAt" | "messages">, at: string): boolean {
+/**
+ * Whether, at `at`, George last spoke to this request (made it, or wrote on it since) more than three days before.
+ * Never for a Chief of Staff objective's run: the objective ends its own quiet work, and its questions stay open until
+ * he answers, so no age on its own drops a result or a decision.
+ */
+export function staleRequest(run: Pick<DomainRun, "createdAt" | "messages"> & { request?: Pick<DomainRun["request"], "objectiveId"> }, at: string): boolean {
+  if (run.request?.objectiveId) return false;
   const spoke = Math.max(Date.parse(run.createdAt), ...(run.messages ?? []).filter((message) => message.from !== "flyd").map((message) => Date.parse(message.at)));
   return Date.parse(at) - spoke > STALE_REQUEST_MS;
 }

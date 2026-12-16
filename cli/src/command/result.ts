@@ -237,6 +237,24 @@ export function parseDomainResult(body: string): { status?: "completed" | "needs
   };
 }
 
+const asksIn = (text: string): string[] => text.split(/(?<=[.!?])\s+|\n+/).map((line) => line.trim()).filter((line) => line.endsWith("?"));
+
+/** What the team asks, word for word: the questions it listed, else the questions its reply puts, else its brief. Pure. */
+export function teamAsks(result: DomainResult | undefined): string {
+  if (!result) return "";
+  const listed = [...new Set(result.unresolvedQuestions.map((item) => item.trim()).filter(Boolean))];
+  if (listed.length) return listed.join("\n");
+  // A structured reply with no report of its own keeps the raw envelope there: that is not prose to quote.
+  const report = result.format === "structured" && result.raw?.some((reply) => reply.trim() === result.detailedReport.trim()) ? "" : result.detailedReport;
+  const found = [...new Set([...asksIn(result.brief), ...asksIn(report)])];
+  return found.join("\n") || result.brief.trim();
+}
+
+/** What the team recommends, in its own words. Pure. */
+export function teamRecommends(result: DomainResult | undefined): string | undefined {
+  return [result?.recommendation?.action, result?.recommendation?.reasoning].filter(Boolean).join(": ") || undefined;
+}
+
 export function repliedStillWorking(result: DomainResult | undefined): boolean {
   return !!result && parseDomainResult(result.raw?.at(-1) ?? result.detailedReport ?? "").status === "working";
 }

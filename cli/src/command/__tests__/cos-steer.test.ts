@@ -402,6 +402,13 @@ describe("tell_work", () => {
     expect(answer).toContain("durably routed the instruction to the existing work");
     expect(readDomainRun(`${objective}-r1`)?.messages?.[0]).toMatchObject({ kind: "correction", body: "Make it blue" });
   });
+  it("gives the team his answer in his own words, never the model's wording of it", async () => {
+    const objective = underWay("Price the spring box", "knowledge");
+    mutateDomainRun(`${objective}-r1`, (current) => current && { ...current, owner: "Librarian", status: "needs_decision", transport: { kind: "native", requestId: current.id } });
+    mutateObjective(objective, (current) => current && { ...current, status: "needs_george", waitingOn: { reportId: "price", runId: `${objective}-r1`, kind: "run", question: "20 or 25?", at: new Date().toISOString() } });
+    await runAssistantTool("tell_work", { kind: "decision", message: "George approves the higher price.", objective_id: objective }, { userMessage: "25, front page" });
+    expect(readDomainRun(`${objective}-r1`)?.messages).toMatchObject([{ kind: "decision", body: "25, front page" }]);
+  });
   it("delivers to the one matching objective, asks one question when two match, and forwards nothing unrelated", async () => {
     const { sent, send } = recorder();
     expect(await tellWork({ message: "make the header blue" }, send)).toEqual({ delivered: false, reason: "no_active_work" });

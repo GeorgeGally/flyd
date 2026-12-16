@@ -130,8 +130,9 @@ export function readCosObjectiveChat(sessionId: string, dir = commandDir(),
           ? "\n\nResult: " + singleLine(groundedReport.outcome, 220) : "";
         const why = groundedReport?.detail?.trim()
           ? "\n\nWhy: " + singleLine(groundedReport.detail, 440) : "";
-        const recommendation = groundedReport?.recommendation?.trim()
-          ? "\n\nTeam recommendation (not an approval): " + singleLine(groundedReport.recommendation, 280)
+        const advised = waiting.recommendation?.trim() || groundedReport?.recommendation?.trim();
+        const recommendation = advised
+          ? "\n\nTeam recommendation (not an approval): " + singleLine(advised, 280)
           : "";
         const evidence = groundedReport?.evidenceRefs?.length
           ? "\n\nEvidence records: " + groundedReport.evidenceRefs.length + " (inspect the source report for details)."
@@ -157,7 +158,7 @@ export function readCosObjectiveChat(sessionId: string, dir = commandDir(),
         });
         continue;
       }
-      if (objective.answerTurn) continue; // #431 owns the one final answer.
+      if (objective.answerTurn && !objective.corrected) continue; // #431 owns the one final answer.
       if (objective.status === "done" && objective.finalOutcome &&
           (objective.briefRevision ?? 0) === objective.finalOutcome.briefRevision &&
           objective.reportIds.includes(objective.finalOutcome.reportId)) {
