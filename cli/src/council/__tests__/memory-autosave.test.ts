@@ -307,6 +307,15 @@ describe("telling him", () => {
     expect(selectSavedNotice(new Date(), paths)).toBeNull();
   });
 
+  it("a short note is told only by a line that carries its own number", () => {
+    save("Who he is", "George is 41", chat("I am 41"));
+    const notice = selectSavedNotice(new Date(), paths)!;
+    markSavedNoticeShown(notice, "Got it. The kiln is ready.", paths);
+    expect(selectSavedNotice(new Date(), paths)).not.toBeNull();
+    markSavedNoticeShown(notice, "Noted: you are 41.", paths);
+    expect(selectSavedNotice(new Date(), paths)).toBeNull();
+  });
+
   it("what Flyd saves in the turn can be undone too", async () => {
     await runPersonalTool("remember", { text: "George's wife is called Orsolya" }, { userMessage: "Orsolya" });
     expect(texts()).toEqual(["George's wife is called Orsolya"]);

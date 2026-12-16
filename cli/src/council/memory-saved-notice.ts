@@ -31,14 +31,23 @@ export function savedNoticeBrief(notice: SavedNotice): string {
   ].join(" ");
 }
 
-const words = (text: string): Set<string> => new Set((text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((word) => word.length >= 4 && word !== "george"));
+const tokens = (text: string): string[] => text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+const SMALL = new Set(["george", "is", "am", "are", "was", "the", "and", "his", "her", "has", "had", "you", "your", "a", "an", "of", "to", "in", "on", "at", "it", "he", "she", "my", "i"]);
+
+/** What distinguishes a note: its longer words, or for a very short note its numbers and small non-grammar words. */
+const distinguishing = (text: string): Set<string> => {
+  const all = tokens(text).filter((word) => !SMALL.has(word));
+  const long = all.filter((word) => word.length >= 4);
+  return new Set(long.length ? long : all);
+};
 
 /** Mark what the answer he saw actually told him about. */
 export function markSavedNoticeShown(notice: SavedNotice, answer: string, paths: MemoryPaths = memoryPaths()): void {
   const lines = answer.split(/(?<=[.!?])\s+|\n+/).filter((line) => /\b(?:noted|saved|remember(?:ed)?|keep that|got it)\b/i.test(line));
   const told = notice.items.filter((item) => {
-    const note = words(item.text);
-    return lines.some((line) => [...words(line)].filter((word) => note.has(word)).length >= Math.min(2, note.size));
+    const note = distinguishing(item.text);
+    return note.size > 0 && lines.some((line) => new Set(tokens(line)).size > 0 &&
+      [...new Set(tokens(line))].filter((word) => note.has(word)).length >= Math.min(2, note.size));
   });
   if (told.length) markUndoReceiptsTold(told.map((item) => item.token), paths);
 }
