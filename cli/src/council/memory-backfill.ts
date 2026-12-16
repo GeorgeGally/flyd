@@ -12,7 +12,7 @@ import { IntelligenceEventStore } from "../intelligence/event-store.js";
 import { readUserProfile } from "../lib/user-profile.js";
 import { readJournalSince, type JournalTurn } from "./journal.js";
 import { alreadySays, ownText, RELATIONS, statements, type ChatTurn } from "./memory-own-words.js";
-import { applyMemoryOps, chatBefore, memoryPaths, readMemoryEntries, undoCuratedAddition, type ApplyReceipt, type MemoryEntry, type MemoryOp, type MemoryPaths } from "./memory-store.js";
+import { applyMemoryOps, chatBefore, memoryPaths, readMemoryEntries, readMemoryUndoReceipts, undoCuratedAddition, type ApplyReceipt, type MemoryEntry, type MemoryOp, type MemoryPaths } from "./memory-store.js";
 
 type Add = Extract<MemoryOp, { op: "add" }>;
 
@@ -99,7 +99,8 @@ export function applyWithBackup(name: string, paths: MemoryPaths, run: () => App
 /** Undo a whole run, newest change first. Entries he has changed since are his and are kept. */
 export function undoBackfill(receipt: string, paths: MemoryPaths = memoryPaths()): { undone: number; kept: number } {
   const { undoTokens } = JSON.parse(readFileSync(receipt, "utf8")) as { undoTokens: string[] };
-  const undone = [...undoTokens].reverse().filter((token) => undoCuratedAddition(token, paths).status === "undone").length;
+  const retired = new Set(readMemoryUndoReceipts(paths).filter((item) => item.kind === "retired").map((item) => item.token));
+  const undone = [...undoTokens].reverse().sort((a, b) => Number(retired.has(a)) - Number(retired.has(b))).filter((token) => undoCuratedAddition(token, paths).status === "undone").length;
   return { undone, kept: undoTokens.length - undone };
 }
 

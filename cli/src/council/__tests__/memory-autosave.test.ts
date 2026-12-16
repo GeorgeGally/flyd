@@ -1,9 +1,10 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CognitiveCurator } from "../../cognition/curator/curator.js";
-import { IntelligenceEventStore } from "../../intelligence/event-store.js";
+import { defaultIntelligenceDbPath, IntelligenceEventStore } from "../../intelligence/event-store.js";
 import { runPersonalTool } from "../../runtime/personal-tools.js";
 import { backfillStatements, undoBackfill } from "../memory-backfill.js";
 import { applyConsolidation, planConsolidation } from "../memory-consolidation.js";
@@ -235,6 +236,44 @@ describe("the Librarian tidies, and every step can be undone", () => {
     purgeRevokedArchivedMemory(store, paths);
     expect(undoCuratedAddition(token, paths).status).not.toBe("undone");
     expect(texts()).toEqual([]);
+  });
+});
+
+describe("erasing one chat reaches a merged note, and tidying never loses an entry for good", () => {
+  const add = (text: string, ref: string) => applyMemoryOps([{ op: "add", section: "Facts", text, sources: [ref] }], { paths });
+
+  it("erasing one original chat drops the merged note and brings back the other original", () => {
+    const [first, second] = [chat("the dinghy is blue"), chat("the blue dinghy has a sail")];
+    add("The dinghy is blue", first);
+    add("The blue dinghy has a sail", second);
+    applyMemoryOps([{ op: "merge", ids: texts().map(entryId), text: "The blue dinghy has a sail" }], { paths, auto: true });
+    expect(texts()).toEqual(["The blue dinghy has a sail"]);
+    const db = new Database(defaultIntelligenceDbPath());
+    db.prepare("UPDATE personal_events SET erased = 1 WHERE id = ?").run(first.slice("event:".length));
+    db.close();
+    expect(texts()).toEqual(["The blue dinghy has a sail"]);
+    expect(readMemoryEntries(paths)).toEqual([]);
+    expect(purgeRevokedCuratedMemory(store, paths)).toBe(1);
+    purgeRevokedArchivedMemory(store, paths);
+    expect(texts()).toEqual(["The blue dinghy has a sail"]);
+    expect(readMemoryEntries(paths).map((entry) => entry.text)).toEqual(["The blue dinghy has a sail"]);
+    expect(JSON.parse(readFileSync(paths.sources, "utf8"))[entryId("The blue dinghy has a sail")]).toEqual([second]);
+  });
+
+  it("an eviction made to fit the budget has an undo receipt, and undoing a backfill restores it", () => {
+    const filler = Array.from({ length: 40 }, (_, i) => `The kiln number ${i} holds ${"glaze ".repeat(70)}batch ${i}`);
+    writeFileSync(paths.memory, `## Facts\n${filler.map((text) => `- ${text} <!--a:2026-12-01-->`).join("\n")}\n`);
+    const before = texts();
+    const ref = chat("I prefer short replies");
+    const receipt = applyMemoryOps([{ op: "add", section: "Who he is", text: "George prefers short replies", sources: [ref] }], { paths, auto: true });
+    const gone = before.filter((text) => !texts().includes(text));
+    expect(gone.length).toBeGreaterThan(0);
+    expect(receipt.undoTokens).toHaveLength(1 + gone.length);
+    const run = join(dir, "run.json");
+    writeFileSync(run, JSON.stringify({ undoTokens: receipt.undoTokens }));
+    undoBackfill(run, paths);
+    expect(texts()).not.toContain("George prefers short replies");
+    expect(gone.every((text) => texts().includes(text))).toBe(true);
   });
 });
 

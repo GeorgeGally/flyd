@@ -144,36 +144,49 @@ export function chatBefore(store: IntelligenceEventStore, event: StoredEvent): C
 /** A retired line in memory-archive.md. The text may itself hold a dash, so the section is the last part before the tier. */
 const ARCHIVED = /^- (.+) — ([^—,\n]+), (aging|perishable|pinned), last confirmed (\d{4}-\d{2}-\d{2})/;
 
+/** Whether one line's provenance still stands: machine claims backed only by chat originals need one of them intact. */
+function refsSurvive(refs: string[], store: IntelligenceEventStore | null, unreadable: boolean): boolean {
+  // Unsourced, user-edited, and independently sourced authorial text is
+  // retained; a machine claim backed *only* by events fails closed.
+  if (!refs.length) return true;
+  // A store that will not open cannot show that chat was never erased.
+  const revoked = unreadable || (!!store && store.latestTombstone("chat.cognition") !== null);
+  const originalOnly = refs.every(ref => canonicalOriginalReference(ref) ||
+    (legacyJournalSource(ref) && revoked));
+  if (!originalOnly) return true;
+  if (!store) return false;
+  return refs.some(ref => {
+    const id = canonicalOriginalReference(ref);
+    if (!id) return false;
+    const original = store.getByEventReference(id);
+    return !!original && !original.erased && !original.redacted && !!original.payload;
+  });
+}
+
 /** A revoked original must not be reintroduced by machine-curated legacy prose. */
 export function survivingSourced<T>(
   lines: T[], refsOf: (line: T) => string[], store: IntelligenceEventStore | null,
   unreadable = !store,
 ): T[] {
-  return lines.filter(line => {
-    const refs = refsOf(line);
-    // Unsourced, user-edited, and independently sourced authorial text is
-    // retained; a machine claim backed *only* by events fails closed.
-    if (!refs.length) return true;
-    // A store that will not open cannot show that chat was never erased.
-    const revoked = unreadable || (!!store && store.latestTombstone("chat.cognition") !== null);
-    const originalOnly = refs.every(ref => canonicalOriginalReference(ref) ||
-      (legacyJournalSource(ref) && revoked));
-    if (!originalOnly) return true;
-    if (!store) return false;
-    return refs.some(ref => {
-      const id = canonicalOriginalReference(ref);
-      if (!id) return false;
-      const original = store.getByEventReference(id);
-      return !!original && !original.erased && !original.redacted && !!original.payload;
-    });
-  });
+  return lines.filter(line => refsSurvive(refsOf(line), store, unreadable));
 }
+
+/** What a merged line was made from: each original's id and own source refs (never text); null when never merged. */
+const mergeKey = (id: string): string => `merge:${id}`;
+function mergedFrom(sources: Record<string, string[]>, id: string): Array<{ id: string; refs: string[] }> | null {
+  return sources[mergeKey(id)]?.map(part => ({ id: part.slice(0, part.indexOf("=")), refs: part.slice(part.indexOf("=") + 1).split(",").filter(Boolean) })) ?? null;
+}
+
+/** A merged line holds words from every original, so it stands only while each original's own sources do. */
+const mergeIntact = (sources: Record<string, string[]>, id: string, store: IntelligenceEventStore | null, unreadable: boolean): boolean =>
+  (mergedFrom(sources, id) ?? []).every(part => refsSurvive(part.refs, store, unreadable));
 
 export function readMemoryEntries(paths = memoryPaths(), effective = true, snapshot?: EffectiveKnowledge): MemoryEntry[] {
   const entries = existsSync(paths.memory) ? parseMemory(readFileSync(paths.memory, "utf8")) : [];
   if (!effective || !entries.length) return entries;
   const sources = readSources(paths);
-  const needsOriginals = entries.some(entry => restsOnOriginals(sources[entry.id] ?? []));
+  const needsOriginals = entries.some(entry =>
+    [sources[entry.id] ?? [], ...(mergedFrom(sources, entry.id) ?? []).map(part => part.refs)].some(restsOnOriginals));
   let store: IntelligenceEventStore | null = null;
   let unreadable = false;
   if (needsOriginals && existsSync(defaultIntelligenceDbPath())) {
@@ -183,7 +196,8 @@ export function readMemoryEntries(paths = memoryPaths(), effective = true, snaps
     // Reuse the one canonical snapshot connection for both claims and source
     // validity when possible, instead of opening SQLite twice per turn.
     const view = snapshot ?? (unreadable ? undefined : readEffectiveKnowledge(store ?? undefined));
-    const surviving = survivingSourced(entries, entry => sources[entry.id] ?? [], store, unreadable);
+    const surviving = survivingSourced(entries, entry => sources[entry.id] ?? [], store, unreadable)
+      .filter(entry => mergeIntact(sources, entry.id, store, unreadable));
     // Without a view no correction or retraction can be checked. Reading is all
     // this does, so hidden lines stay in the file.
     if (!view) return surviving.filter(entry => !groundedProperty(entry.text));
@@ -211,27 +225,40 @@ export function purgeRevokedCuratedMemory(
   const entries = readMemoryEntries(paths, false);
   const sources = readSources(paths);
   const remove = new Set<string>();
+  const parts: Array<{ id: string; refs: string[] }> = [];
   for (const entry of entries) {
+    const made = mergedFrom(sources, entry.id);
+    if (made) {
+      if (mergeIntact(sources, entry.id, store, false)) continue;
+      remove.add(entry.id);
+      parts.push(...made.filter(part => refsSurvive(part.refs, store, false)));
+      continue;
+    }
     const refs = sources[entry.id] ?? [];
-    if (!refs.length) continue;
-    const revoked = store.latestTombstone("chat.cognition") !== null;
-    if (!refs.every(ref => canonicalOriginalReference(ref) !== null || (legacyJournalSource(ref) && revoked))) continue;
-    const valid = refs.some(ref => {
-      const id = canonicalOriginalReference(ref);
-      if (!id) return false;
-      const original = store.getByEventReference(id);
-      return original && !original.erased && !original.redacted && !!original.payload;
-    });
-    if (!valid) remove.add(entry.id);
+    if (refs.length && !refsSurvive(refs, store, false)) remove.add(entry.id);
   }
   if (!remove.size) return 0;
+  const archivedLines = existsSync(paths.archive) ? readFileSync(paths.archive, "utf8").split("\n") : [];
   const surviving = entries.filter(entry => !remove.has(entry.id));
-  for (const id of remove) delete sources[id];
+  const brought: MemoryEntry[] = [];
+  const count = remove.size;
+  for (const part of parts) {
+    if (surviving.some(item => item.id === part.id) || brought.some(item => item.id === part.id)) continue;
+    const same = entries.find(item => item.id === part.id && remove.has(part.id));
+    const line = same ? null : [...archivedLines].reverse().map(text => text.match(ARCHIVED)).find(match => match && entryId(match[1]!) === part.id);
+    if (same) brought.push(same);
+    else if (line) brought.push({ id: part.id, section: line[2]!, text: line[1]!, tier: line[3] as Tier, date: line[4]! });
+    else continue;
+    remove.delete(part.id);
+    sources[part.id] = part.refs;
+  }
+  for (const id of remove) { delete sources[id]; delete sources[mergeKey(id)]; }
+  for (const part of brought) delete sources[mergeKey(part.id)];
   // Atomic writes preserve all non-retracted user-edited/unsourced entries.
   // Erased material is removed, NEVER appended to memory-archive.md.
-  atomicWrite(paths.memory, renderMemory(surviving));
+  atomicWrite(paths.memory, renderMemory([...surviving, ...brought]));
   atomicWrite(paths.sources, JSON.stringify(sources, null, 2) + "\n");
-  return remove.size;
+  return count;
 }
 
 /**
@@ -457,7 +484,7 @@ function undoRetirement(selected: MemoryUndoReceipt, history: MemoryUndoReceipt[
   const back = [...retired.values()].filter(item => !entries.some(entry => entry.id === item.id));
   if (!back.length) return { status: "not_found" };
   const remaining = entries.filter(item => restores.includes(item.id) || item.id !== selected.entryId);
-  if (!restores.includes(selected.entryId)) delete sources[selected.entryId];
+  if (!restores.includes(selected.entryId)) { delete sources[selected.entryId]; delete sources[mergeKey(selected.entryId)]; }
   const vetoes = readMemoryVetoes(paths);
   for (const id of restores) vetoes.add(keepHash(id));
   atomicWrite(vetoPath(paths), JSON.stringify([...vetoes].sort()) + "\n");
@@ -630,6 +657,14 @@ export function applyMemoryOps(ops: MemoryOp[], options: {
   const gateHolds: Record<string, number> = {};
   const archived: Array<{ entry: MemoryEntry; reason: string }> = [];
   const notes: string[] = [];
+  const evict = (entry: MemoryEntry, reason: string) => {
+    archived.push({ entry, reason });
+    receipt.archived += 1;
+    if (automatic || options.undoable) undoReceipts.push({
+      token: randomUUID(), entryId: entry.id, textDigest: memoryVetoHash(entry.text),
+      createdAt: now.toISOString(), kind: "retired", restores: [entry.id], told: true,
+    });
+  };
   const byId = () => new Map(entries.map((entry, index) => [entry.id, index]));
   const addSources = (id: string, more?: string[]) => {
     if (!more?.length) return;
@@ -743,7 +778,9 @@ export function applyMemoryOps(ops: MemoryOp[], options: {
         } else {
           sources[next.id] = [...(sources[previous.id] ?? []), ...(op.sources ?? [])].slice(-12);
         }
-        if (next.id !== previous.id) delete sources[previous.id];
+        const madeOf = sources[mergeKey(previous.id)];
+        if (next.id !== previous.id) { delete sources[previous.id]; delete sources[mergeKey(previous.id)]; }
+        if (madeOf && !op.userConfirmed) sources[mergeKey(next.id)] = madeOf;
         archived.push({ entry: previous, reason: `superseded by [${next.id}]` });
         receipt.updated += 1;
         break;
@@ -791,6 +828,8 @@ export function applyMemoryOps(ops: MemoryOp[], options: {
         const at = entries.indexOf(merging[0]!);
         const kept = { ...newest, id, text, tier: merging.some(entry => entry.tier === "aging") ? "aging" as const : "perishable" as const };
         const refs = [...new Set(merging.flatMap(entry => sources[entry.id] ?? []))].slice(-24);
+        const parts = merging.flatMap(entry => mergedFrom(sources, entry.id) ?? [{ id: entry.id, refs: sources[entry.id] ?? [] }]);
+        sources[mergeKey(id)] = parts.map(part => `${part.id}=${part.refs.join(",")}`);
         entries.splice(at, 0, kept);
         for (const entry of merging) entries.splice(entries.indexOf(entry), 1);
         // The originals keep their own sources, so erasing a chat still reaches them in the archive.
@@ -826,9 +865,8 @@ export function applyMemoryOps(ops: MemoryOp[], options: {
     if (entry.tier === "pinned" || entry.tier === "aging" && ENDURING_MEMORY_SECTIONS.has(entry.section)) continue;
     const limit = (entry.tier === "perishable" ? PERISHABLE_DAYS : AGING_DAYS) * 2;
     if (daysBetween(entry.date, today) >= limit) {
-      archived.push({ entry, reason: `unconfirmed for ${limit}+ days` });
       entries.splice(index, 1);
-      receipt.archived += 1;
+      evict(entry, `unconfirmed for ${limit}+ days`);
     }
   }
 
@@ -842,8 +880,7 @@ export function applyMemoryOps(ops: MemoryOp[], options: {
     const shipped = entries.filter((entry) => entry.section === "Shipped");
     const oldest = shipped.reduce((a, b) => (rank(b) < rank(a) || (rank(b) === rank(a) && b.date < a.date) ? b : a));
     entries.splice(entries.indexOf(oldest), 1);
-    archived.push({ entry: oldest, reason: "over the Shipped share of memory (oldest confirmation)" });
-    receipt.archived += 1;
+    evict(oldest, "over the Shipped share of memory (oldest confirmation)");
   }
   while (renderMemory(entries).length > MEMORY_BUDGET_CHARS && entries.length > 0) {
     // User-requested memory cannot be silently discarded to fit a prompt.
@@ -852,8 +889,7 @@ export function applyMemoryOps(ops: MemoryOp[], options: {
     if (!eligible.length) break;
     const oldest = eligible.reduce((a, b) => (rank(b) < rank(a) || (rank(b) === rank(a) && b.date < a.date) ? b : a));
     entries.splice(entries.indexOf(oldest), 1);
-    archived.push({ entry: oldest, reason: "over memory budget (oldest confirmation)" });
-    receipt.archived += 1;
+    evict(oldest, "over memory budget (oldest confirmation)");
   }
 
   // Write-ahead receipt: a local automatic addition may never become visible
