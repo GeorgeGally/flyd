@@ -34,16 +34,27 @@ const NO_RESULTS = "no results";
 const PRIVATE_SKIP = "skipped to protect private details in the question";
 const PRIVATE_QUERY = [
   /[^\s@]+@[^\s@]+\.[a-z]{2,}/i,
+  // Phone numbers: international, 3-3-4, and local ones that start with 0.
   /\+\d[\d\s().-]{8,}\d/,
   /(?<![\d.-])\(?\d{3}\)?[\s.-]\d{3}[\s.-]\d{4}(?![\d-])/,
-  /\b(?:sk|pk|ghp|gho|github_pat|xox[bpa]|AKIA)[-_]?[A-Za-z0-9_]{16,}/,
+  /(?<![\w.-])\(?0\d{1,4}\)?[\s.-]?\d{3,4}[\s.-]?\d{3,5}(?![\w-])/,
+  // Keys by their usual prefix, signed tokens, and hex.
+  /\b(?:sk|pk|rk|ghp|gho|github_pat|xox[bpa]|AKIA)[-_]?(?=[\w-]*\d)[\w-]{16,}/,
+  /\beyJ[\w-]{8,}\.[\w-]+/,
   /\b[0-9a-f]{32,}\b/i,
 ];
 
+/** A long word that keeps switching between letters and digits, as generated keys and ids do and written words do not. */
+function looksGenerated(word: string): boolean {
+  if (word.length < 20) return false;
+  if (/^[A-Za-z0-9+/=]+$/.test(word) && /\d/.test(word) && /[A-Za-z]/.test(word)) return true;
+  const switches = word.split(/[^A-Za-z0-9]+/).reduce((sum, part) => sum + (part.match(/[A-Za-z](?=\d)|\d(?=[A-Za-z])/g)?.length ?? 0), 0);
+  return switches >= 4;
+}
+
 /** True when the query holds something that must not reach a third party the owner did not choose. */
 export function hasPrivateDetail(query: string): boolean {
-  if (PRIVATE_QUERY.some((pattern) => pattern.test(query))) return true;
-  return query.split(/\s+/).some((word) => word.length >= 20 && /^[A-Za-z0-9+/=]+$/.test(word) && /\d/.test(word) && /[A-Za-z]/.test(word));
+  return PRIVATE_QUERY.some((pattern) => pattern.test(query)) || query.split(/\s+/).some(looksGenerated);
 }
 /** Said with every answer the open sources give, so it is not mistaken for a full web search. */
 const NARROW_NOTE = "open sources only, narrower than a full web search";

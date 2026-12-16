@@ -156,6 +156,13 @@ describe("web search chain", () => {
     "email jane.doe@example.org about the invoice",
     "call +44 20 7946 0958 back",
     "who owns 415-555-0132",
+    "who called from 081200000000",
+    "who is 0812-0000-0000",
+    "call 020 7946 0958",
+    "error with sk-proj-Zx81testsecretvalue000111222",
+    "decode eyJhbGciOiJub25lIn0.eyJzdWIiOiJ0ZXN0In0.c2ln",
+    "key AbC-12dEfGh_34iJkLmN56opQr",
+    "open 123e4567-e89b-12d3-a456-426614174000",
     "is sk_test4eC39HqLyjWDarjtT1zdp7dc leaked",
     "token a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6 meaning",
   ])("never sends a query with private details to a provider without the owner's key: %s", async (query) => {
@@ -176,7 +183,7 @@ describe("web search chain", () => {
   });
 
   it("does not mistake ordinary queries for private details", async () => {
-    for (const query of ["flight BA2490 on 2026-12-16 costs $1,299.99", "node 24.22.3 release notes", "Supercalifragilisticexpialidocious meaning", "some-long-article-title-about-2026-results"]) {
+    for (const query of ["flight BA2490 on 2026-12-16 costs $1,299.99", "node 24.22.3 release notes", "Supercalifragilisticexpialidocious meaning", "some-long-article-title-about-2026-results", "gpt-4o-mini-transcribe-2025-12-15 pricing", "ISBN 978-1484259047", "CVE-2026-12345678", "events 09-12-2026 to 05/01/2027", "population 1990 2000 2010 2020", "iPhone-17-Pro-Max-review-2026"]) {
       const net = network({ [DDG]: () => new Response(GOOD) });
       await webSearch(query, 3, net.fetchFn, { env: {}, cooldowns: new ProviderCooldowns() });
       expect(net.hosts).toEqual([DDG]);
