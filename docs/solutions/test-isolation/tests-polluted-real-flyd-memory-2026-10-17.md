@@ -36,7 +36,7 @@ conflict lines of every full prompt context (~16K tokens for a four-word questio
   a fixture session id, or `project:test-project`. A prompt George could plausibly type is never a signal on its
   own, however often it repeats. Outcomes are removed only through their own `invocationId` link to a marked row;
   beliefs and relations only when their topic is test-derived; judgments and System-1 passes only when they point
-  at a removed event. Anything ambiguous is listed under "kept, worth a look". Safe to re-run; stop Core first so
+  at a removed event. The chat search entries (`conversation_fts`) of the deleted rows, and any orphaned by earlier deletes, are removed in the same transaction. Anything ambiguous is listed under "kept, worth a look". Safe to re-run; stop Core first so
   nothing appends mid-purge.
 - The prompt context is bounded (`boundNowProjection`, per-block caps in `context-compiler.ts`): repo state
   not re-observed for 7 days is dropped rather than shown as current, evidence ids and the conflict dump are gone,
