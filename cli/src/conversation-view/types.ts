@@ -89,6 +89,8 @@ export interface Exchange {
   waiting: string;
   /** While Flyd works on it: the line under the reply it is about to give, once there is real progress to say. */
   status?: ReplyStatus;
+  /** While Flyd works on it: the reply as far as it is written, shown in place of the answer until the answer lands. */
+  draft?: string;
   /** The waiting line says the answer failed, not that work is under way. */
   waitingFailed?: boolean;
   /** The waiting line is the outcome firstmate gave in its own chat, not work under way. */
@@ -114,6 +116,8 @@ export interface ConversationSnapshot {
   activity?: string;
   /** The live status line of each reply being worked on, by the id of the question it answers; only where there is real progress to say. */
   replyStatus?: Record<string, ReplyStatus>;
+  /** The reply to each question Flyd is still writing, as far as it has got, by question id. */
+  replyDraft?: Record<string, string>;
   /** While working: the notes this turn has picked up, by question id; the activity is about them. */
   workingOn?: string[];
   /** ISO timestamp of the newest activity the source saw, if known. */

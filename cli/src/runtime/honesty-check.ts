@@ -237,6 +237,24 @@ export function honestyRewritePrompt(answer: string, problems: string[]): string
   ].join("\n");
 }
 
+/**
+ * A reply George watched being written can't be swapped for a rewrite: what he read stays, and a short correction is
+ * added under it. This asks for that correction alone.
+ */
+export function honestyCorrectionPrompt(answer: string, problems: string[]): string {
+  return [
+    "George has already read this reply from Flyd. Checking it afterwards found:",
+    ...problems.map((problem) => `- ${problem}`),
+    "",
+    "Write the one or two short sentences Flyd adds under it to correct only what is wrong, starting with \"Correction:\". Say plainly what is not true or not done; don't repeat the rest, apologise at length or explain the check. Reply with the correction only.",
+    "",
+    `Reply he read:\n"""${answer}"""`,
+  ].join("\n");
+}
+
+/** The correction added when no model can word one: honest, if less specific. */
+export const FALLBACK_CORRECTION = "Correction: part of that isn't backed by anything I checked or did just now, so treat it as unconfirmed.";
+
 // Stock phrasing George has called "AI slop": greeting-card empathy and
 // metaphors standing in for something specific. Checked mechanically so the
 // voice holds even when the model drifts.
@@ -281,6 +299,11 @@ export function roleProblems(answer: string): string[] {
   return claim
     ? [`It calls itself George's chief of staff ("${claim[0]}"). Flyd is George's personal assistant; the chief of staff is a separate role.`]
     : [];
+}
+
+/** The same reply with Flyd's own role in place of the chief-of-staff title it took. Pure. */
+export function asPersonalAssistant(answer: string): string {
+  return answer.replace(new RegExp(SELF_CHIEF_OF_STAFF.source, "gi"), (claim) => claim.replace(/chief of staff/i, "personal assistant"));
 }
 
 /** The ruled-out phrases this text uses, in list order. */

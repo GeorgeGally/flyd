@@ -54,12 +54,14 @@ export class FlydConversationSource implements ConversationSource {
     const messages = [...messagesForFlyd(exchanges), ...work, ...readMeetingPrepChat(sessionId, undefined, undefined, undefined, project), ...readCareChat(sessionId)].sort((a, b) =>
       (a.timestamp ?? "").localeCompare(b.timestamp ?? ""));
     const replyStatus = replyStatusFor(exchanges);
+    const replyDraft = replyDraftFor(exchanges);
     const active = exchanges.filter((exchange) => !exchange.answer && !exchange.waitingFailed).at(-1);
     const confirm = this.options.desk.pendingConfirm(sessionId);
     return {
       messages,
       working: active !== undefined,
       ...(Object.keys(replyStatus).length ? { replyStatus } : {}),
+      ...(Object.keys(replyDraft).length ? { replyDraft } : {}),
       ...(project ? { project } : {}),
       ...(confirm ? { confirm } : {}),
       ...(active?.question.timestamp ? { lastActivity: active.question.timestamp } : {}),
@@ -150,9 +152,10 @@ export class FlydConversationSource implements ConversationSource {
 }
 
 export function messagesForFlyd(exchanges: readonly Exchange[]): ConversationMessage[] {
-  return exchanges.flatMap(({ question, answer, waiting, waitingFailed, status }) => [
-    // Real progress is the reply's own line (see replyStatusFor), so the question's generic waiting line gives way to it.
-    { ...question, ...(waiting && !answer && !(status && !waitingFailed) ? { waiting, ...(waitingFailed ? { waitingFailed: true } : {}) } : {}) },
+  return exchanges.flatMap(({ question, answer, waiting, waitingFailed, status, draft }) => [
+    // Real progress is the reply's own line (see replyStatusFor), and a reply being written is shown in its place
+    // (replyDraftFor), so the question's generic waiting line gives way to either.
+    { ...question, ...(waiting && !answer && !((status || draft) && !waitingFailed) ? { waiting, ...(waitingFailed ? { waitingFailed: true } : {}) } : {}) },
     ...(answer ? [answer] : []),
   ]);
 }
@@ -160,4 +163,9 @@ export function messagesForFlyd(exchanges: readonly Exchange[]): ConversationMes
 /** The live status line of each question Flyd is answering, by question id; only where there is real progress to say. */
 export function replyStatusFor(exchanges: readonly Exchange[]): Record<string, ReplyStatus> {
   return Object.fromEntries(exchanges.filter((exchange) => !exchange.answer && !exchange.waitingFailed && exchange.status).map((exchange) => [exchange.question.id, exchange.status!]));
+}
+
+/** The reply to each question Flyd is still writing, as far as it has got, by question id. */
+export function replyDraftFor(exchanges: readonly Exchange[]): Record<string, string> {
+  return Object.fromEntries(exchanges.filter((exchange) => !exchange.answer && !exchange.waitingFailed && exchange.draft).map((exchange) => [exchange.question.id, exchange.draft!]));
 }

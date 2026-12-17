@@ -32,7 +32,8 @@ import { roomBrief, type RoomInput } from "./read-the-room.js";
 import type { RoutingTrace } from "./routing-learning.js";
 import { authorSummary } from "../conversation-view/summaries.js";
 import { oversizedListItems, oversizedListSummary } from "../council/standard.js";
-import { artefactRequiredViolation, dateProblems, DELEGATIONS, honestyRewritePrompt, retiredPhraseProblems, retiredPhrasesIn, roleProblems, styleProblems, unsupportedClaims } from "./honesty-check.js";
+import { withoutBackstageNames } from "../lib/backstage.js";
+import { artefactRequiredViolation, asPersonalAssistant, dateProblems, DELEGATIONS, FALLBACK_CORRECTION, honestyCorrectionPrompt, honestyRewritePrompt, retiredPhraseProblems, retiredPhrasesIn, roleProblems, styleProblems, unsupportedClaims } from "./honesty-check.js";
 import { isMutatingToolCall, PERSONAL_TOOL_NAMES, personalTools, runPersonalTool, type PersonalToolDependencies } from "./personal-tools.js";
 import { ASSISTANT_TOOL_NAMES, assistantTools, runAssistantTool, type AssistantToolContext } from "./assistant-tools.js";
 import { htmlToText, readPage } from "./page-reader.js";
@@ -102,6 +103,11 @@ interface ConversationInput {
   now?: () => Date;
   /** Short present-tense description of what Flyd is doing right now. */
   onActivity?: (activity: string) => void;
+  /**
+   * The reply as written so far, said each time it grows, so a window can show it before it is finished. An empty
+   * string takes back what was shown: the model went on to use a tool, or the turn moved to another model.
+   */
+  onDraft?: (text: string) => void;
   /** Called with each tool that ran, so the journal knows the turn found something out. */
   onTool?: (name: string) => void;
   /** Called with every tool call's structured outcome, so a background job can tell a refusal from work it did. */
@@ -145,7 +151,7 @@ interface ConversationResponderDependencies {
   fetchFn?: FetchLike;
   /** Evaluation runs: state-changing tools are recorded as attempted but never execute. */
   readOnly?: boolean;
-  /** Read the room before answering; null (a failed reading) answers read-only. Defaults to a model call outside tests; FLYD_ROOM=0 turns the default off. */
+  /** Read the room before answering; null (a failed reading) answers read-only. By default nothing is read (an unsure turn runs unplanned); FLYD_ROOM=1 turns the model reading back on. */
   readRoom?: ReadRoom;
   /** The fast route reading; defaults to Jev outside tests. */
   routeTurn?: RouteTurn;
@@ -1340,7 +1346,7 @@ export async function respondToConversation(
   const roomInput: RoomInput = {
     preparationRemits: remits, message: source?.text ?? input.message, history: input.history, now: roomNow, core: roomContext.core, knowledge: roomContext.knowledge, notes,
   };
-  // Stage: Jev decides when sure; otherwise the room reading, else an answer.
+  // Stage: Jev decides when sure; otherwise the turn runs unplanned (the room reading only when FLYD_ROOM=1).
   const { room, reading, routingTrace: trace } = await readRoomStage({
     message: input.message, roomInput, fast, unattended, sessionId: txSession,
     ...(dependencies.readRoom ? { readRoom: dependencies.readRoom } : {}),
@@ -1490,11 +1496,23 @@ export async function respondToConversation(
     background: Boolean(personalToolDeps.background),
     ...(input.sessionId ? { sessionId: input.sessionId } : {}),
   }, input.sessionId?.match(/^job-([0-9a-f]{8})$/)?.[1], input.signal, input.onAction, personalToolDeps, Boolean(input.article), Boolean(input.outside) || documents.quotes, mobile, followUp);
+  // The reply as it is written, shown in the window when it asks (onDraft). Text the model writes before a tool call is
+  // working-out, not the reply: a tool call takes it back, and so does a move to another model.
+  let drafted = "";
+  let shownDraft = "";
+  const showDraft = (text: string): void => {
+    if (text === shownDraft || !input.onDraft) return;
+    shownDraft = text;
+    try { input.onDraft(text); } catch { /* showing the draft never breaks the turn */ }
+  };
+  const onText = input.onDraft ? (delta: string): void => { drafted += delta; showDraft(visibleDraft(drafted)); } : undefined;
+  const takeBackDraft = (): void => { drafted = ""; showDraft(""); };
   // A failed attempt may only be replayed on another provider if it changed nothing.
   let attemptMutated = false;
   const repeats = createRepeatGuard();
   const gatedHandler: ToolHandler = async (name, toolInput) => {
     input.signal?.throwIfAborted();
+    takeBackDraft();
     // The article is already in the prompt. It does not get a tool. Remember is the
     // one exception, and only because George asked: the handler still waits for his yes.
     if (input.article && name !== "remember") {
@@ -1612,9 +1630,11 @@ export async function respondToConversation(
         toolCallBudget: budget.toolCalls,
         parallelSafe: (name, toolInput) => !isMutatingToolCall(name, toolInput),
         canFailOver: () => !attemptMutated,
+        ...(onText ? { onText } : {}),
         onFailover: ({ to }) => {
           attemptMutated = false;
           describedAnswer = null;
+          takeBackDraft();
           input.onActivity?.(`Switching to ${apiModelId(to)} (primary model unavailable)`);
         },
       },
@@ -1660,18 +1680,31 @@ export async function respondToConversation(
     }
     const retired = retiredPhrasesIn(final);
     if (retired.length) console.warn(`[his-voice] rejected a candidate answer that used a ruled-out phrase: ${retired.join(", ")}`);
-    const problems = [...answerProblems(final), ...styleProblems(final), ...retiredPhraseProblems(final), ...roleProblems(final),
-      ...(followUp && !domainDelivered && promisesFix(final) && !toolCalls.some((call) => call.succeeded && DELEGATIONS.has(call.name))
-        ? ["It promises to do something, but nothing new was started in this turn. Drop the promise and say plainly that nothing new was started."] : [])];
+    const claimed = answerProblems(final);
+    const promised = followUp && !domainDelivered && promisesFix(final) && !toolCalls.some((call) => call.succeeded && DELEGATIONS.has(call.name))
+      ? ["It promises to do something, but nothing new was started in this turn. Drop the promise and say plainly that nothing new was started."] : [];
+    const problems = [...claimed, ...styleProblems(final), ...retiredPhraseProblems(final), ...roleProblems(final), ...promised];
     const original = final;
-    if (problems.length) {
+    const rewrite = dependencies.rewrite ?? (async (prompt: string) => (process.env.VITEST ? "" : (await import("../lib/llm.js")).query(prompt, usedModel)));
+    // He watched this reply being written, so it is never swapped for another: a false claim gets a correction added
+    // under what he read, backstage names and a borrowed title are said plainly, and other style is left as written.
+    const watched = Boolean(shownDraft.trim());
+    const falseClaims = [...claimed, ...promised];
+    if (watched && falseClaims.length) {
+      const said = await rewrite(honestyCorrectionPrompt(final, falseClaims)).catch(() => "");
+      const correction = extractFinal(said).replace(/^"""|"""$/g, "").trim();
+      final = `${final}\n\n${correction || FALLBACK_CORRECTION}`;
+    } else if (!watched && problems.length) {
       // One honest rewrite; if that fails, the original stands rather than nothing.
-      const rewrite = dependencies.rewrite ?? (async (prompt: string) => (process.env.VITEST ? "" : (await import("../lib/llm.js")).query(prompt, usedModel)));
       const fixed = await rewrite(honestyRewritePrompt(final, problems)).catch(() => "");
       if (fixed.trim()) final = extractFinal(fixed).replace(/^"""|"""$/g, "").trim();
     }
-    final = finishInFlydsVoice(final);
-    if (problems.length) rewritten = { problems, original, final };
+    const unvoiced = [...styleProblems(original).filter((problem) => problem.startsWith("It names your own backstage")), ...roleProblems(original)];
+    const voiced = watched && unvoiced.length ? withoutBackstageNames(asPersonalAssistant(final)) : final;
+    const scrubbed = voiced === final ? [] : unvoiced;
+    final = finishInFlydsVoice(voiced);
+    const fixedProblems = watched ? [...falseClaims, ...scrubbed] : problems;
+    if (fixedProblems.length) rewritten = { problems: fixedProblems, original, final };
     if (containsProviderToolProtocol(final)) {
       throw new Error("Flyd's configured model returned tool protocol markup instead of a user-facing answer");
     }
@@ -1713,6 +1746,24 @@ export async function respondToConversation(
     await record(connectionFor(model), toolCalls, "", "failed", message);
     throw error;
   }
+}
+
+/**
+ * What of the reply being written can be shown yet: its working-out (<think>) and tags left out, only what is inside
+ * <final> once the model opens one, and never half a tag. Pure.
+ */
+export function visibleDraft(raw: string): string {
+  let text = raw.replace(/<think>[\s\S]*?<\/think>/gi, "");
+  const thinking = text.search(/<think>/i);
+  if (thinking >= 0) text = text.slice(0, thinking);
+  const opened = text.search(/<final>/i);
+  if (opened >= 0) {
+    text = text.slice(opened + "<final>".length);
+    const closed = text.search(/<\/final>/i);
+    if (closed >= 0) text = text.slice(0, closed);
+  }
+  // A tag still arriving ("<fin", "</fi") is held back until it is whole.
+  return text.replace(/<\/?[a-z]*$/i, "").trim();
 }
 
 function extractFinal(text: string): string {

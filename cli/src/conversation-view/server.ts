@@ -773,19 +773,22 @@ export class SnapshotDiffer {
         ...(message.answeredFor !== undefined ? { answeredFor: message.answeredFor, ...(undone.has(message.id) ? { undone: true } : {}) } : {}),
       });
     }
-    // A reply Flyd is still working on holds its place under its question (the id its answer will take), carrying only
-    // its live status line; the answer replaces it in place.
-    for (const [questionId, status] of Object.entries(snapshot.replyStatus ?? {})) {
+    // A reply Flyd is still working on holds its place under its question (the id its answer will take), carrying its
+    // live status line and the reply as far as it is written; the answer replaces it in place.
+    const drafts = snapshot.replyDraft ?? {};
+    for (const questionId of new Set([...Object.keys(snapshot.replyStatus ?? {}), ...Object.keys(drafts)])) {
+      const status = snapshot.replyStatus?.[questionId];
+      const draft = drafts[questionId] ?? "";
       const at = order.indexOf(questionId);
       if (at < 0) continue;
       const id = questionId.replace(/^ask:/, "answer:");
       if (id === questionId || order.includes(id)) continue;
       order.splice(at + 1, 0, id);
       seen.add(id);
-      const key = JSON.stringify(["working", status]);
+      const key = JSON.stringify(["working", status ?? null, draft]);
       if (this.sent.get(id) === key) continue;
       this.sent.set(id, key);
-      changed.push({ id, role: "assistant", html: "", answers: questionId, status });
+      changed.push({ id, role: "assistant", html: draft ? renderMarkdown(draft) : "", answers: questionId, ...(status ? { status } : {}) });
     }
     for (const id of [...this.sent.keys()]) if (!seen.has(id)) this.sent.delete(id);
     const artefact = this.show?.artefact?.();

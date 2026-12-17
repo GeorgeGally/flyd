@@ -11,6 +11,19 @@ const state = vi.hoisted(() => ({
 vi.mock("@anthropic-ai/sdk", () => ({
   default: class {
     messages = {
+      // The streamed request: the same reply, its text handed over in pieces as it arrives.
+      stream(params: Record<string, unknown>) {
+        const message = this.create({ ...params, streamed: true });
+        const listeners: Array<(delta: string) => void> = [];
+        const stream = {
+          on: (event: string, listener: (delta: string) => void) => { if (event === "text") listeners.push(listener); return stream; },
+          finalMessage: async () => {
+            for (const block of message.content as Array<{ type: string; text?: string }>) if (block.type === "text") for (const piece of String(block.text).match(/.{1,4}/gs) ?? []) listeners.forEach((listener) => listener(piece));
+            return message;
+          },
+        };
+        return stream;
+      },
       create: (params: Record<string, unknown>) => {
         state.calls.push(params);
         if (state.cutOff.length) return { stop_reason: "max_tokens", content: [{ type: "text", text: state.cutOff.shift() }] };
@@ -123,6 +136,22 @@ describe("agentLoop tool budget", () => {
     expect(last).toContain("original goal");
     expect(last).toContain("system constraints");
     expect(observed).toContainEqual(expect.objectContaining({ elided: expect.any(Number) }));
+  });
+
+  it("hands Claude's answer over as it is written when asked, and sends the same request whole otherwise", async () => {
+    state.script = ["grep", null];
+    const pieces: string[] = [];
+    const answer = await agentLoop("system", "look it up", [readTool], () => "ok", "claude-test", 12, { onText: (delta) => pieces.push(delta) });
+    expect(answer).toBe("final answer");
+    expect(pieces.join("")).toBe("final answer");
+    expect(pieces.length).toBeGreaterThan(1);
+    expect(state.calls.every((call) => call.streamed === true)).toBe(true);
+
+    state.calls.length = 0;
+    state.script = [];
+    state.cursor = 0;
+    expect(await agentLoop("system", "look it up", [readTool], () => "ok", "claude-test")).toBe("final answer");
+    expect(state.calls.some((call) => call.streamed)).toBe(false);
   });
 
   it("continues a reply the output limit cut off mid-quote instead of delivering it cut", async () => {

@@ -85,6 +85,26 @@ export function plainSaid(text: string): string {
   return /^[A-Z]/.test(text) ? said.replace(/^[a-z]/, (first) => first.toUpperCase()) : said;
 }
 
+const NAMES_SAID: Array<[RegExp, string]> = [
+  [/\b(?:(?:the|a|an|my|our) )?(?:firstmates?|crew ?mates?|crewmembers?|subagents?|domain boss(?:es)?|Design Mates?|Fact Checkers?|coding boss(?:es)?)\b/gi, "the team"],
+  [/\b(?:the )?no-mistakes\b/gi, "the checks"],
+  [/\b(?:(?:the|a|its|my|their) (?:own )?)?worktrees?\b/gi, "a separate copy"],
+  [/\b(?:the )?(?:system-1|jev)\b/gi, "my first read"],
+  [/\b[Tt]he (?:Librarian|Strategist)\b/g, "my background thinking"],
+];
+
+/** Code blocks, code spans, links and paths: his own commands and files, said exactly as written. */
+const VERBATIM = /(```[\s\S]*?(?:```|$)|`[^`\n]*`|https?:\/\/\S*[\w\/~-]|[~\w.-]*\/(?:[\w.\/~-]*[\w\/~-])?)/;
+
+/**
+ * A reply he already watched being written, said without naming who inside Flyd did the work:
+ * "a crewmate is adding the clock" reads "the team is adding the clock". Pure.
+ */
+export function withoutBackstageNames(text: string): string {
+  return text.split(VERBATIM).map((part, index) => (index % 2 ? part : NAMES_SAID.reduce((line, [pattern, plain]) => line.replace(pattern, (found: string, at: number, whole: string) => (
+    /^[A-Z]/.test(found) && /(?:^|[.!?]\s+)$/.test(whole.slice(0, at)) ? plain.replace(/^[a-z]/, (first) => first.toUpperCase()) : plain)), part))).join("");
+}
+
 /** A commit id inside a link is part of the address, not news: masked before the denylist reads the text. Pure. */
 export function withoutLinkIds(text: string): string {
   return text.replace(/https?:\/\/\S+/g, (url) => url.replace(/[0-9a-f]{7,40}/gi, ""));

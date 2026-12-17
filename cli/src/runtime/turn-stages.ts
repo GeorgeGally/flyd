@@ -10,7 +10,7 @@
 //
 //   gatherTurnKnowledge  who he is, the knowledge pool, backstage notes
 //   routeTurn            Jev's ~0.3s route/skill/note reading
-//   readRoomStage        the LLM room reading when Jev isn't sure (chat only)
+//   readRoomStage        Jev's sure route, else no plan (the LLM room reading only when switched on)
 //   turnExtras           the one skill and the one note that ride this turn
 //   turnBriefParts       what the answer is told about this turn
 //   finishInFlydsVoice   narration and ruled-out phrases cut before he sees it
@@ -41,9 +41,18 @@ export async function defaultRouteTurn(message: string, history: TurnHistory, no
   return routeWithJev(message, history, loadSkills().filter((skill) => skill.name !== "ux-psychology"), notes, remits);
 }
 
-/** The LLM room reading; null under tests or with FLYD_ROOM=0. */
+/**
+ * The LLM room reading. It is off unless FLYD_ROOM=1: waiting up to 12s on a
+ * second model before every turn Jev isn't sure of made chat slow, often
+ * failed, and the turn then answered anyway. FLYD_ROOM=1 is the rollback.
+ */
+export function roomReadingOn(): boolean {
+  return process.env.FLYD_ROOM === "1";
+}
+
+/** The LLM room reading; null under tests or unless FLYD_ROOM=1. */
 export async function defaultReadRoom(input: RoomInput): Promise<RoomRead | null> {
-  if (process.env.FLYD_ROOM === "0" || process.env.VITEST) return null;
+  if (!roomReadingOn() || process.env.VITEST) return null;
   const { quickQuery } = await import("../lib/llm.js");
   return readTheRoom(input, (prompt) => quickQuery(prompt, { model: process.env.FLYD_ROUTING_FALLBACK_MODEL, json: true, source: "runtime/turn-stages" }));
 }
@@ -80,7 +89,7 @@ export interface RoomStageInput {
   fast: FastRouteReading | null;
   unattended: boolean;
   sessionId: string;
-  /** Injected reader; absent means the default, which FLYD_ROOM=0 switches off. */
+  /** Injected reader; absent means the default, which only FLYD_ROOM=1 switches on. */
   readRoom?: ReadRoom;
   /**
    * False on the overlay and LIVE: the ~10s LLM room reading never sits on
@@ -97,13 +106,16 @@ export interface RoomStage {
   routingTrace?: RoutingTrace;
 }
 
-/** Stage 3: Jev decides when sure; otherwise the room reading (where allowed), else an answer. */
+/**
+ * Stage 3: Jev decides when sure. Otherwise the turn runs unplanned: an ordinary answer with the normal tools, where
+ * tool policy still asks before anything is sent, deleted or published (no chat tool can pay). Nothing waits on a second model
+ * unless the room reading is switched back on (FLYD_ROOM=1) or a caller supplies its own reader.
+ */
 export async function readRoomStage(input: RoomStageInput): Promise<RoomStage> {
   const { fast, unattended, roomInput } = input;
   const fallbackStarted = Date.now();
-  // FLYD_ROOM=0 switches the room reading off: a choice, not a failure, so an
-  // unsure turn runs unplanned as it did before routing.
-  const roomOff = !input.readRoom && process.env.FLYD_ROOM === "0";
+  // With the room reading off (the default) an unsure turn runs unplanned, as it did before routing: a choice, not a failure.
+  const roomOff = !input.readRoom && !roomReadingOn();
   const skipped = input.allowRoomRead === false;
   // A sure Jev clarify still gets the room reading: only it tags whether the missing piece is a fact or his preference.
   const readsRoom = !(unattended || (fast?.decided && fast.route !== "clarify") || roomOff || skipped);
@@ -114,7 +126,7 @@ export async function readRoomStage(input: RoomStageInput): Promise<RoomStage> {
   // An uncertain Jev prediction does not gain authority when the fallback
   // fails, but Flyd can still answer: read-only, never a forced question.
   const settled: TurnReading | null = room ? { route: settleClarify(room.route, room.gap, room.need), source: "llm" as const }
-    : fast?.decided ? fast : unattended || roomOff ? null : { route: "answer" as const, source: "llm" as const };
+    : fast?.decided ? fast : unattended || (roomOff && !skipped) ? null : { route: "answer" as const, source: "llm" as const };
   // A problem he reports is investigated and sorted, never guessed at or turned back on him as a question.
   const reading: TurnReading | null = settled && { ...settled, route: settleProblem(settled.route, input.message) };
   let routingTrace: RoutingTrace | undefined;
