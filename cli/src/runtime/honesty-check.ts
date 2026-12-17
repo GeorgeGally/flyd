@@ -190,6 +190,20 @@ function claimsPassively(answer: string, context: string): boolean {
   });
 }
 
+/** "I sent it because…", "I emailed her this morning": an account of something already done, not a claim of doing it now. */
+const ACCOUNT = /^[^.!?\n]*?\b(?:because|yesterday|earlier|ago|(?:this|that) (?:morning|afternoon|evening)|last (?:night|week|month|time)|at \d{1,2}(?::\d{2}|\s?[ap]m))\b/i;
+/** He asks about what already happened: "what was the last thing you messaged me about?", "why did you send that?" */
+const ASKS_BACK = /\b(?:why|what|when|which|who|how)\b[^.!\n]*\b(?:did|was|were|had|sent|messaged|told|said|wrote)\b/i;
+
+/** A first-person "I sent…" that claims the work of this turn. Perfect tense and "just" always do; a plain past does not when he asked about the past and it is an account resting on a lookup or giving the reason. */
+function claimsDoneNow(said: string, message: string, lookedUp: boolean): boolean {
+  return [...said.matchAll(new RegExp(DONE_CLAIM.source, "gi"))].some((match) => {
+    if (/^I(?:['’]ve| have)\b|\b(?:just|now)\b/i.test(match[0]) || !ASKS_BACK.test(message)) return true;
+    const account = ACCOUNT.exec(said.slice(match.index + match[0].length))?.[0];
+    return !account || !(lookedUp || /\bbecause$/i.test(account));
+  });
+}
+
 /** `context` is what this turn showed the model, without his own message: a passive report may rest on it. */
 export function unsupportedClaims(
   answer: string,
@@ -197,6 +211,8 @@ export function unsupportedClaims(
   isMutating: (name: string, input: Record<string, unknown>) => boolean,
   exists: (path: string) => boolean = existsSync,
   context = "",
+  /** His message: an answer about the past is judged against what he asked. */
+  message = "",
 ): string[] {
   const problems: string[] = [];
   const said = withoutQuotes(answer);
@@ -204,7 +220,7 @@ export function unsupportedClaims(
   const didItNow = acted.some((call) => !DELEGATIONS.has(call.name));
   const onlyHandedOff = acted.length > 0 && !didItNow && toolCalls.every((call) => !call.succeeded || DELEGATIONS.has(call.name));
   const lookedUp = toolCalls.some((call) => call.succeeded && !DELEGATIONS.has(call.name) && call.name !== "describe_answer");
-  const claimed = DONE_CLAIM.test(said) || (onlyHandedOff && PERFECT_CLAIM.test(said));
+  const claimed = claimsDoneNow(said, message, lookedUp) || (onlyHandedOff && PERFECT_CLAIM.test(said));
   const passive = !claimed && !lookedUp && claimsPassively(said, context);
   if ((claimed || passive) && !didItNow) {
     problems.push(passive && !acted.length

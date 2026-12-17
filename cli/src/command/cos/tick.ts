@@ -23,7 +23,7 @@ import { resolveStrategicQuestion, type StrategicDecision } from "./strategic-ju
 import type { consultFlydUserContext } from "./context-question.js";
 import { cameBack, isAtWork } from "../run-state.js";
 import { shownLine } from "../report.js";
-import { beyondEnvelope, repliedStillWorking, teamAsks, teamRecommends } from "../result.js";
+import { beyondEnvelope, parseDomainResult, repliedStillWorking, teamAsks, teamRecommends, writtenAsJson } from "../result.js";
 import type { DomainRun } from "../types.js";
 import { dispatchBrief, type Dispatch, type Dispatched, type SentBrief } from "./dispatch.js";
 import { avoidDigest, avoidLines, originalBriefSourcesAuthorized, sealedBriefStillAuthorized, selectAvoid } from "./project-attempts.js";
@@ -424,11 +424,20 @@ function splitFixes(fix: unknown, ask: unknown): { fix: string[]; ask: string[] 
   return { fix: actions(proposed.filter(cleared)), ask: [...items(ask), ...actions(proposed.filter((item) => !cleared(item)))] };
 }
 
+/** A result still written as JSON (a one-off job's, or one kept before cut-off replies were read) in the words it holds. Pure. */
+function inWords(text: string): string {
+  if (!writtenAsJson(text)) return text;
+  const { brief, detailedReport } = parseDomainResult(text).result;
+  const report = writtenAsJson(detailedReport) ? "" : detailedReport;
+  return report.startsWith(brief) ? report : [brief, report].filter(Boolean).join("\n\n");
+}
+
 /**
  * The result as George's answer: what the team wrote, as it wrote it. A long one stays out of his chat behind a link, led
  * by its opening; with `fixable`, Flyd reads it to decide which findings to have fixed and which are his call.
  */
-async function answerFrom(objective: Objective, raw: string, deps: CosTickDeps, fixable: boolean): Promise<Worded> {
+async function answerFrom(objective: Objective, result: string, deps: CosTickDeps, fixable: boolean): Promise<Worded> {
+  const raw = inWords(result);
   const whole = answerText(raw) || raw.trim();
   const none = { whole, fix: [], ask: [] };
   if (!heldBack(objective, whole)) return { ...none, text: whole, long: false };
@@ -488,7 +497,7 @@ async function heldResult(finals: PlannedRun[]): Promise<string> {
   const jobs = finals.some((run) => run.ref?.startsWith("job:")) ? listJobs() : [];
   const crew = await crewTasks(finals);
   const thread = finals.flatMap((run) => [run.ref, ...[...(run.prior ?? [])].reverse()]).filter((ref): ref is string => Boolean(ref));
-  const texts = thread.map((ref) => resultText(ref, jobs, crew, true)).filter(Boolean);
+  const texts = thread.map((ref) => inWords(resultText(ref, jobs, crew, true))).filter(Boolean);
   if (!texts.length) return "";
   const [latest, ...earlier] = texts;
   return [latest, ...(earlier.length ? [`Earlier results of the same request:\n${earlier.join("\n\n---\n\n")}`] : [])].join("\n\n");
@@ -1545,10 +1554,16 @@ async function finish(id: string, deps: CosTickDeps, store: IntelligenceEventSto
     // Nothing named to fix: no team can act on it, so none is asked again.
     const retry = reviewed.defect ? retryable(finals) : undefined;
     if (retry) {
-      const resolution = await (deps.recoveryJudge ?? judgeRecovery)({
+      const ask: RecoveryInput = {
         objective, run: retry, failure: SHORTFALL + missing,
         retryable: !repeatsItself(retry), effectKnownInternal: !retry.ref?.includes(":"),
-      });
+      };
+      const judged = await (deps.recoveryJudge ?? judgeRecovery)(ask);
+      // Work that only looks costs nothing to repeat: a gap the review can name goes back to its team once, whatever the
+      // judge makes of it. The Librarian's own open questions have their follow-up below.
+      const resolution: RecoveryDisposition = judged.action !== "rebrief" && retry.attempt < 2 && canRecoverInternally(ask)
+        && (retry.team === "knowledge" || changesNothing(objective)) && !followUpPlan(objective, missing)
+        ? { action: "rebrief", reason: "The review named a gap; close it." } : judged;
       if (resolution.action === "rebrief") {
         changeRun(id, retry.key, (current) => current.state === "completed"
           ? requeue(current, { adapted: true, failure: resolution.reason + " Shortfall: " + missing + openQuestionsNote(current, missing) })

@@ -210,6 +210,8 @@ describe("a finished review", () => {
     deps.recoveryJudge = async () => ({ action: "stop", reason: "enough" }) as never;
     const asked = openObjective({ words: "review the mobile app", flydNotes: "", origin: { surface: "chat" } });
     await finish();
+    // Sent back once on the gap; it comes back no better.
+    await finish();
 
     const card = listObjectives().find((objective) => objective.id === asked.id)!.told!.find((item) => item.id.startsWith("report:"))!;
     expect(card.text).not.toContain("Finding 1");

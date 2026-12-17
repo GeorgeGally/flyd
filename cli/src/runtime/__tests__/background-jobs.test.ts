@@ -396,3 +396,22 @@ describe("job contracts", () => {
     ]);
   });
 });
+
+describe("the times he is told", () => {
+  it("are local, not UTC, for jobs and for what Flyd raised itself", async () => {
+    const zone = process.env.TZ;
+    process.env.TZ = "Asia/Singapore";
+    try {
+      const { changeNoticed } = await import("../noticed.js");
+      const { runAssistantTool } = await import("../assistant-tools.js");
+      const at = "2026-12-17T13:54:00.000Z";
+      changeNoticed((state) => ({ ...state, posts: [{ id: "n1", kind: "morning", key: "k", text: "Your brief.", why: "you asked for one", at }] as unknown as typeof state.posts }));
+      const said = await runAssistantTool("flyd", { action: "noticed" }, {});
+      expect(said).toContain("2026-12-17 21:54");
+      expect(said).not.toContain("13:54");
+      expect(describeJobs([{ id: "j1", status: "ok", startedAt: at, checks: [], contract: { task: "Compare kilns", doneWhen: [] } } as unknown as Parameters<typeof describeJobs>[0] extends Array<infer J> | undefined ? J : never])).toContain("started 2026-12-17 21:54");
+    } finally {
+      if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone;
+    }
+  });
+});

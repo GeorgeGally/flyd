@@ -186,6 +186,18 @@ export async function reconcileErasedMemoryIndexes(): Promise<{ removed: number 
   return { removed: result.removed ?? 0 };
 }
 
+/** Take notes deleted from the raw archive out of the index for good: update() only marks them inactive and keeps their text. */
+export async function dropForgottenIndexEntries(): Promise<void> {
+  // With no index nothing was ever indexed.
+  if (!existsSync(qmdDbPath())) return;
+  const store = await getStore();
+  await store.update({ collections: ["flyd-raw"] });
+  const { internal } = store;
+  internal.db.prepare("DELETE FROM documents WHERE collection = 'flyd-raw' AND active = 0").run();
+  internal.cleanupOrphanedContent();
+  internal.cleanupOrphanedVectors();
+}
+
 export async function updateRaw(): Promise<void> {
   try {
     await updateRawStrict();

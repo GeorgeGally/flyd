@@ -25,10 +25,14 @@ vi.mock("../store.js", () => ({
   listDomainRuns: () => saved.slice(-1),
 }));
 
+const replies: string[] = [];
+const asked: string[] = [];
+vi.mock("../../lib/llm.js", () => ({ query: async (prompt: string) => { asked.push(prompt); return replies.shift() ?? ""; } }));
+
 const { dispatchKnowledgeDomain, syncLibrarianDomainRuns } = await import("../librarian.js");
 
 describe("Librarian specialists", () => {
-  beforeEach(() => { started.length = 0; saved.length = 0; });
+  beforeEach(() => { started.length = 0; saved.length = 0; replies.length = 0; asked.length = 0; });
 
   it("gives both specialists the supplied evidence references", () => {
     dispatchKnowledgeDomain({ originalMessage: "review this", intendedOutcome: "Review it", doneWhen: ["answered"], contextRefs: ["/tmp/brief.pdf"] });
@@ -45,6 +49,24 @@ describe("Librarian specialists", () => {
     dispatchKnowledgeDomain({ originalMessage: "what changed", intendedOutcome: "what changed", doneWhen: ["answered"] });
     await syncLibrarianDomainRuns();
     expect(started.map((job) => job.background)).toEqual([undefined, undefined, undefined]);
+  });
+
+  it("asks once more for a write-up that came back cut off, and keeps what the first one holds if that fails too", async () => {
+    const cut = '{ "status": "completed", "brief": "Pick Quillpress.", "detailed_report": "Quillpress reads Markdown. Inkw';
+    const synthesized = async () => {
+      dispatchKnowledgeDomain({ originalMessage: "which tool", intendedOutcome: "which tool", doneWhen: ["answered"] });
+      saved.push({ ...saved.at(-1)!, phase: "checking" });
+      await syncLibrarianDomainRuns();
+      started.length = 0;
+      return saved.at(-1)!.result!;
+    };
+    replies.push(cut, JSON.stringify({ status: "completed", brief: "Pick Quillpress.", detailed_report: "The whole reasoning." }));
+    expect((await synthesized()).detailedReport).toBe("The whole reasoning.");
+    expect(asked).toHaveLength(2);
+    expect(asked[1]).toContain("cut off");
+    replies.push(cut, cut);
+    expect(await synthesized()).toMatchObject({ brief: "Pick Quillpress.", detailedReport: "Quillpress reads Markdown." });
+    expect(asked).toHaveLength(4);
   });
 
   it("replays a request id it already has: the run on record, no second pair of specialists", () => {

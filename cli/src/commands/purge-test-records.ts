@@ -37,6 +37,8 @@ export interface PurgeReport {
   reasons: Record<string, number>;
   totalDeleted: number;
   eventsAfter: number;
+  /** Search-index entries removed (or, dry, to remove): those of the deleted rows, and any left from rows deleted before. */
+  indexEntries: number;
   review: Array<{ what: string; count: number; sample: string }>;
 }
 
@@ -152,6 +154,13 @@ export function classifyTestRecords(db: Database.Database): { doomed: Map<number
   return { doomed, review: review.sort((a, b) => b.count - a.count).slice(0, 15) };
 }
 
+/** Chat search entries with no row behind them once the doomed rows are gone: the index's triggers follow inserts and updates, not deletes. */
+function staleIndexEntries(db: Database.Database, doomed: Map<number, string>): number[] {
+  if (!db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'conversation_fts'").get()) return [];
+  const indexed = db.prepare("SELECT f.rowid AS row, e.sequence AS event FROM conversation_fts f LEFT JOIN personal_events e ON e.sequence = f.rowid").all() as Array<{ row: number; event: number | null }>;
+  return indexed.filter(({ row, event }) => event === null || doomed.has(row)).map(({ row }) => row);
+}
+
 export function defaultPurgeDbPath(): string {
   return join(process.env.FLYD_DIR?.trim() || join(homedir(), ".flyd"), "intelligence.sqlite");
 }
@@ -173,8 +182,14 @@ export async function purgeTestRecords(options: { dbPath?: string; dryRun?: bool
     const { doomed, review } = classifyTestRecords(db);
     const reasons: Record<string, number> = {};
     for (const reason of doomed.values()) reasons[reason] = (reasons[reason] ?? 0) + 1;
-    report = { dryRun, dbPath, eventsBefore, reasons, totalDeleted: doomed.size, eventsAfter: eventsBefore - doomed.size, review };
-    if (dryRun || doomed.size === 0) return report;
+    const stale = staleIndexEntries(db, doomed);
+    report = { dryRun, dbPath, eventsBefore, reasons, totalDeleted: doomed.size, eventsAfter: eventsBefore - doomed.size, indexEntries: stale.length, review };
+    if (dryRun) return report;
+    const removeIndexed = () => {
+      const drop = stale.length ? db.prepare("DELETE FROM conversation_fts WHERE rowid = ?") : undefined;
+      for (const row of stale) drop!.run(row);
+    };
+    if (doomed.size === 0) { db.transaction(removeIndexed)(); return report; }
 
     const backupDir = join(dirname(dbPath), "backups");
     mkdirSync(backupDir, { recursive: true, mode: 0o700 });
@@ -183,7 +198,7 @@ export async function purgeTestRecords(options: { dbPath?: string; dryRun?: bool
     report.backupPath = backupPath;
 
     const remove = db.prepare("DELETE FROM personal_events WHERE sequence = ?");
-    db.transaction(() => { for (const seq of doomed.keys()) remove.run(seq); })();
+    db.transaction(() => { for (const seq of doomed.keys()) remove.run(seq); removeIndexed(); })();
     report.eventsAfter = count();
   } finally {
     db.close();
@@ -202,6 +217,7 @@ export async function runPurgeTestRecords(opts: { dryRun?: boolean }): Promise<v
   const report = await purgeTestRecords({ dryRun: opts.dryRun });
   console.log(`${report.dryRun ? "[dry run] would delete" : "deleted"} ${report.totalDeleted} of ${report.eventsBefore} events in ${report.dbPath}`);
   for (const [reason, n] of Object.entries(report.reasons).sort((a, b) => b[1] - a[1])) console.log(`  ${String(n).padStart(6)}  ${reason}`);
+  if (report.indexEntries) console.log(`${report.dryRun ? "[dry run] would remove" : "removed"} ${report.indexEntries} search-index entries`);
   if (report.backupPath) console.log(`backup: ${report.backupPath}`);
   if (!report.dryRun) console.log(`events now: ${report.eventsAfter}; knowledge projections rebuilt`);
   if (report.review.length) {

@@ -483,7 +483,11 @@ describe("a chat question whose result is held back reaches the asking turn whol
     const { id } = ask();
     await cosTick({ ...h.deps, answerDir, recoveryJudge: async () => ({ action: "hold" as const, reason: "Shortfall stands" }) });
     h.finishRun(`${id}-r1`, "completed", "The first run ended without a dependency inventory, so a second was queued.");
-    for (let i = 0; i < 4; i += 1) await cosTick({ ...h.deps, answerDir, recoveryJudge: async () => ({ action: "hold" as const, reason: "Shortfall stands" }) });
+    for (let i = 0; i < 4; i += 1) {
+      await cosTick({ ...h.deps, answerDir, recoveryJudge: async () => ({ action: "hold" as const, reason: "Shortfall stands" }) });
+      // Sent back once on the gap the review named; the second answer is no better.
+      if (readDomainRun(`${id}-r1-2`)?.status === "working") h.finishRun(`${id}-r1-2`, "completed", "Nothing more was found.");
+    }
     const answers = readDeferredAnswers(answerDir);
     expect(answers).toHaveLength(1);
     expect(answers[0]).toMatchObject({ sessionId: "window:abc", turnId: "ask:2" });
@@ -557,6 +561,51 @@ describe("the old one-run objectives", () => {
     h.finishRun(`${id}-r1`);
     await cosTick(h.deps);
     expect([h.sent, h.told.length, readObjective(id)?.status]).toEqual([[], 1, "done"]);
+    h.store.close();
+  });
+});
+
+describe("research that comes back short or damaged", () => {
+  const words = "Hand this to your team as a research job: which three open-source tools turn Markdown into PDF best, with one line on why for each? No code changes.";
+  const plan = JSON.stringify({ team: "knowledge", outcome: "Name the three best Markdown to PDF tools", done_when: ["three tools that read Markdown"] });
+  const short = JSON.stringify({ addresses: false, defect: "Inkwell does not read Markdown" });
+  const hold = async () => ({ action: "hold" as const, reason: "hold for evidence" });
+  const open = () => openObjective({ words, flydNotes: "", origin: { surface: "chat", sessionId: "view:window:abc", turnId: "ask:9" } });
+
+  it("goes back to the team when the review names the gap, whatever the recovery judge says, and closes on the fixed answer", async () => {
+    const h = harness(plan, { acceptance: [short] });
+    const deps = { ...h.deps, recoveryJudge: hold };
+    const { id } = open();
+    await cosTick(deps);
+    h.finishRun(`${id}-r1`, "completed", "Quillpress, Inkwell and Foliate.");
+    await cosTick(deps);
+    await cosTick(deps);
+    expect(h.said).toEqual([]);
+    expect(readObjective(id)?.status).toBe("working");
+    expect(h.ids()).toEqual([`${id}-r1`, `${id}-r1-2`]);
+    expect(h.sent.at(-1)!.brief.outcome).toContain("Inkwell does not read Markdown");
+    h.finishRun(`${id}-r1-2`, "completed", "Quillpress, Foliate and Vellumate.");
+    await cosTick(deps);
+    expect(readObjective(id)).toMatchObject({ status: "done" });
+    expect(readObjective(id)?.parked).toBeUndefined();
+    h.store.close();
+  });
+
+  it("never puts a damaged write-up's raw text in the chat", async () => {
+    const h = harness(plan, { acceptance: [short, short, short] });
+    const { id } = open();
+    const cut = '{ "status": "completed", "brief": "Pick Quillpress, Foliate and Vellumate.", "detailed_report": "Quillpress reads Mark';
+    const deps = { ...h.deps, recoveryJudge: hold };
+    for (let pass = 0; pass < 8 && readObjective(id)?.status !== "done"; pass += 1) {
+      await cosTick(deps);
+      for (const run of h.ids()) if (readDomainRun(run)?.status === "working") updateDomainRun(run, (current) => ({ ...current, status: "completed", updatedAt: new Date(Date.parse(current.updatedAt) + 1_000).toISOString(),
+        // As kept by a Flyd from before cut-off replies were read.
+        result: { ...result("{"), format: "raw", detailedReport: cut, raw: [cut] } }));
+    }
+    expect(readObjective(id)?.status).toBe("done");
+    const told = h.said.at(-1)!.outcome;
+    expect(told).toContain("Pick Quillpress, Foliate and Vellumate.");
+    expect(told).not.toMatch(/[{}]|"status"/);
     h.store.close();
   });
 });

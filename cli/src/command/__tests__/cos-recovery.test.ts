@@ -52,6 +52,13 @@ describe("bounded CoS recovery", () => {
     }
   });
 
+  it("does not read an outward effect into the context or findings of work asked only to look", () => {
+    const look = { ...input, objective: { words: "Research Markdown to PDF tools. No code changes." }, run: { ...input.run, team: "knowledge" as const, outcome: "Compare the tools", sent: "He likes to push to main and publish on Fridays." }, failure: "one tool cannot publish a book" };
+    expect(canRecoverInternally(look)).toBe(true);
+    expect(canRecoverInternally({ ...look, objective: { words: "Email Odalys the comparison. No code changes." } })).toBe(false);
+    expect(canRecoverInternally({ ...look, objective: { words: "Build the comparison page" } })).toBe(false);
+  });
+
   it("honors a high-confidence hold without silently retrying", async () => {
     const r = await judgeRecovery(input, { evaluate: async () => result("hold_for_evidence") });
     expect(r.action).toBe("hold");

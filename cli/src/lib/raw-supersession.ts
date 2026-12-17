@@ -33,7 +33,17 @@ export function readSuperseded(path = supersededPath()): Record<string, Replacem
 
 export function markSuperseded(replaced: Record<string, Replacement>, path = supersededPath()): void {
   if (!Object.keys(replaced).length) return;
-  const ledger = { ...readSuperseded(path), ...replaced };
+  writeLedger({ ...readSuperseded(path), ...replaced }, path);
+}
+
+/** Forget what the ledger says about these notes, as the replaced or the replacing one: its "why" repeats their words. */
+export function dropSuperseded(notes: string[], path = supersededPath()): void {
+  const ledger = readSuperseded(path);
+  const kept = Object.fromEntries(Object.entries(ledger).filter(([older, { by }]) => !notes.includes(older) && !notes.includes(by)));
+  if (Object.keys(kept).length !== Object.keys(ledger).length) writeLedger(kept, path);
+}
+
+function writeLedger(ledger: Record<string, Replacement>, path: string): void {
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
   const temporary = `${path}.${process.pid}.tmp`;
   writeFileSync(temporary, JSON.stringify(ledger, null, 1), { encoding: "utf8", mode: 0o600 });

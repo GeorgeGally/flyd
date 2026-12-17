@@ -272,7 +272,7 @@ const ARTICLE_RULES = [
 ].join("\n");
 
 /** The one rule on how long an answer is. */
-export const LENGTH_RULE = "Give each answer the depth it deserves: a quick question gets a short answer; one that needs explaining, a judgment or a draft gets a full one.";
+export const LENGTH_RULE = "Give each answer the depth it deserves: a quick question gets a short answer; one that needs explaining, a judgment or a draft gets a full one. A length he states outranks that and is exact: two sentences means two, one line means one.";
 
 /** What each tool is for, said once in the prompt and only for the tools this turn offers. */
 const TOOL_GUIDE: Array<[string[], string]> = [
@@ -284,7 +284,7 @@ const TOOL_GUIDE: Array<[string[], string]> = [
   [["web_search"], "- web_search(query): current facts from the web — news, sports, prices, weather, schedules, releases, people"],
   [["read_url"], "- read_url(url): read a specific page"],
   [["recall"], "- recall(action=search|window|trace|sessions, query?, source?, radius?): search past evidence, inspect surrounding original conversation turns, or follow decision/source causation when needed. Use event:source citations; an old Flyd reply is not proof the work happened."],
-  [["remember"], "- remember(action=save|correct|reject|undo, text?, match?): save a fact George tells you about himself, his life or his people, asked or just said; apply his explicit correction/rejection of curated memory; or undo the latest automatically added reversible fact (match=latest or exact undo receipt). For \"that\'s not me\" or \"that was a phase\", repair the specific wrong inference; never treat an inference as user-confirmed and never claim the original history was erased."],
+  [["remember"], "- remember(action=save|correct|reject|undo, text?, match?): save a fact George tells you about himself, his life or his people, asked or just said; apply his explicit correction/rejection of curated memory, or forget a fact (reject; it also deletes the saved note, and says if anything is left: tell him); or undo the latest automatically added reversible fact (match=latest or exact undo receipt). For \"that\'s not me\" or \"that was a phase\", repair the specific wrong inference; never treat an inference as user-confirmed and never claim the original history was erased."],
   [["reminders"], "- reminders(action, title?, due?): list or create Apple Reminders"],
   [["calendar_events"], "- calendar_events(from?, days?): read George's calendar"],
   [["schedule"], "- schedule(action, task?, when?, repeat?): Flyd's own agenda — do something later on its own and notify George"],
@@ -1561,7 +1561,7 @@ export async function respondToConversation(
   // What the answer claims against what this turn did, showed and returned. Earlier turns and his own question don't count.
   const answerProblems = (text: string): string[] => {
     const context = [facts, evidence, request.grounding, input.attached ?? "", ...toolOutputs].join("\n");
-    return [...unsupportedClaims(text, toolCalls, isMutatingToolCall, undefined, context.replace(`George: ${input.message}`, "")),
+    return [...unsupportedClaims(text, toolCalls, isMutatingToolCall, undefined, context.replace(`George: ${input.message}`, ""), input.message),
       ...dateProblems(text, toolCalls, context, input.message)];
   };
   let describedAnswer: CommunicationContent | null = null;

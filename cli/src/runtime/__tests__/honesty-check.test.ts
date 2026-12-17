@@ -337,3 +337,23 @@ describe("relay checks: what reaches George outside a chat answer", () => {
     expect(relayShortfalls("The sidebar opens on Artefacts; here is the change: https://github.com/GeorgeGally/flyd/pull/167")).toEqual([]);
   });
 });
+
+describe("an account of a past message", () => {
+  const asked = "What was the last thing you messaged me about on your own, and why?";
+  const looked = [{ name: "flyd", input: { action: "noticed" }, succeeded: true }];
+  const problems = (answer: string, message = asked, calls = looked) => unsupportedClaims(answer, calls, mutating, undefined, "", message);
+
+  it("is not a claim of sending one now", () => {
+    expect(problems("It was your morning brief at 21:54. I sent it because you'd asked for one.")).toEqual([]);
+    expect(problems("I messaged you at 21:54 about the kiln.")).toEqual([]);
+    expect(problems("I sent it because you'd asked for a brief.", "why did you send that?", [])).toEqual([]);
+  });
+
+  it("still catches a claim of doing it now", () => {
+    expect(problems("I've sent it because you asked.")).toHaveLength(1);
+    expect(problems("I just sent it because you asked.")).toHaveLength(1);
+    expect(problems("I sent the email because you asked.", "send the email to Odalys", [])).toHaveLength(1);
+    expect(problems("I sent it this morning.", "did you send the email?", [])).toHaveLength(1);
+    expect(problems("I sent it because you asked. I also booked the table.")).toHaveLength(1);
+  });
+});
