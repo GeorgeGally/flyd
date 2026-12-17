@@ -200,7 +200,7 @@ describe("canonical CoS Objective chat projection", () => {
     expect(readCosObjectiveChat("window:12345678")).toEqual([]);
   });
 
-  it("shows Flyd's own landing turn in place of the templated outcome, as one message", async () => {
+  it("holds a landing's card for Flyd's own turn, then shows what it said, as the one message", async () => {
     const objective = ask();
     const reportId = objective.id + ":complete";
     const at = new Date().toISOString();
@@ -210,8 +210,14 @@ describe("canonical CoS Objective chat projection", () => {
       finalOutcome: { state: "verified", reportId, briefRevision: 0, at, evidenceRefs: [] },
       told: [{ id: "report:" + reportId, at, kind: "done", line: "Found a result.", text: "Full result." }],
     }))!;
-    const { landingTurn } = await import("../../command/cos/landing-turn.js");
-    await landingTurn([done], { run: async () => "That's done and checked. Nothing for you to do.", authorized: () => true });
+    const { holdForLanding, landingTurn } = await import("../../command/cos/landing-turn.js");
+    holdForLanding(done, { id: reportId, objectiveId: objective.id, kind: "done", outcome: "Found a result.", detail: "", evidenceRefs: [], shape: "words", artefacts: [], urgency: "today" }, new Date());
+    // Nothing of the landing shows before Flyd's turn has spoken for it.
+    expect(readCosObjectiveChat("window:12345678")).toEqual([]);
+    const told: string[] = [];
+    await landingTurn({ run: async () => "That's done and checked. Nothing for you to do.", say: async (report) => { told.push(report.outcome); },
+      read: () => done, authorized: () => true });
+    expect(told).toEqual(["That's done and checked. Nothing for you to do."]);
     const shown = readCosObjectiveChat("window:12345678");
     expect(shown).toHaveLength(1);
     expect(shown[0]).toMatchObject({ id: "cos:outcome:" + objective.id, text: "That's done and checked. Nothing for you to do." });

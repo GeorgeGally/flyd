@@ -3,7 +3,7 @@ import { commandDir } from "../command/store.js";
 import { followupObjectiveId, listObjectives } from "../command/cos/objectives.js";
 import { readDomainRun } from "../command/store.js";
 import { cosBridgeEnabled } from "../command/cos/enabled.js";
-import { spokenLanding } from "../command/cos/landing-turn.js";
+import { landingPending, spokenLanding } from "../command/cos/landing-turn.js";
 import { originalBriefSourcesAuthorized } from "../command/cos/project-attempts.js";
 import { IntelligenceEventStore, defaultIntelligenceDbPath } from "../intelligence/event-store.js";
 import type { CosReport, Objective } from "../command/cos/types.js";
@@ -163,8 +163,9 @@ export function readCosObjectiveChat(sessionId: string, dir = commandDir(),
       if (objective.status === "done" && objective.finalOutcome &&
           (objective.briefRevision ?? 0) === objective.finalOutcome.briefRevision &&
           objective.reportIds.includes(objective.finalOutcome.reportId)) {
+        // Landed work waits for Flyd's landing turn, then shows what it said: one message for this landing.
+        if (landingPending(objective, dir)) continue;
         const said = objective.told?.find(item => item.id === "report:" + objective.finalOutcome!.reportId);
-        // The landing turn's own words stand in for the templated card: still one message for this landing.
         const description = spokenLanding(objective, dir) || said?.text?.trim() || said?.line?.trim() ||
           "Work finished, but I could not recover the result text. Ask me to inspect it.";
         messages.push({

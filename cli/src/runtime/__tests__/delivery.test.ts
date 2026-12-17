@@ -342,15 +342,33 @@ describe("lists", () => {
 describe("workIndexBlock", () => {
   const lines = (block: string) => block.split("\n").filter((line) => line.startsWith("- "));
 
-  it("is one list of the objectives' lines, each once, under one heading", () => {
-    const block = workIndexBlock(["“fix the kite” — under way (obj-kite)", "“sew the tail” — done (obj-tail)"]);
+  const now = new Date("2026-11-10T12:00:00Z");
+  const finished = (id: string, overrides: Partial<DomainRun>) => run({ id, notified: true, told: { line: `Report ${id} is in.`, decisionId: `d-${id}` }, updatedAt: "2026-11-10T10:00:00Z", result: result({ brief: `Report ${id} is in.` }), ...overrides });
+
+  it("with the Chief of Staff on, is one list of the objectives' lines, each once, under one heading, and no runs", () => {
+    const block = workIndexBlock({ objectives: ["“fix the kite” — under way (obj-kite)", "“sew the tail” — done (obj-tail)"] }, now);
     expect(block.match(/^## /gm)).toHaveLength(1);
     expect(lines(block)).toEqual(["- “fix the kite” — under way (obj-kite)", "- “sew the tail” — done (obj-tail)"]);
     expect(block).toContain("work_status");
   });
 
+  it("with the Chief of Staff off, carries a week of finished work he was told of, newest first, and nothing else", () => {
+    const block = workIndexBlock({ runs: [
+      finished("older", { updatedAt: "2026-11-05T09:00:00Z" }),
+      finished("newer", {}),
+      finished("stale", { updatedAt: "2026-11-02T09:00:00Z" }),
+      finished("unsaid", { notified: false }),
+      finished("held", { told: undefined }),
+      finished("note", { request: { ...run({ result: result({}) }).request, source: "flyd" } }),
+    ] }, now);
+    expect(block.match(/^## /gm)).toHaveLength(1);
+    expect(lines(block)).toEqual(["- Report newer is in. (2026-11-10)", "- Report older is in. (2026-11-05)"]);
+    expect(block).not.toContain("work_status");
+  });
+
   it("is empty with nothing to carry", () => {
-    expect(workIndexBlock([])).toBe("");
+    expect(workIndexBlock({ objectives: [] }, now)).toBe("");
+    expect(workIndexBlock({ runs: [] }, now)).toBe("");
   });
 });
 

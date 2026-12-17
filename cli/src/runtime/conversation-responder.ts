@@ -47,7 +47,7 @@ import { morningPromptBlock } from "../council/morning.js";
 import { projectNamed, projectsPromptBlock } from "../council/projects.js";
 import type { Skill } from "./skills.js";
 import { CODE_CHANGES, isShortReply, offCode, offRoute, planBudget, planTurn, visibleTools, type TurnPlan } from "./turn-plan.js";
-import { workIndexBlock } from "./delivery.js";
+import { workIndexBlock, type WorkPicture } from "./delivery.js";
 import { defaultRouteTurn, finishInFlydsVoice, gatherTurnKnowledge, readRoomStage, turnBriefParts, turnExtras, type FastRouteReading, type ReadRoom, type RouteTurn } from "./turn-stages.js";
 import { contractError } from "./tool-contracts.js";
 import { flydSetupReport, isFlydSetupQuestion } from "./flyd-setup.js";
@@ -70,6 +70,7 @@ import { formatCompiledContext } from "../cognition/context-format.js";
 import { effectiveLegacyBlock } from "../cognition/effective-knowledge.js";
 import type { CompiledContext } from "../cognition/types.js";
 import { CognitiveCurator } from "../cognition/curator/curator.js";
+import { flydsOwnSession } from "../intelligence/event-store.js";
 import { runCuratorSweep } from "../cognition/curator/reconcile.js";
 import { chatScopeLine, type ChatScope } from "./chat-scope.js";
 import { communicationContent, DESCRIBE_ANSWER_TOOL, plainCommunication, manifestationPlan, type CommunicationContent } from "../conversation-view/communication.js";
@@ -261,7 +262,7 @@ const ARTICLE_RULES = [
 export function buildConversationPrompt(
   input: ConversationInput,
   compiledContext?: CompiledContext,
-  options: { projectTurn?: boolean; room?: { core: string; facts: string; brief: string }; plan?: string; documents?: string; work?: string[] } = {},
+  options: { projectTurn?: boolean; room?: { core: string; facts: string; brief: string }; plan?: string; documents?: string; work?: WorkPicture } = {},
 ): { system: string; prompt: string; grounding: string; route: ContextRoute } {
   const projectTurn = options.projectTurn ?? true;
   const repositoryQuestion = /\b(?:current (?:repository|repo|project|task|branch)|latest (?:commit|code change)|recent (?:commit|code change)|working tree)\b/i.test(input.message);
@@ -325,7 +326,7 @@ ${input.situation.outcome ? `- Recent task outcome: ${input.situation.outcome}` 
   let projects = "";
   try { projects = compiledContext?.projectSummary ?? projectsPromptBlock(); } catch { projects = ""; }
   try { agenda += morningPromptBlock(input.now?.() ?? new Date()); } catch { /* no morning note */ }
-  try { agenda += workIndexBlock(options.work ?? []); } catch { /* no work to carry */ }
+  try { agenda += workIndexBlock(options.work ?? { objectives: [] }, input.now?.() ?? new Date()); } catch { /* no work to carry */ }
   // Who his message names, resolved once and deterministically, so the answer never guesses between two people.
   try { agenda += peoplePromptBlock(input.message); } catch { /* no people context */ }
   try { if (input.source?.surface === "view") agenda += carePromptBlock(); } catch { /* no reminders context */ }
@@ -608,9 +609,8 @@ function onOpenWork(targetTaskId: string | undefined): boolean {
 export function flydMayCall(name: string, owner: boolean | TurnOwner): boolean {
   if (!cosEnabled()) return true;
   const who = ownerOf(owner);
-  if (who === "george") return !COS_OWNS.has(name);
-  // Flyd's landing turn tells him what landed: it may look at his work, never start or steer any, so it cannot cause another landing.
-  if (who === "landing") return name === "work_status" || (!COS_TOOLS.has(name) && !DELEGATES.has(name));
+  // Flyd's landing turn follows up like his own turn; work it hands off follows from the landed work and never lands a turn of its own.
+  if (who === "george" || who === "landing") return !COS_OWNS.has(name);
   if (COS_TOOLS.has(name)) return who === "scheduled";
   return !DELEGATES.has(name);
 }
@@ -630,12 +630,12 @@ export function chatToolSet(plan: TurnPlan | null, codeTurn: boolean, attended: 
   const who = ownerOf(attended);
   return visibleTools([...conversationTools, ...personalTools, ...assistantTools], plan)
     .filter((tool) => (codeTurn || !CODE_CHANGES.has(tool.name))
-      && (COS_TOOLS.has(tool.name) ? cos && who !== "worker" && flydMayCall(tool.name, who) : flydMayCall(tool.name, who)));
+      && (COS_TOOLS.has(tool.name) ? cos && who !== "worker" : flydMayCall(tool.name, who)));
 }
 
 /** A shell command Flyd may run on George's own turn with the Chief of Staff on: reading only, never changing. */
 export function flydMayRun(command: string, attended: boolean | TurnOwner): boolean {
-  return !(cosEnabled() && ownerOf(attended) === "george") || isReadOnlyCommand(command);
+  return !(cosEnabled() && (ownerOf(attended) === "george" || ownerOf(attended) === "landing")) || isReadOnlyCommand(command);
 }
 
 export function isInstagramLoginWall(url: string, text: string): boolean {
@@ -1193,7 +1193,7 @@ export async function respondToConversation(
       recordNextState({ sessionId: txSession, invocationId: txInvocation, surface: "cli_chat", origin: failed ? "tool" : "user", signal: failed ? "error" : "succeeded", ...(toolCalls.length ? { observedEffect: `${succeededTools}/${toolCalls.length} tool calls succeeded` } : {}) });
     });
     // An article chat does not write the turn into memory. The article is evidence for this thread, not a fact about George.
-    if (!dependencies.readOnly && !input.article && !/^(?:agenda|job)-/.test(input.sessionId ?? "") && status === "succeeded" && answer.trim()) {
+    if (!dependencies.readOnly && !input.article && !flydsOwnSession(input.sessionId) && status === "succeeded" && answer.trim()) {
       try {
         const curator = new CognitiveCurator();
         try {
@@ -1423,11 +1423,11 @@ export async function respondToConversation(
   if (owner === "george" && !dependencies.readOnly && input.surface !== "mobile" && !input.article) {
     try { documents = await personDocumentsBlock(input.message); } catch { /* no documents to quote */ }
   }
-  // The one picture of his work, read from the Chief of Staff's objectives as the prompt is built, so it is current
-  // after everything this turn waited on and the same on every surface; none is ever read from another source.
-  let work: string[] = [];
+  // The one picture of his work, read as the prompt is built, so it is current after everything this turn waited on and
+  // the same on every surface: the Chief of Staff's objectives, or with it off the finished runs he was shown; never both.
+  let work: WorkPicture = {};
   if (cosEnabled()) {
-    try { work = (await import("../command/cos/steer.js")).workIndexLines(input.now?.() ?? new Date()); } catch { work = []; /* never fall back to runs whose objective could not be checked */ }
+    try { work = { objectives: (await import("../command/cos/steer.js")).workIndexLines(input.now?.() ?? new Date()) }; } catch { work = { objectives: [] }; /* never fall back to runs whose objective could not be checked */ }
   }
   const request = buildConversationPrompt(input, compiledContext, {
     projectTurn,

@@ -44,7 +44,7 @@ import { LEADS, leaderReviewPrompt, entourageEnabled, type LeadId } from "../ent
 import { activeResponsibility, recordLeaderDecision } from "../entourage/responsibilities.js";
 import { claimDecisionHandover, acknowledgeHandover, releaseHandoverClaim } from "../entourage/decisions.js";
 import { deliver, type Receipt } from "./deliver.js";
-import { defaultLandingRun, landingTurn, landingTurnEnabled, type LandingDeps } from "./landing-turn.js";
+import { defaultLandingRun, holdForLanding, landingEligible, landingTurn, landingTurnEnabled, type LandingDeps } from "./landing-turn.js";
 import { copyOf, priorResult, wasCut } from "./result-copy.js";
 import { localPictures, MAX_PICTURES, type Picture } from "./pictures.js";
 
@@ -344,7 +344,11 @@ async function report(objective: Objective, made: CosReport, deps: CosTickDeps, 
       // Where work stands while it carries on is its status line, not a message; the watchdog in `watch` ends it.
       // The notification says the outcome; the chat card for this work (cos-objective-chat.ts) reads the whole result.
       if (status === "done") wholeLine = wholeText();
-      if (stillCurrent()) receipt = await deliver({ to: "notification", send: tell });
+      // Verified work that landed is told once, by Flyd's landing turn (landing-turn.ts); its notification waits for it.
+      if (stillCurrent()) {
+        if (status === "done" && finalOutcome === "verified" && landingRunOf(deps) && landingEligible(objective)) holdForLanding(objective, made, now);
+        else receipt = await deliver({ to: "notification", send: tell });
+      }
     }
   } catch (error) {
     if (handover?.token) releaseHandoverClaim(handover.key, handover.token);
@@ -1915,6 +1919,12 @@ const defaultCheck = async (prompt: string, builtBy: string[], images: string[] 
 const defaultDecide = async (run: DomainRun): Promise<ExecutiveDecisionRecord> => (await import("../scheduler.js")).decideRun(run, sendRunMessage);
 const defaultTell = async (run: DomainRun, decision: ExecutiveDecisionRecord, key: string): Promise<unknown> => (await import("../scheduler.js")).tellRun(run, decision, { key, hisCall: decision.disposition === "ask_george" });
 
+/** The turn that tells landed work, when landing turns are on: by default Flyd's own, never run under tests. */
+function landingRunOf(deps: CosTickDeps): LandingDeps["run"] {
+  if (!landingTurnEnabled()) return undefined;
+  return deps.landing ?? (process.env.VITEST ? undefined : defaultLandingRun);
+}
+
 /** A report with no run behind it, told once as its own line: a call to make, or the result as it ended. */
 const defaultSay = async (made: CosReport): Promise<unknown> => (await import("../../runtime/delivered.js")).deliverOnce([{
   key: `cos:${made.id}`, line: made.outcome, kind: made.kind === "decision" || made.options?.length ? "decision" : "deliverable", evidenceRefs: made.evidenceRefs,
@@ -2164,16 +2174,16 @@ export async function cosTick(deps: CosTickDeps = {}): Promise<void> {
         if (stage !== "watch") await watch(objective.id, deps, store, now).catch(() => undefined);
       }
     }
-    // Verified work that has landed gets one turn of Flyd's own (landing-turn.ts). The real turn takes a model call, so it
-    // runs on its own and never holds up this tick; an injected one is awaited.
-    if (landingTurnEnabled() && (deps.landing || !process.env.VITEST)) {
-      const authorized = (objective: Objective): boolean => {
-        const checked = deps.store ?? openStore();
-        try { return originalBriefSourcesAuthorized(objective, checked); } finally { if (!deps.store) checked.close(); }
-      };
-      const turn = landingTurn(listObjectives(), { run: deps.landing ?? defaultLandingRun, authorized, ...(deps.now ? { now: deps.now } : {}) });
-      if (deps.landing) await turn; else void turn.catch(() => undefined);
-    }
+    // Verified work that has landed gets one turn of Flyd's own (landing-turn.ts), which tells it; a held landing is told
+    // by its report when no turn runs. The real turn takes a model call, so it runs on its own and never holds up this
+    // tick; an injected one, and any under tests, is awaited.
+    const authorized = (objective: Objective): boolean => {
+      const checked = deps.store ?? openStore();
+      try { return originalBriefSourcesAuthorized(objective, checked); } finally { if (!deps.store) checked.close(); }
+    };
+    const run = landingRunOf(deps);
+    const turn = landingTurn({ ...(run ? { run } : {}), say: deps.say ?? defaultSay, read: readObjective, authorized, ...(deps.now ? { now: deps.now } : {}) });
+    if (deps.landing || process.env.VITEST) await turn; else void turn.catch(() => undefined);
   } finally {
     ticking = false;
     if (deps.store === undefined) store.close();

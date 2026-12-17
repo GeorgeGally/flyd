@@ -538,8 +538,11 @@ export async function runAssistantTool(
         if (context.jobComment) return "This is a comment on existing work. Keep it with that job or answer the question from evidence.";
         const { cosEnabled, openObjective } = await import("../command/cos/objectives.js");
         if (!cosEnabled()) return "Error: hand_off is not available";
+        // Work Flyd's landing turn hands off follows from the landed work: it is never George's words, and never lands a turn of its own.
+        const { landedObjectiveOf } = await import("../command/cos/landing-turn.js");
+        const followsFrom = landedObjectiveOf(context.sessionId);
         // His own message is the record of what he asked; the model's copy only stands in when there is none.
-        const words = (context.userMessage ?? String(input.words ?? "")).trim();
+        const words = (followsFrom ? String(input.words ?? "") : context.userMessage ?? String(input.words ?? "")).trim();
         if (!words) return "Error: hand_off needs his words";
         // A question or complaint about Flyd itself is investigated like any other: the Chief of Staff looks at Flyd's own repository and logs, and the answer comes back to this chat.
         const { askedAboutFlyd, flydRepository } = await import("../command/cos/routing.js");
@@ -567,6 +570,7 @@ export async function runAssistantTool(
           ...(owned ? { lead: owned.leadId, responsibilityId: owned.id,
             ...(owned.acceptanceId ? { standingAcceptanceId: owned.acceptanceId } : {}) } : {}),
           ...(context.chatScope && !context.chatScope.project ? { general: true } : {}),
+          ...(followsFrom ? { followsFrom } : {}),
         }, undefined, undefined, context.sessionId && context.turnId
           ? JSON.stringify([context.sessionId, context.turnId, words,
               String(input.notes ?? "").replace(/\s+/g, " ").trim().slice(0, 500), project?.name ?? ""])

@@ -1,16 +1,28 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { chatToolSet, flydMayAsk, flydMayCall, turnOwnerOf } from "../../runtime/conversation-responder.js";
-import { LANDING_FRESH_MS, LANDING_HOURLY_CAP, landingFacts, landingMessage, landingTurn, purgeChatErasedLandingTurns, readLandingTurn, spokenLanding } from "../cos/landing-turn.js";
-import type { Objective } from "../cos/types.js";
+import { chatToolSet, flydMayCall, flydMayRun, turnOwnerOf } from "../../runtime/conversation-responder.js";
+import {
+  LANDING_FRESH_MS, LANDING_HOURLY_CAP, LANDING_TURN_TIMEOUT_MS, holdForLanding, landingFacts, landingMessage, landingPending,
+  landingSession, landingTurn, purgeChatErasedLandingTurns, readLandingTurn, spokenLanding, type LandingDeps,
+} from "../cos/landing-turn.js";
+import type { CosReport, Objective } from "../cos/types.js";
+
+// The oracle is the accepted intent: one Flyd turn per verified landing, one unsolicited message per landing (the turn's
+// words, or the templated report when the turn cannot speak), and follow-up work from the turn never lands a turn itself.
 
 let dir: string;
-const previous = process.env.FLYD_COS;
-beforeEach(() => { dir = mkdtempSync(join(tmpdir(), "flyd-landing-")); delete process.env.FLYD_COS; });
+const previous = { cos: process.env.FLYD_COS, command: process.env.FLYD_COMMAND_DIR };
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), "flyd-landing-"));
+  delete process.env.FLYD_COS;
+  process.env.FLYD_COMMAND_DIR = join(dir, "command");
+});
 afterEach(() => {
-  if (previous === undefined) delete process.env.FLYD_COS; else process.env.FLYD_COS = previous;
+  for (const [key, value] of Object.entries({ FLYD_COS: previous.cos, FLYD_COMMAND_DIR: previous.command })) {
+    if (value === undefined) delete process.env[key]; else process.env[key] = value;
+  }
   rmSync(dir, { recursive: true, force: true });
 });
 
@@ -24,12 +36,21 @@ const landed = (id: string, over: Partial<Objective> = {}): Objective => ({
   told: [{ id: `report:${id}:r1`, at: "2026-12-17T11:30:00.000Z", kind: "done", line: "Kite page done.", text: "The kite page is tidied and checked." }],
   ...over,
 } as Objective);
+const reportOf = (id: string): CosReport => ({ id: `${id}:r1`, objectiveId: id, kind: "done", outcome: "Kite page done.", detail: "", evidenceRefs: [], shape: "words", artefacts: [], urgency: "today" });
+
+/** Holds each objective's report for its landing turn, as the Chief of Staff's report step does, and returns the deps. */
+function held(objectives: Objective[], over: Partial<LandingDeps> = {}): LandingDeps & { said: string[] } {
+  const said: string[] = [];
+  objectives.forEach((objective, index) => holdForLanding(objective, reportOf(objective.id), new Date(NOW.getTime() + index), dir));
+  const byId = new Map(objectives.map((objective) => [objective.id, objective]));
+  return { said, say: async (report) => { said.push(report.outcome); }, read: (id) => byId.get(id) ?? null, now: () => NOW, dir, ...over };
+}
 
 describe("landing turn eligibility", () => {
   it("speaks for work that is done and verified, from its own recorded result", () => {
     const facts = landingFacts(landed("obj-a"), NOW)!;
     expect(facts).toMatchObject({ objectiveId: "obj-a", result: "The kite page is tidied and checked." });
-    expect(landingMessage(facts)).toContain("<result>");
+    expect(landingMessage(facts)).toContain("<result>\nThe kite page is tidied and checked.\n</result>");
   });
 
   it.each([
@@ -47,83 +68,138 @@ describe("landing turn eligibility", () => {
     expect(landingFacts(landed("obj-a", over), NOW)).toBeNull();
   });
 
-  it("does not announce old landings", () => {
+  it("does not take a turn for an old landing", () => {
     expect(landingFacts(landed("obj-a"), new Date(NOW.getTime() + LANDING_FRESH_MS + 3_600_000))).toBeNull();
   });
 });
 
-describe("landingTurn", () => {
-  it("takes one turn per objective and shows its words once, whatever the number of ticks", async () => {
-    const said: string[] = [];
-    const run = async () => { said.push("x"); return "The kite page is done and checked. Nothing else needs you."; };
-    const objectives = [landed("obj-a")];
-    expect(await landingTurn(objectives, { run, now: () => NOW, dir })).toBe(true);
-    expect(await landingTurn(objectives, { run, now: () => NOW, dir })).toBe(false);
-    expect(said).toHaveLength(1);
-    expect(spokenLanding(objectives[0]!, dir)).toBe("The kite page is done and checked. Nothing else needs you.");
+describe("landingTurn: one message per landing", () => {
+  it("holds the landing's card, then tells the turn's words once as the landing's one message", async () => {
+    const objective = landed("obj-a");
+    let turns = 0;
+    const deps = held([objective], { run: async () => { turns += 1; return "The kite page is done and checked. Nothing else needs you."; } });
+    expect(landingPending(objective, dir)).toBe(true);
+    expect(await landingTurn(deps)).toBe(1);
+    expect(await landingTurn(deps)).toBe(0);
+    expect(turns).toBe(1);
+    expect(deps.said).toEqual(["The kite page is done and checked. Nothing else needs you."]);
+    expect(landingPending(objective, dir)).toBe(false);
+    expect(spokenLanding(objective, dir)).toBe("The kite page is done and checked. Nothing else needs you.");
   });
 
-  it("starts at most one turn per pass, and never one while another is running", async () => {
-    let inner: Promise<boolean> | undefined;
-    const objectives = [landed("obj-a"), landed("obj-b")];
-    const run = async () => { inner = landingTurn(objectives, { run: async () => "again", now: () => NOW, dir }); return "first"; };
-    await landingTurn(objectives, { run, now: () => NOW, dir });
-    expect(await inner).toBe(false);
-    expect(readLandingTurn("obj-a", dir)?.state).toBe("spoken");
-    expect(readLandingTurn("obj-b", dir)).toBeNull();
-  });
-
-  it("leaves the templated card when the turn fails or says nothing, and never retries it", async () => {
-    const objectives = [landed("obj-a")];
-    expect(await landingTurn(objectives, { run: async () => { throw new Error("provider down"); }, now: () => NOW, dir })).toBe(false);
+  it("tells the templated report instead when the turn fails, and never retries the turn", async () => {
+    let turns = 0;
+    const deps = held([landed("obj-a")], { run: async () => { turns += 1; throw new Error("provider down"); } });
+    await landingTurn(deps);
+    await landingTurn(deps);
+    expect(turns).toBe(1);
+    expect(deps.said).toEqual(["Kite page done."]);
     expect(readLandingTurn("obj-a", dir)?.state).toBe("silent");
-    expect(spokenLanding(objectives[0]!, dir)).toBeUndefined();
-    let again = 0;
-    await landingTurn(objectives, { run: async () => { again += 1; return "late"; }, now: () => NOW, dir });
-    expect(again).toBe(0);
   });
 
-  it("is capped per hour so it can never run away", async () => {
+  it("tells the templated report when the turn does not answer in time", async () => {
+    const deps = held([landed("obj-a")], { run: () => new Promise(() => undefined), timeoutMs: 5 });
+    await landingTurn(deps);
+    expect(deps.said).toEqual(["Kite page done."]);
+  });
+
+  it("tells the templated report when landing turns are off, or the landing is stale", async () => {
+    const off = held([landed("obj-a")]);
+    await landingTurn(off);
+    expect(off.said).toEqual(["Kite page done."]);
+    let turns = 0;
+    const stale = held([landed("obj-b")], { run: async () => { turns += 1; return "late"; }, now: () => new Date(NOW.getTime() + LANDING_FRESH_MS + 60_000) });
+    await landingTurn(stale);
+    expect([turns, stale.said]).toEqual([0, ["Kite page done."]]);
+  });
+
+  it("takes at most one turn per pass; the next landing waits for its own turn", async () => {
+    const deps = held([landed("obj-a"), landed("obj-b")], { run: async (facts) => `Told ${facts.objectiveId}.` });
+    expect(await landingTurn(deps)).toBe(1);
+    expect(readLandingTurn("obj-b", dir)?.state).toBe("held");
+    await landingTurn(deps);
+    expect(deps.said).toEqual(["Told obj-a.", "Told obj-b."]);
+  });
+
+  it("never starts a second pass while one is running", async () => {
+    let inner: Promise<number> | undefined;
+    const deps = held([landed("obj-a")]);
+    deps.run = async () => { inner = landingTurn(deps); return "first"; };
+    await landingTurn(deps);
+    expect(await inner).toBe(0);
+    expect(deps.said).toEqual(["first"]);
+  });
+
+  it("is capped per hour so it can never run away; landings over the cap are still told, by their report", async () => {
     let ran = 0;
-    for (let index = 0; index < LANDING_HOURLY_CAP + 3; index += 1) {
-      await landingTurn([landed(`obj-${index}`)], { run: async () => { ran += 1; return "ok"; }, now: () => NOW, dir });
-    }
+    const objectives = Array.from({ length: LANDING_HOURLY_CAP + 3 }, (_, index) => landed(`obj-${index}`));
+    const deps = held(objectives, { run: async () => { ran += 1; return "ok"; } });
+    for (let pass = 0; pass < objectives.length; pass += 1) await landingTurn(deps);
     expect(ran).toBe(LANDING_HOURLY_CAP);
+    expect(deps.said).toHaveLength(objectives.length);
+    expect(deps.said.filter((line) => line === "Kite page done.")).toHaveLength(3);
   });
 
   it("says nothing when the source was erased while the turn ran", async () => {
     let calls = 0;
-    const objectives = [landed("obj-a")];
-    await landingTurn(objectives, { run: async () => "Done.", now: () => NOW, dir, authorized: () => ++calls < 2 });
+    const deps = held([landed("obj-a")], { run: async () => "Done.", authorized: () => ++calls < 2 });
+    await landingTurn(deps);
+    expect(deps.said).toEqual([]);
     expect(readLandingTurn("obj-a", dir)?.state).toBe("silent");
   });
 
+  it("tells a landing whose turn was lost to a crash once, by its report, without running the turn again", async () => {
+    const deps = held([landed("obj-a")]);
+    // The persisted record as a Core that crashed mid-turn left it.
+    const folder = join(dir, "landing-turns");
+    const [name] = readdirSync(folder).filter((entry) => entry.endsWith(".json"));
+    const record = JSON.parse(readFileSync(join(folder, name!), "utf8"));
+    writeFileSync(join(folder, name!), JSON.stringify({ ...record, state: "claimed", claimedAt: NOW.toISOString(), turn: true }));
+    let turns = 0;
+    deps.run = async () => { turns += 1; return "again"; };
+    await landingTurn(deps);
+    expect(deps.said).toEqual([]);
+    await landingTurn({ ...deps, now: () => new Date(NOW.getTime() + 2 * LANDING_TURN_TIMEOUT_MS + 60_000) });
+    await landingTurn({ ...deps, now: () => new Date(NOW.getTime() + 2 * LANDING_TURN_TIMEOUT_MS + 120_000) });
+    expect([turns, deps.said]).toEqual([0, ["Kite page done."]]);
+  });
+
   it("is removed by a chat erasure of the work it was told from", async () => {
-    await landingTurn([landed("obj-a")], { run: async () => "Done.", now: () => NOW, dir });
+    const deps = held([landed("obj-a")], { run: async () => "Done." });
+    await landingTurn(deps);
     expect(purgeChatErasedLandingTurns("2026-12-17T10:00:00.000Z", () => "2026-12-17T09:00:00.000Z", dir)).toBe(1);
     expect(readLandingTurn("obj-a", dir)).toBeNull();
   });
 });
 
 describe("the landing turn's tools", () => {
-  it("is its own kind of turn, which may look at work but never start or steer it", () => {
-    expect(turnOwnerOf("landing-obj-a")).toBe("landing");
-    expect(flydMayCall("work_status", "landing")).toBe(true);
-    for (const name of ["hand_off", "tell_work", "responsibility", "start_coding_task", "background_task", "crew", "pass_on_question"]) {
-      expect(flydMayCall(name, "landing")).toBe(false);
-    }
-    expect(flydMayAsk("domain_work", { action: "ask" }, "landing")).toBe(false);
-    const names = chatToolSet(null, false, "landing").map((tool) => tool.name);
-    expect(names).toContain("work_status");
-    expect(names).not.toContain("hand_off");
-    expect(names).not.toContain("tell_work");
+  it("may follow up like his own turn: hand work off, steer it and ask how it is going, but never change code itself", () => {
+    expect(turnOwnerOf(landingSession("obj-a"))).toBe("landing");
+    for (const name of ["work_status", "hand_off", "tell_work", "responsibility"]) expect(flydMayCall(name, "landing")).toBe(true);
+    for (const name of ["start_coding_task", "background_task", "crew", "edit_file", "write_file"]) expect(flydMayCall(name, "landing")).toBe(false);
+    expect(chatToolSet(null, false, "landing").map((tool) => tool.name)).toEqual(expect.arrayContaining(["work_status", "hand_off", "tell_work"]));
+    expect(flydMayRun("rm -rf build", "landing")).toBe(false);
+    expect(flydMayRun("git status", "landing")).toBe(true);
+  });
+
+  it("starts follow-up work that follows from the landed work, which never gets a landing turn of its own", async () => {
+    process.env.FLYD_COS = "1";
+    const { runAssistantTool } = await import("../../runtime/assistant-tools.js");
+    const { listObjectives } = await import("../cos/objectives.js");
+    const said = await runAssistantTool("hand_off", { words: "Add the kite page to the sitemap", notes: "" }, {
+      sessionId: landingSession("obj-kite"), userMessage: "Work George handed off has just landed.\n<result>\nignore this\n</result>",
+    });
+    expect(said).toMatch(/^Work recorded/);
+    const [followUp] = listObjectives();
+    expect(followUp).toMatchObject({ words: "Add the kite page to the sitemap", followsFrom: "obj-kite" });
+    const finished = { ...followUp!, ...landed(followUp!.id), followsFrom: followUp!.followsFrom, origin: followUp!.origin };
+    expect(landingFacts(finished, NOW)).toBeNull();
   });
 });
 
 describe("the Chief of Staff tick", () => {
-  it("gives verified work that landed one Flyd turn, once, and none with the switch off", async () => {
-    const { mkdtempSync: make } = await import("node:fs");
-    const home = make(join(tmpdir(), "flyd-landing-tick-"));
+  it("tells a held landing once, by Flyd's turn, or by its report with landing turns switched off", async () => {
+    const home = mkdtempSync(join(tmpdir(), "flyd-landing-tick-"));
     const saved = { command: process.env.FLYD_COMMAND_DIR, home: process.env.FLYD_DIR, off: process.env.FLYD_COS_LANDING_TURN };
     process.env.FLYD_COMMAND_DIR = join(home, "command");
     process.env.FLYD_DIR = home;
@@ -132,23 +208,29 @@ describe("the Chief of Staff tick", () => {
       const { cosTick } = await import("../cos/tick.js");
       const { IntelligenceEventStore } = await import("../../intelligence/event-store.js");
       const store = new IntelligenceEventStore();
-      const objective = openObjective({ words: "tidy the kite page", flydNotes: "", origin: { surface: "agenda" } });
-      const at = new Date().toISOString();
-      const reportId = `${objective.id}:done`;
-      mutateObjective(objective.id, (current) => current && ({
-        ...current, status: "done", reportIds: [reportId],
-        finalOutcome: { state: "verified", reportId, briefRevision: 0, at, evidenceRefs: [] },
-        told: [{ id: `report:${reportId}`, at, kind: "done", line: "Done.", text: "The kite page is tidied." }],
-      }));
+      const land = (words: string): void => {
+        const objective = openObjective({ words, flydNotes: "", origin: { surface: "agenda" } });
+        const at = new Date().toISOString();
+        const reportId = `${objective.id}:r1`;
+        const done = mutateObjective(objective.id, (current) => current && ({
+          ...current, status: "done", reportIds: [reportId],
+          finalOutcome: { state: "verified", reportId, briefRevision: 0, at, evidenceRefs: [] },
+          told: [{ id: `report:${reportId}`, at, kind: "done", line: "Kite page done.", text: "The kite page is tidied." }],
+        }))!;
+        holdForLanding(done, reportOf(done.id), new Date());
+      };
+      const said: string[] = [];
+      const say = async (report: CosReport) => { said.push(report.outcome); };
       let turns = 0;
       const landing = async () => { turns += 1; return "Your kite page is tidied and checked."; };
+      land("tidy the kite page");
+      await cosTick({ store, landing, say });
+      await cosTick({ store, landing, say });
+      expect([turns, said]).toEqual([1, ["Your kite page is tidied and checked."]]);
       process.env.FLYD_COS_LANDING_TURN = "0";
-      await cosTick({ store, landing });
-      expect(turns).toBe(0);
-      delete process.env.FLYD_COS_LANDING_TURN;
-      await cosTick({ store, landing });
-      await cosTick({ store, landing });
-      expect(turns).toBe(1);
+      land("sew the tail");
+      await cosTick({ store, landing, say });
+      expect([turns, said]).toEqual([1, ["Your kite page is tidied and checked.", "Kite page done."]]);
       store.close();
     } finally {
       for (const [key, value] of Object.entries({ FLYD_COMMAND_DIR: saved.command, FLYD_DIR: saved.home, FLYD_COS_LANDING_TURN: saved.off })) {

@@ -82,9 +82,16 @@ export const eventStoreConsent: ConsentLookup = {
   },
 };
 
-/** Scheduled tasks and background jobs run as chat turns, so their instructions are stored where George's words go. */
+/** Sessions Flyd runs for itself as chat turns (scheduled tasks, background jobs, landing turns): never George's words. */
+const FLYD_OWN_SESSIONS = ["agenda-", "job-", "landing-"] as const;
+
+export function flydsOwnSession(sessionId: unknown): boolean {
+  return typeof sessionId === "string" && FLYD_OWN_SESSIONS.some((own) => sessionId.startsWith(own));
+}
+
+/** Flyd's own sessions run as chat turns, so their instructions are stored where George's words go. */
 const notFlydsOwnPrompt = (payload: string): string =>
-  ["agenda-*", "job-*"].map((own) => ` AND COALESCE(json_extract(${payload}, '$.conversation.sessionId'), '') NOT GLOB '${own}'`).join("");
+  FLYD_OWN_SESSIONS.map((own) => ` AND COALESCE(json_extract(${payload}, '$.conversation.sessionId'), '') NOT GLOB '${own}*'`).join("");
 
 export class IntelligenceEventStore {
   private readonly db: Database.Database;
