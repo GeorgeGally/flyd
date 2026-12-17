@@ -1699,8 +1699,9 @@ export async function respondToConversation(
       const fixed = await rewrite(honestyRewritePrompt(final, problems)).catch(() => "");
       if (fixed.trim()) final = extractFinal(fixed).replace(/^"""|"""$/g, "").trim();
     }
-    const voiced = watched ? withoutBackstageNames(asPersonalAssistant(final)) : final;
-    const scrubbed = voiced === final ? [] : [...styleProblems(final).filter((problem) => problem.startsWith("It names your own backstage")), ...roleProblems(final)];
+    const unvoiced = [...styleProblems(original).filter((problem) => problem.startsWith("It names your own backstage")), ...roleProblems(original)];
+    const voiced = watched && unvoiced.length ? withoutBackstageNames(asPersonalAssistant(final)) : final;
+    const scrubbed = voiced === final ? [] : unvoiced;
     final = finishInFlydsVoice(voiced);
     const fixedProblems = watched ? [...falseClaims, ...scrubbed] : problems;
     if (fixedProblems.length) rewritten = { problems: fixedProblems, original, final };

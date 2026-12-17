@@ -174,4 +174,21 @@ describe("the reply as it is written", () => {
     expect(answer).toBe(expected);
     expect(answer).not.toMatch(leaked);
   });
+
+  it.each([
+    "The film crew arrives at 9.",
+    "Critics loved the new album.",
+    "The City Council approved the bike lane.",
+    "Ask the critic at the Guardian.",
+    "Her kids are in the Scouts.",
+    "The Muse gig is Friday.",
+  ])("leaves an ordinary streamed reply as he read it: %s", async (written) => {
+    const answer = await respondToConversation({ ...base, message: "anything new?", onToken: () => undefined, onDraft: () => undefined }, {
+      routeTurn: async () => unsure("answer"),
+      runAgentLoop: async (...args) => { ((args as unknown[])[6] as AgentLoopOptions).onText?.(written); return `<final>${written}</final>`; },
+      rewrite: async () => "rewritten",
+      persistReceipt: async (input) => input as never,
+    });
+    expect(answer).toBe(written);
+  });
 });

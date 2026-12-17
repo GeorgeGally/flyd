@@ -86,12 +86,11 @@ export function plainSaid(text: string): string {
 }
 
 const NAMES_SAID: Array<[RegExp, string]> = [
-  [/\b(?:(?:the|a|an|my|our) )?(?:firstmates?|first mate|crew ?mates?|crewmembers?|subagents?|domain boss(?:es)?|Design Mates?|Fact Checkers?|coding boss(?:es)?|crews?)\b/gi, "the team"],
+  [/\b(?:(?:the|a|an|my|our) )?(?:firstmates?|crew ?mates?|crewmembers?|subagents?|domain boss(?:es)?|Design Mates?|Fact Checkers?|coding boss(?:es)?)\b/gi, "the team"],
   [/\b(?:the )?no-mistakes\b/gi, "the checks"],
   [/\b(?:(?:the|a|its|my|their) (?:own )?)?worktrees?\b/gi, "a separate copy"],
   [/\b(?:the )?(?:system-1|jev)\b/gi, "my first read"],
-  [/\b(?:[Tt]he |[Aa] )?(?:Librarians?|Critics?|Strategists?|Muses?|Council|Scouts?)\b/g, "my background thinking"],
-  [/\bthe (?:council|librarian|strategist|critic|muse|scout)s?\b/gi, "my background thinking"],
+  [/\b[Tt]he (?:Librarian|Strategist|Council)\b/g, "my background thinking"],
 ];
 
 /**
