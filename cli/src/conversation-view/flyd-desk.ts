@@ -234,7 +234,7 @@ interface AskRecord {
 /** The turn handed its answer to work in hand: it lands in the conversation when ready, so nothing is shown meanwhile. */
 export interface AnswerDeferred { deferred: true; /** Flyd's own substantive reply, shown at once while the work in hand still owes its result. */ reply?: string }
 
-export type Answerer = (question: string, history: Array<{ role: "user" | "assistant"; content: string }>, onStep?: (step: string, tool?: InFlightTool) => void, turn?: { source: ConversationTurnSource; turnNumber: number; onPreparation(id: string): void; onInteraction(kind: "conversation" | "work_status" | "decision" | "deliverable"): void; onUnderstanding(turn: TurnUnderstanding): void; onArtefact(body: string): void; onMutation(): void; askUser?(prompt: string): Promise<boolean | "always">; outside?: boolean; attached?: string; attachmentRefs?: string[]; scope?: ChatScope; targetTaskId?: string; jobComment?: true }) => Promise<string | AnswerBody | AnswerDeferred>;
+export type Answerer = (question: string, history: Array<{ role: "user" | "assistant"; content: string }>, onStep?: (step: string, tool?: InFlightTool) => void, turn?: { source: ConversationTurnSource; turnNumber: number; onPreparation(id: string): void; onInteraction(kind: "conversation" | "work_status" | "decision" | "deliverable"): void; onUnderstanding(turn: TurnUnderstanding): void; onArtefact(body: string): void; onMutation(): void; onDraft?(text: string): void; askUser?(prompt: string): Promise<boolean | "always">; outside?: boolean; attached?: string; attachmentRefs?: string[]; scope?: ChatScope; targetTaskId?: string; jobComment?: true }) => Promise<string | AnswerBody | AnswerDeferred>;
 
 /** What the screenshots he attached to a question show, in words, for Flyd's turn, which takes words only. */
 export type Seer = (question: string, images: ImageUpload[], onStep?: (step: string, tool?: InFlightTool) => void) => Promise<string>;
@@ -417,6 +417,8 @@ export class FlydDesk {
   private readonly confirms = new Map<string, { sessionId: string; turnId: string; prompt: string; resolve: (answer: boolean | "always") => void; timer: ReturnType<typeof setTimeout> }>();
   /** What Flyd is doing on each question it is answering, said the moment it changes. */
   private readonly steps = new Map<string, string>();
+  /** The reply to each question being answered, as far as it is written: shown under the question until the answer lands. */
+  private readonly drafts = new Map<string, string>();
   /** The latest real step of each question being answered: the reply's live status line. Empty until there is real progress. */
   private readonly reached = new Map<string, string>();
   /** Parsed records by file name, with the size and mtime they were read at; a file is read again only when those change. */
@@ -678,6 +680,8 @@ export class FlydDesk {
       onPreparation: (preparationId: string) => { if (!live()) return; record = { ...record, preparationId }; this.write(record); },
       onArtefact: (artefact: string) => { if (!live()) return; record = { ...record, artefact }; this.write(record); },
       onMutation: () => { if (!live() || record.acted) return; record = { ...record, acted: true }; this.write(record); },
+      // Held in memory only: the stored answer is the finished one, written when it lands.
+      onDraft: (text: string) => { if (!live()) return; if (text.trim()) this.drafts.set(id, text); else this.drafts.delete(id); },
     };
     const seeing: Promise<void> = images.length && this.see && !record.seen
       ? this.see(record.text, images, onStep).then((seen) => {
@@ -706,6 +710,7 @@ export class FlydDesk {
       }
       this.inFlight.delete(id);
       this.steps.delete(id);
+      this.drafts.delete(id);
       this.reached.delete(id);
     };
     void answering
@@ -882,7 +887,8 @@ export class FlydDesk {
       }
       if (this.inFlight.has(record.id) && !record.error) {
         const status = workingStatus(this.reached.get(record.id));
-        return { question, waiting: this.steps.get(record.id) ?? answeringLine(record.text, Boolean(record.images?.length)), ...(status ? { status } : {}) };
+        const draft = this.drafts.get(record.id);
+        return { question, waiting: this.steps.get(record.id) ?? answeringLine(record.text, Boolean(record.images?.length)), ...(status ? { status } : {}), ...(draft ? { draft } : {}) };
       }
       // Flyd has already asked it again itself: what went wrong is Flyd's to read in its own record; he gets one plain line.
       return { question, waiting: COULD_NOT_ANSWER, waitingFailed: true };

@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FlydDesk } from "../flyd-desk.js";
-import { messagesForFlyd, replyStatusFor } from "../flyd-source.js";
+import { messagesForFlyd, replyDraftFor, replyStatusFor } from "../flyd-source.js";
 import { finishedStatus, statusStep, storedStatus, workingStatus } from "../reply-status.js";
 import { SnapshotDiffer } from "../server.js";
 import type { ConversationSnapshot } from "../types.js";
@@ -136,5 +136,55 @@ describe("the stream", () => {
     const quiet = [{ question: working.messages[0]!, waiting: "Reading your message" }];
     expect(messagesForFlyd(quiet)[0]).toMatchObject({ waiting: "Reading your message" });
     expect(replyStatusFor(quiet)).toEqual({});
+  });
+});
+
+describe("the reply as it is written", () => {
+  let dir: string;
+  beforeEach(() => { dir = mkdtempSync(join(tmpdir(), "flyd-reply-draft-")); });
+  afterEach(() => { rmSync(dir, { recursive: true, force: true }); });
+  const at = (n: number) => new Date(Date.UTC(2026, 11, 3, 10, n)).toISOString();
+
+  it("is held by the desk while it is written, and gives way to the finished answer", async () => {
+    let draft!: (text: string) => void;
+    let finish!: (text: string) => void;
+    const desk = new FlydDesk({ dir, answer: (_question, _history, _onStep, turn) => {
+      draft = turn!.onDraft!;
+      return new Promise<string>((resolve) => { finish = resolve; });
+    } });
+    const sent = desk.ask("what's a quick dinner tonight?");
+    const exchange = () => desk.exchanges().find((item) => item.question.id === sent.id)!;
+    expect(exchange().draft).toBeUndefined();
+    draft("Garlic noodles");
+    expect(exchange().draft).toBe("Garlic noodles");
+    draft("");
+    expect(exchange().draft).toBeUndefined();
+    draft("Garlic noodles with a fried egg.");
+    finish("Garlic noodles with a fried egg.");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(exchange().draft).toBeUndefined();
+    expect(exchange().answer?.text).toBe("Garlic noodles with a fried egg.");
+  });
+
+  it("takes the reply's place under the question, and the answer replaces it in place", () => {
+    const question = { id: "ask:1", role: "user" as const, text: "What's a quick dinner tonight?", timestamp: at(0) };
+    const exchanges = [{ question, waiting: "Reading your message", draft: "Garlic noodles" }];
+    expect(messagesForFlyd(exchanges)[0]).not.toHaveProperty("waiting");
+    expect(replyDraftFor(exchanges)).toEqual({ "ask:1": "Garlic noodles" });
+
+    const differ = new SnapshotDiffer();
+    const first = differ.next({ messages: [question], replyDraft: { "ask:1": "Garlic noodles" }, working: true });
+    expect(first.order).toEqual(["ask:1", "answer:1"]);
+    expect(first.messages.find((message) => message.id === "answer:1")).toMatchObject({ role: "assistant", answers: "ask:1" });
+    expect(first.messages.find((message) => message.id === "answer:1")!.html).toContain("Garlic noodles");
+    expect(first.messages.find((message) => message.id === "answer:1")).not.toHaveProperty("status");
+
+    const grown = differ.next({ messages: [question], replyDraft: { "ask:1": "Garlic noodles with a fried egg." }, replyStatus: { "ask:1": { text: "Searching memory for dinner", state: "working" } }, working: true });
+    expect(grown.messages.map((message) => message.id)).toEqual(["answer:1"]);
+    expect(grown.messages[0]!.html).toContain("fried egg");
+    expect(grown.messages[0]!.status?.text).toBe("Searching memory for dinner");
+
+    const answered = differ.next({ messages: [question, { id: "answer:1", role: "assistant", text: "Garlic noodles with a fried egg.", answers: "ask:1", timestamp: at(1) }], working: false });
+    expect(answered.order).toEqual(["ask:1", "answer:1"]);
   });
 });

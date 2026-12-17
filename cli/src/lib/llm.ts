@@ -334,6 +334,12 @@ export interface AgentLoopOptions {
   parallelSafe?(name: string, input: Record<string, unknown>): boolean;
   /** Which job the loop's usage is recorded under; default "chat". */
   source?: string;
+  /**
+   * Told each piece of answer text as the model writes it, so a window can show the reply while it is being written.
+   * Text the model writes before a tool call arrives here too; the caller decides what to show. Only Claude streams;
+   * the OpenAI transports still deliver the answer whole.
+   */
+  onText?(delta: string): void;
 }
 
 interface PendingToolCall {
@@ -777,18 +783,24 @@ async function agentLoopAnthropic(
     // instead of the loop discarding everything at budget exhaustion.
     const lastCall = i === ceiling - 1 || pastAnswerBy(options, toolCallsUsed);
     const history = elideToolHistory(messages, { ...(options.contextPolicy || {}), overhead: system + JSON.stringify(tools) }, options.contextPolicy !== false, options.onContextManaged).messages;
-    const res = await meteredCall(model, options.source ?? "chat", {
-      system, history, tools: lastCall ? [] : anthropicTools, shape: shape.params,
-    }, isCurrentClaude(model) ? AGENT_OUTPUT_TOKENS * 2 : AGENT_OUTPUT_TOKENS,
-    () => client.messages.create({
+    const params = {
       model: apiModelId(model),
       max_tokens: isCurrentClaude(model) ? AGENT_OUTPUT_TOKENS * 2 : AGENT_OUTPUT_TOKENS,
       ...shape.params,
       system: cachedSystem(lastCall ? `${system}${TOOL_CEILING_NOTE}` : system, cache),
       ...(lastCall ? {} : { tools: anthropicTools }),
       messages: cache ? withRollingCache(history) : history,
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    } as any, { signal: options.signal, headers: shape.headers }) as Promise<import("@anthropic-ai/sdk").default.Message>,
+    };
+    const onText = options.onText;
+    const res = await meteredCall(model, options.source ?? "chat", {
+      system, history, tools: lastCall ? [] : anthropicTools, shape: shape.params,
+    }, isCurrentClaude(model) ? AGENT_OUTPUT_TOKENS * 2 : AGENT_OUTPUT_TOKENS,
+    () => (onText
+      // The same request, streamed: each piece of text is passed on as it arrives, and the finished message is the same.
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      ? client.messages.stream(params as any, { signal: options.signal, headers: shape.headers }).on("text", (delta) => { try { onText(delta); } catch { /* showing the draft never breaks the turn */ } }).finalMessage()
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      : client.messages.create(params as any, { signal: options.signal, headers: shape.headers })) as Promise<import("@anthropic-ai/sdk").default.Message>,
     answer => anthropicTokens(answer.usage));
     recordUsage(model, connection, res.usage, options.source ?? "chat");
     throwOnRefusal(res.stop_reason, model);
