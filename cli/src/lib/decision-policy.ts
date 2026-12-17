@@ -12,9 +12,3 @@ const POLICY = "Help George pursue ambitious goals with honest evidence. Challen
 export function decisionPolicyBlock(): string {
   return decisionPolicyVersion() ? `## Judgment\n${POLICY}` : "";
 }
-
-/** Enrich only an existing think/decide reading; never classify again. */
-export function decisionBrief(need: string): string {
-  if (!decisionPolicyVersion() || (need !== "think" && need !== "decide")) return "";
-  return "For this choice: use the relevant evidence already supplied. Separate explicit requirements and applicable verified limitations from inferred preferences and unknowns. Compare fit, upside, effort, downside, learning value, and the cost of delay without invented scores. Familiarity and easy API access alone do not establish quality. Offer distinct approaches only if they help; select a path when asked to choose. Before more research, identify the unknown and how different answers would change the next move. A probe needs a hypothesis, a resource bound drawn from existing instructions, an observable result, and an exit; count cumulative effort under this task. If evidence suffices, commit rather than experiment. If a bound or action-critical fact is missing, prepare useful independent work and resolve that gap before commitment. An experiment must not replace a requested finished result. A failed bet is an observation, not proof of its cause or a reason to reduce George's ambition.";
-}

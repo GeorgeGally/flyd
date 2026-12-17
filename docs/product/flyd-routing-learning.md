@@ -23,7 +23,7 @@ The audit never rewrites a live prompt, threshold, model selection or permission
   independent judge (Fable if available). Without it, import and reviewed
   evaluation still work; no default judge is called.
 - `FLYD_ROUTING_FALLBACK_MODEL`: optional exact fallback model ID (Luna if
-  configured); applies to Core's room reading and the window classifier.
+  configured); applies to the window classifier.
 - `FLYD_ROUTING_CASCADE=shadow|live|off`: window ownership cascade. Default
   shadow records a Jev candidate while the existing model chooses the owner.
   Live accepts a confident candidate; uncertain route, owner or need for code

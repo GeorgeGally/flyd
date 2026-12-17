@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { DomainResult, DomainRun } from "../../command/types.js";
 import type { ExecutiveDecisionRecord } from "../../intelligence/executive/decision-step.js";
 import { finishedLine } from "../../intelligence/executive/finished-check.js";
-import { answerLead, chooseShape, deliver, workIndexBlock, leadLine, reportFromReply, reportFromRun, saidOnce, type Report } from "../delivery.js";
+import { chooseShape, deliver, workIndexBlock, leadLine, reportFromReply, reportFromRun, saidOnce, type Report } from "../delivery.js";
 
 // The oracle is the split plan's Delivery standard: the shape table, the
 // 120-character lead line, at most two more lines, and the per-surface rules.
@@ -61,7 +61,6 @@ describe("leadLine", () => {
     const ask = "What exact message do you see when you try to download it?";
     expect(first.length).toBeGreaterThan(120);
     expect(leadLine(`${first} ${ask}`)).toBe(first);
-    expect(answerLead(`${first} ${ask}`)!.split("\n")).toEqual([first, ask]);
   });
 });
 
@@ -285,51 +284,8 @@ describe("reportFromReply", () => {
   });
 });
 
-describe("answerLead", () => {
-  it("shows an answer that is all table or all code whole, never with a blank lead", () => {
-    const table = "| Day | Start | End |\n| --- | --- | --- |\n| Saturday 12 December | four in the afternoon | ten at night |\n| Sunday 13 December | noon | eight in the evening |";
-    expect(answerLead(table)).toBeNull();
-    const code = `\`\`\`ts\n${"const data = cache.get(key) ?? load(key);\n".repeat(12)}\`\`\``;
-    expect(code.length).toBeGreaterThan(360);
-    expect(answerLead(code)).toBeNull();
-  });
-
-  it("keeps fenced code and table rows out of the lines he reads first", () => {
-    const lead = answerLead(`${"The cache now loads each key once and keeps it for the session, so the second read never goes back to the disk. "}\n\`\`\`ts\nconst data = cache.get(key) ?? load(key);\nreturn data;\n\`\`\`\n| key | hits |\n| --- | --- |\n| a | 3 |\nRun the tests after.`)!;
-    expect(lead.split("\n")).toEqual(["The cache now loads each key once and keeps it for the session, so the second read never goes back to the disk.", "Run the tests after."]);
-  });
-
-  it("shows an ask longer than a line whole as the last line", () => {
-    const ask = "Whether we move the launch to the week after the holidays, when the venue and the caterers are both free again, is your call.";
-    const lead = answerLead(`The venue cancelled the launch night. Lemon costs more. Xendit is weak. ${ask}`)!;
-    expect(ask.length).toBeGreaterThan(120);
-    expect(lead.split("\n")).toEqual(["The venue cancelled the launch night.", "Lemon costs more.", ask]);
-  });
-  it("never hides a line that asks him: it takes the last visible line", () => {
-    expect(answerLead(STRIPE)!.split("\n")).toEqual(["I compared the four providers and Stripe is cheapest at your volume once tax is counted.", "Paddle handles tax.", "Want me to set up Stripe?"]);
-  });
-
-  it("leaves an answer that already fits whole", () => {
-    expect(answerLead("It opens Saturday at 4pm.")).toBeNull();
-  });
-
-  it("leads a short answer whose first line runs past 120 characters with its lead line", () => {
-    const long = "The Nuanu Christmas market opens on Saturday 12 December from four in the afternoon until ten at night, every weekend.";
-    expect(answerLead(`${long} Bring cash.`)).not.toBeNull();
-  });
-
-  it("leads a long answer with one short line and two more", () => {
-    const lead = answerLead(`${"The market opens on Saturday 12 December at four in the afternoon and runs into the evening with live music. ".repeat(2)}Bring cash. Parking fills early. The food court is at the back.`)!;
-    const lines = lead.split("\n");
-    expect(lines[0]!.length).toBeLessThanOrEqual(120);
-    expect(lines.length).toBeLessThanOrEqual(3);
-  });
-});
-
 describe("lists", () => {
   it("never ends a sentence at a list marker", () => {
-    const lead = answerLead("Three options:\n1. Keep the video.\n2. Use a still.\n3. Drop it.")!;
-    expect(lead.split("\n")).toEqual(["Three options:", "Keep the video.", "Use a still."]);
     expect(saidOnce("Pick one: 1. Keep it. 2. Drop it. 2. Drop it.")).toBe("Pick one: 1. Keep it. 2. Drop it.");
   });
 

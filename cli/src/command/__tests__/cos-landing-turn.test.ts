@@ -179,7 +179,7 @@ describe("the landing turn's tools", () => {
     expect(turnOwnerOf(landingSession("obj-a"))).toBe("landing");
     for (const name of ["work_status", "hand_off", "tell_work", "responsibility"]) expect(flydMayCall(name, "landing")).toBe(true);
     for (const name of ["start_coding_task", "background_task", "crew", "edit_file", "write_file"]) expect(flydMayCall(name, "landing")).toBe(false);
-    expect(chatToolSet(null, false, "landing").map((tool) => tool.name)).toEqual(expect.arrayContaining(["work_status", "hand_off", "tell_work"]));
+    expect(chatToolSet(false, "landing").map((tool) => tool.name)).toEqual(expect.arrayContaining(["work_status", "hand_off", "tell_work"]));
     expect(flydMayRun("rm -rf build", "landing")).toBe(false);
     expect(flydMayRun("git status", "landing")).toBe(true);
   });

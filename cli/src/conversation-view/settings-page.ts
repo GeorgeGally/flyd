@@ -8,7 +8,8 @@ import { themeBootScript, type ViewTheme } from "./view-theme.js";
 // and category, each with Pause or Resume and Remove (asked in place, never a browser dialog).
 // Every change goes through /api/feeds to the scout's own sources file.
 
-const STYLE = BASE_STYLE + `
+/** Shared with the Noticed page, which is laid out the same way. */
+export const SETTINGS_STYLE = BASE_STYLE + `
 :root { --pad: clamp(20px, 4vw, 48px); }
 html, body { height: 100%; }
 body { overflow: hidden; font: 400 17px/1.55 var(--sans); }
@@ -245,7 +246,7 @@ export function renderSettingsPage(options: { token: string; theme?: ViewTheme }
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Settings</title>
 ${themeBootScript(options.theme)}
-<style>${STYLE}</style>
+<style>${SETTINGS_STYLE}</style>
 </head>
 <body data-token="${escapeHtml(options.token)}">
 <div class="screen">

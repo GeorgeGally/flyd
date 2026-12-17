@@ -1,5 +1,5 @@
 import { readFullReport } from "./full-report.js";
-import { markWindowClosed, markWindowOpen } from "./window-presence.js";
+import { LASTING_SESSION, markWindowClosed, markWindowOpen } from "./window-presence.js";
 import { listItems, oversizedListItems } from "../council/standard.js";
 import { recommendationText } from "../intelligence/executive/decision-step.js";
 import { PreparationStore } from "../runtime/preparation-store.js";
@@ -9,6 +9,8 @@ import { appendConfirmedTodos } from "../work/work-hypothesis/confirmed-todos.js
 import { MAX_TODO_CHARS, readTodos, tickTodo, type TodoRow } from "./todos.js";
 import { renderRoutinesPage } from "./routines-page.js";
 import { renderSettingsPage } from "./settings-page.js";
+import { renderNoticedPage } from "./noticed-page.js";
+import { changeNoticed, isClock, isNoticedKind, noticedView, setStopped } from "../runtime/noticed.js";
 import { renderWhatsAppPage } from "./whatsapp-page.js";
 import { boardUrls, isBoardKey, LieselLauncher } from "./liesel.js";
 import { renderOpenBoardPage } from "./open-board-page.js";
@@ -56,7 +58,7 @@ import { activityObjectsFromShow, artifactObjectsFromShow, decisionObjectsFromSh
 import { jevHealthNotice } from "../cognition/system-one/health.js";
 import { inFlydsVoice } from "./flyd-voice.js";
 import { handledBy, renderBriefing, stateOf } from "./executive.js";
-import { answerLead, deliver, reportFromReply } from "../runtime/delivery.js";
+import { deliver, reportFromReply } from "../runtime/delivery.js";
 import { condense, fitsAtAGlance, georgeMarkdown, staffLine, type GeorgeLine } from "./for-george.js";
 import { cardIntentOf } from "./card-intent.js";
 import { showOf, situationOf, titleOf, type ShowProject, type ShowScreen } from "./show.js";
@@ -194,6 +196,8 @@ export interface RenderedMessage {
    */
   card?: { kind: "landed" | "blocker" | "note"; line: string; sub?: string; url?: string };
   timestamp?: string;
+  /** Flyd said this first: the kind he can stop from here. */
+  noticed?: ConversationMessage["noticed"];
   /** The quiet line under one of Flyd's replies: live while it works, then finished and kept. */
   status?: ReplyStatus;
   waiting?: string;
@@ -293,12 +297,6 @@ interface StreamUpdate {
  */
 function glance(text: string, source: NonNullable<RenderedMessage["summary"]>["source"], pending = false, keepAsk = true): NonNullable<RenderedMessage["summary"]> {
   return { html: renderMarkdown(condense(text, { keepAsk })), source, ...(pending ? { pending: true } : {}) };
-}
-
-/** Flyd's own answer: whole when it fits the lead-line rule, else its lead line and two more, the rest behind "more". */
-function ownAnswer(text: string): Pick<RenderedMessage, "summary" | "expanded"> & { body: string } {
-  const lead = answerLead(text);
-  return lead === null ? { body: text } : { body: text, summary: { html: renderMarkdown(lead), source: "flyd" }, ...(isActionable(text) ? { expanded: true } : {}) };
 }
 
 /** What an older answer said in place of its list, before the chat carried the answer whole. */
@@ -635,7 +633,7 @@ export class SnapshotDiffer {
       if (message.role !== "assistant" || !message.aside) continue;
       // Two independent permissions/results may have identical prose.
       // Text-based staff dedupe must NEVER merge source-owned Objective cards.
-      if (/^(?:cos:offer:|cos:outcome:|meeting-prep:)/.test(message.id)) continue;
+      if (/^(?:cos:offer:|cos:outcome:|meeting-prep:|noticed:)/.test(message.id)) continue;
       const said = staffLine(message.text, handledOf(message));
       if (said.kind === "absorbed") continue;
       const key = `${said.kind} ${said.kind === "landed" ? said.url ?? "" : ""} ${said.line.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()}`;
@@ -668,14 +666,13 @@ export class SnapshotDiffer {
       // An authenticated canonical CoS offer/outcome is a source record, not
       // staff chatter to be dropped by heuristic summarization or attention
       // filters. Its presentation must remain recoverable even when failed.
-      const canonicalWork = /^(?:cos:offer:|cos:outcome:|meeting-prep:)/.test(message.id);
+      const canonicalWork = /^(?:cos:offer:|cos:outcome:|meeting-prep:|noticed:)/.test(message.id);
       if (!toHim && !canonicalWork && absorbed(message, handled)) continue;
       // Landed, his call or stuck: a compact card, whether or not it answers something he typed.
       const relay = message.role === "assistant" && message.aside ? staffLine(message.text, handled) : undefined;
       // A relay card's line is the staff's, so it passes the outgoing checks too; a decision stays his whatever its words.
       if (!toHim && !canonicalWork && relay && relay.kind !== "absorbed" && relay.kind !== "decision" && this.heldRelay(relay.line, asked)) continue;
-      // An answer to his own question is never muted as routine: firstmate's is told by Flyd, Flyd's own
-      // shows whole when it fits a glance and else leads with its first few lines.
+      // An answer to his own question is never muted as routine: firstmate's is told by Flyd, Flyd's own shows whole.
       // A long answer to his own question reads whole in the chat, even when Artefacts keeps a copy; one whose list
       // is over the chat's limit shows its summary, with the whole reply folded under it.
       const folded = message.artefact && oversizedListItems(message.artefact) && !oversizedListItems(message.text) ? message.artefact : undefined;
@@ -686,7 +683,8 @@ export class SnapshotDiffer {
           : relay && relay.kind !== "absorbed" ? { body: message.text, summary: { html: renderMarkdown(georgeMarkdown(relay)), source: "flyd" } }
             : !message.answers ? (message.aside ? this.relaySummary(message, fresh, toHim, asked) : this.summarize(message, fresh))
               : message.answers.startsWith("note:") ? this.interpret(message, snapshot, fresh, asked)
-                : ownAnswer(message.text);
+                // Flyd's own answer is the answer: every line of it, however long.
+                : { body: wholeAnswer(message), whole: true };
       if (!parts) continue;
       // A question the staff put to him mid-reply is answerable where it stands too, until he has spoken since.
       // Exact CoS card actions use the real waiting report, not inferred
@@ -767,6 +765,7 @@ export class SnapshotDiffer {
         ...(message.waiting && message.settled ? { settled: true, ...(message.doing ? { doing: message.doing } : {}) } : {}),
         ...(message.answers ? { answers: message.answers } : {}),
         ...(message.aside ? { aside: true } : {}),
+        ...(message.noticed ? { noticed: message.noticed } : {}),
         ...(message.replyTo ? { replyTo: message.replyTo, ...(message.replyQuote ? { replyQuote: message.replyQuote } : {}) } : {}),
         ...(message.receipt ? { receipt: message.receipt } : {}),
         ...(choice ? { choice } : {}),
@@ -1183,13 +1182,18 @@ export class ConversationViewServer {
       await this.feedsAction(req, res);
       return;
     }
-    if (req.method === "GET" && url.pathname === "/settings") {
+    if (url.pathname === "/api/noticed") {
+      await this.noticedAction(req, res);
+      return;
+    }
+    if (req.method === "GET" && (url.pathname === "/settings" || url.pathname === "/noticed")) {
       res.writeHead(200, {
         "content-type": "text/html; charset=utf-8", "cache-control": "no-store",
         "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'",
         "referrer-policy": "no-referrer",
       });
-      res.end(renderSettingsPage({ token: this.token, theme: readViewTheme(this.themeFile) }));
+      const page = { token: this.token, theme: readViewTheme(this.themeFile) };
+      res.end(url.pathname === "/noticed" ? renderNoticedPage(page) : renderSettingsPage(page));
       return;
     }
     if (url.pathname === "/api/machines") {
@@ -2443,6 +2447,30 @@ export class ConversationViewServer {
     }
   }
 
+  /** "Flyd noticed": what he said first and why; which kinds he may raise, and the quiet hours. */
+  private async noticedAction(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const origin = req.headers.origin;
+    if ((origin !== undefined && !isLoopbackHost(origin.replace(/^http:\/\//, ""), this.port)) ||
+        !sameToken(req.headers["x-flyd-view-token"], this.token)) {
+      sendJson(res, 403, { error: "forbidden" });
+      return;
+    }
+    if (req.method !== "GET" && req.method !== "POST") { sendJson(res, 405, { error: "method not allowed" }); return; }
+    try {
+      if (req.method === "POST") {
+        let body: Record<string, unknown> | null = null;
+        try { body = JSON.parse(await readBody(req, 2048)) as Record<string, unknown> | null; } catch { /* answered below */ }
+        if ((body?.action === "stop" || body?.action === "start") && isNoticedKind(body.kind)) setStopped(body.kind, body.action === "stop");
+        else if (body?.action === "quiet" && isClock(body.from) && isClock(body.to)) {
+          const { from, to } = body;
+          changeNoticed((state) => ({ ...state, quietFrom: from, quietTo: to }));
+        } else { sendJson(res, 400, { error: "That request wasn't understood." }); return; }
+      }
+      const { posts, ...view } = noticedView();
+      sendJson(res, 200, { ...view, posts: posts.map((post) => ({ id: post.id, kind: post.kind, at: post.at, why: post.why, html: renderMarkdown(post.text) })) });
+    } catch { sendJson(res, 500, { error: "This couldn't be read or saved. Try again in a moment." }); }
+  }
+
   private async routineAction(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const origin = req.headers.origin;
     if ((origin !== undefined && !isLoopbackHost(origin.replace(/^http:\/\//, ""), this.port)) ||
@@ -3326,7 +3354,7 @@ export class ConversationViewServer {
   private async lastingSession(): Promise<string | undefined> {
     try {
       const sessions = await this.source.listSessions();
-      return sessions.find((session) => /^window:[a-f0-9]{32}$/.test(session.id))?.id;
+      return sessions.find((session) => LASTING_SESSION.test(session.id))?.id;
     } catch {
       return undefined;
     }

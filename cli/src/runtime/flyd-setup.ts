@@ -153,8 +153,7 @@ export async function flydModelAssignments(): Promise<ModelAssignment[]> {
       setBy: overridden ? override! : modelRoutingSource("quick"),
     });
   };
-  quickJobs("Reading the room before each chat reply when Jev is unsure", "FLYD_ROUTING_FALLBACK_MODEL");
-  quickJobs("Deciding who answers a message in the window (Flyd or firstmate) when Jev is unsure, retelling firstmate's replies and artefacts, and the status line under a waiting message");
+  quickJobs("Deciding who answers a message in the window (Flyd or firstmate) when Jev is unsure, retelling firstmate's replies and artefacts, and the status line under a waiting message", "FLYD_ROUTING_FALLBACK_MODEL");
 
   const workers = attempt(() => loadFlydWorkerConfigs()) ?? [];
   add({
@@ -246,7 +245,7 @@ export async function flydModelAssignments(): Promise<ModelAssignment[]> {
 /** Switches that change what Flyd does; only the ones that are set are reported, the rest are at their code defaults. */
 const SWITCHES = [
   "FLYD_AUTONOMY", "FLYD_COUNCIL", "FLYD_MUSE", "FLYD_SELF_IMPROVE", "FLYD_TASTE_LEARNING", "FLYD_TASTE_SKILLS",
-  "FLYD_PROFILE_AUTOLEARN", "FLYD_ROUTING_CASCADE", "FLYD_ROUTING_LEARNING", "FLYD_ROOM", "FLYD_JEV_TURN_ROUTE",
+  "FLYD_PROFILE_AUTOLEARN", "FLYD_ROUTING_CASCADE", "FLYD_ROUTING_LEARNING", "FLYD_JEV_TURN_ROUTE",
   "FLYD_VIEW_SUMMARIES", "FLYD_SUMMARY_ALWAYS", "FLYD_AUTO_ANSWER", "FLYD_PREDICTIONS", "FLYD_FIRSTMATE",
   "FLYD_TRANSITIONS_DISABLED", "FLYD_PROVIDER", "FLYD_CLAUDE", "FLYD_CLAUDE_MONTHLY_CAP_USD",
 ];

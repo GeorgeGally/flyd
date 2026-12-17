@@ -29,7 +29,7 @@ export const W6: ReplayCase[] = [
     id: `robot-prompt-${sessionId.split("-")[0]}`, about: "an unattended run's own prompt is never shown as something he said",
     message: "how much is kayak rental at the harbour?",
     home: { turns: [{ sessionId, user: ROBOT, assistant: "Kayak rental at the harbour is listed at twelve an hour." }] },
-    expect: { hides: [`User: ${ROBOT}`], readerNeverSees: [ROBOT] },
+    expect: { hides: [`User: ${ROBOT}`] },
   })),
   {
     id: "topic-scraps", about: "scraps the topic extractor kept never reach an unrelated question",
@@ -51,16 +51,16 @@ export const W6: ReplayCase[] = [
     id: "topic-scraps-same-words", about: "a scrap that shares a word with the question is still not offered as a fact",
     message: "where can I buy oars for a rowing boat?",
     home: { claims: [{ entityId: "topic:4b5a6978", attribute: "constraint", value: "the oars must be varnished twice", parentEntityId: `project:${REPLAY_PROJECT}`, authority: "inferred" }] },
-    expect: { hides: ["the oars must be varnished twice"], readerNeverSees: ["the oars must be varnished twice"] },
+    expect: { hides: ["the oars must be varnished twice"] },
   },
   {
     id: "git-state-personal", about: "which branch a repository is on never reaches a question that is not about code",
-    message: "which branch of the library is open late?", home: { claims: [GIT_BRANCH] },
-    expect: { hides: ["kelp-sorting"], readerNeverSees: ["kelp-sorting"] },
+    message: "which branch of the library is open late?", home: { claims: [GIT_BRANCH] }, paths: ["sure"],
+    expect: { hides: ["kelp-sorting"] },
   },
   {
     id: "git-state-code", about: "a question about the code still gets the branch",
-    message: "why does the sorter drop the last item?", home: { claims: [GIT_BRANCH] }, reading: { route: "answer", needsCode: true },
+    message: "why does the sorter drop the last item?", home: { claims: [GIT_BRANCH] }, reading: { route: "answer", needsCode: true }, paths: ["sure"],
     expect: { shows: ["branch: kelp-sorting"] },
   },
   {

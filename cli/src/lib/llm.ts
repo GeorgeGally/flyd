@@ -317,7 +317,22 @@ export async function agentLoop(
     : agentLoopAnthropic(system, userMessage, tools, onToolCall, model, maxIterations, options);
 }
 
+/** An earlier turn of the conversation, sent to the model as a message of its own. */
+export interface HistoryTurn { role: "user" | "assistant"; content: string }
+
+/** The conversation as provider messages: earlier turns, then the new one. Providers want it to open with the user. */
+function withHistory(history: HistoryTurn[] | undefined, userMessage: string): HistoryTurn[] {
+  const turns = (history ?? []).filter((turn) => turn.content.trim()).map(({ role, content }) => ({ role, content }));
+  return [
+    ...(turns[0]?.role === "assistant" ? [{ role: "user" as const, content: "(The conversation picks up here.)" }] : []),
+    ...turns,
+    { role: "user", content: userMessage },
+  ];
+}
+
 export interface AgentLoopOptions {
+  /** Earlier turns of this conversation, oldest first. */
+  history?: HistoryTurn[];
   /** Aborts in-flight provider requests; tool calls stop at the next boundary. */
   signal?: AbortSignal;
   /**
@@ -762,7 +777,7 @@ async function agentLoopAnthropic(
   const client = new Anthropic({ apiKey: connection.apiKey, baseURL: connection.baseURL, defaultHeaders: anthropicHeaders(connection), ...(meteredEnabled() ? { maxRetries: 0 } : {}) });
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const messages: any[] = [{ role: "user", content: userMessage }];
+  const messages: any[] = withHistory(options.history, userMessage);
 
   // Flyd's own account caches the stable prompt, the tools and the growing
   // history, so each tool round and the next turn re-read them at a tenth of the price.
@@ -866,7 +881,7 @@ async function agentLoopOpenAI(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const messages: any[] = [
     { role: "system", content: system },
-    { role: "user", content: userMessage },
+    ...withHistory(options.history, userMessage),
   ];
 
   const oaiTools = tools.map((t) => ({
@@ -955,7 +970,7 @@ async function agentLoopOpenAIResponses(
   // Response output items are valid subsequent input items. Keeping them in the
   // local loop preserves reasoning and tool-call context without server-side session state.
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const input: any[] = [{ role: "user", content: userMessage }];
+  const input: any[] = withHistory(options.history, userMessage);
   const responseTools = tools.map((tool) => ({
     type: "function" as const,
     name: tool.name,

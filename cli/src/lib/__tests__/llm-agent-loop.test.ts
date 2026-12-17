@@ -192,6 +192,28 @@ describe("agentLoop tool budget", () => {
     expect(answer).toBe("final answer");
   });
 
+  it("sends the conversation as turns of its own, oldest first, to every kind of provider", async () => {
+    const history = [
+      { role: "user" as const, content: "which ferry?" }, { role: "assistant" as const, content: "The 07:40." },
+      { role: "user" as const, content: "   " }, { role: "assistant" as const, content: "It sails daily." },
+    ];
+    const said = ["which ferry?", "The 07:40.", "It sails daily.", "why not the later one?"];
+    for (const model of ["claude-test", "gpt-4o-mini", "gpt-5.6-sol"]) {
+      state.calls.length = 0;
+      await agentLoop("system", "why not the later one?", [readTool], () => "ok", model, 3, { history });
+      const call = state.calls[0]!;
+      const sent = ((call.messages ?? call.input) as Array<{ role: string; content: unknown }>).filter((turn) => turn.role !== "system" && turn.role !== "developer").slice(0, said.length);
+      expect(sent.map((turn) => turn.role), model).toEqual(["user", "assistant", "assistant", "user"]);
+      for (const [index, text] of said.entries()) expect(JSON.stringify(sent[index]!.content), model).toContain(text);
+    }
+  });
+
+  it("opens with the user when the oldest turn kept is Flyd's", async () => {
+    await agentLoop("system", "and then?", [], () => "", "gpt-4o-mini", 1, { history: [{ role: "assistant", content: "Morning." }] });
+    const sent = (state.calls[0]!.messages as Array<{ role: string }>).filter((turn) => turn.role !== "system").slice(0, 3);
+    expect(sent.map((turn) => turn.role)).toEqual(["user", "assistant", "user"]);
+  });
+
   it("honors a caller's smaller tool budget for a conversational turn", async () => {
     state.script = ["grep", "grep", null];
     const called: string[] = [];

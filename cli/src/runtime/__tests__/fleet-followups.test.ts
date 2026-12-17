@@ -18,7 +18,7 @@ describe("fleet followups", () => {
     dir = mkdtempSync(join(tmpdir(), "flyd-followups-"));
     paths = agendaPaths(dir);
     vi.stubEnv("FLYD_AGENDA_DIR", dir);
-    vi.stubEnv("FLYD_ROOM", "0");
+
   });
   afterEach(() => {
     vi.unstubAllEnvs();

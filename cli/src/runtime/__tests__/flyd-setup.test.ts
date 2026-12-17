@@ -57,8 +57,7 @@ describe("Flyd's own setup", () => {
     expect(report).not.toContain("Learning facts George states about himself into USER.md");
     for (const model of new Set(Object.entries(CONFIGURED).filter(([key]) => key !== "FLYD_PROFILE_LEARN_MODEL" && key !== "FLYD_MODELS_PATH").map(([, value]) => value))) expect(report).toContain(model);
     expect(report).toMatch(/Chat: [^\n]*openai:gpt-5\.6-sol \[[^\]]*models\.json jobs\.chat\]; if it fails: openai:gpt-5\.6-luna, then commandcode:moonshot\/kimi-k3/);
-    expect(report).toMatch(/Reading the room[^\n]*openai:gpt-5\.6-mini \[FLYD_ROUTING_FALLBACK_MODEL\]/);
-    expect(report).toMatch(/Deciding who answers[^\n]*openai:gpt-5\.6-sol \[[^\]]*models\.json jobs\.quick\]/);
+    expect(report).toMatch(/Deciding who answers[^\n]*openai:gpt-5\.6-mini \[FLYD_ROUTING_FALLBACK_MODEL\]/);
     expect(report).toMatch(/Speaking replies aloud: gpt-4o-mini-tts-2025-12-15 \[FLYD_TTS_MODEL\]/);
     expect(report).toMatch(/LIVE voice sessions[^\n]*gpt-realtime-2\.1, transcribing George with gpt-realtime-whisper/);
     expect(report).toMatch(/Web search: DuckDuckGo, then DuckDuckGo through Jina Reader, then Brave Search, then OpenAI web search on gpt-5\.6-luna, then Mwmbl, then Google News, then Wikipedia; right now: /);

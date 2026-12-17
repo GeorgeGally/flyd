@@ -31,7 +31,7 @@ export interface TurnReceipt {
   answer: string;
   status: "succeeded" | "failed";
   error?: string;
-  /** The turn's plan (turn-plan.ts), or "unplanned" when no room reading came back in time. */
+  /** The turn's plan (turn-plan.ts), or "unplanned" for background work, which is never read. */
   plan?: { route: string; source?: "jev" | "llm"; cover: string[]; skill?: string; /** A short reply that took the light path. */ light?: true };
   routing?: RoutingTrace;
   /** Judgment policy supplied, not a claim that the model followed it. */

@@ -219,9 +219,9 @@ describe("chat is the delivery surface for chat-origin work", () => {
     h.store.close();
   });
 
-  it("T0: a delegate-route turn that hands off waits for its answer under his message instead of a promise", async () => {
+  it("T0: a delegate-route turn that hands off tells him so, and the answer still comes back under his message", async () => {
     vi.stubEnv("FLYD_COS", "1");
-    vi.stubEnv("FLYD_ROOM", "0");
+
     vi.stubEnv("FLYD_FIRSTMATE", "0");
     const { respondToConversation } = await import("../../runtime/conversation-responder.js");
     let deferred = false;
@@ -240,12 +240,12 @@ describe("chat is the delivery surface for chat-origin work", () => {
     vi.unstubAllEnvs();
     process.env.FLYD_COMMAND_DIR = join(home, "command");
     const { listObjectives } = await import("../cos/objectives.js");
-    expect([reply, deferred, listObjectives().map((objective) => objective.answerTurn)]).toEqual(["", true, [true]]);
+    expect([reply, deferred, listObjectives().map((objective) => objective.answerTurn)]).toEqual(["I've asked for this and will report back here.", true, [true]]);
   }, 20_000);
 
   it("T0b: a substantive reply plus a hand-off is kept, and the result later appears under the same turn", async () => {
     vi.stubEnv("FLYD_COS", "1");
-    vi.stubEnv("FLYD_ROOM", "0");
+
     vi.stubEnv("FLYD_FIRSTMATE", "0");
     const { respondToConversation } = await import("../../runtime/conversation-responder.js");
     const kept: Array<boolean | undefined> = [];

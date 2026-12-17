@@ -10,6 +10,7 @@ import type { AnswerBody } from "./answer-form.js";
 import type { ThreadList } from "./project-threads.js";
 import type { ChatScope } from "../runtime/chat-scope.js";
 import type { SiteHints, SitePage } from "./site-changes.js";
+import type { NoticedKind } from "../runtime/noticed.js";
 import type { ReplyStatus } from "./reply-status.js";
 
 export type { ReplyStatus };
@@ -75,6 +76,8 @@ export interface ConversationMessage {
   /** Flyd gave this answer for him, by a standing rule of his: the rule, in his recorded words. */
   answeredFor?: string;
   flydAsked?: boolean;
+  /** Flyd said this first, unasked: what kind of thing it is, so he can stop that kind from the message. */
+  noticed?: NoticedKind;
   /** The one quiet line under one of Flyd's replies: what it is doing while it works, then a finished line that stays. */
   status?: ReplyStatus;
   /** He took back the answer Flyd gave for him to the question this replies to. */

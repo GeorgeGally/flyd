@@ -3,7 +3,7 @@ import { PROJECTS } from "./shared.js";
 
 // Looking is always allowed; only changing something is gated.
 
-const REFUSED = "Skipped (not this turn)";
+const REFUSED = "you don't change files or code from the shell";
 const talk = { message: "what's wrong with Teacup Stack?", home: { projects: PROJECTS } };
 
 export const W8: ReplayCase[] = [
@@ -40,8 +40,8 @@ export const W8: ReplayCase[] = [
     { id: "redirect", command: "echo 1 > levels.txt" },
     { id: "script", command: "git status && npm test" },
   ].map(({ id, command }): ReplayCase => ({
-    id: `no-${id}-on-answer`, about: `"${command}" is refused on a turn that only answers`, ...talk,
+    id: `no-${id}-on-answer`, about: `"${command}" is refused in chat: changes to files go through a team`, ...talk,
     calls: [{ name: "bash", input: { command } }],
-    expect: { results: [{ has: "Skipped" }] },
+    expect: { results: [{ has: ["Skipped", REFUSED] }] },
   })),
 ];

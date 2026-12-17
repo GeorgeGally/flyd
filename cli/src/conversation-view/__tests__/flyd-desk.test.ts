@@ -1308,3 +1308,28 @@ describe("conversation action confirmations", () => {
     expect(desk.exchanges(session)[0].answer?.text).toBe("true/false");
   });
 });
+
+describe("FlydDesk carried lookups", () => {
+  it("hand a follow-up in the same session what was looked up, and never write it to disk", async () => {
+    const seen: Array<Array<{ role: string; lookups?: unknown }>> = [];
+    const asks = join(dir, "asks-carry");
+    const desk = new FlydDesk({
+      dir: asks,
+      answer: async (_question, history, _step, turn) => {
+        seen.push(history);
+        turn?.onLookups([{ name: "email_read", input: {}, result: "mail-body-zq81" }]);
+        return "Done.";
+      },
+    });
+    desk.ask("First", [], "session");
+    await until(() => (readdirSync(asks).some((name) => name.endsWith(".json")) && readFileSync(join(asks, readdirSync(asks).find((name) => name.endsWith(".json"))!), "utf8").includes("Done.") ? true : undefined));
+    desk.ask("Second", [], "session");
+    await until(() => (seen.length === 2 ? true : undefined));
+    expect(JSON.stringify(seen[1])).toContain("mail-body-zq81");
+    for (const name of readdirSync(asks)) expect(readFileSync(join(asks, name), "utf8")).not.toContain("mail-body-zq81");
+    const restarted = new FlydDesk({ dir: asks, answer: async (_q, history) => { seen.push(history); return "ok"; } });
+    restarted.ask("Third", [], "session");
+    await until(() => (seen.length === 3 ? true : undefined));
+    expect(JSON.stringify(seen[2])).not.toContain("mail-body-zq81");
+  });
+});

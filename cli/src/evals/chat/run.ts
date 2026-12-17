@@ -16,7 +16,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  buildJudgePrompt, evalJudgeModel, median, parseJudgeVerdict, percentile, scoreChatEval,
+  buildJudgePrompt, evalJudgeModel, fillPlaceholders, median, parseJudgeVerdict, percentile, scoreChatEval,
   type ChatEvalCase, type ChatEvalObservation, type Placeholders,
 } from "./scoring.js";
 
@@ -89,7 +89,7 @@ async function main(): Promise<void> {
   const judgeModel = evalJudgeModel();
   const only = argValue("--only")?.split(",").map((id) => id.trim()).filter(Boolean);
   const suite = argValue("--suite") ?? "chat";
-  if (!["chat", "decisions", "decisions-heldout", "delivery"].includes(suite)) throw new Error(`Unknown eval suite: ${suite}`);
+  if (!["chat", "decisions", "decisions-heldout", "delivery", "everyday"].includes(suite)) throw new Error(`Unknown eval suite: ${suite}`);
   const outputRoot = resolve(argValue("--output-dir") ?? join(resolveFlydDir(), "evals", "chat"));
   let decisionSandbox: string | undefined;
   // Fictional decision cases must not inherit or alter George's personal
@@ -124,7 +124,8 @@ async function main(): Promise<void> {
   const tools = toolProfile(argValue("--tools") ?? "current");
 
   const caseFile = suite === "chat" ? "cases.json" : `${suite}.json`;
-  const cases = JSON.parse(readFileSync(fileURLToPath(new URL(`./${caseFile}`, import.meta.url)), "utf8")) as ChatEvalCase[];
+  const file = JSON.parse(readFileSync(fileURLToPath(new URL(`./${caseFile}`, import.meta.url)), "utf8")) as ChatEvalCase[] | { home: EverydayHome; cases: ChatEvalCase[] };
+  const cases = Array.isArray(file) ? file : file.cases;
   const selected = only ? cases.filter((item) => only.includes(item.id)) : cases;
   if (selected.length === 0) throw new Error(`No eval cases match ${only?.join(",")}`);
 
@@ -133,6 +134,9 @@ async function main(): Promise<void> {
   const flydRoot = fileURLToPath(new URL("../../../../", import.meta.url));
   const values = placeholders(flydRoot);
   const results: CaseResult[] = [];
+  // An invented George, seeded into the sandbox: his profile, curated memory and earlier chats.
+  const everyday = !Array.isArray(file);
+  if (everyday) await seedEverydayHome(file.home, values, decisionSandbox!);
 
   for (const testCase of selected) {
     const route = interpretAgentInput(testCase.ask).kind;
@@ -143,13 +147,13 @@ async function main(): Promise<void> {
     const started = Date.now();
     if (route === "conversation") {
       try {
-        const memory = suite === "chat" ? await retrieveAgentMemory(testCase.ask) : { verdict: "insufficient" as const, matches: [] };
+        const memory = suite === "chat" || everyday ? await retrieveAgentMemory(testCase.ask) : { verdict: "insufficient" as const, matches: [] };
         observed.answer = await respondToConversation({
           sessionId: `eval-${testCase.id}`,
           turnNumber: (testCase.history?.length ?? 0) / 2 + 1,
           message: testCase.ask,
           history: testCase.history ?? [],
-          ...(suite !== "chat" ? { now: () => new Date("2026-10-12T05:00:00Z") } : {}),
+          ...(suite !== "chat" && !everyday ? { now: () => new Date("2026-10-12T05:00:00Z") } : {}),
           memory,
           situation,
           crossRepo,
@@ -241,6 +245,27 @@ async function main(): Promise<void> {
   lines.push(`Results: ${join(directory, `${stamp}.jsonl`)}`);
   process.stdout.write(`${lines.join("\n")}\n`);
   process.exit(passed === results.length ? 0 : 1);
+}
+
+interface EverydayHome {
+  user: string;
+  memory: Array<[section: string, text: string]>;
+  conversations: Array<{ session: string; user: string; assistant: string }>;
+}
+
+/** Writes the invented home of the everyday suite. Only ever into the run's own sandbox. */
+async function seedEverydayHome(home: EverydayHome, values: Placeholders, sandbox: string): Promise<void> {
+  writeFileSync(process.env.FLYD_USER_PROFILE ?? join(sandbox, "USER.md"), home.user);
+  const { memoryPaths } = await import("../../council/memory-store.js");
+  const sections = [...new Set(home.memory.map(([section]) => section))];
+  const memory = sections.map((section) => `## ${section}\n${home.memory.filter(([name]) => name === section)
+    .map(([, text]) => `- ${fillPlaceholders(text, values)} <!--u:${values.today}-->`).join("\n")}`).join("\n\n");
+  mkdirSync(join(memoryPaths().memory, ".."), { recursive: true });
+  writeFileSync(memoryPaths().memory, `# Flyd memory\n\n${memory}\n`);
+  const { CognitiveCurator } = await import("../../cognition/curator/curator.js");
+  const curator = new CognitiveCurator();
+  try { for (const turn of home.conversations) curator.recordConversationTurn({ sessionId: turn.session, user: turn.user, assistant: turn.assistant }); }
+  finally { curator.close(); }
 }
 
 interface DeliveryResult {

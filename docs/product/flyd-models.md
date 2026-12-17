@@ -61,7 +61,7 @@ models bill the separate `OPENAI_API_KEY` and are not that allowance.
 | Job (`jobs.<name>`) | Default | Notes |
 | --- | --- | --- |
 | `chat`: Flyd window, TUI, overlay invocations, background agenda runs | Claude Sonnet 5.5, then DeepSeek V4.1 Flash on OpenCode Go | |
-| `quick`: room reading/routing, query rewrites, the view's routing, retold answers, status lines, typing prediction, reply summaries | DeepSeek V4.1 Flash on OpenCode Go, then Claude Haiku 5.5 | Reply summaries can fall back to xAI Grok (`XAI_API_KEY` or the grok CLI's key) |
+| `quick`: query rewrites, the view's routing, retold answers, status lines, typing prediction, reply summaries | DeepSeek V4.1 Flash on OpenCode Go, then Claude Haiku 5.5 | Reply summaries can fall back to xAI Grok (`XAI_API_KEY` or the grok CLI's key) |
 | `background`: learning, synthesis, curation, the news edition, the council, taste | DeepSeek V4.1 Flash on OpenCode Go, then Claude Haiku 5.5 | |
 | `worker`: overlay questions (fn key, text and voice), LIVE's look-ups and actions, `flyd code` | DeepSeek V4.1 Flash on OpenCode Go, then Claude Haiku 5.5 | Each entry needs its provider's key; `/free` models are dropped when a paid one is listed. Screenshots go to this job: DeepSeek V4.1 Flash on OpenCode Go reads images (checked live 2026-12-15) |
 | `crew`: `flyd crew`, `start_coding_task` | Claude Code (`claude -p`) on George's subscription, its own default model | `claude/<model>` or `cursor/<model>`; later entries are backups a refused crewmate moves to in the same worktree. None by default: a limited Claude waits |
@@ -173,7 +173,7 @@ Each agenda-tick job records under its own source, `runtime/agenda-tick:<job>`.
 | `FLYD_TOKEN_USAGE_FILE` | `~/.flyd/token-usage.json` | Where tokens per source per day are kept |
 | `OPENCODE_API_KEY` | — | Key for `opencode`/`opencode-go` entries, DeepSeek models only |
 | `OPENAI_API_KEY`, `OPENROUTER_API_KEY`, `COMMANDCODE_API_KEY` | — | Keys for `openai`, `openrouter` and `commandcode` entries |
-| `FLYD_ROUTING_FALLBACK_MODEL` | — | Pins the room reader and view router to one exact model |
+| `FLYD_ROUTING_FALLBACK_MODEL` | — | Pins the view router to one exact model |
 | `FLYD_PREDICTION_MODEL` | the quick job's first model | Pins typing prediction to one exact model |
 | `FLYD_PREDICTIONS` | on | `0` turns typing prediction off |
 | `FLYD_VIEW_ANTHROPIC_MODEL` | — | Explicit Anthropic model for reply summaries |

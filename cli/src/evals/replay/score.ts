@@ -21,7 +21,6 @@ const occurrences = (text: string, part: string): number => text.split(part).len
 export function scoreTurn(testCase: ReplayCase, capture: ReplayCapture): string[] {
   const { expect } = testCase;
   const sent = `${capture.system}\n${capture.prompt}`;
-  const router = capture.path === "sure" ? capture.jevRecap : capture.roomPrompt;
   const offered = new Set(capture.tools.map((tool) => tool.name));
   const tokens = turnTokens(capture);
   const last = expect.lastLine === undefined ? "" : lastLine(capture, testCase.message);
@@ -30,8 +29,7 @@ export function scoreTurn(testCase: ReplayCase, capture: ReplayCapture): string[
     ...(expect.hides ?? []).filter((text) => sent.includes(text)).map((text) => `the prompt holds "${text}"`),
     ...(expect.once ?? []).filter((text) => occurrences(sent, text) !== 1).map((text) => `the prompt holds "${text}" ${occurrences(sent, text)} times, not once`),
     ...(expect.lastLine !== undefined && !last.includes(expect.lastLine) ? [`the last line of the conversation is "${last.slice(0, 120)}"`] : []),
-    ...(expect.routerSees ?? []).filter((text) => !router.includes(text)).map((text) => `the router is not shown "${text}"`),
-    ...(capture.path === "room" ? expect.readerNeverSees ?? [] : []).filter((text) => capture.roomPrompt.includes(text)).map((text) => `the room reader is offered "${text}"`),
+    ...(expect.routerSees ?? []).filter((text) => !capture.jevRecap.includes(text)).map((text) => `the router is not shown "${text}"`),
     ...(expect.offers ?? []).filter((name) => !offered.has(name)).map((name) => `the turn does not offer ${name}`),
     ...(expect.maxTokens !== undefined && tokens > expect.maxTokens ? [`the turn is about ${tokens} tokens, over ${expect.maxTokens}`] : []),
     ...(expect.delivers !== undefined && capture.delivered !== expect.delivers ? [`he is told "${capture.delivered}"`] : []),

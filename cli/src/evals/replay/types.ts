@@ -5,12 +5,12 @@
 // ~/.flyd/evals/replay/ and run through the same code (see local.ts).
 
 /**
- * The two ways a turn is read before it is answered. They build different
- * prompts, so every case runs on both: `sure` is Jev deciding the route,
- * `room` is the room reading Flyd falls back to when Jev is not sure.
+ * What Jev made of the turn: `sure` is a confident reading, `unsure` is none he
+ * can stand by. The reading is a hint (which skill, whether it is about code)
+ * and never decides what the answer may do, so every case runs on both.
  */
-export type ReplayPath = "sure" | "room";
-export const REPLAY_PATHS: readonly ReplayPath[] = ["sure", "room"];
+export type ReplayPath = "sure" | "unsure";
+export const REPLAY_PATHS: readonly ReplayPath[] = ["sure", "unsure"];
 
 export interface ReplayExchange {
   said: string;
@@ -71,10 +71,8 @@ export interface ReplayExpectation {
   once?: string[];
   /** The conversation's last line before this message, as the model reads it, holds this. */
   lastLine?: string;
-  /** What the router is told of the conversation holds this: Jev's recap, or the room reader's recent conversation. */
+  /** What Jev is told of the conversation holds this. */
   routerSees?: string[];
-  /** What the room reader is offered must not hold this (checked on the `room` path). */
-  readerNeverSees?: string[];
   /** Tools the turn must put in the model's reach. */
   offers?: string[];
   /** Upper bound for system, prompt and tool definitions together, in estimated tokens. */
@@ -112,13 +110,12 @@ export interface ReplayCase {
 export interface ReplayCapture {
   path: ReplayPath;
   system: string;
+  /** The conversation as the model receives it, turn by turn, then this turn's prompt. */
   prompt: string;
   tools: Array<{ name: string; description?: string }>;
   toolChars: number;
   /** The recap sent to Jev. */
   jevRecap: string;
-  /** The whole prompt the room reader got; empty on the `sure` path. */
-  roomPrompt: string;
   toolResults: string[];
   /** The honesty rewrite prompts asked for. */
   rewrites: string[];

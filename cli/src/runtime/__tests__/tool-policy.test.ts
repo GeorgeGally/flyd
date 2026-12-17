@@ -305,4 +305,12 @@ describe("semantic Action lifecycle", () => {
     const b = semanticActionForToolCall("bash", { command: "git push", repo: "/tmp/flyd" }, clean, "trusted");
     expect(a?.id).toBe(b?.id);
   });
+
+  it("asks before changing what Flyd raises unasked once outside content is in the turn, and not before just reading it", () => {
+    const tainted = { tainted: true };
+    expect(decideToolCall("flyd", { action: "noticed", kind: "finished", on: false }, tainted, "trusted").kind).toBe("confirm");
+    expect(decideToolCall("flyd", { action: "noticed", quiet_from: "00:00", quiet_to: "23:59" }, tainted, "trusted").kind).toBe("confirm");
+    expect(decideToolCall("flyd", { action: "noticed" }, tainted, "trusted")).toEqual({ kind: "allow" });
+    expect(decideToolCall("flyd", { action: "noticed", kind: "finished", on: false }, { tainted: false }, "trusted")).toEqual({ kind: "allow" });
+  });
 });

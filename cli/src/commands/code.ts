@@ -193,7 +193,7 @@ export async function runAgent(): Promise<void> {
         appendJournalTurn({ user, assistant, surface: "cli_chat", ...(tools?.length ? { tools } : {}), ...(understanding ? { understanding } : {}) });
         runCouncilInBackground();
         // One voice: backstage findings reach George through Flyd's own answer
-        // (read-the-room private notes), never as a second message after it.
+        // (private notes), never as a second message after it.
         return null;
       },
       rateStory: async (n, verdict) => {

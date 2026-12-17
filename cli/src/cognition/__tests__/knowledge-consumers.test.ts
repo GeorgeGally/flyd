@@ -14,7 +14,7 @@ import { respondToConversation } from "../../runtime/conversation-responder.js";
 import { memoryEvidenceFromCompiled } from "../../runtime/resolution-receipt.js";
 
 let dir:string,store:IntelligenceEventStore;
-beforeEach(()=>{dir=mkdtempSync(join(tmpdir(),"flyd-consume-"));vi.stubEnv("FLYD_DIR",dir);vi.stubEnv("FLYD_MEMORY_DIR",dir);vi.stubEnv("FLYD_PROJECTS_PATH",join(dir,"projects.json"));vi.stubEnv("FLYD_KNOWLEDGE_REPAIR","active");vi.stubEnv("FLYD_ROOM","0");vi.stubEnv("FLYD_COS","0");store=new IntelligenceEventStore();});
+beforeEach(()=>{dir=mkdtempSync(join(tmpdir(),"flyd-consume-"));vi.stubEnv("FLYD_DIR",dir);vi.stubEnv("FLYD_MEMORY_DIR",dir);vi.stubEnv("FLYD_PROJECTS_PATH",join(dir,"projects.json"));vi.stubEnv("FLYD_KNOWLEDGE_REPAIR","active");vi.stubEnv("FLYD_COS","0");store=new IntelligenceEventStore();});
 afterEach(()=>{store.close();rmSync(dir,{recursive:true,force:true});vi.unstubAllEnvs();});
 
 describe("knowledge consumers",()=>{
@@ -62,7 +62,7 @@ describe("knowledge consumers",()=>{
   it.each(["chat","mobile"] as const)("retains an ordinary %s correction even if generation fails, then uses it in the next actual prompt",async(surface)=>{
     const base={...(surface === "mobile" ? {surface} : {}),sessionId:"knowledge-public",history:[],memory:{verdict:"insufficient" as const,matches:[]},situation:null,onToken:()=>undefined};
     const seen:string[]=[];
-    const deps={models:()=>["gpt-4o-mini"],routeTurn:async()=>null,readRoom:async()=>null,
+    const deps={models:()=>["gpt-4o-mini"],routeTurn:async()=>null,
       runAgentLoop:async (_system:string,prompt:string)=>{seen.push(prompt);return "<final>The Harbor launch date is 2030-06-12.</final>";}};
     await respondToConversation({...base,turnNumber:1,message:"Correction: Harbor launch date is 2030-06-12"},{...deps,runAgentLoop:async()=>{throw new Error("Synthetic model outage");}}).catch(()=>undefined);
     expect(captureKnowledgeSnapshot(store).memory.current.some(c=>c.value==="2030-06-12")).toBe(true);

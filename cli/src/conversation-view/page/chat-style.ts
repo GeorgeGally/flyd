@@ -54,6 +54,10 @@ button { font: inherit; color: inherit; }
 .msg.status-only > .body { display: none; }
 .msg.status-only { width: 100%; }
 
+.stop-noticed { display: block; margin: 20px 0 0; padding: 0; border: 0; background: none; cursor: pointer; font: 400 14px/1.4 var(--sans); color: var(--muted); text-align: left; }
+.stop-noticed:hover { color: var(--strong); text-decoration: underline; text-underline-offset: 3px; }
+.stop-noticed:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 2px; }
+
 .choice { margin-top: 12px; }
 .choice-q { margin: 0 0 8px; font-size: 15px; color: var(--muted); }
 .choice-options { display: flex; flex-wrap: wrap; gap: 8px; }

@@ -21,10 +21,9 @@ registerHooks({ resolve(specifier, context, next) {
 process.env.VITEST = "1"; // Production network/default capture remains off.
 const learning = await import("../src/runtime/routing-learning.ts");
 const { routeMessage, deskOwnerFor } = await import("../src/conversation-view/flyd-desk.ts");
-const { routeWithJev, planTurn, offRoute } = await import("../src/runtime/turn-plan.ts");
+const { routeWithJev, offCode } = await import("../src/runtime/turn-plan.ts");
 const { predicateThreshold } = await import("../src/cognition/system-one/registry.ts");
 const { persistTurnReceipt } = await import("../src/runtime/turn-receipt.ts");
-const { parseRoom } = await import("../src/runtime/read-the-room.ts");
 let root;
 const originalFetch = globalThis.fetch;
 const originalKey = process.env.TYPESAFE_API_KEY;
@@ -252,11 +251,9 @@ test("failed Jev call retains error evidence and abstains", async () => {
   assert.equal(reading.decided, false); assert.equal(reading.route, "clarify");
   assert.match(reading.evidence.judgments.error, /offline/);
 });
-test("harness still blocks mutation on answer/clarify routes", () => {
-  for (const route of ["answer", "clarify"]) {
-    const plan = planTurn({ route, source: "llm" });
-    assert.ok(offRoute(plan, "write_file", { path: "x", content: "x" }));
-  }
+test("harness still blocks changes to files on a message that is not about code", () => {
+  assert.ok(offCode(false, "write_file", { path: "x", content: "x" }, ["/repo"]));
+  assert.ok(offCode(false, "bash", { command: "npm test", repo: "/repo" }, ["/repo"]));
 });
 test("live malformed output and fallback timeout cannot become Firstmate work", async () => {
   const input = { text: "yes", images: 0, recent: [] };
@@ -273,12 +270,6 @@ test("concurrent audits share a lock and do not run the judge twice", async () =
   release(await judge("answer")());
   await first;
   assert.ok(!existsSync(join(root, "routing", "audits", "running")));
-});
-test("a malformed room-reader action does not establish authority", () => {
-  const input = { knowledge: [], notes: [] };
-  assert.equal(parseRoom('{"need":"do","route":"yolo","stance":"Do it"}', input).route, "clarify");
-  assert.equal(parseRoom('{"need":"do","stance":"Do it"}', input).route, "clarify");
-  assert.equal(parseRoom('{"need":"do","route":"act","stance":"Do it"}', input).route, "act");
 });
 test("sealed holdout mistakes cannot leak into self-improvement evidence or nightly scores", async () => {
   const a = entry("sealed", { sessionId: sessionFor("test") });

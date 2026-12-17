@@ -24,6 +24,8 @@ related_components:
 
 # Decide what kind of turn it is once, and let the harness enforce it
 
+> **No longer how typed chat works (2026-12-17).** Enforcing the route in the harness fixed the failures below, but at a worse price: a message read as "hand this off" lost every way to answer it, one read as "unclear" could only ask back, and the room reading added up to 12 seconds. In typed chat the model now decides with every tool in reach, and the room reading is gone. What still stands: the tool policy and contracts gate each call, code is never changed from the chat while the Chief of Staff is on, the status-question guard, and the honesty check. The overlay and LIVE still take the kind of reply from Jev's reading. See `docs/product/flyd-backstage.md`, and test a change here with `npm run evals:chat -- --suite everyday`.
+
 ## Context
 
 Live testing on 2026-09-28 surfaced four chat failures that looked unrelated:
@@ -45,7 +47,7 @@ Two secondary causes made it worse:
 
 ## Solution
 
-The room reading commits to a **turn plan** (`turn-plan.ts`): a `route` and the `cover` points the reply must address. The harness, not the prompt, enforces the route:
+*(Superseded for typed chat, 2026-12-17: kept as history.)* The room reading commits to a **turn plan** (`turn-plan.ts`): a `route` and the `cover` points the reply must address. The harness, not the prompt, enforces the route:
 
 | route | tools in sight | gate lets through | budget |
 |---|---|---|---|
@@ -54,7 +56,7 @@ The room reading commits to a **turn plan** (`turn-plan.ts`): a `route` and the 
 | delegate | only `start_coding_task`, `background_task` | the hand-offs | 3 steps, 2 calls |
 | act | everything | everything (policy still asks for outward/destructive) | 10 steps, 12 calls |
 
-- Hiding tools is the nudge; `offRoute()` in the handler is the rule (a `bash` that writes is still stopped on an answer turn).
+- *(Superseded: `offRoute()` is removed; the tool policy gates each call.)* Hiding tools is the nudge; `offRoute()` in the handler is the rule (a `bash` that writes is still stopped on an answer turn).
 - On `delegate`, reading the code is the crewmate's job: given repo tools, the dispatcher explored until its budget ran out.
 - Unattended runs (jobs, agenda) and turns with no reading keep today's behaviour.
 - The plan goes into every turn receipt (`plan.route`, `"unplanned"` on fallback).

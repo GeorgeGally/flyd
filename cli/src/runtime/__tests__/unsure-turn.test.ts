@@ -3,8 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { respondToConversation, visibleDraft } from "../conversation-responder.js";
-import { readRoomStage, type FastRouteReading } from "../turn-stages.js";
-import type { RoomInput } from "../read-the-room.js";
+import { settleReading, type FastRouteReading } from "../turn-stages.js";
 import type { AgentLoopOptions } from "../../lib/llm.js";
 import { withoutBackstageNames } from "../../lib/backstage.js";
 
@@ -16,26 +15,13 @@ vi.setConfig({ testTimeout: 20_000 });
 afterEach(() => { vi.unstubAllEnvs(); });
 
 const unsure = (route: FastRouteReading["route"]): FastRouteReading => ({ route, confidence: 0.4, source: "jev", decided: false });
-const roomInput: RoomInput = { message: "x", history: [], now: new Date(2026, 11, 17, 10), core: "", knowledge: [], notes: [] };
 const base = { history: [], memory: { verdict: "insufficient" as const, matches: [] }, situation: null };
 
 describe("a turn Jev isn't sure of", () => {
-  it("never waits on the room reading unless it is switched back on", async () => {
-    const reading = vi.fn();
-    const stage = await readRoomStage({ message: "hmm, what about the other one", roomInput, fast: unsure("answer"), unattended: false, sessionId: "s", onReading: reading });
-    expect(reading).not.toHaveBeenCalled();
-    expect(stage).toMatchObject({ room: null, reading: null });
-
-    vi.stubEnv("FLYD_ROOM", "1");
-    await readRoomStage({ message: "hmm, what about the other one", roomInput, fast: unsure("answer"), unattended: false, sessionId: "s", onReading: reading });
-    expect(reading).toHaveBeenCalledTimes(1);
-  });
-
-  it("keeps Jev's sure route, and the overlay's answer when the reading is off its hot path", async () => {
-    const sure = await readRoomStage({ message: "what's on tomorrow", roomInput, fast: { ...unsure("answer"), decided: true, confidence: 0.95 }, unattended: false, sessionId: "s" });
-    expect(sure.reading?.route).toBe("answer");
-    const overlay = await readRoomStage({ message: "what's on tomorrow", roomInput, fast: unsure("act"), unattended: false, sessionId: "s", allowRoomRead: false });
-    expect(overlay.reading).toMatchObject({ route: "answer" });
+  it("is an ordinary answer, and a sure reading keeps its route", () => {
+    const input = { message: "what's on tomorrow", history: [], now: new Date(2026, 11, 17, 10), unattended: false, sessionId: "s" };
+    expect(settleReading({ ...input, fast: unsure("act") }).reading).toMatchObject({ route: "answer" });
+    expect(settleReading({ ...input, fast: { ...unsure("delegate"), decided: true, confidence: 0.95 } }).reading).toMatchObject({ route: "delegate" });
   });
 
   it.each([
@@ -60,7 +46,7 @@ describe("a turn Jev isn't sure of", () => {
         },
         persistReceipt: async (input) => { receipt = input; return input as never; },
       });
-      expect(receipt.plan).toEqual({ route: "unplanned", cover: [] });
+      expect(receipt.plan).toMatchObject({ route: "answer" });
       expect(offered).toContain("hand_off");
       expect(outputs[0]).toMatch(/^Work recorded/);
       expect(existsSync(join(root, "objectives")) && readdirSync(join(root, "objectives")).some((file) => file.endsWith(".json"))).toBe(true);

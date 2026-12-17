@@ -84,10 +84,9 @@ describe("Flyd asked about its own setup", () => {
     expect(given).toContain("gpt-realtime-2.1");
   });
 
-  it("keeps its setup out of turns that aren't about itself, and still passes on what it can't answer", async () => {
+  it("keeps its setup out of turns that aren't about itself", async () => {
     const { given, offered } = await ask("what's the weather in bangkok tonight");
     expect(given).not.toContain("Models, by job:");
-    expect(given).toContain("hand it off in this turn with hand_off");
     expect(offered).toContain("hand_off");
     // A plain question gets the everyday tools: the web, not his code.
     expect(offered).toContain("web_search");

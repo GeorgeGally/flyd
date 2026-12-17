@@ -51,11 +51,15 @@ export const assistantTools: AgentTool[] = [
   },
   {
     name: "flyd",
-    description: "Flyd's own setup, skills and jobs. action=setup gives Flyd's live setup: which model does each job (chat, one-shot thinking, routing, overlay, crew, web search, memory search, summaries, transcription, dictation, LIVE, speech, learning), the switches that are set and which provider keys are present (never the keys) — use it for any question about Flyd's own models, configuration or features instead of guessing or offering to look; news gives today's news edition, already picked for George's taste with why each item matters to him — start there for any news question; skills lists durable skills, standards and pending Skillify proposals; skillify proposes turning recent work into a reusable skill; jobs_status shows background work you took on (status, which done_when points were met) plus scheduled overnight jobs; run_briefing runs the morning briefing job now; job_hunt shows job-search status; improve starts a self-improvement run now — pass George's words as feedback when he says Flyd should get better at something.",
+    description: "Flyd's own setup, skills and jobs. action=setup gives Flyd's live setup: which model does each job (chat, one-shot thinking, routing, overlay, crew, web search, memory search, summaries, transcription, dictation, LIVE, speech, learning), the switches that are set and which provider keys are present (never the keys) — use it for any question about Flyd's own models, configuration or features instead of guessing or offering to look; news gives today's news edition, already picked for George's taste with why each item matters to him — start there for any news question; skills lists durable skills, standards and pending Skillify proposals; skillify proposes turning recent work into a reusable skill; jobs_status shows background work you took on (status, which done_when points were met) plus scheduled overnight jobs; run_briefing runs the morning briefing job now; job_hunt shows job-search status; noticed lists what Flyd raised with George unasked and why, and sets it: pass kind with on=false when he says to stop telling him that kind of thing (on=true to resume), or quiet_from and quiet_to to change his quiet hours; improve starts a self-improvement run now — pass George's words as feedback when he says Flyd should get better at something.",
     input_schema: {
       type: "object",
       properties: {
-        action: { type: "string", enum: ["setup", "news", "skills", "skillify", "jobs_status", "run_briefing", "job_hunt", "improve"], description: "What to do" },
+        action: { type: "string", enum: ["setup", "news", "skills", "skillify", "jobs_status", "run_briefing", "job_hunt", "noticed", "improve"], description: "What to do" },
+        kind: { type: "string", enum: ["finished", "due", "morning", "follow_up"], description: "For noticed: which kind to turn on or off" },
+        on: { type: "boolean", description: "For noticed: whether Flyd may raise that kind" },
+        quiet_from: { type: "string", description: "For noticed: HH:MM, when quiet hours begin" },
+        quiet_to: { type: "string", description: "For noticed: HH:MM, when they end" },
         feedback: { type: "string", description: "For improve: what George said Flyd should do better, in his words" },
         project: { type: "string", description: "Project for run_briefing (optional)" },
       },
@@ -401,6 +405,22 @@ export async function runAssistantTool(
             return `Background work you took on:\n${describeJobs()}\n\n${compound.buildJobsStatusReply()}`;
           }
           case "run_briefing": return compound.buildJobsRunBriefingReply(String(input.project ?? "") || context.situation?.project);
+          case "noticed": {
+            const noticed = await import("./noticed.js");
+            if (noticed.isNoticedKind(input.kind) && typeof input.on === "boolean") noticed.setStopped(input.kind, !input.on);
+            if (input.quiet_from !== undefined || input.quiet_to !== undefined) {
+              const { quiet_from: from, quiet_to: to } = input;
+              if (!noticed.isClock(from) || !noticed.isClock(to)) return "Error: quiet hours need quiet_from and quiet_to, each as HH:MM.";
+              noticed.changeNoticed((state) => ({ ...state, quietFrom: from, quietTo: to }));
+            }
+            const view = noticed.noticedView();
+            return [
+              ...view.kinds.map((kind) => `${kind.name} (${kind.id}): ${kind.on ? "on" : "stopped"}`),
+              `Quiet from ${view.quietFrom} to ${view.quietTo}.`,
+              view.posts.length ? "Raised lately, newest first:" : "Nothing raised yet.",
+              ...view.posts.slice(0, 10).map((post) => `- ${post.at.slice(0, 16)} ${post.kind}: ${post.text.replace(/\s+/g, " ").slice(0, 200)} (why: ${post.why})`),
+            ].join("\n");
+          }
           case "job_hunt": return compound.buildJobHuntStatusReply(context.presentHypothesis);
           case "improve": {
             const [{ runSelfImprovement }, { query }, { notifyMac }] = await Promise.all([
