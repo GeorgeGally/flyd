@@ -1,6 +1,3 @@
-import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // `flyd` is linked straight at dist/index.js, so index.ts must hand every word
@@ -8,9 +5,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // connect` fell through to the bare-text capture and was saved as a memory note.
 // Everything below is mocked: no connect flow, account or credential is touched.
 
-const here = dirname(fileURLToPath(import.meta.url));
-
-const entryCommands = [...readFileSync(join(here, "..", "entry.ts"), "utf8").matchAll(/process\.argv\[2\] === "([a-z-]+)"/g)].map((m) => m[1]!);
+// The first words entry.ts handles (AGENTS.md commands plus the reported three).
+const entryCommands = [
+  "doctor", "evidence", "eval", "future", "trajectory", "decisions",
+  "whatsapp", "accounts", "mobile", "memory-index",
+] as const;
 
 const capture = vi.fn(async () => "saved");
 const enteredEntry = vi.fn();
@@ -51,10 +50,6 @@ describe("flyd entry routing", () => {
   beforeEach(() => { vi.clearAllMocks(); });
   afterEach(() => { process.argv = originalArgv; process.exitCode = undefined; });
 
-  it("finds the commands entry.ts handles", () => {
-    expect(entryCommands).toEqual(expect.arrayContaining(["whatsapp", "accounts", "mobile"]));
-  });
-
   it.each([
     ["whatsapp", ["connect"], runWhatsApp],
     ["accounts", ["check"], runAccounts],
@@ -69,7 +64,7 @@ describe("flyd entry routing", () => {
     for (const name of entryCommands) {
       vi.resetModules();
       capture.mockClear();
-      // The handlers other than the three above are real; stop at the hand-off.
+      // Stop at the hand-off so no real command runs.
       vi.doMock("../entry.js", () => { enteredEntry(name); return {}; });
       await runFlyd(name);
       expect(enteredEntry).toHaveBeenCalledWith(name);

@@ -89,8 +89,8 @@ program
       await runAgent();
       return;
     }
-    // A lone command-shaped word is a mistyped command, not a note. Notes are
-    // quoted text (`flyd "call the plumber"`), which never matches this shape.
+    // A lone lowercase word (quoted or not) is treated as a mistyped command,
+    // not a note. Notes need more than one word, or a capital or other character.
     if (/^[a-z][a-z0-9-]*$/.test(text)) {
       throw new Error(`unknown command "${text}". Run \`flyd --help\` to see the commands. To save a note, quote a sentence: flyd "your note text".`);
     }
@@ -940,7 +940,7 @@ tasks
 // Some installs link the `flyd` binary straight at dist/index.js, bypassing
 // entry.ts. Without this hand-off, `flyd doctor` and friends fell through to
 // the bare-text capture and were silently saved as memory notes.
-// Every first word entry.ts dispatches must be listed here (entry-routing.test.ts checks).
+// Every first word entry.ts dispatches must be listed here.
 const ENTRY_COMMANDS = new Set([
   "doctor", "evidence", "eval", "future", "trajectory", "decisions",
   "whatsapp", "accounts", "mobile", "memory-index",
