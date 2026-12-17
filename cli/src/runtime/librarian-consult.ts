@@ -60,8 +60,6 @@ export async function consultLibrarian(message: string, history: readonly Conver
 const LOOKUP_REPLIES = 3;
 const LOOKUP_CHARS = 1_500;
 const LOOKUPS_CHARS = 6_000;
-/** A kept lookup is dropped from the record, and never shown again, once its reply is this old. */
-export const LOOKUP_MAX_AGE_MS = 7 * 24 * 3_600_000;
 
 /** Files and shell output can hold fetched web text, so a carried result from them is outside content too. */
 function carriedOutside(name: string): boolean {
