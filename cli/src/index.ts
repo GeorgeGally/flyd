@@ -89,6 +89,11 @@ program
       await runAgent();
       return;
     }
+    // A lone command-shaped word is a mistyped command, not a note. Notes are
+    // quoted text (`flyd "call the plumber"`), which never matches this shape.
+    if (/^[a-z][a-z0-9-]*$/.test(text)) {
+      throw new Error(`unknown command "${text}". Run \`flyd --help\` to see the commands. To save a note, quote a sentence: flyd "your note text".`);
+    }
     await runCapture(text);
   });
 
@@ -935,7 +940,11 @@ tasks
 // Some installs link the `flyd` binary straight at dist/index.js, bypassing
 // entry.ts. Without this hand-off, `flyd doctor` and friends fell through to
 // the bare-text capture and were silently saved as memory notes.
-const ENTRY_COMMANDS = new Set(["doctor", "evidence", "eval", "future", "trajectory", "decisions"]);
+// Every first word entry.ts dispatches must be listed here (entry-routing.test.ts checks).
+const ENTRY_COMMANDS = new Set([
+  "doctor", "evidence", "eval", "future", "trajectory", "decisions",
+  "whatsapp", "accounts", "mobile", "memory-index",
+]);
 const viaEntry = (globalThis as { __flydEntry?: boolean }).__flydEntry === true;
 
 (!viaEntry && ENTRY_COMMANDS.has(process.argv[2] ?? "")
