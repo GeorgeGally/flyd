@@ -528,7 +528,7 @@ function confirmOrAllow(
   if (category === "outward") return { kind: "confirm", category, reason: `${action} (leaves this machine)` };
   // Local, reversible work runs on its own unless George chose "ask".
   if (level === "ask") return { kind: "confirm", category, reason: action };
-  const steerable = name === "bash" || (name === "mac" && input.action === "applescript") || name === "schedule";
+  const steerable = name === "bash" || (name === "mac" && input.action === "applescript") || name === "schedule" || (name === "flyd" && input.action === "noticed");
   if (state.tainted && steerable) {
     return { kind: "confirm", category, reason: `${action} (web content was read this turn)` };
   }
