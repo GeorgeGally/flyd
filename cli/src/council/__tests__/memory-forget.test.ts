@@ -37,8 +37,8 @@ describe("forgetting a fact", () => {
   it("takes the line, the saved note, its queue and index entries and the chat that said it, so a later chat cannot find it", async () => {
     await remember({ text: PLOT });
     await remember({ text: CAR });
-    chat("My allotment plot number is 7316. It's beside the old orchard wall, I share the water tap with the Pennywhistle family next door.");
-    const asked = chat("What's my allotment plot number?", "7316, beside the old orchard wall, sharing the water tap with the Pennywhistle family next door.");
+    chat(PLOT);
+    const asked = chat("What's my allotment plot number?", PLOT);
     chat("I drive a green 1974 Larkspur estate");
     const daily = memoryPaths().dailyDir;
     mkdirSync(daily, { recursive: true });
@@ -75,7 +75,7 @@ describe("forgetting a fact", () => {
     expect(await remember({ action: "reject", match: "Larkspur" })).toContain("Deleted with it: 1 saved note");
     expect(notes()).not.toContain("Larkspur");
 
-    writeFileSync(join(RAW_DIR, "2026-12-02-long.md"), "---\nsource: cli\n---\nGeorge drives a green 1974 Larkspur estate. He also keeps bees.");
+    writeFileSync(join(RAW_DIR, "2026-12-02-long.md"), "---\nsource: cli\n---\nGeorge drives a green 1974 Larkspur estate to work. He also keeps bees.");
     applyMemoryOps([{ op: "add", section: "Facts", text: `${CAR} to work`, sources: ["cap:2026-12-02-long"] }]);
     const said = await remember({ action: "reject", match: "Larkspur" });
     expect(said).toContain("NOT removed, so it could still come back; tell him plainly: a longer saved note");
@@ -118,6 +118,15 @@ describe("forgetting a fact", () => {
     await remember({ action: "reject", match: "allotment plot" });
     expect(readFileSync(join(daily, "2026-12-02.md"), "utf8")).toBe("- He repotted the fig tree\n");
     expect(readFileSync(memoryPaths().archive, "utf8")).toContain(`[forgotten daily-note line, 2026-12-02.md] ${PLOT}`);
+  }, 60_000);
+
+  it("keeps a redacted chat message's text in memory-archive.md and leaves an unrelated one that shares the words and number", async () => {
+    await remember({ text: PLOT });
+    chat("My allotment plot number is 7316, beside the old orchard wall, and I share the water tap with the Pennywhistle family next door.");
+    chat("The allotment society wrote about plot number 7316 being repainted this spring, along with the shed rota and the compost bins.", "Noted the repainting.");
+    await remember({ action: "reject", match: "allotment plot" });
+    expect(readFileSync(memoryPaths().archive, "utf8")).toContain("[forgotten chat message] My allotment plot number is 7316, beside the old orchard wall");
+    expect(await runPersonalTool("recall", { query: "allotment society plot number repainted" })).toContain("repainted");
   }, 60_000);
 
   it("undoing a save deletes the note it wrote", async () => {

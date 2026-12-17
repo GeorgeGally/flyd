@@ -98,7 +98,11 @@ function forgetChat(fact: string): { hidden: number; kept: number } {
   const needed = new Set(readMemoryEntries(undefined, false).flatMap((entry) => sources[entry.id] ?? []).map((ref) => ref.replace(/^j:/, "event:")));
   const store = new IntelligenceEventStore();
   try {
-    return store.withholdConversations((said) => saysFact(said, fact), (refs) => refs.some((ref) => needed.has(ref)));
+    const archive = memoryPaths().archive;
+    return store.withholdConversations((said) => saysFact(said, fact), (refs) => refs.some((ref) => needed.has(ref)), (said) => {
+      mkdirSync(dirname(archive), { recursive: true, mode: 0o700 });
+      appendFileSync(archive, `- [forgotten chat message] ${said.replace(/\s*\n\s*/g, " / ")}\n`, { encoding: "utf8", mode: 0o600 });
+    });
   } finally { store.close(); }
 }
 

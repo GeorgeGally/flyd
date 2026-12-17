@@ -436,7 +436,7 @@ export class IntelligenceEventStore {
    * Mark the turns whose words match as redacted: every recall path and the search index skip them, while the original
    * stays in the store. A turn `needed` claims (by its event references) is left as it is and counted.
    */
-  withholdConversations(matches: (said: string) => boolean, needed: (refs: string[]) => boolean): { hidden: number; kept: number } {
+  withholdConversations(matches: (said: string) => boolean, needed: (refs: string[]) => boolean, beforeHiding: (said: string) => void = () => {}): { hidden: number; kept: number } {
     return this.transaction(() => {
       const rows = this.db.prepare(
         "SELECT sequence, id, json_extract(payload_json, '$.conversation.user') AS user, json_extract(payload_json, '$.conversation.assistant') AS assistant" +
@@ -446,8 +446,10 @@ export class IntelligenceEventStore {
       const redact = this.db.prepare("UPDATE personal_events SET redacted = 1 WHERE sequence = ?");
       const count = { hidden: 0, kept: 0 };
       for (const row of rows) {
-        if (!matches([row.user, row.assistant].filter((said) => typeof said === "string").join("\n"))) continue;
+        const said = [row.user, row.assistant].filter((part) => typeof part === "string").join("\n");
+        if (!matches(said)) continue;
         if (needed([`event:${row.sequence}`, `event:${row.id}`])) { count.kept += 1; continue; }
+        beforeHiding(said);
         redact.run(row.sequence);
         count.hidden += 1;
       }
