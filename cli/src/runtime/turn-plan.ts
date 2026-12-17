@@ -58,7 +58,7 @@ export interface TurnBudget { iterations: number; toolCalls: number }
 /** Private notes weighed per turn; the rest wait for a turn they fit. */
 export const MAX_NOTES = 10;
 
-/** How the route was decided: Jev when it's sure (~0.3s), else the LLM room reading (~10s). */
+/** How the route was decided: Jev when it's sure (~0.3s), else the LLM room reading (~10s, only with FLYD_ROOM=1). */
 export type TurnCommandKind = "new_request" | "correction" | "decision" | "priority_change" | "status" | "question" | "cancel" | "general";
 
 export interface RouteReading {

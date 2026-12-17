@@ -1346,7 +1346,7 @@ export async function respondToConversation(
   const roomInput: RoomInput = {
     preparationRemits: remits, message: source?.text ?? input.message, history: input.history, now: roomNow, core: roomContext.core, knowledge: roomContext.knowledge, notes,
   };
-  // Stage: Jev decides when sure; otherwise the room reading, else an answer.
+  // Stage: Jev decides when sure; otherwise the turn runs unplanned (the room reading only when FLYD_ROOM=1).
   const { room, reading, routingTrace: trace } = await readRoomStage({
     message: input.message, roomInput, fast, unattended, sessionId: txSession,
     ...(dependencies.readRoom ? { readRoom: dependencies.readRoom } : {}),
