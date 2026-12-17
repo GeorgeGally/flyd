@@ -3,6 +3,7 @@ import { readFileSync, readdirSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { commandDir, withFileLock, writeJsonFile } from "../store.js";
 import { cosBridgeEnabled } from "./enabled.js";
+import type { ExecutiveDecisionRecord } from "../../intelligence/executive/decision-step.js";
 import type { CosReport, Objective } from "./types.js";
 
 // A landing turn: when work he handed off is done and independently verified, Flyd takes one turn of its own, in its own
@@ -30,11 +31,20 @@ const MAX_TEXT = 2_000;
 const SURFACES: ReadonlySet<Objective["origin"]["surface"]> = new Set(["chat", "view", "live", "agenda"]);
 const SESSION = "landing-";
 
+/** The finished run whose own notification gate tells a landing, when it has one. */
+export interface LandingRunTell {
+  run: { id: string };
+  decision: ExecutiveDecisionRecord;
+  key: string;
+}
+
 export interface LandingRecord {
   objectiveId: string;
   reportId: string;
   /** The templated report whose notification waits for the turn. */
   report: CosReport;
+  /** Told through this run's own gate rather than as the report's own line. */
+  via?: LandingRunTell;
   /** `held`: waiting for its turn. `spoken`: `text` is Flyd's own words. `silent`: the templated report was told, or nothing. */
   state: "held" | "claimed" | "spoken" | "silent";
   heldAt: string;
@@ -100,10 +110,11 @@ export function landingEligible(objective: Objective): boolean {
 }
 
 /** Holds a verified report's notification and chat card for the landing turn. Idempotent. */
-export function holdForLanding(objective: Objective, report: CosReport, now: Date, dir = commandDir()): void {
+export function holdForLanding(objective: Objective, report: CosReport, now: Date, via?: LandingRunTell, dir = commandDir()): void {
   withFileLock(pathFor(objective.id, dir), () => {
     if (readLandingTurn(objective.id, dir)) return;
-    writeJsonFile(pathFor(objective.id, dir), { objectiveId: objective.id, reportId: report.id, report, state: "held", heldAt: now.toISOString() } satisfies LandingRecord);
+    writeJsonFile(pathFor(objective.id, dir), { objectiveId: objective.id, reportId: report.id, report,
+      ...(via ? { via: { run: { id: via.run.id }, decision: via.decision, key: via.key } } : {}), state: "held", heldAt: now.toISOString() } satisfies LandingRecord);
   });
 }
 
@@ -176,8 +187,8 @@ let running = false;
 export interface LandingDeps {
   /** Runs the turn until `signal` aborts it: Flyd's own words, or null when it had nothing usable to say. Absent: no turn, the report is told. */
   run?: (facts: LandingFacts, signal: AbortSignal) => Promise<string | null>;
-  /** Tells the one message for a landing, through the report's own notification. */
-  say: (report: CosReport) => Promise<unknown>;
+  /** Tells the one message for a landing through the report's own notification: Flyd's words, or the template when absent. */
+  tell: (record: LandingRecord, line: string | undefined) => Promise<unknown>;
   read: (objectiveId: string) => Objective | null;
   now?: () => Date;
   dir?: string;
@@ -232,7 +243,7 @@ export async function landingTurn(deps: LandingDeps): Promise<number> {
         continue;
       }
       const spoken = said.length > 0 && said.length <= MAX_TEXT;
-      await Promise.resolve(deps.say(spoken ? { ...record.report, outcome: said } : record.report)).catch(() => undefined);
+      await Promise.resolve(deps.tell(record, spoken ? said : undefined)).catch(() => undefined);
       told += 1;
       settle(record.objectiveId, spoken ? "spoken" : "silent", spoken ? said : undefined, clock(), dir);
     }

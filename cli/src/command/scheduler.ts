@@ -360,14 +360,15 @@ function reportState(state: DeliveryState | undefined): RunReport["state"] {
 export async function tellRun(
   run: DomainRun,
   decision: ExecutiveDecisionRecord,
-  options: { notify?: Notify; attention?: ReadAttention; key?: string; hisCall?: boolean; send?: typeof sendRunMessage; judge?: typeof judgeOperationalQuestion } = {},
+  options: { notify?: Notify; attention?: ReadAttention; key?: string; hisCall?: boolean; send?: typeof sendRunMessage; judge?: typeof judgeOperationalQuestion; line?: string } = {},
 ): Promise<{ notice: string | null; owed: boolean; waiting: boolean }> {
   // Settled once George was told, or quietly when nothing is left for him or Flyd; otherwise Flyd holds it in view.
   // A call the Chief of Staff settled as his own is told to him: it is never taken back as Flyd's to make.
   const gated = options.hisCall ? noticeForDecision(run, decision, true) : noticeForDecision(run, decision);
   // Finished work on a request he last spoke to days before it finished is old news: recorded, never rung, and not held in view.
   const stale = run.status === "completed" && decision.delivery !== undefined && staleRequest(run, run.report?.since ?? run.updatedAt);
-  let notice = stale ? null : gated.text ?? (options.hisCall ? `I need your decision on ${quotedWork(run.request.intendedOutcome) || "some of your work"}.` : null);
+  // Flyd's own words for a landing (cos/landing-turn.ts) stand in for a notice the gate lets through, never for one it screens out.
+  let notice = stale ? null : (gated.text && options.line ? options.line : gated.text) ?? (options.hisCall ? `I need your decision on ${quotedWork(run.request.intendedOutcome) || "some of your work"}.` : null);
   // An implementation call is Flyd's: the Chief of Staff makes it and tells the boss. One it will not take, or could
   // not deliver, is brought to George, screened like any notice, never left quiet.
   let madeCall = false;

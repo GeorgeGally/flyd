@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FirstmateDomainTransport, syncFirstmateDomainRuns, type FirstmateExec } from "../firstmate.js";
 import { dueReport, shownLine } from "../report.js";
-import { notifyRun, tellDue, tellHeld } from "../scheduler.js";
+import { notifyRun, tellDue, tellHeld, tellRun } from "../scheduler.js";
 import { readDomainRun, saveDomainRun, updateDomainRun } from "../store.js";
 import { parseDomainResult } from "../result.js";
 import { workIndexBlock } from "../../runtime/delivery.js";
@@ -138,6 +138,15 @@ describe("the report record", () => {
     const block = workIndexBlock({ runs: after }, new Date("2026-11-10T10:00:00.000Z"));
     expect(block.match(/^- /gm)).toHaveLength(1);
     expect(block).toContain(LINE);
+  });
+
+  it("says Flyd's own words for a landing through the run's own notice, and records them as what he was shown", async () => {
+    const landed = run("domain-landed-1", "Captain, done.", { report: dueReport("completed", "2026-11-10T09:00:00.000Z") });
+    saveDomainRun(landed);
+    const rung: string[] = [];
+    await tellRun(landed, finished(landed.id), { notify: async (_title, message) => { rung.push(message); return "shown"; }, attention: now, line: "The island is quiet now; nothing else needs you." });
+    expect(rung).toEqual(["The island is quiet now; nothing else needs you."]);
+    expect(shownLine(readDomainRun(landed.id)!)).toBe("The island is quiet now; nothing else needs you.");
   });
 
   it("withdraws a held call once he answered it, and it never rings; an unanswered one still does", async () => {

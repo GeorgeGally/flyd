@@ -195,16 +195,18 @@ describe("entourage owns a cross-domain outcome rather than just one task", () =
   });
 });
 
-describe("verified work told by its own run", () => {
-  // One unsolicited message per landing: work its run's own telling reports, or that was told already, is never told
-  // again by Flyd's landing turn.
+describe("verified work that lands from one run", () => {
+  // One Flyd turn and one unsolicited message per landing: the turn's words go through the run's own notice; work that
+  // was told already is never told again, by a turn or otherwise.
   it.each([
-    ["told through the run's own notice", false, 1],
-    ["told already before the Chief of Staff could record it", true, 0],
-  ] as const)("is %s, and gets no landing turn", async (_name, toldAlready, notices) => {
+    ["told once, in Flyd's own words, through the run's own notice", false, 1, [["cos:", "Your kite page is fixed."]]],
+    ["told already before the Chief of Staff could record it, and never again", true, 0, []],
+  ] as const)("is %s", async (_name, toldAlready, landingTurns, notices) => {
     const h = harness(JSON.stringify({ team: "coding", outcome: "Fix the kite page", done_when: ["it renders"], project: { root: home } }));
     let turns = 0;
-    const deps = { ...h.deps, landing: async () => { turns += 1; return "Your kite page is fixed."; } };
+    const lines: Array<[string, string | undefined]> = [];
+    const deps = { ...h.deps, landing: async () => { turns += 1; return "Your kite page is fixed."; },
+      tell: async (_run: DomainRun, _decision: ExecutiveDecisionRecord, key: string, line?: string) => { lines.push([key.slice(0, 4), line]); } };
     const { id } = openObjective({ words: "fix the kite page", flydNotes: "", origin: { surface: "chat" } });
     await cosTick(deps);
     h.finishRun(`${id}-r1`);
@@ -212,7 +214,8 @@ describe("verified work told by its own run", () => {
     await cosTick(deps);
     await cosTick(deps);
     expect([readObjective(id)?.status, outcomeOf(readObjective(id)!)]).toEqual(["done", "verified"]);
-    expect([turns, h.said.length, h.told.length]).toEqual([0, 0, notices]);
+    await cosTick(deps);
+    expect([turns, h.said.length, lines]).toEqual([landingTurns, 0, notices]);
     h.store.close();
   });
 });

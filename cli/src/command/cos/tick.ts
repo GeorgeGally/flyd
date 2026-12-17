@@ -44,7 +44,7 @@ import { LEADS, leaderReviewPrompt, entourageEnabled, type LeadId } from "../ent
 import { activeResponsibility, recordLeaderDecision } from "../entourage/responsibilities.js";
 import { claimDecisionHandover, acknowledgeHandover, releaseHandoverClaim } from "../entourage/decisions.js";
 import { deliver, type Receipt } from "./deliver.js";
-import { defaultLandingRun, holdForLanding, landingEligible, landingTurn, landingTurnEnabled, type LandingDeps } from "./landing-turn.js";
+import { defaultLandingRun, holdForLanding, landingEligible, landingTurn, landingTurnEnabled, type LandingDeps, type LandingRunTell } from "./landing-turn.js";
 import { copyOf, priorResult, wasCut } from "./result-copy.js";
 import { localPictures, MAX_PICTURES, type Picture } from "./pictures.js";
 
@@ -87,7 +87,7 @@ export interface CosTickDeps {
   /** The executive review of a settled run (scheduler.ts `decideRun`). */
   decide?: (run: DomainRun) => Promise<ExecutiveDecisionRecord>;
   /** Tells George a reviewed run's report (scheduler.ts `tellRun`). */
-  tell?: (run: DomainRun, decision: ExecutiveDecisionRecord, key: string) => Promise<unknown>;
+  tell?: (run: DomainRun, decision: ExecutiveDecisionRecord, key: string, line?: string) => Promise<unknown>;
   /** Tells George a report with no run behind it: a refused intake, a background job's result. */
   say?: (report: CosReport) => Promise<unknown>;
   /** Passes a message on to a run (messages.ts `sendRunMessage`). */
@@ -189,7 +189,7 @@ function waitingFrom(wait: { kind: WaitKind; question?: string; recommendation?:
  * One report, recorded on the objective and told; nothing when it was told already. A report that leaves the objective
  * waiting on George records what it waits on (`wait`), so his reply resumes it; any other ends the wait.
  */
-async function report(objective: Objective, made: CosReport, deps: CosTickDeps, store: IntelligenceEventStore, tell: (() => Promise<unknown>) | undefined, status: Objective["status"], wait?: { kind: WaitKind; question?: string; recommendation?: string; runId?: string; sourceVersion?: string }, answer?: { caveat: string; result: string; gap?: string }, finalOutcome?: VerifiedOutcome): Promise<void> {
+async function report(objective: Objective, made: CosReport, deps: CosTickDeps, store: IntelligenceEventStore, tell: (() => Promise<unknown>) | RunTell | undefined, status: Objective["status"], wait?: { kind: WaitKind; question?: string; recommendation?: string; runId?: string; sourceVersion?: string }, answer?: { caveat: string; result: string; gap?: string }, finalOutcome?: VerifiedOutcome): Promise<void> {
   if (objective.reportIds.includes(made.id)) return;
   // A derived report is itself a copy of user-authored intent. Do not append
   // it to the separate event spine after the original chat was erased.
@@ -346,8 +346,8 @@ async function report(objective: Objective, made: CosReport, deps: CosTickDeps, 
       if (status === "done") wholeLine = wholeText();
       // Verified work that landed is told once, by Flyd's landing turn (landing-turn.ts); its notification waits for it.
       if (stillCurrent()) {
-        if (!tell && status === "done" && finalOutcome === "verified" && landingRunOf(deps) && landingEligible(objective)) holdForLanding(objective, made, now);
-        else receipt = await deliver({ to: "notification", send: tell ?? (async () => (deps.say ?? defaultSay)(made)) });
+        if (typeof tell !== "function" && status === "done" && finalOutcome === "verified" && landingRunOf(deps) && landingEligible(objective)) holdForLanding(objective, made, now, tell);
+        else receipt = await deliver({ to: "notification", send: typeof tell === "function" ? tell : async () => tellLanding(deps, made, tell) });
       }
     }
   } catch (error) {
@@ -1599,9 +1599,7 @@ async function finish(id: string, deps: CosTickDeps, store: IntelligenceEventSto
     const decision = decisions.get(final.id) ?? await (deps.decide ?? defaultDecide)(final);
     const made = withStanding(withCaveat(runReport(objective, final, decision, reportId), caveat), standingObjective);
     // The run's own telling knows nothing of what is left open, so a report that says so is told itself.
-    const tellFinal = caveat || standingNoteOf(standingObjective)
-      ? undefined
-      : async () => (deps.tell ?? defaultTell)(final, decision, `cos:${reportId}`);
+    const tellFinal = caveat || standingNoteOf(standingObjective) ? undefined : { run: final, decision, key: `cos:${reportId}` };
     return report(standingObjective, made, deps, store, tellFinal, "done", undefined, undefined, outcome);
   }
   const { listJobs } = await import("../../runtime/background-jobs.js");
@@ -1917,7 +1915,17 @@ const defaultCheck = async (prompt: string, builtBy: string[], images: string[] 
   return quickQuery(prompt, { json: true, ...(images.length ? { images } : {}), chain: checkerModelChain(builtBy, quickModelChain), source: "command/cos/tick" });
 };
 const defaultDecide = async (run: DomainRun): Promise<ExecutiveDecisionRecord> => (await import("../scheduler.js")).decideRun(run, sendRunMessage);
-const defaultTell = async (run: DomainRun, decision: ExecutiveDecisionRecord, key: string): Promise<unknown> => (await import("../scheduler.js")).tellRun(run, decision, { key, hisCall: decision.disposition === "ask_george" });
+const defaultTell = async (run: DomainRun, decision: ExecutiveDecisionRecord, key: string, line?: string): Promise<unknown> => (await import("../scheduler.js")).tellRun(run, decision, { key, hisCall: decision.disposition === "ask_george", ...(line ? { line } : {}) });
+
+/** A finished run's own telling, through its notification gate (scheduler.ts `tellRun`). */
+type RunTell = LandingRunTell & { run: DomainRun };
+
+/** Tells a report as the one message for its work: through its run's gate when it has one, otherwise as its own line. */
+async function tellLanding(deps: CosTickDeps, report: CosReport, through: LandingRunTell | undefined, line?: string): Promise<unknown> {
+  if (!through) return (deps.say ?? defaultSay)(line ? { ...report, outcome: line } : report);
+  const run = readDomainRun(through.run.id);
+  return run ? (deps.tell ?? defaultTell)(run, through.decision, through.key, line) : undefined;
+}
 
 /** The turn that tells landed work, when landing turns are on: by default Flyd's own, never run under tests. */
 function landingRunOf(deps: CosTickDeps): LandingDeps["run"] {
@@ -2182,7 +2190,7 @@ export async function cosTick(deps: CosTickDeps = {}): Promise<void> {
       try { return originalBriefSourcesAuthorized(objective, checked); } finally { if (!deps.store) checked.close(); }
     };
     const run = landingRunOf(deps);
-    const turn = landingTurn({ ...(run ? { run } : {}), say: deps.say ?? defaultSay, read: readObjective, authorized, ...(deps.now ? { now: deps.now } : {}) });
+    const turn = landingTurn({ ...(run ? { run } : {}), tell: (record, line) => tellLanding(deps, record.report, record.via, line), read: readObjective, authorized, ...(deps.now ? { now: deps.now } : {}) });
     if (deps.landing || process.env.VITEST) await turn; else void turn.catch(() => undefined);
   } finally {
     ticking = false;

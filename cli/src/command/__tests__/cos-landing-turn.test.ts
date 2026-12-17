@@ -41,9 +41,9 @@ const reportOf = (id: string): CosReport => ({ id: `${id}:r1`, objectiveId: id, 
 /** Holds each objective's report for its landing turn, as the Chief of Staff's report step does, and returns the deps. */
 function held(objectives: Objective[], over: Partial<LandingDeps> = {}): LandingDeps & { said: string[] } {
   const said: string[] = [];
-  objectives.forEach((objective, index) => holdForLanding(objective, reportOf(objective.id), new Date(NOW.getTime() + index), dir));
+  objectives.forEach((objective, index) => holdForLanding(objective, reportOf(objective.id), new Date(NOW.getTime() + index), undefined, dir));
   const byId = new Map(objectives.map((objective) => [objective.id, objective]));
-  return { said, say: async (report) => { said.push(report.outcome); }, read: (id) => byId.get(id) ?? null, now: () => NOW, dir, ...over };
+  return { said, tell: async (record, line) => { said.push(line ?? record.report.outcome); }, read: (id) => byId.get(id) ?? null, now: () => NOW, dir, ...over };
 }
 
 describe("landing turn eligibility", () => {

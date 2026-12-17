@@ -215,7 +215,7 @@ describe("canonical CoS Objective chat projection", () => {
     // Nothing of the landing shows before Flyd's turn has spoken for it.
     expect(readCosObjectiveChat("window:12345678")).toEqual([]);
     const told: string[] = [];
-    await landingTurn({ run: async () => "That's done and checked. Nothing for you to do.", say: async (report) => { told.push(report.outcome); },
+    await landingTurn({ run: async () => "That's done and checked. Nothing for you to do.", tell: async (record, line) => { told.push(line ?? record.report.outcome); },
       read: () => done, authorized: () => true });
     expect(told).toEqual(["That's done and checked. Nothing for you to do."]);
     const shown = readCosObjectiveChat("window:12345678");
