@@ -389,7 +389,7 @@ export class IntelligenceEventStore {
   /** The newest attributed conversation turns, newest first, whatever was said in them. */
   recentConversations(limit = 200): StoredEvent[] {
     const rows = this.db.prepare(
-      "SELECT * FROM personal_events WHERE erased = 0 AND source_id IN ('chat.cognition','conversation.import')" +
+      "SELECT * FROM personal_events WHERE erased = 0 AND redacted = 0 AND source_id IN ('chat.cognition','conversation.import')" +
       " AND json_type(payload_json, '$.conversation') = 'object'" + notFlydsOwnPrompt("payload_json") + " ORDER BY sequence DESC LIMIT ?",
     ).all(Math.max(1, Math.min(limit, 1_000))) as Array<Record<string, unknown>>;
     return rows.map(row => this.mapRow(row));
@@ -430,6 +430,29 @@ export class IntelligenceEventStore {
       " ORDER BY ABS(sequence - ?), sequence ASC LIMIT ?",
     ).all(sessionId, anchor.sequence, count) as Array<Record<string, unknown>>;
     return rows.map(row => this.mapRow(row)).sort((a, b) => a.sequence - b.sequence);
+  }
+
+  /**
+   * Mark the turns whose words match as redacted: every recall path and the search index skip them, while the original
+   * stays in the store. A turn `needed` claims (by its event references) is left as it is and counted.
+   */
+  withholdConversations(matches: (said: string) => boolean, needed: (refs: string[]) => boolean): { hidden: number; kept: number } {
+    return this.transaction(() => {
+      const rows = this.db.prepare(
+        "SELECT sequence, id, json_extract(payload_json, '$.conversation.user') AS user, json_extract(payload_json, '$.conversation.assistant') AS assistant" +
+        " FROM personal_events WHERE erased = 0 AND redacted = 0 AND source_id IN ('chat.cognition','conversation.import')" +
+        " AND json_type(payload_json, '$.conversation') = 'object'",
+      ).all() as Array<{ sequence: number; id: string; user: unknown; assistant: unknown }>;
+      const redact = this.db.prepare("UPDATE personal_events SET redacted = 1 WHERE sequence = ?");
+      const count = { hidden: 0, kept: 0 };
+      for (const row of rows) {
+        if (!matches([row.user, row.assistant].filter((said) => typeof said === "string").join("\n"))) continue;
+        if (needed([`event:${row.sequence}`, `event:${row.id}`])) { count.kept += 1; continue; }
+        redact.run(row.sequence);
+        count.hidden += 1;
+      }
+      return count;
+    });
   }
 
   /** One chat session's newest live turns captured at or before `beforeIso`, newest first; never another session's text. */

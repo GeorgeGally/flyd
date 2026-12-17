@@ -325,6 +325,14 @@ export function clearQueue(): void {
   saveQueue([]);
 }
 
+/** Drop these captures from the queue, and any other queued under the same words. */
+export function removeFromQueue(captures: string[]): void {
+  const queue = loadQueue();
+  const bodies = new Set(queue.filter((entry) => captures.includes(entry.capture_path)).map((entry) => entry.body));
+  const kept = queue.filter((entry) => !captures.includes(entry.capture_path) && !(entry.body && bodies.has(entry.body)));
+  if (kept.length !== queue.length) saveQueue(kept);
+}
+
 export function dequeueSlice(n: number): QueueEntry[] {
   const queue = loadQueue();
   const slice = queue.slice(0, n);

@@ -1,4 +1,5 @@
 import { shellEnv } from "../lib/shell-env.js";
+import { formatLocalDateTime } from "./agenda.js";
 import { execFileSync, spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { randomUUID } from "node:crypto";
@@ -207,7 +208,7 @@ export function describeJobs(jobs: JobRecord[] = listJobs(), limit = 8): string 
     const judged = job.checks.filter((check) => !check.unchecked);
     const checks = judged.length ? ` · ${judged.filter((check) => check.met).length}/${judged.length} points met` : "";
     const short = job.checks.filter((check) => !check.met).map((check) => `\n    ✗ ${check.criterion}: ${check.note}`).join("");
-    return `[${job.id}] ${job.status}${checks} (started ${job.startedAt.slice(0, 16).replace("T", " ")}) — ${job.contract.task.slice(0, 100)}${short}`;
+    return `[${job.id}] ${job.status}${checks} (started ${formatLocalDateTime(new Date(job.startedAt))}) — ${job.contract.task.slice(0, 100)}${short}`;
   }).join("\n");
 }
 

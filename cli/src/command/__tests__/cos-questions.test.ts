@@ -63,6 +63,15 @@ describe("a question about Flyd itself", () => {
     }
   });
 
+  it("does not take a reason asked for in the work, or the team it is handed to, for a question about Flyd", () => {
+    for (const work of [
+      "Hand this to your team as a research job: which three open-source Markdown to PDF tools are best, with one line on why for each? No code changes.",
+      "ask your team to compare Stripe and Paddle, and why you'd pick one",
+      "your answer should say which kiln is best and why",
+    ]) expect(askedAboutFlyd(work), work).toBe(false);
+    for (const about of ["You sent me that card twice. Why?", "ok, why did you message me at 3am?", "how come your replies are so long?"]) expect(askedAboutFlyd(about), about).toBe(true);
+  });
+
   it("investigates one through the Chief of Staff, in Flyd's own repository, rather than refusing it", async () => {
     const said = "why am i still getting nosense cards?";
     const opened = await runAssistantTool("hand_off", { words: said }, { userMessage: said });

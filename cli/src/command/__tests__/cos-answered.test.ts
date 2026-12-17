@@ -159,12 +159,16 @@ describe("chat is the delivery surface for chat-origin work", () => {
 
   it("names the work by his own words in a warning when the brief shows a path", async () => {
     const plan = JSON.stringify({ team: "knowledge", outcome: "In /Users/george/Documents/flyd, update the chat", done_when: ["updated"] });
-    const h = harness(plan, { acceptance: [JSON.stringify({ addresses: false, defect: "no change in /Users/george/Documents/flyd/chat.ts" })] });
+    const short = JSON.stringify({ addresses: false, defect: "no change in /Users/george/Documents/flyd/chat.ts" });
+    const h = harness(plan, { acceptance: [short, short] });
     const { id } = chatObjective("update the chat");
     await cosTick(h.deps);
     h.finishRun(`${id}-r1`, "completed", "Looked at the chat.");
     await cosTick(h.deps);
-    expect(h.answers()[0]?.text).toBe("Looked at the chat.\n\nStill not right: no change in chat.ts.");
+    h.finishRun(`${id}-r1-2`, "completed", "Looked at the chat.");
+    await cosTick(h.deps);
+    expect(h.answers()[0]?.text).toContain("Looked at the chat.");
+    expect(h.answers()[0]?.text).toContain("\n\nStill not right: no change in chat.ts.");
     expect(h.answers()[0]?.text).not.toContain("/Users/");
     h.store.close();
   });

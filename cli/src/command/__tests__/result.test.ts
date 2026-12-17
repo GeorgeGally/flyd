@@ -153,3 +153,25 @@ describe("fields written as objects", () => {
       .toEqual(["/labs/one/index.html", "https://example.com/pull/7", "/labs/two.png"]);
   });
 });
+
+describe("JSON that arrives cut off or damaged", () => {
+  const whole = JSON.stringify({ status: "completed", brief: "Pick Quillpress, Inkwell and Foliate.", detailed_report: "Quillpress reads Markdown itself. Inkwell needs a template. Foliate is the slow" });
+
+  it("uses its summary and the sentences that survived, never its raw text", () => {
+    for (const reply of [whole.slice(0, -2), `\`\`\`json\n${whole.slice(0, -2)}`]) {
+      const { status, result } = parseDomainResult(reply);
+      expect(status).toBe("completed");
+      expect(result.brief).toBe("Pick Quillpress, Inkwell and Foliate.");
+      expect(result.detailedReport).toBe("Quillpress reads Markdown itself. Inkwell needs a template.");
+      expect(result).toMatchObject({ raw: [reply], informationLossRisk: "high" });
+    }
+  });
+
+  it("says there is no readable result when nothing survived", () => {
+    for (const reply of ['{ "status": "completed",', "{", '{"error":"overloaded"}']) {
+      const { result } = parseDomainResult(reply);
+      expect(`${result.brief}${result.detailedReport}`).not.toContain("{");
+      expect(result.brief).toContain("came back damaged");
+    }
+  });
+});

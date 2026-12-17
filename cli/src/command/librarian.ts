@@ -11,7 +11,7 @@ import {
   verifyJobTurn,
   type JobRecord,
 } from "../runtime/background-jobs.js";
-import { parseDomainResult } from "./result.js";
+import { damagedReply, parseDomainResult } from "./result.js";
 import { dueReport } from "./report.js";
 import { commitDomainRun, createDomainRun, isDomainRunId, listDomainRuns, readDomainRun } from "./store.js";
 import { isSettled } from "./run-state.js";
@@ -158,7 +158,7 @@ function output(role: string, job: JobRecord): SpecialistOutput {
 }
 
 async function synthesize(run: DomainRun, specialistOutputs: SpecialistOutput[]): Promise<DomainRun> {
-  const raw = await query([
+  const prompt = [
     "You are Flyd's Librarian acting as a domain boss, not a researcher. Your specialists already did the work.",
     "Reconcile their reports, preserve disagreements and important detail, and make a recommendation. Do not hide uncertainty.",
     "George does not receive this directly; Flyd will inspect it and may ask follow-ups. Return a layered handoff so Flyd can go from brief to evidence without re-running research.",
@@ -171,7 +171,14 @@ async function synthesize(run: DomainRun, specialistOutputs: SpecialistOutput[])
     ...specialistOutputs.map((item) => `--- ${item.specialist} ---\n${item.raw ?? item.outcome}`),
     "",
     'Return JSON only: {"status":"completed|needs_decision|failed","brief":"3-6 line short report","recommendation":{"action":"...","reasoning":"...","confidence":0.0},"detailed_report":"retain the important reasoning and detail","decisions_made":[],"unresolved_questions":[],"risks":[],"evidence":[],"artifacts":[],"specialist_outputs":[{"specialist":"...","outcome":"..."}],"information_loss_risk":"low|medium|high"}',
-  ].join("\n"), undefined, undefined, undefined, undefined, { json: true, source: "command/librarian" });
+  ].join("\n");
+  const ask = (words: string, maxTokens?: number) => query(words, undefined, undefined, undefined, undefined, { json: true, source: "command/librarian", ...(maxTokens ? { maxTokens } : {}) });
+  let raw = await ask(prompt);
+  if (damagedReply(raw)) {
+    // Cut off or broken: asked for once more, shorter and with more room. Failing that, what the first one holds is used.
+    const again = await ask(`${prompt}\n\nYour last reply was cut off before its JSON ended, so it could not be read. Write the whole object again, complete and valid, with "detailed_report" under 600 words and no "specialist_outputs".`, 16_000).catch(() => "");
+    if (again.trim() && !damagedReply(again)) raw = again;
+  }
 
   const parsed = parseDomainResult(raw);
   // The boss-level parsed specialist summaries never replace the specialist raw

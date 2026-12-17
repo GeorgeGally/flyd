@@ -10,6 +10,7 @@ import { resolveStrategicQuestion } from "./strategic-judgment.js";
 import { validateEnvelope, type ContextEnvelope } from "../../intelligence/context-envelope.js";
 import { createHash } from "node:crypto";
 import { withoutPriorResult } from "./result-copy.js";
+import { changesNothing } from "./digest.js";
 
 /** Never infer permission to retry an effect that may already have happened. */
 const UNSAFE_EFFECT = /\b(?:send|email|message a client|whatsapp|book|reserve|buy|purchase|pay|transfer|publish|push|merge|deploy|delete|erase|destroy|migrate production|change permissions|rotate credentials|charge)\b/i;
@@ -53,7 +54,10 @@ export function canRecoverInternally(input: RecoveryInput, maxAttempts = maxAuto
   if (!input.retryable || !input.effectKnownInternal) return false;
   if (input.run.team === "life" || input.run.ref?.startsWith("crew:") || input.run.ref?.startsWith("job:")) return false;
   if (input.run.attempt >= maxAttempts) return false;
-  if (UNSAFE_EFFECT.test([input.objective.words, input.run.outcome, withoutPriorResult(input.run.sent ?? ""), input.failure].join(" "))) return false;
+  // Work he asked only to look can have no outward effect, so a word like "publish" in its findings or the context sent
+  // with it says nothing about it; what he asked for still counts.
+  const context = changesNothing(input.objective) ? [] : [withoutPriorResult(input.run.sent ?? ""), input.failure];
+  if (UNSAFE_EFFECT.test([input.objective.words, input.run.outcome, ...context].join(" "))) return false;
   return true;
 }
 

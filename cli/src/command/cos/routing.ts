@@ -107,7 +107,9 @@ export function flydRepository(): { name: string; root: string } | undefined {
 /** Flyd's own doing, or the cards, messages and answers it puts on his screen: what a question about Flyd is about. */
 const FLYDS_DOING = /\b(?:you|u|your|ur|flyd)\b|\b(?:cards?|messages?|notifications?|alerts?|pings?|replies|answers?|pop-?ups?|greetings?)\b/i;
 /** Asked why it happened ("why are u sending old messages to firstmate?"). */
-const ASKS_WHY = /\b(?:why|how come)\b/i;
+const ASKS_WHY = /\b(?:why|how come)\b([^.!?\n]*)/gi;
+/** A reason asked for in the work itself ("with one line on why for each", "and why you'd pick it"), not a question about Flyd. */
+const REASON_WANTED = /\b(?:(?:lines?|sentences?|words?|notes?|paragraphs?|reasons?|reasoning|explanations?)\s+(?:on|about|for|of|saying|explaining)|and|with|plus)\s+why\b(?!\s+(?:am|are|is|was|were|do|does|did|have|has|had|would|won['’]?t|can['’]?t|didn['’]?t|don['’]?t)\b)/gi;
 /** Complaining about it ("why am i still getting nosense cards?"). */
 const COMPLAINS = /\b(?:nonsense|nosense|rubbish|garbage|junk|crap|broken|useless|wrong|spam|annoying|stupid|daft|pointless)\b/i;
 const ITS_OUTPUT = /\b(?:cards?|messages?|notifications?|alerts?|pings?|replies|answers?|pop-?ups?|greetings?)\b/i;
@@ -122,7 +124,9 @@ const ITS_OUTPUT = /\b(?:cards?|messages?|notifications?|alerts?|pings?|replies|
 export function askedAboutFlyd(words: string): boolean {
   const said = words.replace(/\s+/g, " ").trim();
   if (!said || !FLYDS_DOING.test(said)) return false;
-  return ASKS_WHY.test(said) || (COMPLAINS.test(said) && ITS_OUTPUT.test(said));
+  // The question has to be about Flyd's doing: what follows "why", or, for a bare "why?", what he said before it.
+  const asked = [...said.replace(REASON_WANTED, " ").matchAll(ASKS_WHY)].some(([, rest]) => !/\w/.test(rest!) || FLYDS_DOING.test(rest!));
+  return asked || (COMPLAINS.test(said) && ITS_OUTPUT.test(said));
 }
 
 // ── Follow-ups ─────────────────────────────────────────────────────────────────────────────────────────────────────

@@ -205,6 +205,32 @@ export function beyondEnvelope(body: string): string {
   }).join("\n").trim();
 }
 
+/** A reply written as JSON, whole or cut off part-way: text for code to read, never to show him. Pure. */
+export function writtenAsJson(body: string): boolean {
+  return /^(?:```[\w-]*\s*)?\{\s*(?:"|\}|$)/.test(body.trim());
+}
+
+/** The whole strings a cut-off JSON reply still holds, by field; the one it broke off in is kept up to its last full sentence. */
+function cutOffFields(raw: string): Record<string, unknown> {
+  const fields: Record<string, unknown> = {};
+  for (const [, key, value, end] of raw.matchAll(/"([A-Za-z_ -]+)"\s*:\s*"((?:[^"\\]|\\[\s\S])*)("|\\?$)/g)) {
+    if (!STRUCTURED_KEYS.has(fieldKey(key!)) || fields[key!] !== undefined) continue;
+    let said: string;
+    try { said = JSON.parse(`"${value!.replace(/\n/g, "\\n").replace(/\\u[\da-f]{0,3}$/i, "")}"`) as string; } catch { continue; }
+    const whole = end === '"' ? said : /^[\s\S]*[.!?](?=\s|$)/.exec(said)?.[0] ?? "";
+    if (whole.trim()) fields[key!] = whole;
+  }
+  return fields;
+}
+
+const UNREADABLE = "The team's write-up came back damaged, so there is no readable result.";
+
+/** Whether the reply is JSON that does not read as the handoff (cut off or damaged): worth asking for once more. Pure. */
+export function damagedReply(body: string): boolean {
+  const raw = body.trim();
+  return writtenAsJson(raw) && !jsonResult(raw, jsonObject(raw));
+}
+
 /**
  * A domain boss's reply, read leniently: the structured JSON or "key: value" fields it carries are used, and
  * otherwise the whole reply, verbatim, is the report. No shape is required of it and nothing is asked again.
@@ -215,6 +241,20 @@ export function parseDomainResult(body: string): { status?: "completed" | "needs
   // The durable raw reply still survives below when the object holds no handoff.
   const built = jsonResult(raw, json);
   if (built) return built;
+  if (damagedReply(raw)) {
+    // Its own summary and whatever else survived stand for it; the broken text is kept in `raw` alone.
+    const saved = structuredResult(raw, cutOffFields(raw));
+    const brief = saved?.result.brief ?? UNREADABLE;
+    const report = saved?.result.detailedReport;
+    return {
+      ...(saved?.status ? { status: saved.status } : {}),
+      result: {
+        format: saved ? "structured" : "raw", brief, detailedReport: report && report !== raw ? report : brief,
+        decisionsMade: [], unresolvedQuestions: [], risks: [], evidence: [], artifacts: [], specialistOutputs: [],
+        raw: [raw], informationLossRisk: "high",
+      },
+    };
+  }
   const fields = keyValueFields(raw);
   const read = fields && structuredResult(raw, fields);
   if (read) return read;

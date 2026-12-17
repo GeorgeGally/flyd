@@ -146,3 +146,31 @@ describe("purgeTestRecords", () => {
     expect(report.eventsAfter).toBe(3);
   });
 });
+
+describe("the chat search index", () => {
+  it("loses the entries of deleted rows, and any an earlier purge left, and keeps the rest", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "purge-"));
+    const dbPath = join(dir, "intelligence.sqlite");
+    seed(dbPath);
+    const found = (word: string) => {
+      const store = new IntelligenceEventStore({ path: dbPath });
+      try { return ((store as any).db.prepare("SELECT COUNT(*) n FROM conversation_fts WHERE conversation_fts MATCH ?").get(word) as { n: number }).n; } finally { store.close(); }
+    };
+    const orphan = new IntelligenceEventStore({ path: dbPath });
+    (orphan as any).db.prepare("INSERT INTO conversation_fts (rowid, user_text) VALUES (9001, 'a leftover marmalade question')").run();
+    orphan.close();
+    expect([found("coach"), found("marmalade"), found("week")]).toEqual([1, 1, 1]);
+
+    expect((await purgeTestRecords({ dbPath, dryRun: true })).indexEntries).toBe(2);
+    expect(found("coach")).toBe(1);
+    expect((await purgeTestRecords({ dbPath })).indexEntries).toBe(2);
+    expect([found("coach"), found("marmalade"), found("week")]).toEqual([0, 0, 1]);
+
+    // Left over with no rows to delete: still cleaned.
+    const again = new IntelligenceEventStore({ path: dbPath });
+    (again as any).db.prepare("INSERT INTO conversation_fts (rowid, user_text) VALUES (9002, 'marmalade')").run();
+    again.close();
+    expect(await purgeTestRecords({ dbPath })).toMatchObject({ totalDeleted: 0, indexEntries: 1 });
+    expect(found("marmalade")).toBe(0);
+  });
+});

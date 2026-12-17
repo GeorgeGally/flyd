@@ -108,15 +108,18 @@ describe("a result whose only gap is evidence", () => {
   });
 
   it("stays closed once a named defect outlasts recovery, even where its jobs also lacked evidence", async () => {
-    const h = harness([JSON.stringify({ addresses: false, defect: "the plan covers a different article" })]);
+    const defect = JSON.stringify({ addresses: false, defect: "the plan covers a different article" });
+    const h = harness([defect, defect]);
     const objective = ask();
     await cosTick(h.deps);
     const firstRun = `${objective.id}-r1`;
     attachEvidenceGapJobs(firstRun);
     h.finishRun(firstRun, "Draft plan.");
+    await cosTick(h.deps);
+    h.finishRun(`${firstRun}-2`, "The same plan again.");
     for (let round = 0; round < 3; round += 1) await cosTick(h.deps);
     expect([readObjective(objective.id)?.finalOutcome?.state, readObjective(objective.id)?.parked?.failure]).toEqual(["short", true]);
-    expect(h.sent.map((item) => item.id)).toEqual([firstRun]);
+    expect(h.sent.map((item) => item.id)).toEqual([firstRun, `${firstRun}-2`]);
     h.store.close();
   });
 });

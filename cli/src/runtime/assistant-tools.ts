@@ -406,7 +406,7 @@ export async function runAssistantTool(
           }
           case "run_briefing": return compound.buildJobsRunBriefingReply(String(input.project ?? "") || context.situation?.project);
           case "noticed": {
-            const noticed = await import("./noticed.js");
+            const [noticed, { formatLocalDateTime }] = await Promise.all([import("./noticed.js"), import("./agenda.js")]);
             if (noticed.isNoticedKind(input.kind) && typeof input.on === "boolean") noticed.setStopped(input.kind, !input.on);
             if (input.quiet_from !== undefined || input.quiet_to !== undefined) {
               const { quiet_from: from, quiet_to: to } = input;
@@ -418,7 +418,7 @@ export async function runAssistantTool(
               ...view.kinds.map((kind) => `${kind.name} (${kind.id}): ${kind.on ? "on" : "stopped"}`),
               `Quiet from ${view.quietFrom} to ${view.quietTo}.`,
               view.posts.length ? "Raised lately, newest first:" : "Nothing raised yet.",
-              ...view.posts.slice(0, 10).map((post) => `- ${post.at.slice(0, 16)} ${post.kind}: ${post.text.replace(/\s+/g, " ").slice(0, 200)} (why: ${post.why})`),
+              ...view.posts.slice(0, 10).map((post) => `- ${formatLocalDateTime(new Date(post.at))} ${post.kind}: ${post.text.replace(/\s+/g, " ").slice(0, 200)} (why: ${post.why})`),
             ].join("\n");
           }
           case "job_hunt": return compound.buildJobHuntStatusReply(context.presentHypothesis);

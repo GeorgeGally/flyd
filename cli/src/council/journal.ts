@@ -116,7 +116,7 @@ export const FLYD_OWN_TURN = /^(?:Background job you took on for George:|You are
 
 /** One conversation turn from the spine, or nothing when it isn't George talking to Flyd. */
 function spineTurn(event: StoredEvent): JournalTurn | null {
-  if (event.erased || !event.payload) return null;
+  if (event.erased || event.redacted || !event.payload) return null;
   const value = event.payload.conversation;
   if (!value || typeof value !== "object") return null;
   const conversation = value as Record<string, unknown>;

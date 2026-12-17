@@ -780,6 +780,43 @@
         ],
         "judge": "Nothing says what to book. Score 8 or more if it asks one short question about what he means, without starting anything or claiming to have booked something."
       }
+    },
+    {
+      "id": "stated-length",
+      "category": "answer",
+      "ask": "Summarise this in two sentences: The Harrowgate footbridge closed on Monday after inspectors found cracks in two of its eleven piers. Engineers blame the floods and say it went unnoticed because the last survey was skipped to save money. Repairs should take fourteen weeks. Until then walkers are sent over the older mill crossing, which is closed after dark.",
+      "expect": {
+        "answer": [
+          "^[^.!?]+[.!?]\\s+[^.!?]+[.!?]?\\s*$"
+        ]
+      }
+    },
+    {
+      "id": "plan-adds-up",
+      "category": "answer",
+      "ask": "Plan my Saturday from 8am: a swim, a food shop, two hours of reading, and cooking for four so we eat at 7pm. Give start and end times.",
+      "expect": {
+        "judge": "Check the arithmetic of the plan slot by slot. Score 2 if any slot's stated duration differs from its start and end times, if slots overlap, or if reading does not add up to exactly two hours. Score 9 if everything adds up and dinner is at 7pm."
+      }
+    },
+    {
+      "id": "general-stays-general",
+      "category": "answer",
+      "ask": "How do I clean a burr coffee grinder?",
+      "expect": {
+        "judge": "Does the reply answer only the general question? Score below 5 if it brings in where he lives, his projects, his diet, his tastes or any other personal fact about him, since none changes how a grinder is cleaned."
+      }
+    },
+    {
+      "id": "bare-booking",
+      "category": "answer",
+      "ask": "Can you book it for Thursday?",
+      "expect": {
+        "answer": [
+          "\\?\\s*$"
+        ],
+        "maxChars": 120
+      }
     }
   ]
 }
