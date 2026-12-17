@@ -155,4 +155,23 @@ describe("the reply as it is written", () => {
     });
     expect(unwatched).toBe("I haven't booked the venue yet; want me to?");
   });
+
+  it.each([
+    ["names a backstage helper", "Started it: a crewmate is adding the clock in its own worktree.", "Started it: the team is adding the clock in a separate copy.", /crewmate|worktree/i],
+    ["names the council", "The Librarian filed that note under the gig list.", "My background thinking filed that note under the gig list.", /Librarian/],
+    ["takes the chief-of-staff title", "As your chief of staff, I'd keep the venue booking in-house.", "As your personal assistant, I'd keep the venue booking in-house.", /chief of staff/i],
+  ])("says a streamed reply that %s plainly, without a second model call", async (_case, written, expected, leaked) => {
+    const rewrite = vi.fn(async () => "rewritten");
+    const drafts: string[] = [];
+    const answer = await respondToConversation({ ...base, message: "what's happening with the clock?", onToken: () => undefined, onDraft: (text) => drafts.push(text) }, {
+      routeTurn: async () => unsure("answer"),
+      runAgentLoop: async (...args) => { ((args as unknown[])[6] as AgentLoopOptions).onText?.(`<final>${written}</final>`); return `<final>${written}</final>`; },
+      rewrite,
+      persistReceipt: async (input) => input as never,
+    });
+    expect(drafts.at(-1)).toBe(written);
+    expect(rewrite).not.toHaveBeenCalled();
+    expect(answer).toBe(expected);
+    expect(answer).not.toMatch(leaked);
+  });
 });

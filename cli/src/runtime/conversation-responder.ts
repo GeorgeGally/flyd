@@ -32,7 +32,8 @@ import { roomBrief, type RoomInput } from "./read-the-room.js";
 import type { RoutingTrace } from "./routing-learning.js";
 import { authorSummary } from "../conversation-view/summaries.js";
 import { oversizedListItems, oversizedListSummary } from "../council/standard.js";
-import { artefactRequiredViolation, dateProblems, DELEGATIONS, FALLBACK_CORRECTION, honestyCorrectionPrompt, honestyRewritePrompt, retiredPhraseProblems, retiredPhrasesIn, roleProblems, styleProblems, unsupportedClaims } from "./honesty-check.js";
+import { withoutBackstageNames } from "../lib/backstage.js";
+import { artefactRequiredViolation, asPersonalAssistant, dateProblems, DELEGATIONS, FALLBACK_CORRECTION, honestyCorrectionPrompt, honestyRewritePrompt, retiredPhraseProblems, retiredPhrasesIn, roleProblems, styleProblems, unsupportedClaims } from "./honesty-check.js";
 import { isMutatingToolCall, PERSONAL_TOOL_NAMES, personalTools, runPersonalTool, type PersonalToolDependencies } from "./personal-tools.js";
 import { ASSISTANT_TOOL_NAMES, assistantTools, runAssistantTool, type AssistantToolContext } from "./assistant-tools.js";
 import { htmlToText, readPage } from "./page-reader.js";
@@ -1686,7 +1687,7 @@ export async function respondToConversation(
     const original = final;
     const rewrite = dependencies.rewrite ?? (async (prompt: string) => (process.env.VITEST ? "" : (await import("../lib/llm.js")).query(prompt, usedModel)));
     // He watched this reply being written, so it is never swapped for another: a false claim gets a correction added
-    // under what he read, and style alone is left as written.
+    // under what he read, backstage names and a borrowed title are said plainly, and other style is left as written.
     const watched = Boolean(shownDraft.trim());
     const falseClaims = [...claimed, ...promised];
     if (watched && falseClaims.length) {
@@ -1698,8 +1699,11 @@ export async function respondToConversation(
       const fixed = await rewrite(honestyRewritePrompt(final, problems)).catch(() => "");
       if (fixed.trim()) final = extractFinal(fixed).replace(/^"""|"""$/g, "").trim();
     }
-    final = finishInFlydsVoice(final);
-    if (watched ? falseClaims.length : problems.length) rewritten = { problems: watched ? falseClaims : problems, original, final };
+    const voiced = watched ? withoutBackstageNames(asPersonalAssistant(final)) : final;
+    const scrubbed = voiced === final ? [] : [...styleProblems(final).filter((problem) => problem.startsWith("It names your own backstage")), ...roleProblems(final)];
+    final = finishInFlydsVoice(voiced);
+    const fixedProblems = watched ? [...falseClaims, ...scrubbed] : problems;
+    if (fixedProblems.length) rewritten = { problems: fixedProblems, original, final };
     if (containsProviderToolProtocol(final)) {
       throw new Error("Flyd's configured model returned tool protocol markup instead of a user-facing answer");
     }

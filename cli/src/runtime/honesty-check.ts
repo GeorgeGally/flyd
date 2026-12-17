@@ -301,6 +301,11 @@ export function roleProblems(answer: string): string[] {
     : [];
 }
 
+/** The same reply with Flyd's own role in place of the chief-of-staff title it took. Pure. */
+export function asPersonalAssistant(answer: string): string {
+  return answer.replace(new RegExp(SELF_CHIEF_OF_STAFF.source, "gi"), (claim) => claim.replace(/chief of staff/i, "personal assistant"));
+}
+
 /** The ruled-out phrases this text uses, in list order. */
 export function retiredPhrasesIn(answer: string): string[] {
   return RETIRED.filter(({ pattern }) => pattern.test(answer)).map(({ phrase }) => phrase);
