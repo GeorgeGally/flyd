@@ -60,7 +60,7 @@ describe("what he and Flyd looked up before", () => {
   });
 
   it("keeps the newest within a bound", () => {
-    const kept = keepLookups(Array.from({ length: 10 }, (_, index) => ({ name: "grep", input: {}, result: `${index}`.repeat(3_000) })));
+    const kept = keepLookups(Array.from({ length: 10 }, (_, index) => ({ name: "grep", input: {}, result: `${index} note `.repeat(600) })));
     expect(kept.map((item) => item.result[0])).toEqual(["6", "7", "8", "9"]);
     expect(kept.reduce((sum, item) => sum + item.result.length, 0)).toBeLessThanOrEqual(6_000);
   });
