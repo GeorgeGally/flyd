@@ -1,3 +1,4 @@
+import { LOOKUP_MAX_AGE_MS } from "../runtime/librarian-consult.js";
 import { readDeferredAnswers, type DeferredAnswer } from "./deferred-answer.js";
 import { readEntourageChat } from "./entourage-chat.js";
 import { readCosObjectiveChat } from "./cos-objective-chat.js";
@@ -345,6 +346,27 @@ export function purgeChatErasedAsks(erasedAt: string, dir = defaultAsksDir()): n
   return removed;
 }
 
+/** Looked-up copies kept on a record go with the chat they came from, and expire with their reply window. Returns how many records lost them. */
+export function purgeCarriedLookups(erasedAt: string, dir = defaultAsksDir(), now = Date.now()): number {
+  if (!existsSync(dir)) return 0;
+  let purged = 0;
+  for (const name of readdirSync(dir).filter((entry) => entry.endsWith(".json"))) {
+    const path = join(dir, name);
+    try {
+      const record = JSON.parse(readFileSync(path, "utf8")) as AskRecord;
+      if (!record.lookups) continue;
+      const at = Date.parse(record.answeredAt ?? record.at);
+      if (at > Date.parse(erasedAt) && now - at <= LOOKUP_MAX_AGE_MS) continue;
+      const { lookups: _dropped, ...rest } = record;
+      const staging = `${path}.${randomBytes(4).toString("hex")}.tmp`;
+      writeFileSync(staging, JSON.stringify(rest), { mode: 0o600 });
+      renameSync(staging, path);
+      purged++;
+    } catch { /* Not one of ours, or gone meanwhile. */ }
+  }
+  return purged;
+}
+
 /** When chat was last erased; undefined when it never was or the event store cannot be read. */
 function chatErasedAt(): string | undefined {
   if (!existsSync(defaultIntelligenceDbPath())) return undefined;
@@ -636,7 +658,7 @@ export class FlydDesk {
       // Genuine CoS outcomes are part of this conversation, not an unseen notification stream.
       ...withWorkResults(earlierAnswered.map((earlier) => ({ at: earlier.at, landed: earlier.answeredAt ?? earlier.at, turns: [
         { role: "user", content: asAsked(earlier, HISTORY_READ_CHARS) },
-        { role: "assistant", content: earlier.artefact && !earlier.answer!.includes(earlier.artefact) ? `${earlier.answer!}\n\n${earlier.artefact}` : earlier.answer!, ...(earlier.lookups?.length ? { lookups: earlier.lookups } : {}) },
+        { role: "assistant", content: earlier.artefact && !earlier.answer!.includes(earlier.artefact) ? `${earlier.answer!}\n\n${earlier.artefact}` : earlier.answer!, ...(earlier.lookups?.length && Date.now() - Date.parse(earlier.answeredAt ?? earlier.at) <= LOOKUP_MAX_AGE_MS ? { lookups: earlier.lookups } : {}) },
       ] })), [...workResultsIn(conversation, this.project(conversation)), ...readNoticedChat(conversation)]
         .sort((a, b) => (a.timestamp ?? "").localeCompare(b.timestamp ?? ""))),
     ];

@@ -51,6 +51,14 @@ describe("what he and Flyd looked up before", () => {
     expect(conversationTurns([{ role: "user", content: "x" }, { role: "assistant", content: "y", lookups: [{ name: "read_url", input: {}, result: "page words" }] }]).outside).toBe(true);
   });
 
+  it("treats carried file and shell output as outside content, and hides key-shaped text", () => {
+    for (const name of ["bash", "read_file"]) {
+      expect(conversationTurns([{ role: "user", content: "x" }, { role: "assistant", content: "y", lookups: [{ name, input: {}, result: "fetched" }] }]).outside).toBe(true);
+    }
+    const [kept] = keepLookups([{ name: "read_file", input: {}, result: "key sk-abcdefghijklmnop1234 end" }]);
+    expect(kept!.result).toBe("key [hidden] end");
+  });
+
   it("keeps the newest within a bound", () => {
     const kept = keepLookups(Array.from({ length: 10 }, (_, index) => ({ name: "grep", input: {}, result: `${index}`.repeat(3_000) })));
     expect(kept.map((item) => item.result[0])).toEqual(["6", "7", "8", "9"]);

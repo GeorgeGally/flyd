@@ -359,3 +359,19 @@ describe("sweepErasures", () => {
     expect(holding().sort()).toEqual(kept.map((path) => relative(root, path)).sort());
   });
 });
+
+describe("carried lookups", () => {
+  it("are stripped when their record expires or its chat is erased, and kept while fresh", async () => {
+    const { purgeCarriedLookups } = await import("../../conversation-view/flyd-desk.js");
+    const dir = join(root, "asks-lookups");
+    const lookups = [{ name: "email_read", input: {}, result: "private mail body" }];
+    const now = Date.parse("2026-12-17T12:00:00Z");
+    write(join(dir, "fresh.json"), { id: "fresh", at: "2026-12-16T12:00:00Z", text: "q", lookups });
+    write(join(dir, "old.json"), { id: "old", at: "2026-12-01T12:00:00Z", text: "q", lookups });
+    expect(purgeCarriedLookups("2026-11-01T00:00:00Z", dir, now)).toBe(1);
+    expect(readFileSync(join(dir, "old.json"), "utf8")).not.toContain("private mail body");
+    expect(readFileSync(join(dir, "fresh.json"), "utf8")).toContain("private mail body");
+    expect(purgeCarriedLookups("2026-12-17T00:00:00Z", dir, now)).toBe(1);
+    expect(readFileSync(join(dir, "fresh.json"), "utf8")).not.toContain("private mail body");
+  });
+});

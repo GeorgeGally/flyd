@@ -4,6 +4,7 @@
 
 import { describeCandidate, queryTerms, type ContextCandidate } from "../context/candidates.js";
 import type { ConversationTurn, TurnLookup } from "./agent-session.js";
+import { redactSecrets } from "./flyd-setup.js";
 import { marksTurnUntrusted } from "./tool-policy.js";
 
 /** Room for what the Librarian brings to one message. */
@@ -59,12 +60,19 @@ export async function consultLibrarian(message: string, history: readonly Conver
 const LOOKUP_REPLIES = 3;
 const LOOKUP_CHARS = 1_500;
 const LOOKUPS_CHARS = 6_000;
+/** A kept lookup is dropped from the record, and never shown again, once its reply is this old. */
+export const LOOKUP_MAX_AGE_MS = 7 * 24 * 3_600_000;
+
+/** Files and shell output can hold fetched web text, so a carried result from them is outside content too. */
+function carriedOutside(name: string): boolean {
+  return marksTurnUntrusted(name) || name === "bash" || name === "read_file";
+}
 
 /** Tools whose result is worth keeping for the next message: what was read, never what was changed. */
 export function keepLookups(lookups: readonly TurnLookup[]): TurnLookup[] {
   let room = LOOKUPS_CHARS;
   return [...lookups].reverse().flatMap((lookup) => {
-    const result = lookup.result.trim().slice(0, Math.min(LOOKUP_CHARS, room));
+    const result = redactSecrets(lookup.result.trim()).slice(0, Math.min(LOOKUP_CHARS, room));
     if (!result) return [];
     room -= result.length;
     return [{ ...lookup, result }];
@@ -96,7 +104,7 @@ export function conversationTurns(history: readonly ConversationTurn[]): { turns
     if (turn.role === "user") waiting = "";
     if (!shown.has(index)) return;
     const kept = keepLookups(turn.lookups!);
-    outside ||= kept.some((lookup) => marksTurnUntrusted(lookup.name));
+    outside ||= kept.some((lookup) => carriedOutside(lookup.name));
     waiting = [waiting, lookupsBlock(kept)].filter(Boolean).join("\n");
     carried.push(lookupsBlock(kept));
   });

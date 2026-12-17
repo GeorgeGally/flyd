@@ -150,6 +150,10 @@ const CHAT_STEPS: Step[] = [
     run: async (sweep) => (await import("../conversation-view/flyd-desk.js")).purgeChatErasedAsks(sweep.erasedAt),
   },
   {
+    name: "carried lookups",
+    run: async (sweep) => (await import("../conversation-view/flyd-desk.js")).purgeCarriedLookups(sweep.erasedAt),
+  },
+  {
     name: "messages Flyd raised",
     run: async (sweep) => (await import("../runtime/noticed.js")).purgeNoticedBefore(sweep.erasedAt),
   },
