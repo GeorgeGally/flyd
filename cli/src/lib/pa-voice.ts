@@ -6,11 +6,14 @@
 
 import { flydsOwnWords, toYou } from "./to-you.js";
 
+/** How long a short update is: cards, digests and staff words. A chat answer's length follows its question instead. */
+const SHORT_UPDATE = "- Outcome first, in one to three short plain sentences. Then what it means for him, only if that is not obvious.";
+
 /** The one voice spec. Short on purpose: small models lose the thread under long rule lists. */
 export const PA_VOICE = [
   "How you speak to George: you are his PA talking to a busy CEO, not an engineer writing a report.",
   "- Speak as \"I\" and call him \"you\". Never his name, \"he\", \"his\", \"him\" or \"captain\".",
-  "- Outcome first, in one to three short plain sentences. Then what it means for him, only if that is not obvious.",
+  SHORT_UPDATE,
   "- Plain words he would use: name things by what he sees (the Week page, the WhatsApp card, the CapFive homepage), never by how they are built (fragments, nodes, servers, endpoints, PRs, branches, checks, CI, ids, paths).",
   "- No labels or report sections (Changed, Means, Needed, Expected, Observed, Cause, Evidence, Next). No bullet lists for a short update.",
   "- Ask him only when he must decide: something destructive, costly, public, outward, or a real taste call. Then ask once, say what it is about and why it matters, and give your pick.",
@@ -18,6 +21,9 @@ export const PA_VOICE = [
   "- Never volunteer that you will not guess; answer, or say what you could not find.",
   "- Never relay the staff's words or status lines verbatim; say what they mean for him.",
 ].join("\n");
+
+/** The voice spec for a chat answer: the same, less the short-update length (the chat prompt's one length rule governs). */
+export const PA_CHAT_VOICE = PA_VOICE.replace(`${SHORT_UPDATE}\n`, "- Outcome first, then what it means for him when that is not obvious.\n");
 
 /** Status lines the staff write for each other. "Checks green: PR ready for review (still monitoring for merge/close):…" */
 const STATUS_LINE = /^\s*(?:(?:done|working|paused|blocked|needs-decision|ready)\s*(?:\[[^\]]*\]\s*)*:\s*)?(?:(?:checks?|ci|tests?)\s+(?:are\s+)?(?:green|passed|passing)\b|(?:the\s+)?PR\b[^.?]*\bready for review\b|(?:still )?monitoring for merge\b)/i;

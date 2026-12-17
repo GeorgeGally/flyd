@@ -5,9 +5,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CognitiveCurator } from "../../cognition/curator/curator.js";
 import {
   buildConversationPrompt,
+  EVERYDAY_TOOLS,
+  everydayTurn,
   isInstagramLoginWall,
+  LENGTH_RULE,
   respondToConversation,
 } from "../conversation-responder.js";
+import { planTurn } from "../turn-plan.js";
 import { IntelligenceEventStore } from "../../intelligence/event-store.js";
 import { EXPERIENCE_SOURCE_ID } from "../experience-trace.js";
 import { loadLatestTurnReceipt, persistTurnReceipt } from "../turn-receipt.js";
@@ -511,10 +515,13 @@ describe("buildConversationPrompt", () => {
     "what skills do you have?",
     "I'm not working on Bridgestone anymore",
     "add milk to my to-do list",
-    "what's my horoscope today?",
     "remember this: I prefer aisle seats",
     "what needs to be done on cleanx?",
   ])("sends %j to the model with the capability tools instead of a canned reply", async (message) => {
+    // CleanX is one of his projects: naming it brings every tool, not only the everyday ones.
+    const projects = join(mkdtempSync(join(tmpdir(), "flyd-projects-")), "projects.json");
+    writeFileSync(projects, JSON.stringify({ projects: [{ id: "cleanx", name: "CleanX", what: "a cleaning app", kind: "product", status: "active", now: "beta", people: [], repos: [], updated: "2026-12-01" }] }));
+    vi.stubEnv("FLYD_PROJECTS_PATH", projects);
     let ranLoop = false;
     let toolNames: string[] = [];
     const answer = await respondToConversation({
@@ -532,6 +539,158 @@ describe("buildConversationPrompt", () => {
     for (const tool of ["todos", "work_model", "speaking_style", "flyd", "consult_specialist", "start_coding_task", "remember"]) {
       expect(toolNames).toContain(tool);
     }
+  });
+
+  it("offers a plain question the everyday tools and names only those in the prompt", async () => {
+    let system = "";
+    let toolNames: string[] = [];
+    const answer = await respondToConversation({
+      message: "what's my horoscope today?", history: [], memory: { verdict: "insufficient", matches: [] }, situation: null, onToken: () => undefined,
+    }, {
+      runAgentLoop: async (sent, _prompt, tools) => {
+        system = sent;
+        toolNames = tools.map((tool) => tool.name);
+        return "<final>model answer</final>";
+      },
+      persistReceipt: async (input) => input as never,
+    });
+    expect(answer).toBe("model answer");
+    expect(toolNames).toEqual(expect.arrayContaining(["web_search", "recall", "remember", "reminders", "calendar_events", "todos", "work_model"]));
+    expect(toolNames.every((name) => EVERYDAY_TOOLS.has(name))).toBe(true);
+    expect(system).toContain("- recall(");
+    for (const absent of ["edit_file", "write_file", "email_search", "- mac(", "speaking_style"]) expect(system).not.toContain(absent);
+  });
+
+  it.each([
+    ["anything new in my inbox from the accountant?", "email_search"],
+    ["open spotify and play something calm", "mac"],
+    ["what's in the news today?", "flyd"],
+  ])("brings the rest of the tools when %j needs them", async (message, needed) => {
+    let toolNames: string[] = [];
+    await respondToConversation({
+      message, history: [], memory: { verdict: "insufficient", matches: [] }, situation: null, onToken: () => undefined,
+    }, {
+      runAgentLoop: async (_system, _prompt, tools) => { toolNames = tools.map((tool) => tool.name); return "<final>ok</final>"; },
+      persistReceipt: async (input) => input as never,
+    });
+    expect(toolNames).toContain(needed);
+  });
+
+  it.each([
+    ["Did Sarah reply yet?", "email_search"],
+    ["what did my accountant send me?", "email_search"],
+    ["Stop asking me about the Bridgestone thing", "retire_card"],
+    ["Be shorter from now on", "speaking_style"],
+    ["Where is my CV?", "bash"],
+    ["Where’s my CV?", "bash"],
+  ])("keeps the tool %j needs on an everyday question", async (message, needed) => {
+    let toolNames: string[] = [];
+    await respondToConversation({
+      message, history: [], memory: { verdict: "insufficient", matches: [] }, situation: null, onToken: () => undefined,
+    }, {
+      runAgentLoop: async (_system, _prompt, tools) => { toolNames = tools.map((tool) => tool.name); return "<final>ok</final>"; },
+      persistReceipt: async (input) => input as never,
+    });
+    expect(toolNames).toContain(needed);
+  });
+
+  it("keeps the mail tools on a long follow-up inside an email exchange", async () => {
+    let toolNames: string[] = [];
+    await respondToConversation({
+      message: "okay so what exactly did she say about the deposit and when does she want the rest of it paid by then?",
+      history: [{ role: "user", content: "did Priya email me about the studio booking?" }, { role: "assistant", content: "Yes, she wrote this morning about the booking." }],
+      memory: { verdict: "insufficient", matches: [] }, situation: null, onToken: () => undefined,
+    }, {
+      runAgentLoop: async (_system, _prompt, tools) => { toolNames = tools.map((tool) => tool.name); return "<final>ok</final>"; },
+      persistReceipt: async (input) => input as never,
+    });
+    expect(toolNames).toContain("email_search");
+  });
+
+  it("does not tell a plain question to use the shell or the flyd tool it was not given", async () => {
+    let system = "";
+    await respondToConversation({
+      message: "what should I cook tonight?", history: [], memory: { verdict: "insufficient", matches: [] }, situation: null, onToken: () => undefined,
+    }, {
+      runAgentLoop: async (sent) => { system = sent; return "<final>ok</final>"; },
+      persistReceipt: async (input) => input as never,
+    });
+    expect(system).not.toContain("mdfind");
+    expect(system).not.toContain("the flyd tool");
+  });
+
+  it("keeps the everyday tools on a short follow-up only when the last exchange needed nothing more", () => {
+    const plan = planTurn({ route: "answer", source: "jev" });
+    expect(everydayTurn(plan, "what should I cook tonight?", [], false)).toBe(true);
+    expect(everydayTurn(plan, "and what did she say?", [{ role: "user", content: "did Ana email me?" }, { role: "assistant", content: "Yes, this morning." }], false)).toBe(false);
+    expect(everydayTurn(plan, "how is it going?", [], true)).toBe(false);
+    expect(everydayTurn(planTurn({ route: "act", source: "jev" }), "book it", [], false)).toBe(false);
+  });
+
+  it("says one length rule, not a sentence count", () => {
+    const { system } = buildConversationPrompt({
+      message: "What is a convertible note?", history: [], memory: { verdict: "insufficient", matches: [] }, situation: null,
+    }, undefined, { projectTurn: false });
+    expect(system.split(LENGTH_RULE).length - 1).toBe(1);
+    expect(system).not.toMatch(/one to three|a line or two|under 120 characters/);
+  });
+
+  it("pastes an old chat only when it shares most of the question's words, unless he asks about the past", () => {
+    const memory = { verdict: "partial" as const, matches: [
+      { id: "noise", path: "conversations/old-1", excerpt: "George: I'm tired, cancel football tonight?", stale: false, kind: "conversation" as const, authority: "user_observation" as const },
+      { id: "kept", path: "conversations/old-2", excerpt: "George: kayak rental at the harbour is fifteen an hour", stale: false, kind: "conversation" as const, authority: "user_observation" as const },
+      { id: "fact", path: "corrections/dinner.md", excerpt: "George is vegetarian.", stale: false, authority: "user_confirmed" as const, outcome: "accepted" as const },
+    ] };
+    const now = buildConversationPrompt({ message: "What should I cook tonight? I'm tired", history: [], memory, situation: null }, undefined, { projectTurn: false });
+    expect(now.prompt).not.toContain("cancel football");
+    expect(now.prompt).toContain("George is vegetarian.");
+    const kayak = buildConversationPrompt({ message: "how much is kayak rental at the harbour?", history: [], memory, situation: null }, undefined, { projectTurn: false });
+    expect(kayak.prompt).toContain("fifteen an hour");
+    expect(kayak.prompt).not.toContain("cancel football");
+    const past = buildConversationPrompt({ message: "what did I say last week about football?", history: [], memory, situation: null }, undefined, { projectTurn: false });
+    expect(past.prompt).toContain("cancel football");
+  });
+
+  it("keeps old chat turns recalled from the archive out of an unrelated question, whatever authority they carry", async () => {
+    const { compileContext } = await import("../../cognition/context-compiler.js");
+    const context = await compileContext({ intent: "What should I cook tonight? I'm tired", jev: { apiKey: "" } });
+    context.memory.relevant = [
+      { id: "conversation:7", content: "User: I'm tired, cancel football tonight?\nAssistant (proposal/report, not verified): Keep it.", source: "event:7", relevance: 0.5, epistemicStatus: "source_evidence", freshness: 1, temporalStatus: "background" },
+      { id: "note-1", content: "The studio closes at 20:00 on weekdays.", source: "notes/studio.md", relevance: 0.4, epistemicStatus: "observation", freshness: 1, temporalStatus: "background" },
+    ];
+    const memory = { verdict: "partial" as const, matches: [
+      { id: "conversation:20", path: "event:20", excerpt: "User: something quick for lunch\nAssistant (proposal/report, not verified): A tuna salad.", stale: false, kind: "archive" as const, authority: "durable_memory" as const },
+      { id: "claim-1", path: "event:3", excerpt: "George's studio is in the old harbour building", stale: false, kind: "archive" as const, authority: "durable_memory" as const },
+    ] };
+    const { prompt } = buildConversationPrompt({ message: "What should I cook tonight? I'm tired", history: [], memory, situation: null }, context, { projectTurn: false });
+    expect(prompt).not.toContain("cancel football");
+    expect(prompt).not.toContain("tuna salad");
+    expect(prompt).toContain("The studio closes at 20:00");
+    expect(prompt).toContain("old harbour building");
+    const past = buildConversationPrompt({ message: "what did I say about lunch last week?", history: [], memory, situation: null }, context, { projectTurn: false });
+    expect(past.prompt).toContain("tuna salad");
+  });
+
+  it("never adds a repository's SOUL.md as a second voice", async () => {
+    const root = mkdtempSync(join(tmpdir(), "flyd-soul-repo-"));
+    writeFileSync(join(root, "SOUL.md"), "# SOUL\nREPO VOICE COPY");
+    writeFileSync(join(root, "AGENTS.md"), "# Agents\nREPO AGENT NOTES");
+    const systems: string[] = [];
+    for (const message of ["what should I cook tonight?", "fix the failing test in the repo"]) {
+      await respondToConversation({
+        message, history: [], memory: { verdict: "insufficient", matches: [] }, onToken: () => undefined,
+        situation: { project: "demo", branch: "main", head: "abc123", dirty: false, changedFiles: 0, latestCommit: null, outcome: null, status: null, nextAction: null, projectRoot: root },
+      }, {
+        runAgentLoop: async (system, _prompt, tools, onToolCall) => {
+          systems.push(system);
+          if (tools.some((tool) => tool.name === "list_files")) await onToolCall("list_files", { path: "." });
+          return "<final>ok</final>";
+        },
+        persistReceipt: async (input) => input as never,
+      });
+    }
+    for (const system of systems) expect(system).not.toContain("REPO VOICE COPY");
+    expect(systems[1]).toContain("REPO AGENT NOTES");
   });
 
   it("rejects provider tool protocol markup instead of displaying it as an answer", async () => {

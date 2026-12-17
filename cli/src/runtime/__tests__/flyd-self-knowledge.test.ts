@@ -89,7 +89,9 @@ describe("Flyd asked about its own setup", () => {
     expect(given).not.toContain("Models, by job:");
     expect(given).toContain("hand it off in this turn with hand_off");
     expect(offered).toContain("hand_off");
-    expect(offered).toContain("read_file");
+    // A plain question gets the everyday tools: the web, not his code.
+    expect(offered).toContain("web_search");
+    expect(offered).not.toContain("read_file");
     expect(offered).not.toContain("edit_file");
   });
 });
