@@ -6,6 +6,7 @@ import { respondToConversation, visibleDraft } from "../conversation-responder.j
 import { readRoomStage, type FastRouteReading } from "../turn-stages.js";
 import type { RoomInput } from "../read-the-room.js";
 import type { AgentLoopOptions } from "../../lib/llm.js";
+import { withoutBackstageNames } from "../../lib/backstage.js";
 
 // A turn Jev isn't sure of no longer waits on a second model: it is answered
 // with the normal tools, the code-level checks still stop sending, deleting
@@ -158,6 +159,7 @@ describe("the reply as it is written", () => {
 
   it.each([
     ["names a backstage helper", "Started it: a crewmate is adding the clock in its own worktree.", "Started it: the team is adding the clock in a separate copy.", /crewmate|worktree/i],
+    ["names a helper beside his own command", "A crewmate ran `git worktree prune` for you.", "The team ran `git worktree prune` for you.", /crewmate/i],
     ["names the council", "The Librarian filed that note under the gig list.", "My background thinking filed that note under the gig list.", /Librarian/],
     ["takes the chief-of-staff title", "As your chief of staff, I'd keep the venue booking in-house.", "As your personal assistant, I'd keep the venue booking in-house.", /chief of staff/i],
   ])("says a streamed reply that %s plainly, without a second model call", async (_case, written, expected, leaked) => {
@@ -182,6 +184,11 @@ describe("the reply as it is written", () => {
     "Ask the critic at the Guardian.",
     "Her kids are in the Scouts.",
     "The Muse gig is Friday.",
+    "The Council approved the bike lane.",
+    "Run `git worktree prune`, then `git worktree list`.",
+    "Then run `no-mistakes axi run` from the repo.",
+    "Turn on `Claude Code subagents` in settings.",
+    "```sh\ngit worktree add ../clock\nno-mistakes axi run\n```",
   ])("leaves an ordinary streamed reply as he read it: %s", async (written) => {
     const answer = await respondToConversation({ ...base, message: "anything new?", onToken: () => undefined, onDraft: () => undefined }, {
       routeTurn: async () => unsure("answer"),
@@ -190,5 +197,10 @@ describe("the reply as it is written", () => {
       persistReceipt: async (input) => input as never,
     });
     expect(answer).toBe(written);
+  });
+
+  it("keeps his paths and links exactly as written while saying the names around them plainly", () => {
+    expect(withoutBackstageNames("A crewmate left it in ~/code/.treehouse/worktrees/flyd-clock and https://example.com/no-mistakes/worktree."))
+      .toBe("The team left it in ~/code/.treehouse/worktrees/flyd-clock and https://example.com/no-mistakes/worktree.");
   });
 });
