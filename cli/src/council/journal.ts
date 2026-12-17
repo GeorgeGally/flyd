@@ -2,7 +2,7 @@ import { appendFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFile
 import { join } from "node:path";
 import { FLYD_DIR } from "../lib/config.js";
 import type { TurnUnderstanding } from "../runtime/conversation-presence.js";
-import { defaultIntelligenceDbPath, IntelligenceEventStore, type StoredEvent } from "../intelligence/event-store.js";
+import { defaultIntelligenceDbPath, flydsOwnSession, IntelligenceEventStore, type StoredEvent } from "../intelligence/event-store.js";
 
 // One continuous record of what George and Flyd said, across launches. Chat
 // sessions are disposable; the journal is what the Archivist curates from and
@@ -124,7 +124,7 @@ function spineTurn(event: StoredEvent): JournalTurn | null {
   // Every conversation George had with Flyd (the window, the terminal, mobile), never the
   // turns Flyd ran for itself: scheduled jobs and background work it briefed in his name.
   const sessionId = typeof conversation.sessionId === "string" ? conversation.sessionId : "";
-  if (sessionId.startsWith("agenda-") || FLYD_OWN_TURN.test(conversation.user)) return null;
+  if (flydsOwnSession(sessionId) || FLYD_OWN_TURN.test(conversation.user)) return null;
   return {
     id: event.id,
     at: event.capturedAt,

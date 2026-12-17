@@ -1,4 +1,4 @@
-import type { StoredEvent } from "../intelligence/event-store.js";
+import { flydsOwnSession, type StoredEvent } from "../intelligence/event-store.js";
 import { FLYD_OWN_TURN } from "./journal.js";
 import type { MemoryEntry, MemoryOp } from "./memory-store.js";
 import { aboutOnlyGeorge, alreadySays, contradicts, heSaid, ownText, RELATIONS, type ChatTurn } from "./memory-own-words.js";
@@ -162,8 +162,8 @@ export function assessCurationWrite(
           !["chat.cognition", "conversation.import"].includes(event.sourceId)) continue;
       const conversation = event.payload?.conversation as { user?: unknown; sessionId?: unknown } | undefined;
       user = conversation?.user;
-      // Scheduled tasks and background jobs run as chat turns; their instructions are not his words.
-      if (/^(?:agenda|job)-/.test(String(conversation?.sessionId ?? "")) || (typeof user === "string" && FLYD_OWN_TURN.test(user))) continue;
+      // Flyd's own sessions run as chat turns; their instructions are not his words.
+      if (flydsOwnSession(conversation?.sessionId) || (typeof user === "string" && FLYD_OWN_TURN.test(user))) continue;
       before = () => readBefore?.(event) ?? [];
     } else if (typeof source === "string" && /^cap:[a-zA-Z0-9_-]{3,150}$/.test(source)) {
       // Captures are separately user-authored originals, not assistant claims.

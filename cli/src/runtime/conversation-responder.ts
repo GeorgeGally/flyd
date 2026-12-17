@@ -47,7 +47,7 @@ import { morningPromptBlock } from "../council/morning.js";
 import { projectNamed, projectsPromptBlock } from "../council/projects.js";
 import type { Skill } from "./skills.js";
 import { CODE_CHANGES, isShortReply, offCode, offRoute, planBudget, planTurn, visibleTools, type TurnPlan } from "./turn-plan.js";
-import { workIndexBlock } from "./delivery.js";
+import { workIndexBlock, type WorkPicture } from "./delivery.js";
 import { defaultRouteTurn, finishInFlydsVoice, gatherTurnKnowledge, readRoomStage, turnBriefParts, turnExtras, type FastRouteReading, type ReadRoom, type RouteTurn } from "./turn-stages.js";
 import { contractError } from "./tool-contracts.js";
 import { flydSetupReport, isFlydSetupQuestion } from "./flyd-setup.js";
@@ -70,6 +70,7 @@ import { formatCompiledContext } from "../cognition/context-format.js";
 import { effectiveLegacyBlock } from "../cognition/effective-knowledge.js";
 import type { CompiledContext } from "../cognition/types.js";
 import { CognitiveCurator } from "../cognition/curator/curator.js";
+import { flydsOwnSession } from "../intelligence/event-store.js";
 import { runCuratorSweep } from "../cognition/curator/reconcile.js";
 import { chatScopeLine, type ChatScope } from "./chat-scope.js";
 import { communicationContent, DESCRIBE_ANSWER_TOOL, plainCommunication, manifestationPlan, type CommunicationContent } from "../conversation-view/communication.js";
@@ -189,7 +190,7 @@ export function turnBudget(
   if (isCurrentWorkQuestion(message)) return { iterations: 6, answerMs: CONVERSATION_ANSWER_BUDGET_MS, toolCalls: 8 };
   // Background jobs run unattended and may take a while (generating, building).
   if (sessionId?.startsWith("job-")) return { iterations: 40, answerMs: 30 * 60_000, toolCalls: 60 };
-  const scheduled = sessionId?.startsWith("agenda-") ?? false;
+  const scheduled = (sessionId?.startsWith("agenda-") || sessionId?.startsWith("landing-")) ?? false;
   // Finding out why something happened, where it stands or what went wrong takes the room of a task: Flyd answers
   // from what it finds, and only hands the question on when the evidence is still not there.
   const investigating = INVESTIGATIVE_QUESTION.test(message.trim()) && QUESTION_LIKE_TEXT.test(message.trim()) && (WORK_SUBJECT.test(message) || askedAboutFlyd(message));
@@ -261,7 +262,7 @@ const ARTICLE_RULES = [
 export function buildConversationPrompt(
   input: ConversationInput,
   compiledContext?: CompiledContext,
-  options: { projectTurn?: boolean; room?: { core: string; facts: string; brief: string }; plan?: string; documents?: string; work?: string[] } = {},
+  options: { projectTurn?: boolean; room?: { core: string; facts: string; brief: string }; plan?: string; documents?: string; work?: WorkPicture } = {},
 ): { system: string; prompt: string; grounding: string; route: ContextRoute } {
   const projectTurn = options.projectTurn ?? true;
   const repositoryQuestion = /\b(?:current (?:repository|repo|project|task|branch)|latest (?:commit|code change)|recent (?:commit|code change)|working tree)\b/i.test(input.message);
@@ -325,7 +326,7 @@ ${input.situation.outcome ? `- Recent task outcome: ${input.situation.outcome}` 
   let projects = "";
   try { projects = compiledContext?.projectSummary ?? projectsPromptBlock(); } catch { projects = ""; }
   try { agenda += morningPromptBlock(input.now?.() ?? new Date()); } catch { /* no morning note */ }
-  try { agenda += workIndexBlock(input.now?.() ?? new Date(), { objectives: options.work }); } catch { /* no work to carry */ }
+  try { agenda += workIndexBlock(options.work ?? { objectives: [] }, input.now?.() ?? new Date()); } catch { /* no work to carry */ }
   // Who his message names, resolved once and deterministically, so the answer never guesses between two people.
   try { agenda += peoplePromptBlock(input.message); } catch { /* no people context */ }
   try { if (input.source?.surface === "view") agenda += carePromptBlock(); } catch { /* no reminders context */ }
@@ -577,9 +578,10 @@ const DELEGATES = new Set(["start_coding_task", "start_knowledge_task", "start_d
  * (an agenda run) does the work itself but hands any team work over too; a worker's job is the work itself and never
  * starts more delegated work around the objective it belongs to.
  */
-export type TurnOwner = "george" | "scheduled" | "worker";
+export type TurnOwner = "george" | "scheduled" | "worker" | "landing";
 
 export function turnOwnerOf(sessionId: string | undefined): TurnOwner {
+  if (sessionId?.startsWith("landing-")) return "landing";
   if (sessionId?.startsWith("agenda-")) return "scheduled";
   if (sessionId?.startsWith("job-")) return "worker";
   return "george";
@@ -607,7 +609,8 @@ function onOpenWork(targetTaskId: string | undefined): boolean {
 export function flydMayCall(name: string, owner: boolean | TurnOwner): boolean {
   if (!cosEnabled()) return true;
   const who = ownerOf(owner);
-  if (who === "george") return !COS_OWNS.has(name);
+  // Flyd's landing turn follows up like his own turn; work it hands off follows from the landed work and never lands a turn of its own.
+  if (who === "george" || who === "landing") return !COS_OWNS.has(name);
   if (COS_TOOLS.has(name)) return who === "scheduled";
   return !DELEGATES.has(name);
 }
@@ -632,7 +635,7 @@ export function chatToolSet(plan: TurnPlan | null, codeTurn: boolean, attended: 
 
 /** A shell command Flyd may run on George's own turn with the Chief of Staff on: reading only, never changing. */
 export function flydMayRun(command: string, attended: boolean | TurnOwner): boolean {
-  return !(cosEnabled() && ownerOf(attended) === "george") || isReadOnlyCommand(command);
+  return !(cosEnabled() && (ownerOf(attended) === "george" || ownerOf(attended) === "landing")) || isReadOnlyCommand(command);
 }
 
 export function isInstagramLoginWall(url: string, text: string): boolean {
@@ -1029,7 +1032,7 @@ export function describeToolActivity(name: string, input: Record<string, unknown
 /** Evals read nothing of George's Mac: every AppleScript answers empty. */
 function unattendedPersonalTools(sessionId?: string, background = false): PersonalToolDependencies {
   if (sessionId?.startsWith("eval-")) return { background: true, appRunning: async () => true, runOsascript: async () => "" };
-  return background || sessionId?.startsWith("agenda-") ? { background: true } : {};
+  return background || sessionId?.startsWith("agenda-") || sessionId?.startsWith("landing-") ? { background: true } : {};
 }
 
 const EVAL_SIMULATED_TOOLS = new Set(["todos", "work_model", "retire_card", "schedule", "start_coding_task", "start_knowledge_task", "start_design_task", "background_task", "pass_on_question", "hand_off", "tell_work", "responsibility", "remember", "reminders", "speaking_style"]);
@@ -1190,7 +1193,7 @@ export async function respondToConversation(
       recordNextState({ sessionId: txSession, invocationId: txInvocation, surface: "cli_chat", origin: failed ? "tool" : "user", signal: failed ? "error" : "succeeded", ...(toolCalls.length ? { observedEffect: `${succeededTools}/${toolCalls.length} tool calls succeeded` } : {}) });
     });
     // An article chat does not write the turn into memory. The article is evidence for this thread, not a fact about George.
-    if (!dependencies.readOnly && !input.article && !/^(?:agenda|job)-/.test(input.sessionId ?? "") && status === "succeeded" && answer.trim()) {
+    if (!dependencies.readOnly && !input.article && !flydsOwnSession(input.sessionId) && status === "succeeded" && answer.trim()) {
       try {
         const curator = new CognitiveCurator();
         try {
@@ -1268,7 +1271,7 @@ export async function respondToConversation(
   // The turn's route decides the tools on the table and the budget. Jev
   // decides it in ~0.3s when it's sure; only then is the ~10s LLM room
   // reading skipped. Unattended runs are the work itself and read nothing.
-  const unattended = Boolean(input.sessionId?.startsWith("job-") || input.sessionId?.startsWith("agenda-"));
+  const unattended = Boolean(input.sessionId?.startsWith("job-") || input.sessionId?.startsWith("agenda-") || input.sessionId?.startsWith("landing-"));
   const owner = turnOwnerOf(input.sessionId);
   // Only adapters that supply a stable finalized source opt into implicit preparation.
   const source = input.source;
@@ -1355,10 +1358,6 @@ export async function respondToConversation(
   // Whether he is asking where his work stands is Jev's reading, never shared words.
   const followsWork = !mobile && !unattended && cosEnabled();
   const statusQuestion = followsWork && fast?.commandKind === "status";
-  let work: string[] | undefined;
-  if (followsWork) {
-    try { work = (await import("../command/cos/steer.js")).workIndexLines(roomNow); } catch { work = []; /* never fall back to runs whose objective could not be checked */ }
-  }
   const statusReading = reading ?? (statusQuestion ? { route: "answer" as const, source: "llm" as const } : null);
   const answerReading = preparationNote && statusReading ? { ...statusReading, route: "answer" as const } : statusReading;
   const availableReading = mobile && answerReading?.route === "delegate" ? { ...answerReading, route: "answer" as const } : answerReading;
@@ -1424,11 +1423,17 @@ export async function respondToConversation(
   if (owner === "george" && !dependencies.readOnly && input.surface !== "mobile" && !input.article) {
     try { documents = await personDocumentsBlock(input.message); } catch { /* no documents to quote */ }
   }
+  // The one picture of his work, read as the prompt is built, so it is current after everything this turn waited on and
+  // the same on every surface: the Chief of Staff's objectives, or with it off the finished runs he was shown; never both.
+  let work: WorkPicture = {};
+  if (cosEnabled()) {
+    try { work = { objectives: (await import("../command/cos/steer.js")).workIndexLines(input.now?.() ?? new Date()) }; } catch { work = { objectives: [] }; /* never fall back to runs whose objective could not be checked */ }
+  }
   const request = buildConversationPrompt(input, compiledContext, {
     projectTurn,
     ...(room ? { room: { core: roomContext.core, facts: roomContext.facts, brief: roomBrief(room, roomContext.knowledge, notes) } } : {}),
     ...(planBlock ? { plan: planBlock } : {}),
-    ...(work ? { work } : {}),
+    work,
     ...(documents.text ? { documents: documents.text } : {}),
   });
   if (compiledContext.memory.current.length || compiledContext.memory.governedScopeHashes?.length) input.memory = memoryEvidenceFromCompiled(compiledContext.memory, `${request.system}\n${request.prompt}`);

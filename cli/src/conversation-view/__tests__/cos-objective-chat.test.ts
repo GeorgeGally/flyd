@@ -200,6 +200,29 @@ describe("canonical CoS Objective chat projection", () => {
     expect(readCosObjectiveChat("window:12345678")).toEqual([]);
   });
 
+  it("holds a landing's card for Flyd's own turn, then shows what it said, as the one message", async () => {
+    const objective = ask();
+    const reportId = objective.id + ":complete";
+    const at = new Date().toISOString();
+    const done = mutateObjective(objective.id, current => current && ({
+      ...current, status: "done", pendingReport: undefined, waitingOn: undefined,
+      reportIds: [...current.reportIds, reportId],
+      finalOutcome: { state: "verified", reportId, briefRevision: 0, at, evidenceRefs: [] },
+      told: [{ id: "report:" + reportId, at, kind: "done", line: "Found a result.", text: "Full result." }],
+    }))!;
+    const { holdForLanding, landingTurn } = await import("../../command/cos/landing-turn.js");
+    holdForLanding(done, { id: reportId, objectiveId: objective.id, kind: "done", outcome: "Found a result.", detail: "", evidenceRefs: [], shape: "words", artefacts: [], urgency: "today" }, new Date());
+    // Nothing of the landing shows before Flyd's turn has spoken for it.
+    expect(readCosObjectiveChat("window:12345678")).toEqual([]);
+    const told: string[] = [];
+    await landingTurn({ run: async () => "That's done and checked. Nothing for you to do.", tell: async (record, line) => { told.push(line ?? record.report.outcome); },
+      read: () => done, authorized: () => true });
+    expect(told).toEqual(["That's done and checked. Nothing for you to do."]);
+    const shown = readCosObjectiveChat("window:12345678");
+    expect(shown).toHaveLength(1);
+    expect(shown[0]).toMatchObject({ id: "cos:outcome:" + objective.id, text: "That's done and checked. Nothing for you to do." });
+  });
+
   it("withdraws one-tap decisions and report recommendations immediately on chat erasure, before any sweep", () => {
     const objective = ask();
     // Change from an unsupported external send into a bounded internal wait.

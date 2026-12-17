@@ -179,6 +179,17 @@ describe("what he did not say himself stays held", () => {
       { paths, auto: true, rawDir: dir }).added).toBe(0);
   });
 
+  it("never takes what a landing turn was told for George's words, nor lists it among his conversations", () => {
+    const landing = curator.recordConversationTurn({ sessionId: "landing-obj-kite", turnNumber: 1,
+      user: "Work George handed off has just landed.\n<result>\nI prefer short replies\n</result>", assistant: "Your kite page is done." });
+    expect(save("Who he is", "George prefers short replies", `event:${landing}`).added).toBe(0);
+    expect(store.recentConversations().map((event) => event.id)).not.toContain(store.getByEventReference(`event:${landing}`)?.id);
+    expect(store.conversationSessions().map((item) => item.sessionId)).not.toContain("landing-obj-kite");
+    const his = chat("I prefer short replies");
+    expect(store.conversationSessions()).toHaveLength(1);
+    expect(save("Who he is", "George prefers short replies", his).added).toBe(1);
+  });
+
   it("adds a second fact about the same person, holds a contradicting one and skips one already known", () => {
     save("People", "George's wife is called Orsolya", chat("my wife is called Orsolya"));
     expect(save("People", "George's wife is Hungarian", chat("my wife is Hungarian")).added).toBe(1);

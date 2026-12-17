@@ -195,6 +195,54 @@ describe("entourage owns a cross-domain outcome rather than just one task", () =
   });
 });
 
+describe("verified work that lands from one run", () => {
+  // One Flyd turn and one unsolicited message per landing: the turn's words go through the run's own notice; work that
+  // was told already is never told again, by a turn or otherwise.
+  it.each([
+    ["told once, in Flyd's own words, through the run's own notice", false, 1, [["cos:", "Your kite page is fixed."]]],
+    ["told already before the Chief of Staff could record it, and never again", true, 0, []],
+  ] as const)("is %s", async (_name, toldAlready, landingTurns, notices) => {
+    const h = harness(JSON.stringify({ team: "coding", outcome: "Fix the kite page", done_when: ["it renders"], project: { root: home } }));
+    let turns = 0;
+    const lines: Array<[string, string | undefined]> = [];
+    const deps = { ...h.deps, landing: async () => { turns += 1; return "Your kite page is fixed."; },
+      tell: async (_run: DomainRun, _decision: ExecutiveDecisionRecord, key: string, line?: string) => { lines.push([key.slice(0, 4), line]); } };
+    const { id } = openObjective({ words: "fix the kite page", flydNotes: "", origin: { surface: "chat" } });
+    await cosTick(deps);
+    h.finishRun(`${id}-r1`);
+    if (toldAlready) updateDomainRun(`${id}-r1`, (run) => ({ ...run, notified: true, told: { line: "The kite page is fixed.", decisionId: "d-kite" } }));
+    await cosTick(deps);
+    await cosTick(deps);
+    expect([readObjective(id)?.status, outcomeOf(readObjective(id)!)]).toEqual(["done", "verified"]);
+    await cosTick(deps);
+    expect([turns, h.said.length, lines]).toEqual([landingTurns, 0, notices]);
+    h.store.close();
+  });
+
+  it("keeps a call that is George's to make as the run's own question, with no turn to word it over", async () => {
+    const h = harness(JSON.stringify({ team: "coding", outcome: "Fix the kite page", done_when: ["it renders"], project: { root: home } }));
+    let turns = 0;
+    const lines: Array<string | undefined> = [];
+    const deps = { ...h.deps, landing: async () => { turns += 1; return "Your kite page is fixed."; },
+      decide: async (): Promise<ExecutiveDecisionRecord> => ({
+        schema: "flyd.executive-decision.v1", decisionId: "decision-kite", sourceId: "domain.coding", sourceEventId: "event-kite", taskId: "x",
+        disposition: "ask_george", reason: "George owns the choice", summary: "Ship the kite page to everyone?", evidenceRefs: [],
+        question: "Ship the kite page to everyone?", options: ["Yes", "Not yet"], recommendation: { option: "Not yet", rationale: "It can wait for a look." },
+        verification: { status: "verified", evidenceRefs: [] }, show: true, notify: true, createdAt: "2026-11-11T00:00:00.000Z",
+      }),
+      tell: async (_run: DomainRun, _decision: ExecutiveDecisionRecord, _key: string, line?: string) => { lines.push(line); } };
+    const { id } = openObjective({ words: "fix the kite page", flydNotes: "", origin: { surface: "chat" } });
+    await cosTick(deps);
+    h.finishRun(`${id}-r1`);
+    await cosTick(deps);
+    await cosTick(deps);
+    await cosTick(deps);
+    expect([readObjective(id)?.status, outcomeOf(readObjective(id)!)]).toEqual(["done", "verified"]);
+    expect([turns, lines]).toEqual([0, [undefined]]);
+    h.store.close();
+  });
+});
+
 describe("dispatch that may not have happened", () => {
   it("reconciles a run left mid-dispatch by its request id, and leaves one whose executor can't answer unknown, never re-sent", async () => {
     const h = harness(JSON.stringify({ team: "knowledge", outcome: "Compare Stripe and Paddle", done_when: ["sourced"] }));

@@ -4,7 +4,7 @@ import { splitSentences } from "../council/memory-write-gate.js";
 import { describeProject, readProjects } from "../council/projects.js";
 import { effectiveLegacyClaim, effectiveLegacyText, isGovernedLegacyFact, readEffectiveKnowledge, type EffectiveKnowledge } from "../cognition/effective-knowledge.js";
 import { groundedProperty } from "../cognition/knowledge-facts.js";
-import { IntelligenceEventStore, type StoredEvent } from "../intelligence/event-store.js";
+import { flydsOwnSession, IntelligenceEventStore, type StoredEvent } from "../intelligence/event-store.js";
 import { readUserProfile } from "../lib/user-profile.js";
 
 // One list of everything George has told Flyd, and one word ranker over it.
@@ -188,7 +188,7 @@ function ownTurn(event: StoredEvent, correct: (text: string) => string): Turn | 
   const conversation = event.payload?.conversation as { sessionId?: unknown; user?: unknown; assistant?: unknown } | undefined;
   if (typeof conversation?.user !== "string") return null;
   const sessionId = typeof conversation.sessionId === "string" ? conversation.sessionId : "";
-  if (/^(?:agenda|job)-/.test(sessionId) || FLYD_OWN_TURN.test(conversation.user)) return null;
+  if (flydsOwnSession(sessionId) || FLYD_OWN_TURN.test(conversation.user)) return null;
   const user = correct(conversation.user);
   if (!user.trim()) return null;
   return { sequence: event.sequence, at: event.capturedAt, sessionId, user, assistant: typeof conversation.assistant === "string" ? correct(conversation.assistant) : "" };
