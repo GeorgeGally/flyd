@@ -109,7 +109,7 @@ const FLYDS_DOING = /\b(?:you|u|your|ur|flyd)\b|\b(?:cards?|messages?|notificati
 /** Asked why it happened ("why are u sending old messages to firstmate?"). */
 const ASKS_WHY = /\b(?:why|how come)\b([^.!?\n]*)/gi;
 /** A "why" that ends its clause after other words ("one line on why", "say why.", "pick one and why, then"): a reason wanted in the work, not a question about Flyd. */
-const REASON_WANTED = /\b\w+\s+why(?=\s*(?:$|[.,]|\b(?:and|then)\b))/gi;
+const REASON_WANTED = /\b\w+\s+why(?=\s*(?:$|[.,?!]|\b(?:and|then)\b))/gi;
 /** Complaining about it ("why am i still getting nosense cards?"). */
 const COMPLAINS = /\b(?:nonsense|nosense|rubbish|garbage|junk|crap|broken|useless|wrong|spam|annoying|stupid|daft|pointless)\b/i;
 const ITS_OUTPUT = /\b(?:cards?|messages?|notifications?|alerts?|pings?|replies|answers?|pop-?ups?|greetings?)\b/i;

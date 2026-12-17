@@ -66,6 +66,7 @@ describe("a question about Flyd itself", () => {
   it("does not take a reason asked for in the work, or the team it is handed to, for a question about Flyd", () => {
     for (const work of [
       "Hand this to your team as a research job: which three open-source Markdown to PDF tools are best, with one line on why for each? No code changes.",
+      "Which kiln would you pick, and why?",
       "Your team should compare Stripe and Paddle with one line on why.",
       "your answer should say which kiln is best and why",
       "Pick one for me and say why. Also you should compare Stripe and Paddle first.",

@@ -36,14 +36,14 @@ function savedNotes(): SavedNote[] {
   });
 }
 
-/** Whether one sentence of the text says the fact: every number in it, and nearly all its other subject words. Pure. */
-export function saysFact(text: string, fact: string): boolean {
+/** Whether `told` adjoining sentences of the text say the fact: every number in it, and nearly all its other subject words. Pure. */
+export function saysFact(text: string, fact: string, told = 1): boolean {
   const wanted = queryTerms(fact);
   if (wanted.length < 2) return plain(text).includes(plain(fact));
   const numbers = wanted.filter((term) => /\d/.test(term));
   const sentences = splitSentences(text);
-  return sentences.some((sentence) => {
-    const said = new Set(queryTerms(sentence));
+  return sentences.some((_, at) => {
+    const said = new Set(queryTerms(sentences.slice(at, at + told).join(" ")));
     return numbers.every((term) => said.has(term)) && wanted.filter((term) => said.has(term)).length >= wanted.length * 0.9;
   });
 }
@@ -99,7 +99,7 @@ function forgetChat(fact: string): { hidden: number; kept: number } {
   const store = new IntelligenceEventStore();
   try {
     const archive = memoryPaths().archive;
-    return store.withholdConversations((said) => saysFact(said, fact), (refs) => refs.some((ref) => needed.has(ref)), (said) => {
+    return store.withholdConversations((said) => saysFact(said, fact, 2), (refs) => refs.some((ref) => needed.has(ref)), (said) => {
       mkdirSync(dirname(archive), { recursive: true, mode: 0o700 });
       appendFileSync(archive, `- [forgotten chat message] ${said.replace(/\s*\n\s*/g, " / ")}\n`, { encoding: "utf8", mode: 0o600 });
     });

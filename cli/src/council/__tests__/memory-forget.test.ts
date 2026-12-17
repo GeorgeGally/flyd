@@ -37,8 +37,8 @@ describe("forgetting a fact", () => {
   it("takes the line, the saved note, its queue and index entries and the chat that said it, so a later chat cannot find it", async () => {
     await remember({ text: PLOT });
     await remember({ text: CAR });
-    chat(PLOT);
-    const asked = chat("What's my allotment plot number?", PLOT);
+    chat("My allotment plot number is 7316. It's beside the old orchard wall, I share the water tap with the Pennywhistle family next door.");
+    const asked = chat("What's my allotment plot number?", "7316, beside the old orchard wall, sharing the water tap with the Pennywhistle family next door.");
     chat("I drive a green 1974 Larkspur estate");
     const daily = memoryPaths().dailyDir;
     mkdirSync(daily, { recursive: true });
