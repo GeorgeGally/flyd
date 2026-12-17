@@ -47,7 +47,7 @@ Two secondary causes made it worse:
 
 ## Solution
 
-The room reading commits to a **turn plan** (`turn-plan.ts`): a `route` and the `cover` points the reply must address. The harness, not the prompt, enforces the route:
+*(Superseded for typed chat, 2026-12-17: kept as history.)* The room reading commits to a **turn plan** (`turn-plan.ts`): a `route` and the `cover` points the reply must address. The harness, not the prompt, enforces the route:
 
 | route | tools in sight | gate lets through | budget |
 |---|---|---|---|
@@ -56,7 +56,7 @@ The room reading commits to a **turn plan** (`turn-plan.ts`): a `route` and the 
 | delegate | only `start_coding_task`, `background_task` | the hand-offs | 3 steps, 2 calls |
 | act | everything | everything (policy still asks for outward/destructive) | 10 steps, 12 calls |
 
-- Hiding tools is the nudge; `offRoute()` in the handler is the rule (a `bash` that writes is still stopped on an answer turn).
+- *(Superseded: `offRoute()` is removed; the tool policy gates each call.)* Hiding tools is the nudge; `offRoute()` in the handler is the rule (a `bash` that writes is still stopped on an answer turn).
 - On `delegate`, reading the code is the crewmate's job: given repo tools, the dispatcher explored until its budget ran out.
 - Unattended runs (jobs, agenda) and turns with no reading keep today's behaviour.
 - The plan goes into every turn receipt (`plan.route`, `"unplanned"` on fallback).
