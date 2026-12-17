@@ -174,8 +174,8 @@ function settle(objectiveId: string, state: "spoken" | "silent", text: string | 
 let running = false;
 
 export interface LandingDeps {
-  /** Runs the turn: Flyd's own words, or null when it had nothing usable to say. Absent: no turn, the report is told. */
-  run?: (facts: LandingFacts) => Promise<string | null>;
+  /** Runs the turn until `signal` aborts it: Flyd's own words, or null when it had nothing usable to say. Absent: no turn, the report is told. */
+  run?: (facts: LandingFacts, signal: AbortSignal) => Promise<string | null>;
   /** Tells the one message for a landing, through the report's own notification. */
   say: (report: CosReport) => Promise<unknown>;
   read: (objectiveId: string) => Objective | null;
@@ -221,7 +221,9 @@ export async function landingTurn(deps: LandingDeps): Promise<number> {
       let said = "";
       if (turn) {
         turned = true;
-        const text = await within(deps.run!(facts!).catch(() => null), deps.timeoutMs ?? LANDING_TURN_TIMEOUT_MS);
+        const stop = new AbortController();
+        const text = await within(deps.run!(facts!, stop.signal).catch(() => null), deps.timeoutMs ?? LANDING_TURN_TIMEOUT_MS);
+        stop.abort();
         said = text?.trim() ?? "";
       }
       const latest = deps.read(record.objectiveId);
@@ -240,7 +242,7 @@ export async function landingTurn(deps: LandingDeps): Promise<number> {
 }
 
 /** The real turn: the responder, as Flyd's own landing session, with the tools of an ordinary turn. */
-export async function defaultLandingRun(facts: LandingFacts): Promise<string | null> {
+export async function defaultLandingRun(facts: LandingFacts, signal: AbortSignal): Promise<string | null> {
   const { respondToConversation } = await import("../../runtime/conversation-responder.js");
   const { retrieveAgentMemory, loadAgentSituation } = await import("../../commands/code.js");
   const situation = await loadAgentSituation().catch(() => null);
@@ -254,6 +256,7 @@ export async function defaultLandingRun(facts: LandingFacts): Promise<string | n
     memory,
     situation,
     crossRepo: [],
+    signal,
     onToken: (token: string) => { said += token; },
   });
   return (answer || said).trim() || null;

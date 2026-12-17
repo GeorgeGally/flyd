@@ -189,7 +189,7 @@ function waitingFrom(wait: { kind: WaitKind; question?: string; recommendation?:
  * One report, recorded on the objective and told; nothing when it was told already. A report that leaves the objective
  * waiting on George records what it waits on (`wait`), so his reply resumes it; any other ends the wait.
  */
-async function report(objective: Objective, made: CosReport, deps: CosTickDeps, store: IntelligenceEventStore, tell: () => Promise<unknown>, status: Objective["status"], wait?: { kind: WaitKind; question?: string; recommendation?: string; runId?: string; sourceVersion?: string }, answer?: { caveat: string; result: string; gap?: string }, finalOutcome?: VerifiedOutcome): Promise<void> {
+async function report(objective: Objective, made: CosReport, deps: CosTickDeps, store: IntelligenceEventStore, tell: (() => Promise<unknown>) | undefined, status: Objective["status"], wait?: { kind: WaitKind; question?: string; recommendation?: string; runId?: string; sourceVersion?: string }, answer?: { caveat: string; result: string; gap?: string }, finalOutcome?: VerifiedOutcome): Promise<void> {
   if (objective.reportIds.includes(made.id)) return;
   // A derived report is itself a copy of user-authored intent. Do not append
   // it to the separate event spine after the original chat was erased.
@@ -346,8 +346,8 @@ async function report(objective: Objective, made: CosReport, deps: CosTickDeps, 
       if (status === "done") wholeLine = wholeText();
       // Verified work that landed is told once, by Flyd's landing turn (landing-turn.ts); its notification waits for it.
       if (stillCurrent()) {
-        if (status === "done" && finalOutcome === "verified" && landingRunOf(deps) && landingEligible(objective)) holdForLanding(objective, made, now);
-        else receipt = await deliver({ to: "notification", send: tell });
+        if (!tell && status === "done" && finalOutcome === "verified" && landingRunOf(deps) && landingEligible(objective)) holdForLanding(objective, made, now);
+        else receipt = await deliver({ to: "notification", send: tell ?? (async () => (deps.say ?? defaultSay)(made)) });
       }
     }
   } catch (error) {
@@ -1599,9 +1599,9 @@ async function finish(id: string, deps: CosTickDeps, store: IntelligenceEventSto
     const decision = decisions.get(final.id) ?? await (deps.decide ?? defaultDecide)(final);
     const made = withStanding(withCaveat(runReport(objective, final, decision, reportId), caveat), standingObjective);
     // The run's own telling knows nothing of what is left open, so a report that says so is told itself.
-    const tellFinal = async () => caveat || standingNoteOf(standingObjective)
-      ? (deps.say ?? defaultSay)(made)
-      : (deps.tell ?? defaultTell)(final, decision, `cos:${reportId}`);
+    const tellFinal = caveat || standingNoteOf(standingObjective)
+      ? undefined
+      : async () => (deps.tell ?? defaultTell)(final, decision, `cos:${reportId}`);
     return report(standingObjective, made, deps, store, tellFinal, "done", undefined, undefined, outcome);
   }
   const { listJobs } = await import("../../runtime/background-jobs.js");
@@ -1613,7 +1613,7 @@ async function finish(id: string, deps: CosTickDeps, store: IntelligenceEventSto
   }, caveat), standingObjective);
   // Only a legacy crew task can have told him its work is ready itself.
   const toldItself = finals.every((run) => run.ref?.startsWith("crew:") && crew.some((task) => task.id === run.ref?.slice(5) && !task.objectiveId));
-  await report(standingObjective, made, deps, store, async () => toldItself ? undefined : (deps.say ?? defaultSay)(made), "done", undefined, undefined, outcome);
+  await report(standingObjective, made, deps, store, toldItself ? async () => undefined : undefined, "done", undefined, undefined, outcome);
 }
 
 /** The crew tasks behind any of these runs, for their results. */
@@ -1866,7 +1866,7 @@ async function correctLate(objective: Objective, deps: CosTickDeps, store: Intel
       : reviewed.state === "short" ? "It only partly answers what you asked." : reviewed.caveat ?? "";
     const caveat = gap ? `${lead} ${gap}` : lead;
     const made: CosReport = { ...plainReport(objective, "done", caveat, ""), id, correction: true, detail: said, evidenceRefs: runs.map((run) => linkOf(run.ref!)) };
-    await report(objective, made, deps, store, async () => (deps.say ?? defaultSay)(made), "done", undefined, { caveat, result: said }, !reviewed ? "unverified" : reviewed.state === "retry" || !whole ? "short" : reviewed.state);
+    await report(objective, made, deps, store, undefined, "done", undefined, { caveat, result: said }, !reviewed ? "unverified" : reviewed.state === "retry" || !whole ? "short" : reviewed.state);
     if (!readObjective(objective.id)?.reportIds.includes(id)) return;
   }
   mutatePlan(objective.id, (_current, plan) => {

@@ -97,10 +97,12 @@ describe("landingTurn: one message per landing", () => {
     expect(readLandingTurn("obj-a", dir)?.state).toBe("silent");
   });
 
-  it("tells the templated report when the turn does not answer in time", async () => {
-    const deps = held([landed("obj-a")], { run: () => new Promise(() => undefined), timeoutMs: 5 });
+  it("tells the templated report when the turn does not answer in time, and stops the turn so it can do nothing more", async () => {
+    let stopped: AbortSignal | undefined;
+    const deps = held([landed("obj-a")], { run: (_facts, signal) => { stopped = signal; return new Promise(() => undefined); }, timeoutMs: 5 });
     await landingTurn(deps);
     expect(deps.said).toEqual(["Kite page done."]);
+    expect(stopped?.aborted).toBe(true);
   });
 
   it("tells the templated report when landing turns are off, or the landing is stale", async () => {
