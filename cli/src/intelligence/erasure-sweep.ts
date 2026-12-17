@@ -222,8 +222,12 @@ const CHAT_STEPS: Step[] = [
         import("../conversation-view/entourage-chat.js"),
         import("../conversation-view/render-receipts.js"),
       ]);
+      const [{ purgeChatErasedLandingTurns }, { readObjective }] = await Promise.all([
+        import("../command/cos/landing-turn.js"), import("../command/cos/objectives.js"),
+      ]);
       return purgeChatErasedResponsibilities() + purgeChatErasedProposals(sweep.erasedAt) + purgeChatErasedEntourageMessages(sweep.erasedAt)
-        + purgeChatErasedRenderReceipts(sweep.erasedAt);
+        + purgeChatErasedRenderReceipts(sweep.erasedAt)
+        + purgeChatErasedLandingTurns(sweep.erasedAt, (id) => { try { return readObjective(id)?.createdAt; } catch { return undefined; } });
     },
   },
   {

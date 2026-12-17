@@ -189,7 +189,7 @@ export function turnBudget(
   if (isCurrentWorkQuestion(message)) return { iterations: 6, answerMs: CONVERSATION_ANSWER_BUDGET_MS, toolCalls: 8 };
   // Background jobs run unattended and may take a while (generating, building).
   if (sessionId?.startsWith("job-")) return { iterations: 40, answerMs: 30 * 60_000, toolCalls: 60 };
-  const scheduled = sessionId?.startsWith("agenda-") ?? false;
+  const scheduled = (sessionId?.startsWith("agenda-") || sessionId?.startsWith("landing-")) ?? false;
   // Finding out why something happened, where it stands or what went wrong takes the room of a task: Flyd answers
   // from what it finds, and only hands the question on when the evidence is still not there.
   const investigating = INVESTIGATIVE_QUESTION.test(message.trim()) && QUESTION_LIKE_TEXT.test(message.trim()) && (WORK_SUBJECT.test(message) || askedAboutFlyd(message));
@@ -577,9 +577,10 @@ const DELEGATES = new Set(["start_coding_task", "start_knowledge_task", "start_d
  * (an agenda run) does the work itself but hands any team work over too; a worker's job is the work itself and never
  * starts more delegated work around the objective it belongs to.
  */
-export type TurnOwner = "george" | "scheduled" | "worker";
+export type TurnOwner = "george" | "scheduled" | "worker" | "landing";
 
 export function turnOwnerOf(sessionId: string | undefined): TurnOwner {
+  if (sessionId?.startsWith("landing-")) return "landing";
   if (sessionId?.startsWith("agenda-")) return "scheduled";
   if (sessionId?.startsWith("job-")) return "worker";
   return "george";
@@ -608,6 +609,8 @@ export function flydMayCall(name: string, owner: boolean | TurnOwner): boolean {
   if (!cosEnabled()) return true;
   const who = ownerOf(owner);
   if (who === "george") return !COS_OWNS.has(name);
+  // Flyd's landing turn tells him what landed: it may look at his work, never start or steer any, so it cannot cause another landing.
+  if (who === "landing") return name === "work_status" || (!COS_TOOLS.has(name) && !DELEGATES.has(name));
   if (COS_TOOLS.has(name)) return who === "scheduled";
   return !DELEGATES.has(name);
 }
@@ -627,7 +630,7 @@ export function chatToolSet(plan: TurnPlan | null, codeTurn: boolean, attended: 
   const who = ownerOf(attended);
   return visibleTools([...conversationTools, ...personalTools, ...assistantTools], plan)
     .filter((tool) => (codeTurn || !CODE_CHANGES.has(tool.name))
-      && (COS_TOOLS.has(tool.name) ? cos && who !== "worker" : flydMayCall(tool.name, who)));
+      && (COS_TOOLS.has(tool.name) ? cos && who !== "worker" && flydMayCall(tool.name, who) : flydMayCall(tool.name, who)));
 }
 
 /** A shell command Flyd may run on George's own turn with the Chief of Staff on: reading only, never changing. */
@@ -1029,7 +1032,7 @@ export function describeToolActivity(name: string, input: Record<string, unknown
 /** Evals read nothing of George's Mac: every AppleScript answers empty. */
 function unattendedPersonalTools(sessionId?: string, background = false): PersonalToolDependencies {
   if (sessionId?.startsWith("eval-")) return { background: true, appRunning: async () => true, runOsascript: async () => "" };
-  return background || sessionId?.startsWith("agenda-") ? { background: true } : {};
+  return background || sessionId?.startsWith("agenda-") || sessionId?.startsWith("landing-") ? { background: true } : {};
 }
 
 const EVAL_SIMULATED_TOOLS = new Set(["todos", "work_model", "retire_card", "schedule", "start_coding_task", "start_knowledge_task", "start_design_task", "background_task", "pass_on_question", "hand_off", "tell_work", "responsibility", "remember", "reminders", "speaking_style"]);
@@ -1268,7 +1271,7 @@ export async function respondToConversation(
   // The turn's route decides the tools on the table and the budget. Jev
   // decides it in ~0.3s when it's sure; only then is the ~10s LLM room
   // reading skipped. Unattended runs are the work itself and read nothing.
-  const unattended = Boolean(input.sessionId?.startsWith("job-") || input.sessionId?.startsWith("agenda-"));
+  const unattended = Boolean(input.sessionId?.startsWith("job-") || input.sessionId?.startsWith("agenda-") || input.sessionId?.startsWith("landing-"));
   const owner = turnOwnerOf(input.sessionId);
   // Only adapters that supply a stable finalized source opt into implicit preparation.
   const source = input.source;

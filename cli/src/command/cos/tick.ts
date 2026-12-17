@@ -44,6 +44,7 @@ import { LEADS, leaderReviewPrompt, entourageEnabled, type LeadId } from "../ent
 import { activeResponsibility, recordLeaderDecision } from "../entourage/responsibilities.js";
 import { claimDecisionHandover, acknowledgeHandover, releaseHandoverClaim } from "../entourage/decisions.js";
 import { deliver, type Receipt } from "./deliver.js";
+import { defaultLandingRun, landingTurn, landingTurnEnabled, type LandingDeps } from "./landing-turn.js";
 import { copyOf, priorResult, wasCut } from "./result-copy.js";
 import { localPictures, MAX_PICTURES, type Picture } from "./pictures.js";
 
@@ -91,6 +92,8 @@ export interface CosTickDeps {
   say?: (report: CosReport) => Promise<unknown>;
   /** Passes a message on to a run (messages.ts `sendRunMessage`). */
   send?: typeof sendRunMessage;
+  /** The landing turn's words for work that has landed (landing-turn.ts); by default Flyd's own turn, never run under tests. */
+  landing?: LandingDeps["run"];
   store?: IntelligenceEventStore;
   answerDir?: string;
   now?: () => Date;
@@ -2160,6 +2163,16 @@ export async function cosTick(deps: CosTickDeps = {}): Promise<void> {
         }
         if (stage !== "watch") await watch(objective.id, deps, store, now).catch(() => undefined);
       }
+    }
+    // Verified work that has landed gets one turn of Flyd's own (landing-turn.ts). The real turn takes a model call, so it
+    // runs on its own and never holds up this tick; an injected one is awaited.
+    if (landingTurnEnabled() && (deps.landing || !process.env.VITEST)) {
+      const authorized = (objective: Objective): boolean => {
+        const checked = deps.store ?? openStore();
+        try { return originalBriefSourcesAuthorized(objective, checked); } finally { if (!deps.store) checked.close(); }
+      };
+      const turn = landingTurn(listObjectives(), { run: deps.landing ?? defaultLandingRun, authorized, ...(deps.now ? { now: deps.now } : {}) });
+      if (deps.landing) await turn; else void turn.catch(() => undefined);
     }
   } finally {
     ticking = false;

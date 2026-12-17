@@ -200,6 +200,23 @@ describe("canonical CoS Objective chat projection", () => {
     expect(readCosObjectiveChat("window:12345678")).toEqual([]);
   });
 
+  it("shows Flyd's own landing turn in place of the templated outcome, as one message", async () => {
+    const objective = ask();
+    const reportId = objective.id + ":complete";
+    const at = new Date().toISOString();
+    const done = mutateObjective(objective.id, current => current && ({
+      ...current, status: "done", pendingReport: undefined, waitingOn: undefined,
+      reportIds: [...current.reportIds, reportId],
+      finalOutcome: { state: "verified", reportId, briefRevision: 0, at, evidenceRefs: [] },
+      told: [{ id: "report:" + reportId, at, kind: "done", line: "Found a result.", text: "Full result." }],
+    }))!;
+    const { landingTurn } = await import("../../command/cos/landing-turn.js");
+    await landingTurn([done], { run: async () => "That's done and checked. Nothing for you to do.", authorized: () => true });
+    const shown = readCosObjectiveChat("window:12345678");
+    expect(shown).toHaveLength(1);
+    expect(shown[0]).toMatchObject({ id: "cos:outcome:" + objective.id, text: "That's done and checked. Nothing for you to do." });
+  });
+
   it("withdraws one-tap decisions and report recommendations immediately on chat erasure, before any sweep", () => {
     const objective = ask();
     // Change from an unsupported external send into a bounded internal wait.

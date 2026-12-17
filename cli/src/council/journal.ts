@@ -124,7 +124,7 @@ function spineTurn(event: StoredEvent): JournalTurn | null {
   // Every conversation George had with Flyd (the window, the terminal, mobile), never the
   // turns Flyd ran for itself: scheduled jobs and background work it briefed in his name.
   const sessionId = typeof conversation.sessionId === "string" ? conversation.sessionId : "";
-  if (sessionId.startsWith("agenda-") || FLYD_OWN_TURN.test(conversation.user)) return null;
+  if (sessionId.startsWith("agenda-") || sessionId.startsWith("landing-") || FLYD_OWN_TURN.test(conversation.user)) return null;
   return {
     id: event.id,
     at: event.capturedAt,
