@@ -52,6 +52,7 @@ export type Finding = Pick<NoticedPost, "key" | "kind" | "text" | "why">;
 export const MAX_PER_DAY = 4;
 const GAP_MS = 60 * 60_000;
 const KEPT = 200;
+const RETAIN_MS = 7 * 86_400_000;
 const DAY_MS = 86_400_000;
 const FOLLOW_CHECK_MS = 12 * 60 * 60_000;
 
@@ -73,7 +74,8 @@ export function readNoticed(path = noticedPath()): NoticedState {
     ...fresh, ...found,
     quietFrom: isClock(found.quietFrom) ? found.quietFrom : fresh.quietFrom,
     quietTo: isClock(found.quietTo) ? found.quietTo : fresh.quietTo,
-    stopped: (found.stopped ?? []).filter(isNoticedKind), posts: found.posts ?? [],
+    stopped: (found.stopped ?? []).filter(isNoticedKind),
+    posts: (found.posts ?? []).filter((post) => !(Date.parse(post.at) <= Date.now() - RETAIN_MS)),
   };
 }
 

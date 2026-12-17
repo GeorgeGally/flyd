@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -174,6 +174,15 @@ describe("what is already on record", () => {
     write(["Permit due today"], "Morning. The harbour permit is due today; the rest can wait.");
     expect(await real(at(8, 5))).toMatchObject({ kind: "morning", text: "Morning. The harbour permit is due today; the rest can wait." });
     expect(await real(at(10))).toBeNull();
+  });
+
+  it("drops what it said more than a week ago on the next read and write", () => {
+    const day = 86_400_000;
+    const post = (id: string, ago: number) => ({ ...finding(id), id, at: new Date(Date.now() - ago).toISOString() });
+    writeFileSync(path, JSON.stringify(state({ posts: [post("old", 8 * day), post("recent", 6 * day)] })));
+    expect(readNoticed(path).posts.map((p) => p.id)).toEqual(["recent"]);
+    changeNoticed((current) => current, path);
+    expect(JSON.parse(readFileSync(path, "utf8")).posts.map((p: { id: string }) => p.id)).toEqual(["recent"]);
   });
 
   it("is forgotten when his chat is erased", () => {
