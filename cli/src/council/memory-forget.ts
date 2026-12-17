@@ -1,5 +1,5 @@
-import { existsSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { basename, join } from "node:path";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
 import { queryTerms } from "../context/candidates.js";
 import { IntelligenceEventStore, defaultIntelligenceDbPath } from "../intelligence/event-store.js";
 import { RAW_DIR } from "../lib/config.js";
@@ -36,18 +36,15 @@ function savedNotes(): SavedNote[] {
   });
 }
 
-/** Sentences read together: a fact is often told over two or three, or asked in one and answered in the next. */
-const TOLD_OVER = 4;
-
-/** Whether the text says the fact: every number in it, and nearly all its other subject words, close together. Pure. */
+/** Whether one sentence of the text says the fact: every number in it, and nearly all its other subject words. Pure. */
 export function saysFact(text: string, fact: string): boolean {
   const wanted = queryTerms(fact);
   if (wanted.length < 2) return plain(text).includes(plain(fact));
   const numbers = wanted.filter((term) => /\d/.test(term));
   const sentences = splitSentences(text);
-  return sentences.some((_, at) => {
-    const said = new Set(queryTerms(sentences.slice(at, at + TOLD_OVER).join(" ")));
-    return numbers.every((term) => said.has(term)) && wanted.filter((term) => said.has(term)).length >= wanted.length * 0.75;
+  return sentences.some((sentence) => {
+    const said = new Set(queryTerms(sentence));
+    return numbers.every((term) => said.has(term)) && wanted.filter((term) => said.has(term)).length >= wanted.length * 0.9;
   });
 }
 
@@ -76,12 +73,16 @@ function copiesOf(fact: string, refs: string[]): { own: string[]; mixed: string[
 
 function forgetDailyLines(fact: string, dir: string): number {
   if (!existsSync(dir)) return 0;
+  const archive = memoryPaths().archive;
   let removed = 0;
   for (const file of readdirSync(dir).filter((name) => name.endsWith(".md"))) {
     const path = join(dir, file);
     const lines = readFileSync(path, "utf8").split("\n");
-    const kept = lines.filter((line) => !line.startsWith("- ") || !saysFact(line.slice(2), fact));
-    if (kept.length === lines.length) continue;
+    const gone = lines.filter((line) => line.startsWith("- ") && saysFact(line.slice(2), fact));
+    if (!gone.length) continue;
+    const kept = lines.filter((line) => !gone.includes(line));
+    mkdirSync(dirname(archive), { recursive: true, mode: 0o700 });
+    appendFileSync(archive, gone.map((line) => `- [forgotten daily-note line, ${file}] ${line.slice(2)}\n`).join(""), { encoding: "utf8", mode: 0o600 });
     removed += lines.length - kept.length;
     const temporary = `${path}.${process.pid}.tmp`;
     writeFileSync(temporary, kept.join("\n"), { encoding: "utf8", mode: 0o600 });

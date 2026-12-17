@@ -105,6 +105,21 @@ describe("forgetting a fact", () => {
     expect(readSuperseded(supersededPath())).toEqual({});
   }, 60_000);
 
+  it("does not take a long unrelated sentence that shares subject words for the fact", () => {
+    const long = "Yesterday the allotment society met and talked about water rules, fencing, the plot waiting list, the number of volunteers, parking, and the annual picnic, and nobody mentioned any plot number in particular.";
+    expect(saysFact(long, "George's allotment plot number is 7316")).toBe(false);
+  });
+
+  it("keeps a forgotten daily-note line in memory-archive.md, which answers never read", async () => {
+    await remember({ text: PLOT });
+    const daily = memoryPaths().dailyDir;
+    mkdirSync(daily, { recursive: true });
+    writeFileSync(join(daily, "2026-12-02.md"), `- ${PLOT}\n- He repotted the fig tree\n`);
+    await remember({ action: "reject", match: "allotment plot" });
+    expect(readFileSync(join(daily, "2026-12-02.md"), "utf8")).toBe("- He repotted the fig tree\n");
+    expect(readFileSync(memoryPaths().archive, "utf8")).toContain(`[forgotten daily-note line, 2026-12-02.md] ${PLOT}`);
+  }, 60_000);
+
   it("undoing a save deletes the note it wrote", async () => {
     await remember({ text: CAR });
     expect(await remember({ action: "undo" })).toContain("Undid");
