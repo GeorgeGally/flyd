@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import type { Command } from "commander";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { PA_VOICE } from "../lib/pa-voice.js";
+import { PA_CHAT_VOICE } from "../lib/pa-voice.js";
 import { answerWithCommunication } from "../conversation-view/communication.js";
 import { ArtefactFeed } from "../conversation-view/artefact.js";
 import { taskRepoReader } from "../conversation-view/task-ids.js";
@@ -90,7 +90,7 @@ async function listenNear(server: ConversationViewServer, port: number, explicit
  */
 // Every answer in the view is said as his PA would say it: plain prose, outcome first, no report labels.
 // The old forced Expected/Observed/Cause/Evidence/Next form is what turned answers into engineering reports.
-const FORM_PROMPT = `This answer is in the Flyd conversation view.\n${PA_VOICE}\nWhen grounded findings or a comparison benefit from an interface, use describe_answer to provide facts, evidence and relationships before the final takeaway. The surface chooses presentation. Ordinary conversation needs no structure.`;
+const FORM_PROMPT = `This answer is in the Flyd conversation view.\n${PA_CHAT_VOICE}\nWhen grounded findings or a comparison benefit from an interface, use describe_answer to provide facts, evidence and relationships before the final takeaway. The surface chooses presentation. Ordinary conversation needs no structure.`;
 
 /**
  * Flyd's own assistant turn, as agenda items and background jobs run one: nobody is there to approve actions.
