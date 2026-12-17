@@ -94,7 +94,7 @@ const NAMES_SAID: Array<[RegExp, string]> = [
 ];
 
 /** Code blocks, code spans, links and paths: his own commands and files, said exactly as written. */
-const VERBATIM = /(```[\s\S]*?(?:```|$)|`[^`\n]*`|https?:\/\/\S+|[~\w.-]*\/[\w.\/~-]+)/;
+const VERBATIM = /(```[\s\S]*?(?:```|$)|`[^`\n]*`|https?:\/\/\S*[\w\/~-]|[~\w.-]*\/(?:[\w.\/~-]*[\w\/~-])?)/;
 
 /**
  * A reply he already watched being written, said without naming who inside Flyd did the work:

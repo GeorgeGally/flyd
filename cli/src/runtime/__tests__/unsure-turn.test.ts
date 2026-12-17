@@ -203,4 +203,9 @@ describe("the reply as it is written", () => {
     expect(withoutBackstageNames("A crewmate left it in ~/code/.treehouse/worktrees/flyd-clock and https://example.com/no-mistakes/worktree."))
       .toBe("The team left it in ~/code/.treehouse/worktrees/flyd-clock and https://example.com/no-mistakes/worktree.");
   });
+
+  it("still starts a sentence with a capital after a path or a link", () => {
+    expect(withoutBackstageNames("Saved it to ~/notes/gig.md. The Librarian filed it.")).toBe("Saved it to ~/notes/gig.md. My background thinking filed it.");
+    expect(withoutBackstageNames("See https://x.com/a. A crewmate is on it.")).toBe("See https://x.com/a. The team is on it.");
+  });
 });
