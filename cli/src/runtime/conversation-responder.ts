@@ -789,7 +789,7 @@ function createToolHandler(
   personalToolDeps: PersonalToolDependencies = {},
   articleChat = false,
   outside = false,
-  /** Web, mail or message text from an earlier reply's lookups is in the prompt: changes ask first, his own words stay his own. */
+  /** Web, mail or message text from an earlier reply's lookups is in the prompt: changes ask first and anything remembered needs his approval. */
   carriedOutside = false,
   mobileSurface = false,
   followUp = false,
@@ -1010,7 +1010,7 @@ function createToolHandler(
     signal?.throwIfAborted();
     // Flyd decides what to keep, but a note saved after web, mail or message content was read
     // is kept as outside content: never as George's own words, and never above what he confirmed.
-    const input = name === "remember" && outsideNow ? { ...given, from_outside: true } : given;
+    const input = name === "remember" && (outsideNow || carriedOutside) ? { ...given, from_outside: true } : given;
     const originalDecision = decideToolCall(name, input, policy);
     const decision = originalDecision.kind === "allow" && mobileSurface && name === "todos" && input.action !== "list" && (policy.tainted || input.action === "replace")
       ? policy.declined?.has("local")
