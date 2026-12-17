@@ -346,7 +346,7 @@ async function report(objective: Objective, made: CosReport, deps: CosTickDeps, 
       if (status === "done") wholeLine = wholeText();
       // Verified work that landed is told once, by Flyd's landing turn (landing-turn.ts); its notification waits for it.
       if (stillCurrent()) {
-        if (typeof tell !== "function" && status === "done" && finalOutcome === "verified" && landingRunOf(deps) && landingEligible(objective)) holdForLanding(objective, made, now, tell);
+        if (typeof tell !== "function" && tell?.decision.disposition !== "ask_george" && status === "done" && finalOutcome === "verified" && landingRunOf(deps) && landingEligible(objective)) holdForLanding(objective, made, now, tell);
         else receipt = await deliver({ to: "notification", send: typeof tell === "function" ? tell : async () => tellLanding(deps, made, tell) });
       }
     }

@@ -218,6 +218,29 @@ describe("verified work that lands from one run", () => {
     expect([turns, h.said.length, lines]).toEqual([landingTurns, 0, notices]);
     h.store.close();
   });
+
+  it("keeps a call that is George's to make as the run's own question, with no turn to word it over", async () => {
+    const h = harness(JSON.stringify({ team: "coding", outcome: "Fix the kite page", done_when: ["it renders"], project: { root: home } }));
+    let turns = 0;
+    const lines: Array<string | undefined> = [];
+    const deps = { ...h.deps, landing: async () => { turns += 1; return "Your kite page is fixed."; },
+      decide: async (): Promise<ExecutiveDecisionRecord> => ({
+        schema: "flyd.executive-decision.v1", decisionId: "decision-kite", sourceId: "domain.coding", sourceEventId: "event-kite", taskId: "x",
+        disposition: "ask_george", reason: "George owns the choice", summary: "Ship the kite page to everyone?", evidenceRefs: [],
+        question: "Ship the kite page to everyone?", options: ["Yes", "Not yet"], recommendation: { option: "Not yet", rationale: "It can wait for a look." },
+        verification: { status: "verified", evidenceRefs: [] }, show: true, notify: true, createdAt: "2026-11-11T00:00:00.000Z",
+      }),
+      tell: async (_run: DomainRun, _decision: ExecutiveDecisionRecord, _key: string, line?: string) => { lines.push(line); } };
+    const { id } = openObjective({ words: "fix the kite page", flydNotes: "", origin: { surface: "chat" } });
+    await cosTick(deps);
+    h.finishRun(`${id}-r1`);
+    await cosTick(deps);
+    await cosTick(deps);
+    await cosTick(deps);
+    expect([readObjective(id)?.status, outcomeOf(readObjective(id)!)]).toEqual(["done", "verified"]);
+    expect([turns, lines]).toEqual([0, [undefined]]);
+    h.store.close();
+  });
 });
 
 describe("dispatch that may not have happened", () => {
