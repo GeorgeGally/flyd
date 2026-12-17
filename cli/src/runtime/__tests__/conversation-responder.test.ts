@@ -651,6 +651,26 @@ describe("buildConversationPrompt", () => {
     expect(past.prompt).toContain("cancel football");
   });
 
+  it("keeps old chat turns recalled from the archive out of an unrelated question, whatever authority they carry", async () => {
+    const { compileContext } = await import("../../cognition/context-compiler.js");
+    const context = await compileContext({ intent: "What should I cook tonight? I'm tired", jev: { apiKey: "" } });
+    context.memory.relevant = [
+      { id: "conversation:7", content: "User: I'm tired, cancel football tonight?\nAssistant (proposal/report, not verified): Keep it.", source: "event:7", relevance: 0.5, epistemicStatus: "source_evidence", freshness: 1, temporalStatus: "background" },
+      { id: "note-1", content: "The studio closes at 20:00 on weekdays.", source: "notes/studio.md", relevance: 0.4, epistemicStatus: "observation", freshness: 1, temporalStatus: "background" },
+    ];
+    const memory = { verdict: "partial" as const, matches: [
+      { id: "conversation:20", path: "event:20", excerpt: "User: something quick for lunch\nAssistant (proposal/report, not verified): A tuna salad.", stale: false, kind: "archive" as const, authority: "durable_memory" as const },
+      { id: "claim-1", path: "event:3", excerpt: "George's studio is in the old harbour building", stale: false, kind: "archive" as const, authority: "durable_memory" as const },
+    ] };
+    const { prompt } = buildConversationPrompt({ message: "What should I cook tonight? I'm tired", history: [], memory, situation: null }, context, { projectTurn: false });
+    expect(prompt).not.toContain("cancel football");
+    expect(prompt).not.toContain("tuna salad");
+    expect(prompt).toContain("The studio closes at 20:00");
+    expect(prompt).toContain("old harbour building");
+    const past = buildConversationPrompt({ message: "what did I say about lunch last week?", history: [], memory, situation: null }, context, { projectTurn: false });
+    expect(past.prompt).toContain("tuna salad");
+  });
+
   it("never adds a repository's SOUL.md as a second voice", async () => {
     const root = mkdtempSync(join(tmpdir(), "flyd-soul-repo-"));
     writeFileSync(join(root, "SOUL.md"), "# SOUL\nREPO VOICE COPY");

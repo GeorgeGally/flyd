@@ -338,9 +338,13 @@ ${input.situation.outcome ? `- Recent task outcome: ${input.situation.outcome}` 
   // fetches the past when a turn needs it.
   const recalling = route === "recall";
   const keywords = extractKeywords(input.message);
+  const sharesMost = (text: string): boolean =>
+    keywords.length > 0 && isContentRelevant(text, keywords, Math.min(keywords.length, Math.max(2, Math.ceil(keywords.length * 0.75))));
+  // Earlier chat turns recalled from the event store carry "conversation:" ids, whatever authority the archive gave them.
+  const oldChat = (id: string | undefined, kind?: string): boolean => kind === "conversation" || Boolean(id?.startsWith("conversation:"));
   const bearsOnTurn = (item: MemoryMatchSummary): boolean => recalling
-    || item.kind === "canonical" || (item.kind !== "conversation" && item.authority !== "conversation_context" && item.authority !== "user_observation")
-    || (keywords.length > 0 && isContentRelevant(item.excerpt, keywords, Math.min(keywords.length, Math.max(2, Math.ceil(keywords.length * 0.75)))));
+    || item.kind === "canonical" || (!oldChat(item.id, item.kind) && item.authority !== "conversation_context" && item.authority !== "user_observation")
+    || sharesMost(item.excerpt);
   const offers = (name: string): boolean => !options.tools || options.tools.includes(name);
   let memorySize = 0;
   const seenMemory = new Set<string>();
@@ -378,7 +382,9 @@ ${input.situation.outcome ? `- Recent task outcome: ${input.situation.outcome}` 
   const roomCore = personal && options.room ? options.room.facts.split("\n").filter((line) => !/^(?:About me|People):/.test(line)).join("\n") : options.room?.core;
   const profileOverride = personal ? budgetPersonalContext({ profile: personal.profile, memory: personal.memory, query: input.message, route }) : undefined;
   const shownMemory = new Set(usableMemory.map((item) => item.excerpt.replace(/\s+/g, " ").trim().toLowerCase()).filter(Boolean));
-  const contextForPrompt = compiledContext && !repositoryQuestion && (!options.room || projectTurn) ? { ...compiledContext, memory: { ...compiledContext.memory, relevant: compiledContext.memory.relevant.filter((item) => !shownMemory.has(item.content.replace(/\s+/g, " ").trim().toLowerCase())) } } : compiledContext;
+  const recalled = compiledContext && { ...compiledContext, memory: { ...compiledContext.memory,
+    relevant: compiledContext.memory.relevant.filter((item) => recalling || !oldChat(item.id) || sharesMost(item.content)) } };
+  const contextForPrompt = recalled && !repositoryQuestion && (!options.room || projectTurn) ? { ...recalled, memory: { ...recalled.memory, relevant: recalled.memory.relevant.filter((item) => !shownMemory.has(item.content.replace(/\s+/g, " ").trim().toLowerCase())) } } : recalled;
   const cognitiveFor = (includeConversation: boolean) => contextForPrompt ? `\n${formatCompiledContext(contextForPrompt, { includeProjects: projectTurn, includeTaste: projectTurn, tasteMaxChars: route === "recall" ? 4000 : 2000, includeConversation: includeConversation && historyTurns.length === 0, ...(profileOverride !== undefined ? { profileOverride } : {}) })}\n` : "";
   const cognitiveContext = cognitiveFor(true);
   let agenda = "";
