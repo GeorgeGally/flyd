@@ -19,28 +19,24 @@ export const TEAM_TABLE = [
     takes: "a change to code in one of his repos, or a question only reading the code answers",
     lead: "firstmate",
     /** The hand-off a confident delegate turn shows when the Chief of Staff is off. */
-    handoff: "start_coding_task",
   },
   {
     id: "knowledge",
     takes: "substantial research, retrieval, fact-checking or synthesis; never a problem he wants sorted",
     lead: "librarian",
-    handoff: "start_knowledge_task",
   },
   {
     id: "creative",
     takes: "a design lab, N versions or a redesign of a page, screen or component",
     lead: "creative-director",
     // Creative work goes to Design Mate's lab, never a bare background job that skips the critic.
-    handoff: "start_design_task",
   },
   {
     id: "life",
     takes: "other one-off work outside his repos: generate, draft, build or evaluate something; a problem he reports outside his repos (something won't download, install, connect or work), investigated with every tool and fixed, or brought back as the verified cause and the exact fix; also guru / life-coach support (focus, priorities, follow-through, working through a decision), coached from his own goals, projects and patterns",
     lead: "guru",
-    handoff: "background_task",
   },
-] as const satisfies ReadonlyArray<{ id: string; takes: string; lead: LeadId; handoff: string }>;
+] as const satisfies ReadonlyArray<{ id: string; takes: string; lead: LeadId }>;
 
 export type TeamId = typeof TEAM_TABLE[number]["id"];
 export const DOMAIN_IDS: readonly TeamId[] = TEAM_TABLE.map((team) => team.id);
@@ -62,10 +58,6 @@ export function teamCriteria(): Record<TurnDomain, string> {
 
 export function isTeam(value: unknown): value is TeamId {
   return typeof value === "string" && (DOMAIN_IDS as readonly string[]).includes(value);
-}
-
-export function handoffFor(team: TeamId): string {
-  return TEAM_TABLE.find((row) => row.id === team)!.handoff;
 }
 
 // ── Problem reports ────────────────────────────────────────────────────────────────────────────────────────────────

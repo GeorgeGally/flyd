@@ -281,15 +281,20 @@ async function defaultCapture(text: string, options?: { outside?: boolean }): Pr
 /** Room for a dozen hits with their surroundings without crowding out the turn. */
 const RECALL_MAX_CHARS = 7_000;
 
-async function defaultRecall(query: string): Promise<string> {
-  const { collectCandidates, describeCandidate, queryTerms, rankCandidates } = await import("../context/candidates.js");
-  const nothing = `Nothing in Flyd memory matches "${query}".`;
-  if (!queryTerms(query).length) return nothing;
+/** Everything on record that bears on the question, best first: the one search `recall` and each turn's consult share. */
+export async function searchMemory(query: string): Promise<import("../context/candidates.js").ContextCandidate[]> {
+  const { collectCandidates, queryTerms, rankCandidates } = await import("../context/candidates.js");
+  if (!queryTerms(query).length) return [];
   const archive = await archivedCandidates(query);
   const ranked = rankCandidates(query, [...collectCandidates({ query }), ...archive]);
   // The archive can also match by meaning; offer that only when no words matched.
-  const hits = ranked.length ? ranked : archive.slice(0, 3).map((item) => ({ ...item, label: `${item.label}, loosely related` }));
-  if (!hits.length) return nothing;
+  return ranked.length ? ranked : archive.slice(0, 3).map((item) => ({ ...item, label: `${item.label}, loosely related` }));
+}
+
+async function defaultRecall(query: string): Promise<string> {
+  const { describeCandidate } = await import("../context/candidates.js");
+  const hits = await searchMemory(query);
+  if (!hits.length) return `Nothing in Flyd memory matches "${query}".`;
   const lines: string[] = [];
   let used = 0;
   for (const hit of hits) {

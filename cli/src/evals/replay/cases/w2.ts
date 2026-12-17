@@ -80,7 +80,7 @@ export const W2: ReplayCase[] = [
     id: "status-opens-nothing", about: "a status question cannot open the same work again",
     message: "how is the teacup game going?", home, reading: { route: "answer", commandKind: "status", domain: "coding" },
     calls: [{ name: "hand_off", input: { words: "how is the teacup game going?", outcome: "Check the teacup game" } }], acts: true,
-    expect: { results: [{ has: ["already under way", "Skipped (not this turn)"] }] },
+    expect: { results: [{ has: ["already under way", "(this work is already under way)"] }] },
   },
   {
     id: "one-work-index", about: "every turn carries one index of his work, finished and short alike, once each",

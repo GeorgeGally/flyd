@@ -8,28 +8,23 @@
 // knowledge and private notes, the same skill pick and the same receipt
 // shape stand behind an answer wherever he asked.
 //
-//   gatherTurnKnowledge  who he is, the knowledge pool, backstage notes
 //   routeTurn            Jev's ~0.3s route/skill/note reading
-//   readRoomStage        Jev's sure route, else no plan (the LLM room reading only when switched on)
+//   settleReading        that reading, or a plain answer when Jev isn't sure
 //   turnExtras           the one skill and the one note that ride this turn
 //   turnBriefParts       what the answer is told about this turn
 //   finishInFlydsVoice   narration and ruled-out phrases cut before he sees it
 
 import { decisionPolicyVersion } from "../lib/decision-policy.js";
 import type { RemitSummary } from "./preparation-reading.js";
-import { readTheRoom, roomPrompt, ROOM_RUBRIC_VERSION, type RoomInput, type RoomRead } from "./read-the-room.js";
-import { buildRoomContext, privateNotes } from "./room-context.js";
+import { privateNotes, type PrivateNote } from "./room-context.js";
 import { safeRoutingValue, type RoutingTrace } from "./routing-learning.js";
 import { loadSkills, seedSkills, skillPromptBlock, type Skill } from "./skills.js";
-import { planBrief, planTurn, routeWithJev, settleClarify, settleProblem, type RouteReading, type TurnPlan } from "./turn-plan.js";
+import { planBrief, planTurn, routeWithJev, settleProblem, type RouteReading, type TurnPlan } from "./turn-plan.js";
 import { retiredPhrasesIn, stripInternalNarration, stripRetiredPhrases } from "./honesty-check.js";
-import type { MemoryEvidence } from "./types.js";
 
 export type TurnHistory = Array<{ role: "user" | "assistant"; content: string }>;
 export type FastRouteReading = RouteReading & { decided: boolean; needsCode?: boolean | null; skill?: string | null; raise?: string | null };
 export type RouteTurn = (message: string, history: TurnHistory, notes?: Array<{ id: string; text: string }>, remits?: RemitSummary[]) => Promise<FastRouteReading | null>;
-export type ReadRoom = (input: RoomInput) => Promise<RoomRead | null>;
-export type PrivateNote = Awaited<ReturnType<typeof privateNotes>>[number];
 export type TurnReading = Pick<RouteReading, "route" | "source" | "domain">;
 /** Where George asked. Chat has tools; the overlay and LIVE answer through resolve.ts. */
 export type TurnSurface = "chat" | "overlay" | "live";
@@ -41,126 +36,48 @@ export async function defaultRouteTurn(message: string, history: TurnHistory, no
   return routeWithJev(message, history, loadSkills().filter((skill) => skill.name !== "ux-psychology"), notes, remits);
 }
 
-/**
- * The LLM room reading. It is off unless FLYD_ROOM=1: waiting up to 12s on a
- * second model before every turn Jev isn't sure of made chat slow, often
- * failed, and the turn then answered anyway. FLYD_ROOM=1 is the rollback.
- */
-export function roomReadingOn(): boolean {
-  return process.env.FLYD_ROOM === "1";
-}
-
-/** The LLM room reading; null under tests or unless FLYD_ROOM=1. */
-export async function defaultReadRoom(input: RoomInput): Promise<RoomRead | null> {
-  if (!roomReadingOn() || process.env.VITEST) return null;
-  const { quickQuery } = await import("../lib/llm.js");
-  return readTheRoom(input, (prompt) => quickQuery(prompt, { model: process.env.FLYD_ROUTING_FALLBACK_MODEL, json: true, source: "runtime/turn-stages" }));
-}
-
-/** Stage 1: what Flyd could draw on this turn — who he is, the knowledge pool, backstage notes. */
-export async function gatherTurnKnowledge(now: Date, retrieved: MemoryEvidence["matches"]): Promise<{ notes: PrivateNote[]; roomContext: ReturnType<typeof buildRoomContext> }> {
-  const notes = await privateNotes(now).catch(() => []);
-  const { readUserProfile } = await import("../lib/user-profile.js");
-  const { readMemoryEntries } = await import("../council/memory-store.js");
-  const { readEffectiveKnowledge, effectiveLegacyBlock } = await import("../cognition/effective-knowledge.js");
-  // Both the room reader and the canonical context compiler must see the
-  // *same kind* of corrected effective view, never raw USER/MEMORY copies.
-  // Read once for this room selection so corrections cannot disagree between
-  // profile and curated entries during the same turn.
-  const knowledge = (() => { try { return readEffectiveKnowledge(); } catch { return undefined; } })();
-  const roomContext = buildRoomContext({
-    now,
-    profile: (() => {
-      try {
-        const profile = readUserProfile(undefined, Infinity);
-        return knowledge && profile ? effectiveLegacyBlock(profile, knowledge) : profile;
-      } catch { return null; }
-    })(),
-    memory: (() => { try { return readMemoryEntries(undefined, true, knowledge); } catch { return []; } })(),
-    retrieved: retrieved.filter((item) => item.authority !== "assistant_output" && item.outcome !== "rejected"),
-  });
-  return { notes, roomContext };
-}
-
-export interface RoomStageInput {
+export interface TurnReadingInput {
   /** What George said, verbatim (the routing trace's input). */
   message: string;
-  roomInput: RoomInput;
+  history: TurnHistory;
+  now: Date;
   fast: FastRouteReading | null;
   unattended: boolean;
   sessionId: string;
-  /** Injected reader; absent means the default, which only FLYD_ROOM=1 switches on. */
-  readRoom?: ReadRoom;
-  /**
-   * False on the overlay and LIVE: the ~10s LLM room reading never sits on
-   * their hot path, so a turn Jev isn't sure of answers, as chat does when
-   * the reading fails.
-   */
-  allowRoomRead?: boolean;
-  onReading?: () => void;
 }
 
-export interface RoomStage {
-  room: RoomRead | null;
-  reading: TurnReading | null;
-  routingTrace?: RoutingTrace;
-}
-
-/**
- * Stage 3: Jev decides when sure. Otherwise the turn runs unplanned: an ordinary answer with the normal tools, where
- * tool policy still asks before anything is sent, deleted or published (no chat tool can pay). Nothing waits on a second model
- * unless the room reading is switched back on (FLYD_ROOM=1) or a caller supplies its own reader.
- */
-export async function readRoomStage(input: RoomStageInput): Promise<RoomStage> {
-  const { fast, unattended, roomInput } = input;
-  const fallbackStarted = Date.now();
-  // With the room reading off (the default) an unsure turn runs unplanned, as it did before routing: a choice, not a failure.
-  const roomOff = !input.readRoom && !roomReadingOn();
-  const skipped = input.allowRoomRead === false;
-  // A sure Jev clarify still gets the room reading: only it tags whether the missing piece is a fact or his preference.
-  const readsRoom = !(unattended || (fast?.decided && fast.route !== "clarify") || roomOff || skipped);
-  if (readsRoom) input.onReading?.();
-  const read = readsRoom ? await (input.readRoom ?? defaultReadRoom)(roomInput).catch(() => null) : null;
-  // Jev's sure clarify stands unless the room tags the gap a fact; only then does the room's route replace it.
-  const room = fast?.decided && fast.route === "clarify" && read?.gap !== "fact" ? null : read;
-  // An uncertain Jev prediction does not gain authority when the fallback
-  // fails, but Flyd can still answer: read-only, never a forced question.
-  const settled: TurnReading | null = room ? { route: settleClarify(room.route, room.gap, room.need), source: "llm" as const }
-    : fast?.decided ? fast : unattended || (roomOff && !skipped) ? null : { route: "answer" as const, source: "llm" as const };
+/** Stage 2: what Jev made of the message, as the kind of reply that fits; an answer when it was not sure. No second model is asked. */
+export function settleReading(input: TurnReadingInput): { reading: TurnReading | null; routingTrace?: RoutingTrace } {
+  const { fast, unattended } = input;
+  const settled: TurnReading | null = fast?.decided ? fast : unattended ? null : { route: "answer" as const, source: "llm" as const };
   // A problem he reports is investigated and sorted, never guessed at or turned back on him as a question.
   const reading: TurnReading | null = settled && { ...settled, route: settleProblem(settled.route, input.message) };
-  let routingTrace: RoutingTrace | undefined;
-  if (reading && !unattended && process.env.FLYD_ROUTING_LEARNING !== "0") {
-    const attempted = readsRoom;
-    routingTrace = {
-      version: 1, surface: "runtime", at: roomInput.now.toISOString(), sessionId: input.sessionId,
+  if (!reading || unattended || process.env.FLYD_ROUTING_LEARNING === "0") return { reading };
+  return {
+    reading,
+    routingTrace: {
+      version: 1, surface: "runtime", at: input.now.toISOString(), sessionId: input.sessionId,
       input: safeRoutingValue({ ...(fast?.evidence?.input ?? {}),
         message: input.message,
-        ...(!fast?.decided
-          ? attempted ? { fallbackPrompt: roomPrompt(roomInput) } : {}
-          : { conversation_recap: fast?.evidence?.input.conversation_recap ?? roomInput.history.slice(-4) }),
+        ...(fast?.decided ? { conversation_recap: fast.evidence?.input.conversation_recap ?? input.history.slice(-4) } : {}),
       }) as Record<string, unknown>,
-      contextComplete: true, policyVersion: [fast?.evidence?.policyVersion ?? "jev-unavailable", ROOM_RUBRIC_VERSION, decisionPolicyVersion() ?? "baseline"].join(":"),
+      contextComplete: true, policyVersion: [fast?.evidence?.policyVersion ?? "jev-unavailable", decisionPolicyVersion() ?? "baseline"].join(":"),
       observed: { route: reading.route, ...(fast?.decided && fast.domain ? { domain: fast.domain } : {}) },
-      source: room ? "llm" : fast?.decided ? "jev" : "answer_after_failure",
+      source: fast?.decided ? "jev" : "answer_after_failure",
       ...(fast ? { confidence: fast.confidence, judgments: fast.evidence?.judgments, model: fast.evidence?.model } : {}),
-      ...(room ? { model: process.env.FLYD_ROUTING_FALLBACK_MODEL ?? "configured-room-reader" } : {}),
-      models: { ...(fast?.evidence?.model ? { jev: fast.evidence.model } : {}), ...(!fast?.decided && attempted ? { fallback: process.env.FLYD_ROUTING_FALLBACK_MODEL ?? "configured-room-reader" } : {}) },
+      models: { ...(fast?.evidence?.model ? { jev: fast.evidence.model } : {}) },
       ...(fast && fast.confidence > 0 ? { candidate: { route: fast.route, ...(fast.domain ? { domain: fast.domain } : {}) } } : {}),
-      latencyMs: (fast?.evidence?.latencyMs ?? 0) + (room || (!fast?.decided && attempted) ? Date.now() - fallbackStarted : 0),
-      ...(!fast?.decided ? { fallbackReason: skipped ? "room_reading_off_hot_path" : fast ? "uncertain_route_or_domain" : "jev_unavailable" } : {}),
-    };
-  }
-  return { room, reading, ...(routingTrace ? { routingTrace } : {}) };
+      latencyMs: fast?.evidence?.latencyMs ?? 0,
+      ...(!fast?.decided ? { fallbackReason: fast ? "uncertain_route_or_domain" : "jev_unavailable" } : {}),
+    },
+  };
 }
 
-/** Stage 4: the one skill that fits this turn and the one backstage note worth raising, if any. */
-export function turnExtras(fast: FastRouteReading | null, room: RoomRead | null, notes: PrivateNote[], skills: () => Skill[] = loadSkills): { skill: Skill | null; fastNote: PrivateNote | null; raisedAdvisory?: string } {
+/** Stage 3: the one skill that fits this turn and the one backstage note worth raising, if any. */
+export function turnExtras(fast: FastRouteReading | null, notes: PrivateNote[], skills: () => Skill[] = loadSkills): { skill: Skill | null; fastNote: PrivateNote | null; raisedAdvisory?: string } {
   const skill = fast?.skill && fast.skill !== "ux-psychology" ? (() => { try { return skills().find((item) => item.name === fast.skill) ?? null; } catch { return null; } })() : null;
-  // On the fast path the room reading never runs, so a note Jev found relevant rides in the plan.
-  const fastNote = !room && fast?.raise ? notes.find((note) => note.id === fast.raise) ?? null : null;
-  const raisedId = room?.raise ?? (room ? null : fast?.raise ?? null);
-  const raisedAdvisory = raisedId ? notes.find((note) => note.id === raisedId)?.advisoryId : undefined;
+  const fastNote = fast?.raise ? notes.find((note) => note.id === fast.raise) ?? null : null;
+  const raisedAdvisory = fastNote?.advisoryId;
   return { skill, fastNote, ...(raisedAdvisory ? { raisedAdvisory } : {}) };
 }
 
@@ -179,11 +96,10 @@ export function toollessPlanBrief(plan: TurnPlan): string {
   return planBrief({ ...plan, instruction });
 }
 
-/** Stage 5: what the answer is told about this turn — its plan, the skill's know-how, a note worth weaving in. */
-export function turnBriefParts(input: { plan: TurnPlan | null; skill: Skill | null; fastNote: PrivateNote | null; surface?: TurnSurface }): string[] {
-  const toolless = input.surface === "overlay" || input.surface === "live";
+/** Stage 4: what the answer is told about this turn: the skill's know-how, a note worth weaving in, and on the overlay and LIVE the kind of reply that fits. */
+export function turnBriefParts(input: { plan: TurnPlan | null; skill: Skill | null; fastNote: PrivateNote | null }): string[] {
   return [
-    input.plan ? (toolless ? toollessPlanBrief(input.plan) : planBrief(input.plan)) : "",
+    input.plan ? toollessPlanBrief(input.plan) : "",
     input.skill ? skillPromptBlock(input.skill) : "",
     input.fastNote ? `Something from your own background thinking that bears on this; weave it in, in your own words, if it fits: ${input.fastNote.text}` : "",
   ].filter(Boolean);
@@ -222,21 +138,16 @@ export interface SurfaceTurn {
 
 /**
  * The overlay's and LIVE's run of the shared stages, ahead of resolve.ts's
- * answer. It needs no retrieved memory (the room reading that selects from
- * the knowledge pool stays off their hot path), so it runs alongside context
+ * answer. It needs no retrieved memory, so it runs alongside context
  * compilation rather than after it: the one Jev call adds no serial wait.
  */
 export async function prepareSurfaceTurn(input: SurfaceTurnInput): Promise<SurfaceTurn> {
   const now = input.now ?? new Date();
   const notes = await privateNotes(now).catch(() => []);
   const fast = await (input.routeTurn ?? defaultRouteTurn)(input.message, input.history, notes, []).catch(() => null);
-  const { room, reading, routingTrace } = await readRoomStage({
-    message: input.message,
-    roomInput: { message: input.message, history: input.history, now, core: "", knowledge: [], notes },
-    fast, unattended: false, sessionId: input.sessionId, allowRoomRead: false,
-  });
-  const plan = planTurn(reading, room?.cover ?? []);
-  const { skill, fastNote, raisedAdvisory } = turnExtras(fast, room, notes, input.skills);
-  const brief = turnBriefParts({ plan, skill, fastNote, surface: input.surface }).join("\n\n");
+  const { reading, routingTrace } = settleReading({ message: input.message, history: input.history, now, fast, unattended: false, sessionId: input.sessionId });
+  const plan = planTurn(reading);
+  const { skill, fastNote, raisedAdvisory } = turnExtras(fast, notes, input.skills);
+  const brief = turnBriefParts({ plan, skill, fastNote }).join("\n\n");
   return { brief, plan, skill: skill?.name ?? null, ...(routingTrace ? { routing: routingTrace } : {}), ...(raisedAdvisory ? { raisedAdvisory } : {}) };
 }

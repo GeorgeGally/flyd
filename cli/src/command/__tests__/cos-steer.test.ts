@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { chatToolSet, flydMayAsk, flydMayCall, flydMayRun, turnOwnerOf } from "../../runtime/conversation-responder.js";
 import { handOffLiveTask } from "../../runtime/live-task-intake.js";
-import { planTurn } from "../../runtime/turn-plan.js";
+import { chatInstruction } from "../../runtime/turn-plan.js";
 import { runAssistantTool } from "../../runtime/assistant-tools.js";
 import { listObjectives, mutateObjective, openObjective, readObjective } from "../cos/objectives.js";
 import type { Dispatch } from "../cos/dispatch.js";
@@ -557,15 +557,15 @@ describe("work_status", () => {
 
 describe("Flyd with the Chief of Staff on", () => {
   it("hands work over instead of managing it or changing code on his own turns", () => {
-    const names = chatToolSet(null, true).map((tool) => tool.name);
+    const names = chatToolSet(true, true).map((tool) => tool.name);
     expect(names).toEqual(expect.arrayContaining(["hand_off", "tell_work", "work_status", "read_file"]));
     for (const gone of ["edit_file", "write_file", "start_coding_task", "background_task", "domain_work", "crew"]) expect(names).not.toContain(gone);
     // Unattended runs are the work itself and keep their working tools, but start no team work around the Chief of Staff.
-    const worker = chatToolSet(null, true, "worker").map((tool) => tool.name);
+    const worker = chatToolSet(true, "worker").map((tool) => tool.name);
     expect(worker).toEqual(expect.arrayContaining(["edit_file", "write_file", "bash"]));
     for (const gone of ["start_coding_task", "start_knowledge_task", "start_design_task", "background_task", "pass_on_question", "crew", "hand_off", "tell_work"]) expect(worker).not.toContain(gone);
     // His scheduled ask does its own work too, and hands team work to the Chief of Staff.
-    const scheduled = chatToolSet(null, true, "scheduled").map((tool) => tool.name);
+    const scheduled = chatToolSet(true, "scheduled").map((tool) => tool.name);
     expect(scheduled).toEqual(expect.arrayContaining(["edit_file", "write_file", "hand_off", "tell_work", "work_status"]));
     for (const gone of ["start_coding_task", "start_knowledge_task", "start_design_task", "background_task", "pass_on_question", "crew"]) expect(scheduled).not.toContain(gone);
     expect([turnOwnerOf("agenda-1"), turnOwnerOf("job-1"), turnOwnerOf("window:abcdefgh"), turnOwnerOf(undefined)]).toEqual(["scheduled", "worker", "george", "george"]);
@@ -575,12 +575,9 @@ describe("Flyd with the Chief of Staff on", () => {
     process.env.FLYD_COS = "0";
     // The rollback restores every legacy tool on every kind of turn.
     expect([flydMayCall("start_coding_task", "worker"), flydMayCall("start_coding_task", "scheduled"), flydMayAsk("domain_work", { action: "ask" }, "worker")]).toEqual([true, true, true]);
-    expect(chatToolSet(null, true, "scheduled").map((tool) => tool.name)).not.toContain("hand_off");
+    expect(chatToolSet(true, "scheduled").map((tool) => tool.name)).not.toContain("hand_off");
     process.env.FLYD_COS = "1";
-    const answer = planTurn({ route: "answer", source: "jev", domain: null })!;
-    expect([[...answer.handoffs], answer.instruction.includes("hand it off in this turn with hand_off")]).toEqual([["hand_off", "tell_work", "responsibility"], true]);
-    expect([...planTurn({ route: "delegate", source: "jev", domain: "coding" })!.handoffs]).toEqual(["hand_off", "tell_work", "responsibility"]);
-    expect([...planTurn({ route: "clarify", source: "jev", domain: null })!.handoffs]).toEqual(["tell_work", "responsibility"]);
+    for (const name of ["hand_off", "tell_work", "work_status", "responsibility"]) expect(chatInstruction()).toContain(name);
   });
 
   it("hands a LIVE task off as an objective, not a separate task", async () => {

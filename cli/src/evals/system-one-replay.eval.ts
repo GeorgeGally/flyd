@@ -168,7 +168,7 @@ describe("System-1 replay bench", () => {
 
     // chat_turn_route: every turn Jev decides (confidence ≥ 0.6) is routed
     // right, the clock feature included; the unsure ones (an email to write,
-    // a pick between three jobs) abstain and fall back to the room reading.
+    // a pick between three jobs) abstain, and the turn is an ordinary answer.
     const route = predicateReport(report, "chat_turn_route").rows;
     const decided = route.filter((r) => r.jev !== "abstain");
     expect(decided.length).toBeGreaterThanOrEqual(32);

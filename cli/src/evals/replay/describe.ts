@@ -28,7 +28,6 @@ export function describeReplay(cases: ReplayCase[]): void {
         it("builds the real prompt with no model call", () => {
           expect(capture.modelCalls).toBe(1);
           expect(capture.prompt).toContain(`George: ${testCase.message}`);
-          expect(capture.roomPrompt === "").toBe(path === "sure");
         });
         replayTest(`${testCase.id} (${path}): ${testCase.about}`, testCase.red?.includes(path) ?? false, () => scoreTurn(testCase, capture));
       });

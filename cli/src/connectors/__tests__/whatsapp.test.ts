@@ -6,8 +6,7 @@ import { WhatsAppStore } from "../whatsapp-store.js";
 import { extractWhatsAppMessage } from "../whatsapp.js";
 import { whatsappSendIntent } from "../whatsapp-tools.js";
 import { answerAccountIntent, isAccountIntent, requestedComposeTools } from "../invocation.js";
-import { classifyToolCall, marksTurnUntrusted } from "../../runtime/tool-policy.js";
-import { planTurn, visibleTools } from "../../runtime/turn-plan.js";
+import { classifyToolCall, decideToolCall, marksTurnUntrusted } from "../../runtime/tool-policy.js";
 import { whatsappTools } from "../whatsapp-tools.js";
 import { routeMessage } from "../../conversation-view/flyd-desk.js";
 let directory: string, store: WhatsAppStore;
@@ -55,7 +54,8 @@ describe("WhatsApp personal transport", () => {
     expect(isAccountIntent("Tell Erica on WhatsApp I am late")).toBe(true);
     expect(classifyToolCall("whatsapp_send", {})).toBe("outward");
     expect(marksTurnUntrusted("whatsapp_read")).toBe(true);
-    expect(visibleTools(whatsappTools, planTurn({ route: "answer", source: "llm" })).map(t => t.name)).not.toContain("whatsapp_send");
+    // It is there to be asked about, never to be sent by: only his own command sends (tool-policy.ts).
+    expect(decideToolCall("whatsapp_send", { id: "1" }, { tainted: false }, "full").kind).toBe("deny");
     expect(requestedComposeTools("Don't send a WhatsApp message").size).toBe(0);
   });
   it("only lets the invoked handler send the exact draft id approved in the current command", async () => {

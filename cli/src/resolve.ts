@@ -1083,8 +1083,7 @@ async function resolveManifest(
   // through chat's turn stages — the same route reading, skill pick and
   // backstage notes — before the resolution model writes it. The stages need
   // no retrieved memory, so their one ~0.3s Jev call runs alongside context
-  // compilation rather than after it; the ~10s room reading stays off this
-  // hot path (turn-stages.ts). Native edits keep resolve's own routing.
+  // compilation rather than after it (turn-stages.ts). Native edits keep resolve's own routing.
   const answersGeorge = route.placement === "answer_panel";
   const turnStages = answersGeorge
     ? prepareSurfaceTurn({

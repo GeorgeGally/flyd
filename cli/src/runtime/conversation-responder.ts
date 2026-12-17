@@ -1,4 +1,4 @@
-import { admitsDefeat, askedAboutItself, handOnQuestion, isPureGiveUp, promisesFix, repliedAsAsked } from "./unanswered.js";
+import { promisesFix } from "./unanswered.js";
 import { peoplePromptBlock } from "../people/people.js";
 import { carePromptBlock } from "../people/care.js";
 import { personDocumentsBlock } from "../people/documents.js";
@@ -13,6 +13,7 @@ import { budgetPersonalContext, budgetHistory, type ContextRoute } from "./conte
 import { CONNECTOR_TOOL_NAMES } from "../connectors/tools.js";
 import { MOBILE_TOOLS } from "./mobile-capabilities.js";
 import { answerAccountIntent, isAccountIntent } from "../connectors/invocation.js";
+import { whatsappSendIntent } from "../connectors/whatsapp-tools.js";
 import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, realpathSync, renameSync } from "node:fs";
 import { execFile, execFileSync } from "node:child_process";
 import { promisify } from "node:util";
@@ -27,9 +28,8 @@ import { agentLoop, agentLoopWithFailover, PROMPT_CACHE_BREAK, type AgentTool, t
 import { readSoul } from "../lib/soul.js";
 import { isExplicitRecall } from "../lib/recall-escalation.js";
 import { extractKeywords, isContentRelevant } from "../lib/retrieval.js";
-import { presenceBrief, presenceEnabled, presenceInstructions, understandTurn, type TurnUnderstanding } from "./conversation-presence.js";
+import { presenceEnabled, presenceInstructions, understandTurn, type TurnUnderstanding } from "./conversation-presence.js";
 import { decisionPolicyBlock, decisionPolicyVersion } from "../lib/decision-policy.js";
-import { roomBrief, type RoomInput } from "./read-the-room.js";
 import type { RoutingTrace } from "./routing-learning.js";
 import { authorSummary } from "../conversation-view/summaries.js";
 import { oversizedListItems, oversizedListSummary } from "../council/standard.js";
@@ -47,15 +47,18 @@ import { createRepeatGuard } from "./repeat-guard.js";
 import { runJobShell } from "./background-jobs.js";
 import { morningPromptBlock } from "../council/morning.js";
 import { projectNamed, projectsPromptBlock } from "../council/projects.js";
+import { CONTINUITY_QUESTION } from "./conversation-memory.js";
 import type { Skill } from "./skills.js";
-import { CODE_CHANGES, isShortReply, offCode, offRoute, planBudget, planTurn, visibleTools, type TurnPlan } from "./turn-plan.js";
+import { chatInstruction, CODE_CHANGES, offCode } from "./turn-plan.js";
+import { privateNotes } from "./room-context.js";
 import { workIndexBlock, type WorkPicture } from "./delivery.js";
-import { defaultRouteTurn, finishInFlydsVoice, gatherTurnKnowledge, readRoomStage, turnBriefParts, turnExtras, type FastRouteReading, type ReadRoom, type RouteTurn } from "./turn-stages.js";
+import { consultLibrarian, conversationTurns, keepLookups } from "./librarian-consult.js";
+import { defaultRouteTurn, finishInFlydsVoice, settleReading, turnBriefParts, turnExtras, type FastRouteReading, type RouteTurn, type TurnReading } from "./turn-stages.js";
 import { contractError } from "./tool-contracts.js";
 import { flydSetupReport, isFlydSetupQuestion } from "./flyd-setup.js";
 import { advanceSemanticAction, allowForSession, decideToolCall, isReadOnlyCommand, marksTurnUntrusted, semanticActionForToolCall, toolCallOutcome, ungatedRemainder, type ToolCallOutcome, type ToolPolicyState } from "./tool-policy.js";
 import { collectProjectContext } from "../lib/project-context.js";
-import type { AgentSituation, ConversationTurn } from "./agent-session.js";
+import type { AgentSituation, ConversationTurn, TurnLookup } from "./agent-session.js";
 import type { MemoryEvidence, MemoryMatchSummary } from "./types.js";
 import { persistTurnReceipt, type AnswerRewrite, type TurnReceipt, type TurnToolCall } from "./turn-receipt.js";
 import { crossRepoContext, type BriefRepo } from "./repo-registry.js";
@@ -111,6 +114,8 @@ interface ConversationInput {
   onDraft?: (text: string) => void;
   /** Called with each tool that ran, so the journal knows the turn found something out. */
   onTool?: (name: string) => void;
+  /** What the turn looked up, once it has answered: kept with the reply so the next message can use it. */
+  onLookups?: (lookups: TurnLookup[]) => void;
   /** Called with every tool call's structured outcome, so a background job can tell a refusal from work it did. */
   onToolOutcome?: (outcome: ToolCallOutcome) => void;
   /** Called once a tool that changes something outside the conversation is about to run. */
@@ -152,8 +157,8 @@ interface ConversationResponderDependencies {
   fetchFn?: FetchLike;
   /** Evaluation runs: state-changing tools are recorded as attempted but never execute. */
   readOnly?: boolean;
-  /** Read the room before answering; null (a failed reading) answers read-only. By default nothing is read (an unsure turn runs unplanned); FLYD_ROOM=1 turns the model reading back on. */
-  readRoom?: ReadRoom;
+  /** What is on record about this message; defaults to the Librarian's search. */
+  consult?: typeof consultLibrarian;
   /** The fast route reading; defaults to Jev outside tests. */
   routeTurn?: RouteTurn;
   /** Skills a matched name resolves against; defaults to ~/.flyd/skills. */
@@ -313,8 +318,8 @@ export function toolGuide(offered?: string[]): string {
 export function buildConversationPrompt(
   input: ConversationInput,
   compiledContext?: CompiledContext,
-  options: { projectTurn?: boolean; room?: { core: string; facts: string; brief: string }; plan?: string; documents?: string; work?: WorkPicture; /** The tools this turn offers; the tool guide names only these. */ tools?: string[] } = {},
-): { system: string; prompt: string; grounding: string; route: ContextRoute } {
+  options: { projectTurn?: boolean; plan?: string; documents?: string; work?: WorkPicture; librarian?: string; /** The tools this turn offers; the tool guide names only these. */ tools?: string[] } = {},
+): { system: string; prompt: string; history: Array<{ role: "user" | "assistant"; content: string }>; grounding: string; route: ContextRoute; outside: boolean } {
   const projectTurn = options.projectTurn ?? true;
   const repositoryQuestion = /\b(?:current (?:repository|repo|project|task|branch)|latest (?:commit|code change)|recent (?:commit|code change)|working tree)\b/i.test(input.message);
   const currentWorkQuestion = isCurrentWorkQuestion(input.message);
@@ -357,15 +362,16 @@ ${input.situation.outcome ? `- Recent task outcome: ${input.situation.outcome}` 
     if (!key || seenMemory.has(key) || memorySize + item.excerpt.length > memoryCap) return false;
     seenMemory.add(key); memorySize += item.excerpt.length; return true;
   });
-  const memory = !repositoryQuestion && usableMemory.length
+  // The Librarian's answer takes the place of the raw archive matches; "where did we leave off" needs the last chat itself.
+  const consulted = Boolean(options.librarian) && !CONTINUITY_QUESTION.test(input.message);
+  const memory = !repositoryQuestion && !consulted && usableMemory.length
     ? `\n<personal-memory>\n${usableMemory.map((item) =>
         `- [${item.authority ?? "user_observation"}]${item.outcome && item.outcome !== "unknown" ? `[${item.outcome}]` : ""} ${item.stale ? "[possibly stale] " : ""}${item.excerpt} (${item.path})`
       ).join("\n")}\n</personal-memory>\n`
     : "";
   const historyTurns = budgetHistory(input.history, route);
-  const history = historyTurns.length
-    ? `\nConversation so far:\n${historyTurns.map((turn) => `${turn.role === "user" ? "George" : "Flyd"}: ${turn.content}`).join("\n")}\n`
-    : "";
+  // Earlier turns go to the model as turns, not pasted into this message; what Flyd looked up for them comes along.
+  const earlier = conversationTurns(historyTurns);
   // The work model is repo telemetry; on a personal turn it only makes Flyd talk like a stand-up.
   const presentModel = input.presentHypothesis && (projectTurn || currentWorkQuestion)
     ? `\n<present-model>\n${input.presentHypothesis}\nReuse this shared work hypothesis for current-work questions. Do not invent a fresh repo catalog.\n</present-model>\n`
@@ -379,12 +385,11 @@ ${input.situation.outcome ? `- Recent task outcome: ${input.situation.outcome}` 
       : "";
   const weather = input.weather ? `\nCurrent conditions: ${input.weather}` : "";
   const personal = compiledContext?.user.personal;
-  const roomCore = personal && options.room ? options.room.facts.split("\n").filter((line) => !/^(?:About me|People):/.test(line)).join("\n") : options.room?.core;
   const profileOverride = personal ? budgetPersonalContext({ profile: personal.profile, memory: personal.memory, query: input.message, route }) : undefined;
   const shownMemory = new Set(usableMemory.map((item) => item.excerpt.replace(/\s+/g, " ").trim().toLowerCase()).filter(Boolean));
   const recalled = compiledContext && { ...compiledContext, memory: { ...compiledContext.memory,
-    relevant: compiledContext.memory.relevant.filter((item) => recalling || !oldChat(item.id) || sharesMost(item.content)) } };
-  const contextForPrompt = recalled && !repositoryQuestion && (!options.room || projectTurn) ? { ...recalled, memory: { ...recalled.memory, relevant: recalled.memory.relevant.filter((item) => !shownMemory.has(item.content.replace(/\s+/g, " ").trim().toLowerCase())) } } : recalled;
+    relevant: consulted ? [] : compiledContext.memory.relevant.filter((item) => recalling || !oldChat(item.id) || sharesMost(item.content)) } };
+  const contextForPrompt = recalled && !repositoryQuestion ? { ...recalled, memory: { ...recalled.memory, relevant: recalled.memory.relevant.filter((item) => !shownMemory.has(item.content.replace(/\s+/g, " ").trim().toLowerCase())) } } : recalled;
   const cognitiveFor = (includeConversation: boolean) => contextForPrompt ? `\n${formatCompiledContext(contextForPrompt, { includeProjects: projectTurn, includeTaste: projectTurn, tasteMaxChars: route === "recall" ? 4000 : 2000, includeConversation: includeConversation && historyTurns.length === 0, ...(profileOverride !== undefined ? { profileOverride } : {}) })}\n` : "";
   const cognitiveContext = cognitiveFor(true);
   let agenda = "";
@@ -397,11 +402,12 @@ ${input.situation.outcome ? `- Recent task outcome: ${input.situation.outcome}` 
   try { agenda += peoplePromptBlock(input.message); } catch { /* no people context */ }
   try { if (input.source?.surface === "view") agenda += carePromptBlock(); } catch { /* no reminders context */ }
   agenda += options.documents ?? "";
+  agenda += options.librarian ?? "";
 
   const soul = readSoul();
   // What this turn shows the model as fact, without earlier turns: a date or a
   // passive report in the answer is grounded only by this.
-  const groundingFor = (prompt: string) => [soul, options.room?.core ?? "", options.room?.brief ?? "", options.plan ?? "", projects, prompt.replace(history, "").replace(cognitiveContext, () => cognitiveFor(false))].join("\n");
+  const groundingFor = (prompt: string) => [soul, options.plan ?? "", projects, earlier.carried, prompt.replace(cognitiveContext, () => cognitiveFor(false))].join("\n");
   const voice = [
     soul,
     presenceEnabled() ? presenceInstructions() : [
@@ -423,18 +429,13 @@ ${input.situation.outcome ? `- Recent task outcome: ${input.situation.outcome}` 
   ];
   const article = articleEvidence(input.article);
   const attachedBlock = input.attached?.trim() ? `\n\n${input.attached.trim()}` : "";
-  const promptBody = `${localClock(input.now?.() ?? new Date())}\n${cognitiveContext}${agenda}${situation}${memory}${weather}${presentModel}${crossRepo}${article}${history}\n${chatScopeLine(input.chatScope)}George: ${input.message}${attachedBlock}\nFlyd:`;
+  const promptBody = `${localClock(input.now?.() ?? new Date())}\n${cognitiveContext}${agenda}${situation}${memory}${weather}${presentModel}${crossRepo}${article}\n${earlier.lead}${chatScopeLine(input.chatScope)}George: ${input.message}${attachedBlock}`;
 
   // Companion mode: most of what George says is conversation, not an operation.
   // A small model answers far better with a short prompt that is mostly who it
   // is and who he is; the operator rulebook and repo evidence come in only
   // when the turn is about code or the state of his work.
   if (!projectTurn) {
-    // With a room reading, the answer sees who George is plus only the
-    // knowledge selected for this moment — not the whole archive.
-    const lean = options.room
-      ? `${localClock(input.now?.() ?? new Date())}\n${agenda}${weather}${article}${history}\n${chatScopeLine(input.chatScope)}George: ${input.message}${attachedBlock}\nFlyd:`
-      : promptBody;
     const repos = !projects && input.crossRepo?.length
       ? `His code repos (inspect with read_file/grep/git_log using repo=<path> when what you know does not answer him): ${input.crossRepo.map((repo) => `${repo.name} ${repo.root}`).join("; ")}.`
       : "";
@@ -464,18 +465,18 @@ ${input.situation.outcome ? `- Recent task outcome: ${input.situation.outcome}` 
           "- Local, reversible actions are yours to take; anything that leaves the machine or can't be undone, ask first.",
           repos ? `- ${repos}` : "",
         ].filter(Boolean).join("\n"),
-        options.room ? `## Who he is\n<profile>\n${roomCore || "(little known yet)"}\n${personal ? budgetPersonalContext({ profile: personal.profile, memory: "", query: input.message, route }) : ""}\n</profile>` : "",
         projects,
-        options.room?.brief ?? "",
         options.plan ?? "",
         decisionPolicyBlock(),
         speakingStyleSystemRule(),
         input.formPrompt ?? "",
         input.article ? ARTICLE_RULES : "",
       ].filter(Boolean).join("\n\n"),
-      prompt: lean,
-      grounding: groundingFor(lean),
+      prompt: promptBody,
+      history: earlier.turns,
+      grounding: groundingFor(promptBody),
       route,
+      outside: earlier.outside,
     };
   }
 
@@ -483,7 +484,6 @@ ${input.situation.outcome ? `- Recent task outcome: ${input.situation.outcome}` 
     system: [
       ...voice,
       PROMPT_CACHE_BREAK,
-      options.room?.brief ?? "",
       options.plan ?? "",
       projects,
       "Anything that can change — news, results, prices, releases, weather, opening hours, who holds a role — needs web_search (then read_url if the snippet is thin) before you answer; cite the source briefly. Your training data is stale. Never guess a URL when you can search.",
@@ -496,7 +496,6 @@ ${input.situation.outcome ? `- Recent task outcome: ${input.situation.outcome}` 
       "Stop when the job is done. A statement or small request is finished once the right tool succeeds. Explore only when the answer depends on facts you do not have yet; never browse Flyd's own source unless George asks about Flyd's code.",
       `Never describe his files, builds, prototypes, or plans as existing unless you read or made them this turn.${offers("bash") ? " Before saying you can't find one of his documents, search with bash mdfind (Spotlight) and look in ~/Library/CloudStorage and ~/Library/Mobile Documents." : ""} When he catches a mistake: one sentence owning it, then the fix, no self-analysis.`,
       "Never say you did, saved, noted, or changed something unless a tool call in this turn actually did it. If George tells you something that changes his to-dos, work picture, profile, or schedule, call the matching tool.",
-      "Hand substantial work (coding, research, design) to a team early; you remain George's point of contact. Do not spend the turn doing the specialist work first.",
       "Research in proportion: gather enough to answer well, then answer. Do not audit everything you could read.",
       "Lead with the answer, then the detail that helps. No preamble, no restating the question, no offers of further help.",
       "The prompt below may include PROJECT EVIDENCE — pre-gathered server-side (git log, changed files, dir listing). Use it. It is the truth about this project. Do not answer from training data when PROJECT EVIDENCE is present.",
@@ -522,8 +521,10 @@ ${input.situation.outcome ? `- Recent task outcome: ${input.situation.outcome}` 
       input.article ? ARTICLE_RULES : "",
     ].filter(Boolean).join("\n\n"),
     prompt: promptBody,
+    history: earlier.turns,
     grounding: groundingFor(promptBody),
     route,
+    outside: earlier.outside,
   };
 }
 
@@ -687,14 +688,14 @@ export function flydMayAsk(name: string, input: Record<string, unknown>, owner: 
 }
 
 /**
- * The tools chat offers on a turn: what its plan leaves in sight, tools that edit code only on code turns. With the Chief of
+ * The tools chat offers on a turn, whatever kind of message it looks like; tools that edit code only on code turns. With the Chief of
  * Staff on, George's own turns hand work over instead of managing it or changing code; unattended runs are the work
  * itself and keep their working tools, but any new team work still goes through the Chief of Staff.
  */
-export function chatToolSet(plan: TurnPlan | null, codeTurn: boolean, attended: boolean | TurnOwner = true): AgentTool[] {
+export function chatToolSet(codeTurn: boolean, attended: boolean | TurnOwner = true): AgentTool[] {
   const cos = cosEnabled();
   const who = ownerOf(attended);
-  return visibleTools([...conversationTools, ...personalTools, ...assistantTools], plan)
+  return [...conversationTools, ...personalTools, ...assistantTools]
     .filter((tool) => (codeTurn || !CODE_CHANGES.has(tool.name))
       && (COS_TOOLS.has(tool.name) ? cos && who !== "worker" : flydMayCall(tool.name, who)));
 }
@@ -709,15 +710,16 @@ export const EVERYDAY_TOOLS = new Set(["web_search", "read_url", "recall", "reme
 const BEYOND_EVERYDAY = /\b(?:e-?mails?|mail(?:box|s)?|inbox|gmail|drive|google|docs?|documents?|spreadsheets?|sheets?|accounts?|drafts?|whats ?app|texts?|texted|messaged|messages? (?:from|me)|unread|waiting on me|news|headlines?|trending|reddit|hacker news|open|launch|quit|apps?|clipboard|copy|paste|notifications?|volume|music|spotify|finder|folders?|files?|pdfs?|downloads?|screenshots?|photos?|scans?|find my|wi-?fi|bluetooth|dark mode|shortcuts?|applescript|meetings?|prep|coach|specialists?|skills?|skillify|jobs?|briefing|improve|smarter|style|tone|concise|wordy|cards?|code|repo|git|repl(?:y|ies|ied)|responded|sent|send me|wrote|accountant|lawyer|landlord|invoices?|receipts?|cv|resume|where(?:['’]s| is) my|stop (?:asking|raising|mentioning)|forget (?:it|that|about)|retire|drop (?:it|that)|shorter|longer|from now on|be (?:more|less))\b/i;
 
 /**
- * Whether a turn is plain conversation: answered or asked back about (or unplanned and phrased as a question), naming
- * no project, and with nothing in his message or the last exchange that needs a tool the everyday set lacks.
+ * Whether a turn is plain conversation: phrased as a question, naming no project, and with nothing in his message or
+ * the last exchange that needs a tool the everyday set lacks.
  */
-export function everydayTurn(plan: TurnPlan | null, message: string, history: ConversationTurn[], namesProject: boolean): boolean {
-  if (namesProject) return false;
-  if (plan ? plan.route !== "answer" && plan.route !== "clarify" : !QUESTION_LIKE_TEXT.test(message.trim())) return false;
+export function everydayTurn(message: string, history: ConversationTurn[], namesProject: boolean): boolean {
+  if (namesProject || !QUESTION_LIKE_TEXT.test(message.trim())) return false;
   const lastUser = [...history].reverse().find((turn) => turn.role === "user")?.content ?? "";
-  // A follow-up rides on the exchange before it ("and what did she say?").
-  return ![message, lastUser, lastFlydLine(history) ?? ""].some((text) => BEYOND_EVERYDAY.test(text));
+  const lastReply = [...history].reverse().find((turn) => turn.role === "assistant");
+  // A follow-up rides on the exchange before it ("and what did she say?"), and on what Flyd used to answer it.
+  return ![message, lastUser, lastFlydLine(history) ?? ""].some((text) => BEYOND_EVERYDAY.test(text))
+    && !(lastReply?.lookups ?? []).some((lookup) => !EVERYDAY_TOOLS.has(lookup.name));
 }
 
 /** A shell command Flyd may run on George's own turn with the Chief of Staff on: reading only, never changing. */
@@ -787,6 +789,8 @@ function createToolHandler(
   personalToolDeps: PersonalToolDependencies = {},
   articleChat = false,
   outside = false,
+  /** Web, mail or message text from an earlier reply's lookups is in the prompt: changes ask first, his own words stay his own. */
+  carriedOutside = false,
   mobileSurface = false,
   followUp = false,
 ): ToolHandler {
@@ -819,7 +823,8 @@ function createToolHandler(
     return full.startsWith(`${root}${sep}`) || full === root ? full : null;
   };
 
-  const policy: ToolPolicyState = { tainted: articleChat || outside, article: articleChat, followUp };
+  let outsideNow = articleChat || outside;
+  const policy: ToolPolicyState = { tainted: outsideNow || carriedOutside, article: articleChat, followUp };
   const execute = async (name: string, input: Record<string, unknown>): Promise<string> => {
     if (PERSONAL_TOOL_NAMES.has(name)) return runPersonalTool(name, input, { fetchFn, ...personalToolDeps });
     if (ASSISTANT_TOOL_NAMES.has(name)) return runAssistantTool(name, input, assistantContext);
@@ -1005,7 +1010,7 @@ function createToolHandler(
     signal?.throwIfAborted();
     // Flyd decides what to keep, but a note saved after web, mail or message content was read
     // is kept as outside content: never as George's own words, and never above what he confirmed.
-    const input = name === "remember" && policy.tainted ? { ...given, from_outside: true } : given;
+    const input = name === "remember" && outsideNow ? { ...given, from_outside: true } : given;
     const originalDecision = decideToolCall(name, input, policy);
     const decision = originalDecision.kind === "allow" && mobileSurface && name === "todos" && input.action !== "list" && (policy.tainted || input.action === "replace")
       ? policy.declined?.has("local")
@@ -1060,7 +1065,7 @@ function createToolHandler(
     }
     const result = await execute(name, input);
     if (semanticAction) onAction?.(advanceSemanticAction(semanticAction, TOOL_FAILURE.test(result) ? "failed" : "completed"));
-    if (marksTurnUntrusted(name)) policy.tainted = true;
+    if (marksTurnUntrusted(name)) outsideNow = policy.tainted = true;
     return result;
   };
   return handle;
@@ -1227,6 +1232,9 @@ function withinChatLimit(text: string, onArtefact: ConversationInput["onArtefact
   return oversizedListSummary(text, items);
 }
 
+/** The phone has no teams to hand work to and few tools, so it gets only how to answer. */
+const MOBILE_MESSAGE = "Answer what he just asked, in full, as the next line of the conversation above. Use what the Librarian found below and the conversation itself when the answer depends on him or on what was said before. If you don't know, say so plainly.";
+
 export async function respondToConversation(
   input: ConversationInput & { onToken(token: string): void },
   dependencies: ConversationResponderDependencies = {},
@@ -1241,7 +1249,7 @@ export async function respondToConversation(
     const answer = "Your account integrations are not enabled on this Flyd host yet. No account was read or changed.";
     input.onToken(answer); return answer;
   }
-  if (!dependencies.readOnly && (input.surface === "mobile" || /\bwhatsapp\b/i.test(input.message)) && isAccountIntent(input.message)) {
+  if (!dependencies.readOnly && ((input.surface === "mobile" && isAccountIntent(input.message)) || whatsappSendIntent(input.message))) {
     const started = Date.now();
     try {
       const full = await answerAccountIntent(input.message, input.history.map(t => `${t.role}: ${t.content}`).join("\n"));
@@ -1261,7 +1269,8 @@ export async function respondToConversation(
     try { write(); } catch (error) { console.warn("[transitions] capture failed:", error instanceof Error ? error.message : error); }
   };
   const persist = dependencies.persistReceipt ?? persistTurnReceipt;
-  let turnPlan: TurnPlan | null = null;
+  /** How the fast reader took his message: kept on the receipt, never a limit on the answer. */
+  let reading: TurnReading | null = null;
   let rewritten: AnswerRewrite | undefined;
   let understanding: TurnUnderstanding | undefined;
   let turnSkill: string | null = null;
@@ -1275,9 +1284,8 @@ export async function respondToConversation(
   ): Promise<void> => {
     if (!dependencies.readOnly) captureTransition(() => {
       const failed = status === "failed";
-      const expectedEffect = turnPlan?.cover.length ? `${turnPlan.route}: ${turnPlan.cover.join("; ")}` : null;
       const succeededTools = toolCalls.filter((call) => call.succeeded).length;
-      recordAction({ sessionId: txSession, invocationId: txInvocation, surface: "cli_chat", intent: input.message.trim().slice(0, 200), ...(expectedEffect ? { expectedEffect } : {}), resolutionMode: connection.providerIdentity, model: connection.model });
+      recordAction({ sessionId: txSession, invocationId: txInvocation, surface: "cli_chat", intent: input.message.trim().slice(0, 200), resolutionMode: connection.providerIdentity, model: connection.model });
       recordNextState({ sessionId: txSession, invocationId: txInvocation, surface: "cli_chat", origin: failed ? "tool" : "user", signal: failed ? "error" : "succeeded", ...(toolCalls.length ? { observedEffect: `${succeededTools}/${toolCalls.length} tool calls succeeded` } : {}) });
     });
     // An article chat does not write the turn into memory. The article is evidence for this thread, not a fact about George.
@@ -1323,7 +1331,7 @@ export async function respondToConversation(
       ...(understanding ? { understanding } : {}),
       ...(rewritten ? { rewrite: rewritten } : {}),
       ...(error ? { error } : {}),
-      plan: { ...(turnPlan ? { route: turnPlan.route, source: turnPlan.source, cover: turnPlan.cover, ...(turnPlan.light ? { light: true as const } : {}) } : { route: "unplanned", cover: [] }), ...(turnSkill ? { skill: turnSkill } : {}) },
+      plan: { ...(reading ? { route: reading.route, source: reading.source } : { route: "unplanned" }), cover: [], ...(turnSkill ? { skill: turnSkill } : {}) },
     }).catch((persistError: unknown) => {
       console.warn("[turn-receipt] persist failed:", persistError instanceof Error ? persistError.message : persistError);
     });
@@ -1350,15 +1358,11 @@ export async function respondToConversation(
     capabilities: mobile ? ["conversation", "memory", "web", "connected_accounts"] : ["conversation", "memory", "git", "files", "shell", "web"],
   });
   input.signal?.throwIfAborted();
-  // Read the room first: what George needs, and the little Flyd knows that
-  // matters here. Without a reading, fall back to the keyword heuristic.
   const roomNow = input.now?.() ?? new Date();
-  // Stage: what Flyd could draw on — who he is, the knowledge pool, backstage notes.
-  const { notes, roomContext } = await gatherTurnKnowledge(roomNow, input.memory.matches);
+  const notes = await privateNotes(roomNow).catch(() => []);
   input.signal?.throwIfAborted();
-  // The turn's route decides the tools on the table and the budget. Jev
-  // decides it in ~0.3s when it's sure; only then is the ~10s LLM room
-  // reading skipped. Unattended runs are the work itself and read nothing.
+  // Jev's ~0.3s reading names a fitting skill, a note worth raising and a correction to work under way. It never
+  // decides what the answer may do. Unattended runs are the work itself and read nothing.
   const unattended = Boolean(input.sessionId?.startsWith("job-") || input.sessionId?.startsWith("agenda-") || input.sessionId?.startsWith("landing-"));
   const owner = turnOwnerOf(input.sessionId);
   // Only adapters that supply a stable finalized source opt into implicit preparation.
@@ -1425,46 +1429,29 @@ export async function respondToConversation(
   }
 
   input.signal?.throwIfAborted();
-  const roomInput: RoomInput = {
-    preparationRemits: remits, message: source?.text ?? input.message, history: input.history, now: roomNow, core: roomContext.core, knowledge: roomContext.knowledge, notes,
-  };
-  // Stage: Jev decides when sure; otherwise the turn runs unplanned (the room reading only when FLYD_ROOM=1).
-  const { room, reading, routingTrace: trace } = await readRoomStage({
-    message: input.message, roomInput, fast, unattended, sessionId: txSession,
-    ...(dependencies.readRoom ? { readRoom: dependencies.readRoom } : {}),
-    onReading: () => input.onActivity?.("Working out what you need"),
-  });
-  routingTrace = trace;
+  const stage = settleReading({ message: input.message, history: input.history, now: roomNow, fast, unattended, sessionId: txSession });
+  reading = stage.reading;
+  routingTrace = stage.routingTrace;
   input.signal?.throwIfAborted();
   let preparationNote = "";
-  const preparation = room?.preparation ?? (fast?.decided ? fast.preparation : null) ?? null;
+  const preparation = fast?.decided ? fast.preparation ?? null : null;
   if (initiative && source && preparation && reading) {
     input.signal?.throwIfAborted();
     try { preparationNote = coordinatePreparation({ source, reading: preparation, route: reading.route, onAccepted: input.onPreparation }, initiative); }
     catch { /* Missing or revoked scope never prevents an ordinary answer. */ }
   }
-  // Whether he is asking where his work stands is Jev's reading, never shared words.
   const followsWork = !mobile && !unattended && cosEnabled();
-  const statusQuestion = followsWork && fast?.commandKind === "status";
-  const statusReading = reading ?? (statusQuestion ? { route: "answer" as const, source: "llm" as const } : null);
-  const answerReading = preparationNote && statusReading ? { ...statusReading, route: "answer" as const } : statusReading;
-  const availableReading = mobile && answerReading?.route === "delegate" ? { ...answerReading, route: "answer" as const } : answerReading;
-  const plan = planTurn(availableReading, room?.cover ?? [], { unattended, statusQuestion, shortReply: !unattended && isShortReply(input.message, lastFlydLine(input.history)) });
-  turnPlan = plan;
   // Stage: the one skill that fits this turn (its know-how rides in this turn
   // only) and, on the fast path, the one backstage note Jev found relevant.
-  const { skill, fastNote, raisedAdvisory } = turnExtras(fast, room, notes, dependencies.skills);
+  const { skill, fastNote, raisedAdvisory } = turnExtras(fast, notes, dependencies.skills);
   turnSkill = skill?.name ?? null;
-  // Naming a project is not a code turn: the room reading decides, then Jev
-  // when sure, then the keyword heuristic.
-  // A short reply is the light path: it carries no repo context (turn-plan.ts).
-  const projectTurn = input.article || plan?.light ? false : mobile ? false : room ? room.mode === "operator"
+  // Naming a project is not a code turn: Jev decides when sure, then the keyword heuristic.
+  const projectTurn = input.article || mobile ? false
     : fast?.needsCode ?? (isCurrentWorkQuestion(input.message) || needsProjectContext(input.message, input.history));
   if (presenceEnabled() && !unattended) {
     understanding = understandTurn({
-      route: plan?.route,
-      ...(room ? { need: room.need } : {}),
-      source: room ? "room" : fast?.decided ? "fast" : "fallback",
+      route: reading?.route,
+      source: fast?.decided ? "fast" : "fallback",
       needsCode: projectTurn,
     });
     understanding.project = projectNamed(input.message);
@@ -1497,9 +1484,9 @@ export async function respondToConversation(
   })();
   const savedBrief = savedNotice ? (await import("../council/memory-saved-notice.js")).savedNoticeBrief(savedNotice) : "";
   const planBlock = [
-    understanding ? presenceBrief(understanding) : "",
+    owner === "george" && !input.article ? (mobile ? MOBILE_MESSAGE : chatInstruction()) : "",
     input.jobComment ? "This is an ordinary comment on a specific job. Answer questions from evidence. If the comment is intended for the team, forward its exact words with tell_work. Any open choice stays open and a separate answer is required." : input.targetTaskId ? "This message was written on a specific work item. If it corrects or steers that work, use tell_work; the runtime will match the item by its recorded identity and will not guess. If it is only a question, answer it from evidence without sending a correction." : "",
-    ...turnBriefParts({ plan, skill, fastNote, surface: "chat" }),
+    ...turnBriefParts({ plan: null, skill, fastNote }),
     reviewBrief,
     savedBrief,
     domainDeliveryNote,
@@ -1511,6 +1498,10 @@ export async function respondToConversation(
   if (owner === "george" && !dependencies.readOnly && input.surface !== "mobile" && !input.article) {
     try { documents = await personDocumentsBlock(input.message); } catch { /* no documents to quote */ }
   }
+  // Asked on every message he types: what is on record about this, and what did we say before?
+  const librarian = owner === "george" && !input.article
+    ? await (input.onActivity?.("Checking what I know about this"), (dependencies.consult ?? consultLibrarian)(input.message, input.history)) : "";
+  input.signal?.throwIfAborted();
   // The one picture of his work, read as the prompt is built, so it is current after everything this turn waited on and
   // the same on every surface: the Chief of Staff's objectives, or with it off the finished runs he was shown; never both.
   let work: WorkPicture = {};
@@ -1519,27 +1510,26 @@ export async function respondToConversation(
   }
   // Handing work off is how code gets changed on any turn; the gate is for reading it inline.
   // His questions about Flyd itself may need Flyd's own code read.
-  const codeTurn = !mobile && (projectTurn || unattended || plan?.route === "delegate" || Boolean(selfSetup));
+  const codeTurn = !mobile && (projectTurn || unattended || Boolean(selfSetup));
   // Plain conversation on his own turn gets the everyday tools; a turn that is about his code, his accounts, his Mac
   // or anything else they don't cover gets the rest (everydayTurn).
-  const everyday = !mobile && !input.article && owner === "george" && !plan?.light && !codeTurn && !statusQuestion
-    && everydayTurn(plan, input.message, input.history, Boolean(mentioned) || Boolean(projectNamed(input.message)));
+  const everyday = !mobile && !input.article && owner === "george" && !codeTurn
+    && everydayTurn(input.message, input.history, Boolean(mentioned) || Boolean(projectNamed(input.message)));
   const offered = input.article
     ? personalTools.filter((tool) => tool.name === "remember")
-    : chatToolSet(plan, codeTurn, owner)
+    : chatToolSet(codeTurn, owner)
       .filter(tool => !mobile || (MOBILE_TOOLS.has(tool.name) && (input.mobileAccounts || !CONNECTOR_TOOL_NAMES.has(tool.name))))
       .filter((tool) => !everyday || EVERYDAY_TOOLS.has(tool.name));
   const buildRequest = () => buildConversationPrompt(input, compiledContext, {
     tools: offered.map((tool) => tool.name),
     projectTurn,
-    ...(room ? { room: { core: roomContext.core, facts: roomContext.facts, brief: roomBrief(room, roomContext.knowledge, notes) } } : {}),
+    ...(librarian ? { librarian } : {}),
     ...(planBlock ? { plan: planBlock } : {}),
     work,
     ...(documents.text ? { documents: documents.text } : {}),
   });
   let request = buildRequest();
-  // A held-memory check or a showing reminder needs remember even where the route
-  // offers only hand-offs; offRoute lets only those settling actions through there.
+  // A held-memory check or a showing reminder is settled with remember, so it is always in reach then.
   const rememberTool = personalTools.find((tool) => tool.name === "remember");
   if ((reviewCheck || `${request.system}\n${request.prompt}`.includes("\n<reminders>\n")) && rememberTool && !offered.some((tool) => tool.name === "remember") && (!mobile || MOBILE_TOOLS.has("remember"))) {
     offered.push(rememberTool);
@@ -1566,6 +1556,8 @@ export async function respondToConversation(
   let replyKept = false;
   const toolCalls: TurnToolCall[] = [];
   const toolOutputs: string[] = [];
+  /** What was read, for the next message to build on. */
+  const heard: TurnLookup[] = [];
   // What the answer claims against what this turn did, showed and returned. Earlier turns and his own question don't count.
   const answerProblems = (text: string): string[] => {
     const context = [facts, evidence, request.grounding, input.attached ?? "", ...toolOutputs].join("\n");
@@ -1581,8 +1573,9 @@ export async function respondToConversation(
     userMessage: input.message,
     ...(dependencies.capture ? { capture: dependencies.capture } : {}),
   };
+  // Asking how work is going never opens that work a second time.
   const followUp = (FOLLOW_UP_KINDS.has(fast?.commandKind ?? "") && onOpenWork(input.targetTaskId))
-    || (statusQuestion && (!plan || plan.route === "answer"));
+    || (followsWork && fast?.commandKind === "status");
   const handler = createToolHandler(defaultRoot, knownRepos, input.onToken, input.askUser, dependencies.fetchFn, dependencies.readOnly, {
     presentHypothesis: input.presentHypothesis,
     situation: input.situation ? { project: input.situation.project, projectRoot: input.situation.projectRoot } : null,
@@ -1598,7 +1591,7 @@ export async function respondToConversation(
     onCodingHandoff: input.onCodingHandoff,
     background: Boolean(personalToolDeps.background),
     ...(input.sessionId ? { sessionId: input.sessionId } : {}),
-  }, input.sessionId?.match(/^job-([0-9a-f]{8})$/)?.[1], input.signal, input.onAction, personalToolDeps, Boolean(input.article), Boolean(input.outside) || documents.quotes, mobile, followUp);
+  }, input.sessionId?.match(/^job-([0-9a-f]{8})$/)?.[1], input.signal, input.onAction, personalToolDeps, Boolean(input.article), Boolean(input.outside) || documents.quotes, request.outside, mobile, followUp);
   // The reply as it is written, shown in the window when it asks (onDraft). Text the model writes before a tool call is
   // working-out, not the reply: a tool call takes it back, and so does a move to another model.
   let drafted = "";
@@ -1623,7 +1616,7 @@ export async function respondToConversation(
       toolCalls.push({ name, input: toolInput, succeeded: false, error: denied });
       return denied;
     }
-    if (name === DESCRIBE_ANSWER_TOOL.name && input.onAnswerContent && !mobile && (!plan || plan.route === "answer")) {
+    if (name === DESCRIBE_ANSWER_TOOL.name && input.onAnswerContent && !mobile) {
       const denied = !selectedTools.some((tool) => tool.name === name) ? "Error: this surface does not offer structured answer content."
         : dependencies.toolProfile?.refuse?.(name, toolInput);
       if (denied) {
@@ -1644,7 +1637,7 @@ export async function respondToConversation(
     // contract, then the retry limit. An article chat skips the route gate so
     // "remember this" is not refused as off an answer turn; confirmation still holds.
     let repeatBlock: string | null = null;
-    const skip = (input.article ? null : (mobile && (!MOBILE_TOOLS.has(name) || (!input.mobileAccounts && CONNECTOR_TOOL_NAMES.has(name))) ? "Error: this capability requires a connected Mac; no desktop work was dispatched." : null) ?? offRoute(plan, name, toolInput, toolCalls.length) ?? offCode(codeTurn, name, toolInput, repoRoots))
+    const skip = (input.article ? null : (mobile && (!MOBILE_TOOLS.has(name) || (!input.mobileAccounts && CONNECTOR_TOOL_NAMES.has(name))) ? "Error: this capability requires a connected Mac; no desktop work was dispatched." : null) ?? offCode(codeTurn, name, toolInput, repoRoots))
       ?? (!flydMayCall(name, owner) || !flydMayAsk(name, toolInput, owner) ? (owner === "worker" ? "Error: new team work goes through the chief of staff; report what this job needs instead" : "Error: hand delegated work to the chief of staff with hand_off") : null)
       ?? dependencies.toolProfile?.refuse?.(name, toolInput) ?? contractError(name, toolInput) ?? (repeatBlock = repeats.blocked(name, toolInput))
       // With the Chief of Staff on, Flyd never changes code or files from the shell on his turn: that is handed off.
@@ -1665,6 +1658,7 @@ export async function respondToConversation(
       const succeeded = !TOOL_FAILURE.test(result);
       toolCalls.push({ name, input: toolInput, succeeded, ...(succeeded ? {} : { error: result }) });
       if (succeeded) toolOutputs.push(result);
+      if (succeeded && !isMutatingToolCall(name, toolInput) && !DELEGATIONS.has(name)) heard.push({ name, input: toolInput, result });
       if (succeeded && name === "hand_off" && input.onDeferred && source?.surface === "view") deferredAnswer = true;
       // Only a real change makes an old failure stale; `ls` or `git status` doesn't.
       const changedWorld = name === "bash" ? !isReadOnlyCommand(String(toolInput.command ?? "")) : isMutatingToolCall(name, toolInput);
@@ -1686,19 +1680,19 @@ export async function respondToConversation(
   };
   const repoRoots = (input.crossRepo ?? []).map((repo) => repo.root);
   const codingIntent = interpretAgentInput(input.message).kind;
-  const budget = planBudget(turnBudget(input.message, codingIntent, input.sessionId), plan);
+  const budget = turnBudget(input.message, codingIntent, input.sessionId);
   const maxIterations = budget.iterations;
-  const presentationTools = input.onAnswerContent && !input.article && !mobile && (!plan || plan.route === "answer") ? [...offered, DESCRIBE_ANSWER_TOOL] : offered;
+  const presentationTools = input.onAnswerContent && !input.article && !mobile ? [...offered, DESCRIBE_ANSWER_TOOL] : offered;
   const selectedTools = dependencies.toolProfile ? dependencies.toolProfile.offer(presentationTools) : presentationTools;
   if (!dependencies.readOnly) {
     try {
       const sent = `${system}\n${prompt}`;
       const section = (tag: string) => sent.match(new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`))?.[1] ?? "";
       writeContextTrace({
-        route: plan?.route ?? "unplanned", message: input.message, system, prompt,
-        profile: section("profile") || (room ? roomContext.core : ""),
+        route: reading?.route ?? "unplanned", message: input.message, system, prompt,
+        profile: section("profile"),
         recalled: section("relevant-memory") + section("historical-memory") + section("personal-memory"),
-        history: budgetHistory(input.history, request.route).map((turn) => turn.content).join("\n"),
+        history: request.history.map((turn) => turn.content).join("\n"),
         tools: JSON.stringify(selectedTools),
         memoryMs: compiledContext.trace.timings.memory ?? 0,
         matches: compiledContext.memory.relevant.length,
@@ -1717,6 +1711,7 @@ export async function respondToConversation(
       maxIterations,
       {
         signal: input.signal,
+        history: request.history,
         answerBy: Date.now() + budget.answerMs,
         toolCallBudget: budget.toolCalls,
         parallelSafe: (name, toolInput) => !isMutatingToolCall(name, toolInput),
@@ -1734,8 +1729,9 @@ export async function respondToConversation(
         return (dependencies.runAgentLoop ?? agentLoop)(...args);
       },
     );
+    // What he is told stays on screen while the team works; its result joins it when it lands.
     if (deferredAnswer) {
-      if (isPureGiveUp(extractFinal(answer))) { input.onDeferred?.(); return ""; }
+      if (!extractFinal(answer)) { input.onDeferred?.(); return ""; }
       replyKept = true;
     }
     const connection = connectionFor(usedModel);
@@ -1752,29 +1748,13 @@ export async function respondToConversation(
       throw new Error("Flyd refused an ungrounded project answer because no evidence tool succeeded");
     }
     let final = extractFinal(answer);
-    // A why / status / investigate question that ends in "I can't verify" or "I reached my limit" is not an answer, nor
-    // is "I'll fix it" when nothing was started: the question is handed on, and George hears that in one plain sentence.
-    // Questions about Flyd itself, or about a request just run for him, are included.
-    if (!mobile && !input.article && !dependencies.readOnly && !attemptMutated && !unattended
-      && (admitsDefeat(final, projectTurn || askedAboutItself(input.message, input.sessionId) || toolCalls.length >= budget.toolCalls) || (promisesFix(final) && (projectTurn || plan?.route === "act" || plan?.route === "delegate")))
-      && !toolCalls.some((call) => call.succeeded && DELEGATIONS.has(call.name))) {
-      const found = toolOutputs.slice(-3).join("\n").slice(0, 1200);
-      const route = await handOnQuestion(handler, input.message, found);
-      if (route) {
-        toolCalls.push({ name: route, input: { words: input.message }, succeeded: true });
-        if (route === "hand_off" && input.onDeferred && source?.surface === "view") {
-          if (isPureGiveUp(final)) { input.onDeferred(); return ""; }
-          replyKept = true;
-        }
-        final = repliedAsAsked(final);
-      }
-    }
     const retired = retiredPhrasesIn(final);
     if (retired.length) console.warn(`[his-voice] rejected a candidate answer that used a ruled-out phrase: ${retired.join(", ")}`);
     const claimed = answerProblems(final);
-    const promised = followUp && !domainDelivered && promisesFix(final) && !toolCalls.some((call) => call.succeeded && DELEGATIONS.has(call.name))
+    const promised = owner === "george" && !domainDelivered && promisesFix(final)
+      && !toolCalls.some((call) => call.succeeded && (DELEGATIONS.has(call.name) || isMutatingToolCall(call.name, call.input as Record<string, unknown>)))
       ? ["It promises to do something, but nothing new was started in this turn. Drop the promise and say plainly that nothing new was started."] : [];
-    const problems = [...claimed, ...styleProblems(final), ...retiredPhraseProblems(final), ...roleProblems(final), ...promised];
+    const problems = [...claimed, ...retiredPhraseProblems(final), ...roleProblems(final), ...promised];
     const original = final;
     const rewrite = dependencies.rewrite ?? (async (prompt: string) => (process.env.VITEST ? "" : (await import("../lib/llm.js")).query(prompt, usedModel)));
     // He watched this reply being written, so it is never swapped for another: a false claim gets a correction added
@@ -1791,10 +1771,11 @@ export async function respondToConversation(
       if (fixed.trim()) final = extractFinal(fixed).replace(/^"""|"""$/g, "").trim();
     }
     const unvoiced = [...styleProblems(original).filter((problem) => problem.startsWith("It names your own backstage")), ...roleProblems(original)];
-    const voiced = watched && unvoiced.length ? withoutBackstageNames(asPersonalAssistant(final)) : final;
+    // Asked about his own setup, Flyd names its parts as they are.
+    const voiced = unvoiced.length && !selfSetup ? withoutBackstageNames(asPersonalAssistant(final)) : final;
     const scrubbed = voiced === final ? [] : unvoiced;
     final = finishInFlydsVoice(voiced);
-    const fixedProblems = watched ? [...falseClaims, ...scrubbed] : problems;
+    const fixedProblems = [...new Set([...(watched ? falseClaims : problems), ...scrubbed])];
     if (fixedProblems.length) rewritten = { problems: fixedProblems, original, final };
     if (containsProviderToolProtocol(final)) {
       throw new Error("Flyd's configured model returned tool protocol markup instead of a user-facing answer");
@@ -1810,6 +1791,8 @@ export async function respondToConversation(
     // carries the answer itself: never a pointer in its place.
     if (shown === final && input.onArtefact && artefactRequiredViolation(final)) input.onArtefact((authorSummary(final)?.rest ?? final).trim());
     final = shown;
+    const lookups = keepLookups(heard);
+    if (lookups.length) input.onLookups?.(lookups);
     emit(final);
     await record(connection, toolCalls, final, "succeeded");
 

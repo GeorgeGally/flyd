@@ -299,7 +299,28 @@ var __name = function (f) { return f; };
     var wait = message.settled ? message.doing : message.waiting;
     if (wait) article.appendChild(el("p", "line" + (message.waitingFailed ? " failed" : ""), wait));
     if (message.choice && SEND_TOKEN) article.appendChild(choiceBlock(message.choice));
+    if (message.noticed && SEND_TOKEN) article.appendChild(stopNoticed(article, message.noticed));
     replyStatus(article, message);
+  }
+  // Something Flyd raised by itself can be stopped from where he said it, in one tap, and put back the same way.
+  function stopNoticed(article, kind) {
+    var stop = el("button", "stop-noticed");
+    stop.type = "button";
+    function say() { stop.textContent = article.dataset.stopped ? "Stopped. Start again" : "Stop telling me this kind of thing"; }
+    say();
+    stop.addEventListener("click", function () {
+      stop.disabled = true;
+      var action = article.dataset.stopped ? "start" : "stop";
+      tokenFetch("/api/noticed", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: action, kind: kind }) }, true)
+        .then(function (response) {
+          if (!response.ok) throw new Error("not saved");
+          if (action === "stop") article.dataset.stopped = "true"; else delete article.dataset.stopped;
+          say();
+        })
+        .catch(function () { stop.textContent = "That didn't save. Try again"; })
+        .then(function () { stop.disabled = false; });
+    });
+    return stop;
   }
   // The one quiet line under each of Flyd's replies: it changes in place while Flyd works and ends as a finished
   // line that stays. It is kept from one update to the next so a screen reader hears each change (aria-live).

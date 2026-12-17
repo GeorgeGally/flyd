@@ -127,6 +127,33 @@ afterEach(() => {
 });
 
 describe("a reply with a list over the chat's limit", () => {
+  it("stops a kind of message Flyd raised from the message itself, and puts it back, in one tap each", async () => {
+    load();
+    await settle();
+    const calls: unknown[] = [];
+    const real = globalThis.fetch;
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      if (url !== "/api/noticed") return real(url, init);
+      calls.push(JSON.parse(String(init?.body)));
+      return json({});
+    }));
+    const stream = open("latest", [
+      { id: "a1", role: "assistant", html: "<p>An answer.</p>" },
+      { id: "noticed:n1", role: "assistant", html: "<p>The permit is due today.</p>", noticed: "due" },
+    ]);
+    const stop = () => document.querySelector<HTMLButtonElement>(".stop-noticed")!;
+    expect(texts(".stop-noticed")).toEqual(["Stop telling me this kind of thing"]);
+    stop().click();
+    await settle();
+    expect(texts(".stop-noticed")).toEqual(["Stopped. Start again"]);
+    // A redraw keeps what he chose.
+    stream.emit("update", { order: ["a1", "noticed:n1"], messages: [{ id: "noticed:n1", role: "assistant", html: "<p>The permit is due today.</p>", noticed: "due", timestamp: "2027-03-10T09:00:00Z" }], working: false });
+    expect(texts(".stop-noticed")).toEqual(["Stopped. Start again"]);
+    stop().click();
+    await settle();
+    expect(calls).toEqual([{ action: "stop", kind: "due" }, { action: "start", kind: "due" }]);
+  });
+
   it("leads with the summary and keeps the whole reply openable under it, across updates", async () => {
     load();
     await settle();
@@ -990,12 +1017,12 @@ describe("the organisation", () => {
     expect(texts("#org-detail p")).toContain("Sent: Everyone");
   });
 
-  it("opens News, System, Week, People and Settings from a slim left rail beside Chat, which is where it is", async () => {
+  it("opens Noticed, News, System, Week, People and Settings from a slim left rail beside Chat, which is where it is", async () => {
     load();
     await settle();
     const links = Array.from(document.querySelectorAll(".screen > nav.dock a"));
-    expect(links.map((a) => a.textContent)).toEqual(["Chat", "News", "System", "Week", "People", "Settings"]);
-    expect(links.map((a) => a.getAttribute("href"))).toEqual(["/", "/more?place=news", "/more?place=machines", "/more?place=week", "/?open=people", "/settings"]);
+    expect(links.map((a) => a.textContent)).toEqual(["Chat", "Noticed", "News", "System", "Week", "People", "Settings"]);
+    expect(links.map((a) => a.getAttribute("href"))).toEqual(["/", "/noticed", "/more?place=news", "/more?place=machines", "/more?place=week", "/?open=people", "/settings"]);
     expect(links[0]!.getAttribute("aria-current")).toBe("page");
     expect(links.slice(1).every((a) => a.querySelector("svg") && !a.hasAttribute("aria-current"))).toBe(true);
   });

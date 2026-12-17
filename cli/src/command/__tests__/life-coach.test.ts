@@ -14,7 +14,7 @@ vi.mock("../../runtime/background-jobs.js", async (original) => ({
 const { briefDispatcher } = await import("../cos/dispatch.js");
 const { intakePrompt, parseIntake } = await import("../cos/intake.js");
 const { isLifeCoachAsk, lifeCoachContextLines, lifeCoachTask, LIFE_COACH_CHARTER } = await import("../life-coach.js");
-const { TEAMS, planTurn, visibleTools } = await import("../../runtime/turn-plan.js");
+const { TEAMS } = await import("../../runtime/turn-plan.js");
 const { configureCoachMemoryDirectory, addGoal, addPattern, clearCoachMemory } = await import("../../runtime/coach-memory.js");
 type Objective = import("../cos/types.js").Objective;
 type SentBrief = import("../cos/dispatch.js").SentBrief;
@@ -94,8 +94,4 @@ describe("Life team: guru / life-coach support", () => {
     expect(jobs[0].task).toBe("Book a table for four on Friday\nBring these calls back to George through Flyd: the restaurant");
   });
 
-  it("keeps handing Life work to a background job in the delegate route", () => {
-    const route = planTurn({ route: "delegate", source: "jev", domain: "life" });
-    expect(visibleTools([{ name: "background_task" }, { name: "start_coding_task" }] as never, route).map((tool) => tool.name)).toEqual(["background_task"]);
-  });
 });

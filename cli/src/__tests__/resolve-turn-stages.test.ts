@@ -96,14 +96,14 @@ describe("overlay general questions go through chat's turn stages", () => {
     expect(persist.mock.calls[0][0]).toMatchObject({ surface: "live", sessionId: "live:live-1", plan: { route: "answer", skill: "plain-answers" } });
   });
 
-  it("answers when Jev is unsure without waiting on the slow room reading", async () => {
+  it("answers when Jev is unsure, without asking a second model", async () => {
     modelReply = JSON.stringify({ mode: "requires_augment", rationale: "Answer.", augmentations: [{ kind: "explanation", content: "Yes.", placement: "cursor" }] });
     const routeTurn = vi.fn(async (): Promise<FastRouteReading> => ({ route: "clarify", confidence: 0.2, source: "jev", decided: false }));
     const persist = receipts();
     await resolve(manifest("is it worth it?"), "test-model", "key", undefined, null, [], { persist, routeTurn });
     expect(modelCalls[0].prompt).toContain("This turn is an answer.");
     await vi.waitFor(() => expect(persist).toHaveBeenCalledTimes(1));
-    expect(persist.mock.calls[0][0]).toMatchObject({ plan: { route: "answer" }, routing: { source: "answer_after_failure", fallbackReason: "room_reading_off_hot_path" } });
+    expect(persist.mock.calls[0][0]).toMatchObject({ plan: { route: "answer" }, routing: { source: "answer_after_failure", fallbackReason: "uncertain_route_or_domain" } });
   });
 
   it("holds what George reads to chat's voice", async () => {
@@ -149,8 +149,7 @@ describe("the shared stages", () => {
       expect(brief).toContain("- the date");
     }
     const plan = planTurn({ route: "answer", source: "jev" })!;
-    expect(turnBriefParts({ plan, skill, fastNote: null, surface: "chat" })[0]).toContain("hand_off");
-    expect(turnBriefParts({ plan, skill, fastNote: { id: "a1", text: "NOTE-7" }, surface: "overlay" })).toEqual([
+    expect(turnBriefParts({ plan, skill, fastNote: { id: "a1", text: "NOTE-7" } })).toEqual([
       expect.stringContaining("This turn is an answer."),
       expect.stringContaining("SKILL-KNOW-HOW-42"),
       expect.stringContaining("NOTE-7"),

@@ -10,7 +10,7 @@ beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), "flyd-shelved-chat-"));
   process.env.FLYD_COMMAND_DIR = join(home, "command");
   process.env.FLYD_COS = "1";
-  vi.stubEnv("FLYD_ROOM", "0");
+
 });
 afterEach(() => {
   delete process.env.FLYD_COMMAND_DIR;

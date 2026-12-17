@@ -11,7 +11,6 @@ import { FlydConversationSource } from "../flyd-source.js";
 import { ConversationViewServer } from "../server.js";
 import { COMMUNICATION_CORPUS, COMMUNICATION_QUESTION, comparisonFacts, diagnosticFacts } from "./fixtures/communication.js";
 
-beforeEach(() => { vi.stubEnv("FLYD_ROOM", "0"); });
 afterEach(() => { vi.unstubAllEnvs(); });
 
 async function answer(question: string, facts: Record<string, unknown>, onAnswerContent?: (content: CommunicationContent) => void, toolProfile?: ToolProfile) {

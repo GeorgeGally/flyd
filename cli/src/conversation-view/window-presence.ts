@@ -58,6 +58,9 @@ export function markWindowClosed(stream: string, path = defaultWindowPresenceFil
   } catch { /* A stale line ages out on its own. */ }
 }
 
+/** The ids of his one lasting conversation: every window opens the newest of them. */
+export const LASTING_SESSION = /^window:[a-f0-9]{32}$/;
+
 /** Whether a window is open now on the given session. */
 export function windowOpen(session: string, path = defaultWindowPresenceFile(), now = Date.now()): boolean {
   return Object.values(read(path).streams).some((entry) => now - entry.at < WINDOW_STALE_MS && entry.session === session);

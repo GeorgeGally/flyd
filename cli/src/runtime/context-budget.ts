@@ -2,10 +2,16 @@ import { extractKeywords } from "../lib/retrieval.js";
 
 export type ContextRoute = "companion" | "work" | "recall";
 const LIMITS: Record<ContextRoute, { profile: number; memory: number }> = {
-  companion: { profile: 2_400, memory: 2_000 },
-  work: { profile: 3_200, memory: 4_000 },
-  recall: { profile: 4_000, memory: 12_000 },
+  companion: { profile: 6_000, memory: 6_000 },
+  work: { profile: 4_000, memory: 4_000 },
+  recall: { profile: 6_000, memory: 12_000 },
 };
+
+/**
+ * What holds whatever he asks: who he is, his people, what he promised. "What should I cook?" shares no word with
+ * "he doesn't eat meat", so these fill the room that lines matching his words leave. The newest are kept first.
+ */
+const STANDING = ["who he is", "about me", "people", "commitments", "lately", "routines", "goals"];
 
 // These sections are explicit instructions and must never be shortened.
 const PROTECTED = new Set(["constraints", "how to be with me", "instructions", "safety", "preferences"]);
@@ -42,6 +48,14 @@ function selectedLines(items: Line[], cap: number, seen: Set<string>): string {
   for (const item of chosen) seen.add(identity(item.text));
   let length = chosen.reduce((sum, item) => sum + item.text.length + item.section.length + 4, 0);
   for (const item of items.filter((item) => !item.mandatory && item.score > 0).sort((a, b) => b.score - a.score)) {
+    const key = identity(item.text);
+    if (seen.has(key) || length + item.text.length > cap) continue;
+    chosen.push(item); seen.add(key); length += item.text.length + item.section.length + 4;
+  }
+  const dated = (item: Line): string => /(20\d{2}-\d{2}-\d{2})\D*$/.exec(item.text)?.[1] ?? "";
+  const standing = STANDING.flatMap((section) => items.filter((item) => !item.mandatory && item.section.toLowerCase() === section)
+    .sort((a, b) => dated(b).localeCompare(dated(a))));
+  for (const item of standing) {
     const key = identity(item.text);
     if (seen.has(key) || length + item.text.length > cap) continue;
     chosen.push(item); seen.add(key); length += item.text.length + item.section.length + 4;

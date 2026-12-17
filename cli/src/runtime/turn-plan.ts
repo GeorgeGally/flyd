@@ -1,28 +1,19 @@
 import { cosEnabled } from "../command/cos/enabled.js";
-import { handoffFor, isTeam, replyWords, reportsProblem, TEAMS, TURN_DOMAINS, type TurnDomain } from "../command/cos/routing.js";
+import { replyWords, reportsProblem, TEAMS, TURN_DOMAINS, type TurnDomain } from "../command/cos/routing.js";
 import { parsePreparationReading, type PreparationReading, type RemitSummary } from "./preparation-reading.js";
 import { evaluatePredicates, JEV_PINNED_MODEL, projectJevState } from "../cognition/system-one/jev.js";
 import { familyEgress, predicateThreshold, questionFor, questionFingerprint } from "../cognition/system-one/registry.js";
 import type { RoutingTrace } from "./routing-learning.js";
-import { classifyToolCall, isLookup, type ActionCategory } from "./tool-policy.js";
+import { isLookup } from "./tool-policy.js";
 
-// What kind of turn this is, decided once before the loop and enforced by
-// the harness, not argued out by the model mid-loop.
+// How a turn is read, and what the answer is told to do.
 //
-// Every recurring chat failure had the same shape: the model was handed all
-// ~23 tools and a long list of rules that pull against each other ("make the
-// edit yourself" / "hand substantial work to the crew"; "act now" / "ask when
-// it's ambiguous"; "never just comment" / "stop when you've answered"), and it
-// resolved the conflict differently each time. So it explored a feature it
-// should have handed off, spawned a background job to answer a sum, burned
-// fifteen tool calls on a question it should have asked back, and answered
-// "anything I should know?" with a single line.
+// George's own chat has one path: the model reads the conversation, has every tool, and decides for itself
+// whether to answer, look something up, do it, or hand it to a team (`chatInstruction`). No label decides it
+// for him: a message read as "hand this off" once lost every way to answer, and one read as "unclear" could
+// only ask back. What a turn may do is the tool policy's job, call by call.
 //
-// Reading the room already works out what George needs. The plan turns that
-// reading into a contract for the turn: a route that decides which tools are
-// on the table and what they may do, a budget sized to the route, and the
-// points the reply must cover. Rules the harness enforces no longer have to
-// live in the prompt, where they only compete.
+// The overlay and LIVE have no tools, so for them the fast reading still says which kind of reply fits.
 
 export type TurnRoute = "answer" | "clarify" | "act" | "delegate";
 
@@ -30,20 +21,6 @@ export const TURN_ROUTES: TurnRoute[] = ["answer", "clarify", "act", "delegate"]
 
 // The team list, problem reports and his reply words are cos/routing.ts's; re-exported for the turn's readers.
 export { replyWords, reportsProblem, TEAMS, type TurnDomain };
-
-/** What a clarify reading is missing: a fact (a lookup, or something the crew can get) or a preference (only George knows). */
-export type ClarifyGap = "fact" | "preference";
-export const CLARIFY_GAPS: ClarifyGap[] = ["fact", "preference"];
-
-/**
- * Questions of fact are never George's. A clarify reading whose gap is a fact is rerouted here, in the harness: a
- * request to do something is handed off to whoever can get the fact and do the work; anything else is answered by
- * looking it up (or passing the question on). Only a preference gap, or an untagged one, still asks him.
- */
-export function settleClarify(route: TurnRoute, gap: ClarifyGap | null | undefined, need?: string): TurnRoute {
-  if (route !== "clarify" || gap !== "fact") return route;
-  return need === "do" ? "delegate" : "answer";
-}
 
 /**
  * A problem he reports is to be sorted, not guessed at or bounced back to him as a question: a reading of answer or
@@ -53,12 +30,9 @@ export function settleProblem(route: TurnRoute, message: string): TurnRoute {
   return (route === "answer" || route === "clarify") && reportsProblem(message) ? "act" : route;
 }
 
-export interface TurnBudget { iterations: number; toolCalls: number }
-
 /** Private notes weighed per turn; the rest wait for a turn they fit. */
 export const MAX_NOTES = 10;
 
-/** How the route was decided: Jev when it's sure (~0.3s), else the LLM room reading (~10s, only with FLYD_ROOM=1). */
 export type TurnCommandKind = "new_request" | "correction" | "decision" | "priority_change" | "status" | "question" | "cancel" | "general";
 
 export interface RouteReading {
@@ -78,210 +52,46 @@ export interface RouteReading {
 export interface TurnPlan {
   route: TurnRoute;
   source: RouteReading["source"];
-  /** What the reply must address: the turn's done_when. */
+  /** What the reply must address. */
   cover: string[];
-  /** Tools kept out of sight on this route; null keeps only the hand-offs in sight. */
-  hidden: Set<string> | null;
-  /** Action categories a call may have on this route. */
-  allows: Set<ActionCategory>;
-  /** Tools allowed on this route even though they start work (the hand-offs). */
-  handoffs: Set<string>;
-  /** Tools a hand-off turn may look something up with before it hands over; their changing calls stay off. */
-  lookups?: Set<string>;
-  budget: TurnBudget | null;
   instruction: string;
-  /**
-   * A short reply ("yes", a choice pick, "thanks"): the light path. The route
-   * and its hand-offs stay as they are, so the reply reaches the same place;
-   * the turn gets at most one tool call and two rounds, and no repo context.
-   */
-  light?: boolean;
 }
 
-// Looking things up is always fine. Tools that can only change things are
-// hidden on routes that shouldn't change anything, so the model isn't
-// tempted; tools with a read action (todos list, schedule list, reminders
-// list) stay visible and the gate stops their writes.
-const CHANGE_ONLY = ["whatsapp_draft", "whatsapp_send", "email_draft", "drive_compose", "edit_file", "write_file", "remember", "speaking_style", "background_task", "start_coding_task", "start_knowledge_task", "start_design_task", "pass_on_question"];
-const HANDOFFS = ["background_task", "start_coding_task", "start_knowledge_task", "start_design_task"];
-// What a hand-off may check first, so the brief names the right thing instead of guessing it. Left to explore, the
-// model reads until its budget runs out and never hands off, so the last calls are always kept for the hand-off.
-const LOOKUPS = ["recall", "read_file", "grep", "list_files", "git_log", "bash"];
-const MAX_LOOKUPS = 3;
-// A question Flyd can't answer from what it can look up goes to the agent who
-// can (code and repos to the coding boss, research to the knowledge boss) in
-// the same turn, rather than an offer to look that leaves him to ask again.
-// The agent answers and changes nothing, so an answer turn still can't.
-const PASS_ON = ["pass_on_question"];
-// George telling Flyd about his own work ("I'm not working on X anymore"):
-// recording it is hearing him, not changing anything, so wherever the tool is
-// in sight its correction runs. Blocked, the model went hunting through mail
-// and the shell for the same thing.
-// Him saying a card is old is the same: retiring it keeps the promise to stop raising it, on any turn that hears it.
-// So is him telling Flyd a fact about himself or his people ("nope, Singaporean",
-// "Erica" after "what's her name?"): those turns read as answers, and with
-// remember out of sight the fact was lost while Flyd said "Got it".
-const HEARS_HIM = new Set(["work_model", "retire_card", "remember"]);
-// What an answer or a question back must still do when he tells Flyd something about his life.
-const KEEP_WHAT_HE_SAYS = "If he tells you or corrects a fact about himself, his life or his people, save it with remember in this turn as one self-contained sentence in his terms (\"George's wife Erica is Singaporean\"), then confirm it in a few words (\"Noted.\") as you reply.";
+// What a reply must still do when he tells Flyd something about his life.
+const KEEP_WHAT_HE_SAYS = "If he tells you or corrects a fact about himself, his life or his people, save it with remember in this turn as one self-contained sentence in his terms (\"George's sister Ana lives in Porto\"), then carry on with your reply.";
 
-// A short reply is his answer to what was just said or asked: a yes or no, a
-// pick from the options offered, or an acknowledgement.
-const YES_PARTS = [
-  "y(?:es|eah|ep|up|a)?", "sure", "ok(?:ay)?", "k+", "fine", "correct", "right", "exactly", "absolutely", "definitely", "please",
-  "go(?: ahead| for it)?", "do it", "do that", "sounds good", "looks good", "lgtm", "perfect", "great", "cool", "nice", "good", "agreed", "approved?", "ship it", "that one", "this one",
-];
-const SHORT_REPLY_PARTS = [
-  ...YES_PARTS,
-  // no
-  "no", "nope", "nah", "not now", "not yet", "later", "skip(?: it)?", "leave it", "never ?mind", "cancel(?: it)?", "don'?t",
-  // acknowledgements
-  "thanks", "thank you", "thx", "ty", "cheers", "got it", "noted", "understood", "will do", "ack", "all good", "fair enough", "makes sense",
-  // choice picks
-  "(?:option|choice|number|no\\.?|#) ?\\d{1,2}", "\\d{1,2}", "[a-d]", "(?:the )?(?:first|second|third|fourth|last|other|former|latter)(?: one| option)?",
-  "both", "neither", "either", "all(?: of them)?", "none(?: of them)?",
-];
-const pair = (first: string[]): RegExp => new RegExp(`^(?:${first.join("|")})(?:[\\s,.!]+(?:${SHORT_REPLY_PARTS.join("|")}))?$`, "i");
-const SHORT_REPLY = pair(SHORT_REPLY_PARTS);
-const APPROVAL = pair(YES_PARTS);
-// Flyd offering to do something ("Want me to check your calendar and draft the reply?").
-const OFFERS_WORK = /\b(?:(?:do you |would you )?want me to|would you like me to|shall i|should i|i can(?!['’]|not)|i could|happy to|let me know if you(?:'d)? (?:like|want) me to)\b/i;
-
-/**
- * True for a short reply that takes the light path: a yes/no, a choice pick
- * or an acknowledgement, alone or with one more ("yes, thanks"), including his
- * reply to a question Flyd or FirstMate put to him. Anything with more to say
- * ("no, make it blue") is not one, and nor is a yes to work Flyd just offered
- * (`previous`, Flyd's last line): the work he approved needs the full loop.
- */
-export function isShortReply(message: string, previous?: string): boolean {
-  const said = replyWords(message);
-  const words = said.replace(/[\p{Extended_Pictographic}\uFE0F]+/gu, " ").replace(/[.!?…]+$/u, "").replace(/\s+/g, " ").trim();
-  const offered = previous !== undefined && OFFERS_WORK.test(previous);
-  // A thumbs-up on its own is a yes.
-  if (!words) return !offered && said.length > 0 && said.length <= 8;
-  return words.length <= 40 && SHORT_REPLY.test(words) && !(offered && APPROVAL.test(words));
-}
-
-/** The light path's ceiling: a tool call to carry the reply where it goes, then the line back to him. */
-export const LIGHT_BUDGET: TurnBudget = { iterations: 2, toolCalls: 1 };
-
-function lightPlan(plan: TurnPlan): TurnPlan {
-  return {
-    ...plan,
-    light: true,
-    // Its one call carries the reply where it goes.
-    lookups: undefined,
-    budget: plan.budget
-      ? { iterations: Math.min(plan.budget.iterations, LIGHT_BUDGET.iterations), toolCalls: Math.min(plan.budget.toolCalls, LIGHT_BUDGET.toolCalls) }
-      : LIGHT_BUDGET,
-    instruction: `${plan.instruction} His message is a short reply to what was just said or asked: take it as that answer. If it settles something that goes elsewhere, pass it on in one step; then reply in a line. Don't research or reopen the question.`,
-  };
-}
-
-/**
- * The plan for a turn. `unattended` runs (background jobs, the agenda) are the
- * work itself, so they always act. A `shortReply` takes the light path.
- */
-export function planTurn(reading: Pick<RouteReading, "route" | "source" | "domain"> | null, cover: string[] = [], options: { unattended?: boolean; shortReply?: boolean; statusQuestion?: boolean } = {}): TurnPlan | null {
-  const plan = cosPlan(basePlan(reading, cover, options), options.statusQuestion === true);
-  return plan && options.shortReply ? lightPlan(plan) : plan;
-}
-
-function cosPlan(plan: TurnPlan | null, statusQuestion = false): TurnPlan | null {
-  if (!plan || !cosEnabled()) return plan;
-  if (statusQuestion && plan.route === "answer") {
-    return {
-      ...plan,
-      handoffs: new Set(["tell_work"]),
-      hidden: new Set([...(plan.hidden ?? []), "hand_off"]),
-      instruction: "He is asking where work he handed off stands. Answer from the index of his work; call work_status with a piece's id when its line is not enough. For each piece he asked about, say in plain words whether it is done, working or not started, and what happens next. Anything recorded days ago is history: say when it is from. Start nothing new and promise nothing new. " + KEEP_WHAT_HE_SAYS,
-    };
-  }
-  // With the Chief of Staff on, every route hands work over with hand_off, never managing it itself.
-  return {
-    ...plan,
-    // tell_work passes his word on to work under way; it changes nothing of his, so every route may use it.
-    handoffs: new Set([...(plan.handoffs.size ? ["hand_off"] : []), "tell_work", "responsibility"]),
-    instruction: (plan.route === "delegate" ? "If George explicitly entrusts an ongoing area or project to Flyd (look after/own/take care of), call responsibility(action=assign) with one accountable leader and exact subject, rather than creating a one-off hand_off. For an ordinary one-off task use hand_off as usual. If George explicitly schedules one read-only review of an already owned area, call responsibility(action=checkpoint, due_at=ISO future time) and do not invent a schedule, a recurring cadence, or another effect grant. A standing responsibility never grants new source access, external sends or effect permissions. " : "To answer who owns a standing area, use responsibility(action=list/status); to pause or revoke one he specifically names, use responsibility with his explicit wording. A user-requested, dated read-only check of a standing area uses responsibility(action=checkpoint, due_at=ISO time), not a new recurring scheduler. ") + plan.instruction
-      .replace("pass it on in this turn with pass_on_question, then give a short natural acknowledgment only if useful; do not explain the handoff", "hand it off in this turn with hand_off, send no holding line or unprompted defensive statement; the result will answer him")
-      .replace("pass it on in this turn with pass_on_question", "hand it off in this turn with hand_off")
-      .replace("goes to start_coding_task or background_task instead", "goes to hand_off instead")
-      .replace("to start_coding_task with the project's repo when it touches one of his projects (the crew can send email through the project's own mailer and look figures up in its data), else to background_task", "with hand_off (a team can send email through a project's own mailer and look figures up in its data)"),
-  };
-}
-
-function basePlan(reading: Pick<RouteReading, "route" | "source" | "domain"> | null, cover: string[], options: { unattended?: boolean }): TurnPlan | null {
-  if (options.unattended || reading === null) return null;
+/** The kind of reply that fits where there are no tools (the overlay and LIVE); null when nothing was read. */
+export function planTurn(reading: Pick<RouteReading, "route" | "source"> | null, cover: string[] = []): TurnPlan | null {
+  if (!reading) return null;
   const { route, source } = reading;
-  const domain = reading.domain ?? null;
-  switch (route) {
-    case "answer":
-      return {
-        route, source, cover, allows: new Set(["read"]), handoffs: new Set(PASS_ON), budget: null,
-        hidden: new Set(CHANGE_ONLY.filter((name) => !PASS_ON.includes(name) && !HEARS_HIM.has(name))),
-        instruction: "This turn is an answer. Look up what you need with your tools now, then answer him in full. Never offer to look something up or ask whether to: look. If your tools can't get the answer, pass it on in this turn with pass_on_question, then give a short natural acknowledgment only if useful; do not explain the handoff. Don't start work or change anything; if doing something beyond his ask would clearly help, offer it in one line. Never ask whether to take the obvious next step of what he asked. " + KEEP_WHAT_HE_SAYS,
-      };
-    case "clarify":
-      return {
-        route, source, cover, allows: new Set(["read"]), handoffs: new Set(), budget: { iterations: 3, toolCalls: 2 },
-        hidden: new Set(CHANGE_ONLY.filter((name) => !HEARS_HIM.has(name))),
-        instruction: `What he wants isn't clear enough to act on. Ask one short question about what he means. Offer options only if the conversation points to them; never invent any. Don't research first. ${KEEP_WHAT_HE_SAYS}`,
-      };
-    case "delegate":
-      // With the Chief of Staff on, Flyd hands the work over whole: the CoS chooses the team and writes the brief.
-      if (cosEnabled()) {
-        return {
-          route, source, cover, allows: new Set(), handoffs: new Set(["hand_off"]), lookups: new Set(LOOKUPS), budget: { iterations: 5, toolCalls: 5 }, hidden: null,
-          instruction: "This is work to hand off now, not to do or research inline. If you aren't sure which project, person or thing he means, look it up first in a call or two; never guess it. Otherwise hand it to his Chief of Staff with hand_off in your first step: his exact words, and what you know that the brief needs (project, people, taste, urgency). Then acknowledge the accepted work only if useful, in one natural sentence, and only after hand_off has returned Work recorded; never say you will fix or look into it when you have not handed it off. Do not narrate delegation or management. A message about work already under way goes to tell_work instead.",
-        };
-      }
-      // Reading the code is the crewmate's job, not the dispatcher's: given
-      // repo tools, the model explores until its budget runs out and never
-      // hands off. So the only tools here are the hand-offs, and one call.
-      return {
-        route, source, cover, allows: new Set(), handoffs: isTeam(domain) ? new Set([handoffFor(domain)]) : new Set(HANDOFFS),
-        budget: { iterations: 3, toolCalls: 2 },
-        hidden: null,
-        instruction: "This is work to hand off now, not to do or research inline: whoever takes it reads the code and does the work. Turn what he asked into a clear outcome and done_when points that can be checked, in his terms, and hand it off in your first step: a change to code in one of his repos goes to start_coding_task (repo = that project's path); substantial research, retrieval, fact-checking or synthesis goes to start_knowledge_task; a design lab, N versions or a redesign of a page, screen or component goes to start_design_task; other one-off work goes to background_task. Acknowledge briefly only when useful; do not narrate delegation, staff, or what will be reported.",
-      };
-    case "act":
-      return {
-        // A few quick steps; past this it should have been handed off.
-        route, source, cover, allows: new Set(["read", "local", "outward", "destructive"]), handoffs: new Set(HANDOFFS), budget: { iterations: 10, toolCalls: 12 },
-        hidden: new Set(),
-        instruction: "He wants this done. Do it with the tools, check it worked, then tell him in a line or two. When he reports a problem, investigate it now rather than guessing: say what you checked and what you found, fix it if you can, and ask him only for what no tool of yours or the crew's can find out. Carry out the obvious next step of his ask too and say so; never ask whether to. A change to code in a repo, or anything bigger than a few quick steps, goes to start_coding_task or background_task instead. If your own tools can't do it (no account connected, a step blocked, figures you can't see), his ask is the go-ahead: hand the whole job over in this turn, to start_coding_task with the project's repo when it touches one of his projects (the crew can send email through the project's own mailer and look figures up in its data), else to background_task, and tell him it's being done. Never tell him you can't, never ask his approval for what he just asked for, and never ask him for figures the crew can look up.",
-      };
-  }
-}
-
-/** The tools the model sees on this turn. */
-export function visibleTools<T extends { name: string }>(tools: T[], plan: TurnPlan | null): T[] {
-  if (!plan) return tools;
-  if (plan.hidden === null) return tools.filter((tool) => plan.handoffs.has(tool.name) || plan.lookups?.has(tool.name));
-  return plan.hidden.size ? tools.filter((tool) => !plan.hidden!.has(tool.name)) : tools;
+  return {
+    route, source, cover,
+    instruction: route === "clarify"
+      ? "What he wants isn't clear enough to act on. Ask one short question about what he means. Offer options only if the conversation points to them; never invent any."
+      : "",
+  };
 }
 
 /**
- * The gate for one call: null to run it, or the reason it's off this turn.
- * Hiding a tool is a nudge; this is the rule (a bash that writes is still bash).
- * `called` is how many tool calls the turn has made, so a hand-off turn stops looking while it can still hand off.
+ * What every typed chat turn is told. The model decides; nothing here narrows its tools. `unattended` runs
+ * (background jobs, the agenda) are the work itself and get none of it.
  */
-export function offRoute(plan: TurnPlan | null, name: string, input: Record<string, unknown>, called = 0): string | null {
-  if (!plan) return null;
-  if (plan.handoffs.has(name)) return null;
-  if (HEARS_HIM.has(name) && plan.hidden !== null) return null;
-  // His answer to a held-memory check Flyd raised: settling it is hearing him, on any route.
-  if (name === "remember" && (input.action === "confirm" || input.action === "dismiss" || String(input.action).startsWith("reminder_"))) return null;
-  const category = classifyToolCall(name, input);
-  if (plan.allows.has(category)) return null;
-  if (plan.lookups?.has(name) && isLookup(name, input)) {
-    return called < MAX_LOOKUPS ? null : "Skipped (not this turn): that's enough looking. Hand it off now with what you have.";
-  }
-  const why = plan.route === "delegate"
-    ? "this turn hands the work off; whoever takes it does the reading. Use the visible domain handoff now with an outcome and done_when points."
-    : "this turn is for answering him, not changing anything. Offer it in one line; he'll say if he wants it.";
-  return `Skipped (not this turn): ${why}`;
+export function chatInstruction(cos = cosEnabled()): string {
+  const work = cos
+    ? "hand it to your Chief of Staff with hand_off now: his exact words, and what the team needs to know. It picks the team (the Librarian for research, the Creative Director for design, FirstMate for code). Then tell him in one plain sentence what you have handed over and that the result will come back here"
+    : "hand it over now: start_coding_task for code in his repos, start_knowledge_task for research, start_design_task for design, background_task for anything else. Then tell him in one plain sentence what is under way";
+  return [
+    "## This message",
+    "Answer what he just asked, as the next line of the conversation above. A short message (\"and the others?\", \"why that one?\") is about what was just said. You decide what it needs:",
+    "- A question, a chat, an opinion, a draft: answer it yourself, now and in full. Give it the depth it deserves. Never reply with a status line, a hand-off or an offer to look something up in place of the answer.",
+    "- Check the answer against what you know of his situation: the season, the place, what he can't have. When it rests on a sum, dates or a choice you have not worked out yet, put the short working first and the figure or the pick straight after it, said once. That is the one exception to leading with the answer: a figure or a pick given before it is worked out comes out wrong, and you end up contradicting yourself.",
+    "- If the answer depends on him, his past or what you two said or looked up before, use what the Librarian found below and the conversation itself; call recall with other words when that is not enough. If it depends on the world now, look it up.",
+    "- If you still don't know, say so plainly in a sentence, with the nearest thing you do know. Never invent it, and never pass a question on just because you can't answer it.",
+    "- Something small he asked you to do: do it, check it worked, say so. A question is never a go-ahead to change anything.",
+    `- Real work, meaning research across many sources, a design, any change to a site, an app or code however small, or anything of many steps: ${work}. Don't go looking for the files first; the team finds them. Answer any question in the same message yourself.`,
+    ...(cos ? ["- His word on work already under way goes to tell_work. How work is going: answer from the index of his work, with work_status when a line is not enough.", "- When he entrusts a whole area to you to look after, use responsibility; it grants no new access, sends or spending."] : []),
+    `- ${KEEP_WHAT_HE_SAYS}`,
+  ].join("\n");
 }
 
 export function planBrief(plan: TurnPlan): string {
@@ -289,12 +99,6 @@ export function planBrief(plan: TurnPlan): string {
     `This turn: ${plan.instruction}`,
     plan.cover.length ? `Your reply must cover, however short it is:\n${plan.cover.map((point) => `- ${point}`).join("\n")}` : "",
   ].filter(Boolean).join("\n");
-}
-
-/** A plan's budget never loosens the default one; it only tightens it. */
-export function planBudget<B extends TurnBudget>(defaults: B, plan: TurnPlan | null): B {
-  if (!plan?.budget) return defaults;
-  return { ...defaults, iterations: Math.min(defaults.iterations, plan.budget.iterations), toolCalls: Math.min(defaults.toolCalls, plan.budget.toolCalls) };
 }
 
 /** The Jev release that routes chat turns: FLYD_JEV_MODEL, else the pinned release the thresholds were benched on. */

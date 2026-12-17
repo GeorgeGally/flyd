@@ -41,7 +41,12 @@ export interface AgentSituation {
 export interface ConversationTurn {
   role: "user" | "assistant";
   content: string;
+  /** What Flyd's tools returned while it wrote this reply, so a follow-up can use it. */
+  lookups?: TurnLookup[];
 }
+
+/** One lookup behind a reply: the tool, what it was asked, and what came back (clipped). */
+export interface TurnLookup { name: string; input: Record<string, unknown>; result: string }
 
 interface AgentTerminal {
   write(message: string): void;

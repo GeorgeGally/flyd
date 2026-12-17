@@ -9,7 +9,6 @@ import { chatToolSet } from "../conversation-responder.js";
 import { isMutatingToolCall } from "../personal-tools.js";
 import { contractError } from "../tool-contracts.js";
 import { classifyToolCall } from "../tool-policy.js";
-import { offRoute, planTurn, TURN_ROUTES } from "../turn-plan.js";
 import { parseWorkModelArgs, rankWorkModel, workModelTool } from "../work-model-tool.js";
 
 const now = new Date("2026-10-12T12:00:00Z");
@@ -82,23 +81,11 @@ describe("work_model tool contract", () => {
 });
 
 describe("work_model in chat", () => {
-  it("is in the default chat tool set on every turn that shows tools beyond the hand-offs", () => {
-    const shown = (plan: ReturnType<typeof planTurn>) => chatToolSet(plan, false).map((tool) => tool.name);
-    expect(shown(null)).toContain("work_model");
-    for (const route of TURN_ROUTES.filter((route) => route !== "delegate")) {
-      const names = shown(planTurn({ route, source: "jev" }));
-      expect(names, route).toContain("work_model");
+  it("is in the default chat tool set, on a code turn or not", () => {
+    for (const code of [true, false]) {
       // Offered alongside the tools it was losing to.
-      expect(names, route).toEqual(expect.arrayContaining(["email_search", "recall"]));
+      expect(chatToolSet(code).map((tool) => tool.name)).toEqual(expect.arrayContaining(["work_model", "email_search", "recall", "bash"]));
     }
-    expect(chatToolSet(planTurn({ route: "answer", source: "jev" }), true).map((tool) => tool.name)).toEqual(expect.arrayContaining(["work_model", "bash"]));
-  });
-
-  it("lets George's own correction through on an answer turn", () => {
-    const answer = planTurn({ route: "answer", source: "jev" });
-    expect(offRoute(answer, "work_model", { statement: "I'm not working on Bridgestone anymore" })).toBeNull();
-    expect(offRoute(answer, "work_model", { action: "show" })).toBeNull();
-    expect(offRoute(answer, "edit_file", { path: "x", old_string: "a", new_string: "b" })).toMatch(/^Skipped/);
   });
 
   describe("returns structured ranked output", () => {

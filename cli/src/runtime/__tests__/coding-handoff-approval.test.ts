@@ -21,7 +21,7 @@ const { respondToConversation } = await import("../conversation-responder.js");
 
 beforeEach(() => {
   dispatched.length = 0;
-  vi.stubEnv("FLYD_ROOM", "0");
+
   // The compatibility crew path, so nothing reaches a real FirstMate home.
   vi.stubEnv("FLYD_FIRSTMATE", "0");
 });

@@ -6,7 +6,7 @@ import { applyProjectOps } from "../../council/projects.js";
 import { CognitiveCurator } from "../../cognition/curator/curator.js";
 import { respondToConversation } from "../conversation-responder.js";
 
-// What reaches the model about his projects, on both ways a turn is routed. Every project here is invented.
+// What reaches the model about his projects, whether or not Jev could read the turn. Every project here is invented.
 let home: string;
 beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), "flyd-projects-prompt-"));
@@ -20,26 +20,21 @@ beforeEach(() => {
 });
 afterEach(() => { vi.unstubAllEnvs(); rmSync(home, { recursive: true, force: true }); });
 
-async function sent(path: "fast" | "room", message: string, history: Array<{ role: "user" | "assistant"; content: string }> = []): Promise<string> {
+async function sent(path: "sure" | "unsure", message: string, history: Array<{ role: "user" | "assistant"; content: string }> = []): Promise<string> {
   let seen = "";
   await respondToConversation({
     message, history, sessionId: "view:window:a", turnNumber: 2,
     memory: { verdict: "insufficient", matches: [] }, situation: null, onToken: () => undefined,
   }, {
     readOnly: true,
-    routeTurn: async () => path === "fast" ? { route: "answer", source: "jev", confidence: 1, decided: true, needsCode: false } : null,
-    // The reading keeps everything it was offered, so whatever could reach the answer does.
-    readRoom: async (input) => {
-      const use = input.knowledge.map((item) => item.id);
-      return { need: "ask", mode: "companion", route: "answer", stance: "Answer", avoid: "", length: "short", use, raise: null, act: null, gap: null, cover: [] };
-    },
+    routeTurn: async () => path === "sure" ? { route: "answer", source: "jev", confidence: 1, decided: true, needsCode: false } : null,
     runAgentLoop: async (system, prompt) => { seen = `${system}\n${JSON.stringify(prompt)}`; return "<final>Fine.</final>"; },
     persistReceipt: async (input) => input as never,
   });
   return seen;
 }
 
-describe.each(["fast", "room"] as const)("his projects in the %s prompt", (path) => {
+describe.each(["sure", "unsure"] as const)("his projects when Jev is %s", (path) => {
   it("lists them all but gives no facts when he talks about something else", async () => {
     const prompt = await sent(path, "where should I eat tonight?");
     expect(prompt).toContain("[northwind] Northwind (product, launching, due 2026-10-04) — Online kite shop");
@@ -57,7 +52,6 @@ describe.each(["fast", "room"] as const)("his projects in the %s prompt", (path)
   });
 });
 
-// Only the confident path carries earlier turns into the prompt; a room reading does not show them.
 describe("earlier conversation in the prompt", () => {
   it("never shows a stored schedule prompt as something he said", async () => {
     const curator = new CognitiveCurator();
@@ -65,7 +59,7 @@ describe("earlier conversation in the prompt", () => {
       curator.recordConversationTurn({ sessionId: "agenda-1", user: "Scheduled task George set up earlier (weekdays): harvest the marmalade report", assistant: "Done." });
       curator.recordConversationTurn({ sessionId: "view:window:b", user: "I made marmalade with blood oranges", assistant: "Lovely." });
     } finally { curator.close(); }
-    const prompt = await sent("fast", "what did I say about marmalade?");
+    const prompt = await sent("sure", "what did I say about marmalade?");
     expect(prompt).toContain("blood oranges");
     expect(prompt).not.toContain("harvest the marmalade report");
   });

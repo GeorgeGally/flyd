@@ -24,6 +24,8 @@ related_components:
 
 # Decide what kind of turn it is once, and let the harness enforce it
 
+> **No longer how typed chat works (2026-12-17).** Enforcing the route in the harness fixed the failures below, but at a worse price: a message read as "hand this off" lost every way to answer it, one read as "unclear" could only ask back, and the room reading added up to 12 seconds. In typed chat the model now decides with every tool in reach, and the room reading is gone. What still stands: the tool policy and contracts gate each call, code is never changed from the chat while the Chief of Staff is on, the status-question guard, and the honesty check. The overlay and LIVE still take the kind of reply from Jev's reading. See `docs/product/flyd-backstage.md`, and test a change here with `npm run evals:chat -- --suite everyday`.
+
 ## Context
 
 Live testing on 2026-09-28 surfaced four chat failures that looked unrelated:

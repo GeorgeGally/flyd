@@ -116,6 +116,22 @@ export async function defaultTickJobs(options: { now?: () => Date; backoffPath?:
       },
     },
     {
+      // Flyd writes to George first when something is worth saying: one message in the chat, with a nudge on
+      // the Mac only when that conversation is not open. A model is called at most twice a day, for the follow-up.
+      name: "noticed", usesModel: false,
+      run: async () => {
+        const [{ runNoticed }, { windowOpen }, { deliverNotification }] = await Promise.all([
+          import("./noticed.js"), import("../conversation-view/window-presence.js"), import("./agenda.js"),
+        ]);
+        const post = await runNoticed({
+          complete: completeFor("noticed"), ...(options.now ? { now: options.now } : {}),
+          // Finished work has already rung once, when it landed.
+          nudge: async (line, said) => said.kind === "finished" || (said.session && windowOpen(said.session)) ? undefined : deliverNotification("Flyd", line),
+        });
+        return post ? `said one thing (${post.kind})` : undefined;
+      },
+    },
+    {
       // Accepted user-scheduled responsibility review: no model at idle and
       // no new scheduler. A deterministic objective is emitted once when due.
       name: "entourage-checkpoints", usesModel: false,

@@ -7,15 +7,15 @@ Reference for the processes behind Flyd's one voice. Product authority: [persona
 - George only ever talks to Flyd. Council, Scout, crew and self-improvement are backstage — never label user-facing text (chat, greeting, notifications) with their names.
 - Voice comes from `~/.flyd/SOUL.md` (default in `cli/src/lib/soul.ts`).
 - Chat has two prompt modes (`buildConversationPrompt`): lean companion mode by default; operator rulebook + repo evidence only for code/work-state turns. Naming a project is not a work turn. Keep companion mode short; small models lose EQ under long rule lists.
-- Jev's ~0.3s reading picks the route (answer/clarify/act/delegate) when it is sure. When it isn't, the turn runs unplanned: an ordinary answer with the normal tools, where tool policy still asks before anything is sent, deleted or published. The LLM room reading (`cli/src/runtime/read-the-room.ts`: need, stance, what to avoid, which knowledge ids matter, a route and what the reply must cover) no longer runs before chat answers; `FLYD_ROOM=1` switches it back on as the rollback.
+- Every typed message takes one path. The model gets the earlier messages as real conversation turns, with what its tools returned for its last few replies, and decides itself whether to answer, look something up, do it, or hand it to the Chief of Staff (`chatInstruction` in `cli/src/runtime/turn-plan.ts`). No label decides its tools or replaces its answer. What it may do is the tool policy's job, call by call (`tool-policy.ts`).
+- The Librarian is consulted on every message that names something to look for (`cli/src/runtime/librarian-consult.ts`): the same local search as `recall`, at most two seconds, no model call. When nothing is on record the prompt says so, and Flyd says so.
+- Jev's ~0.3s reading is a hint: which skill fits, whether code is involved, whether he is asking how handed-off work is going (which can never open that work twice).
+- That Jev call also picks at most one eligible how-to skill (`cli/src/runtime/skills.ts`; SKILL.md files in `~/.flyd/skills`, seeded from `cli/agent/flyd-skills`; `flyd skills import <name>` brings in his Claude/OpenCode ones), whose know-how rides in that turn only. For the design-only skill, see the design team section below.
+- The answer sees who George is, his people and what is current even when the message shares no word with them; a backstage finding arrives as a private note it may weave in.
+- On a turn that isn't about code, editing files and running a repo's scripts stay out of reach (`offCode` in `turn-plan.ts`); reading is always allowed.
 - The window shows the reply as it is written (`onDraft` from `respondToConversation`; Claude streams, the OpenAI transports still arrive whole). A reply he watched is never swapped for a rewrite: the false-claim check adds a correction under it instead.
-- The harness enforces the route (`cli/src/runtime/turn-plan.ts`: tools in sight, a gate on each call, budget; recorded in the turn receipt). Fix wrong-kind-of-turn failures there, not with another prompt rule — see `docs/solutions/architecture-patterns/turn-plan-routes-in-the-harness-2026-09-28.md`.
-- The same ~0.3s Jev call also picks at most one eligible how-to skill (`cli/src/runtime/skills.ts`; SKILL.md files in `~/.flyd/skills`, seeded from `cli/agent/flyd-skills`; `flyd skills import <name>` brings in his Claude/OpenCode ones), whose know-how rides in that turn only. For the design-only skill, see the design team section below.
-- The answer sees who George is plus only that selection; backstage findings arrive as private notes it may weave in.
-- On a turn that isn't about code the harness keeps code tools and repo shell access out of reach (`offCode` in `turn-plan.ts`).
-- Plain conversation on his own turn (an answer or a question back, or an unplanned question) that names no project and mentions nothing needing more is offered only the everyday tools (`EVERYDAY_TOOLS`/`everydayTurn` in `conversation-responder.ts`: web, recall, remember, reminders, calendar, schedule, to-dos, priorities and the hand-offs). Mail, messages, files, the Mac, news, code and Flyd's own jobs and settings bring the full set, as does a follow-up to an exchange that needed them. The prompt's tool guide names only the tools offered.
+- Plain conversation on his own turn (a question) that names no project and mentions nothing needing more is offered only the everyday tools (`EVERYDAY_TOOLS`/`everydayTurn` in `conversation-responder.ts`: web, recall, remember, reminders, calendar, schedule, to-dos, priorities and the hand-offs). Mail, messages, files, the Mac, news, code and Flyd's own jobs and settings bring the full set, as does anything not phrased as a question and a follow-up to an exchange that needed them. The prompt's tool guide names only the tools offered.
 - Old chats and notes found by searching his words reach the prompt only when he asks about the past or they share most of his message's words; otherwise the `recall` tool fetches them. Flyd's voice is `readSoul()` once: a repository's `SOUL.md` is never added as project context. One length rule (`LENGTH_RULE`): give each answer the depth it deserves.
-- A short reply (yes/no, a choice pick, an acknowledgement, including his answer to a pending Flyd or FirstMate question) takes the light path (`isShortReply`/`planTurn` in `turn-plan.ts`): same route and hand-offs, so it reaches the same place, but at most one tool call in two rounds and no repo context. A yes to work Flyd just offered ("Want me to…?" → "go ahead") keeps the full loop.
 - In the TUI, a message sent while Flyd is working moves that work to the background; it answers when done.
 
 ## Investigator
@@ -27,6 +27,15 @@ Reference for the processes behind Flyd's one voice. Product authority: [persona
 Flyd's proactive agenda: self-scheduled follow-ups/briefings run unattended (Core every 5 min + optional launchd). Results go to the inbox + an island notification via Core `/notify` + the next session's opening briefing.
 
 Repeating items end: `--until YYYY-MM-DD` (or the `schedule` tool's `until`) sets a last day. A repeating reminder whose task names one project in `projects.json` (never Flyd itself) stops instead of running once it is four weeks old, or at once when the project is paused or done, and George hears one line saying so. `flyd agenda renew <id>` (or `schedule` action `renew`) starts it again with four more weeks. Repo commits are not used as a sign he still works on a project: agents commit under his name.
+
+## Flyd noticed (`cli/src/runtime/noticed.ts`)
+
+Flyd writes to George first. After each agenda pass Core looks once at what it already holds (scheduled and handed-off work that came back, to-dos and dated promises, the prepared morning, and things he said in chat he would do) and posts at most one message into his main conversation. Nothing to say means nothing is said.
+
+- Limits: four a day, an hour between messages that can wait, never the same thing twice, nothing in his quiet hours (22:00 to 07:00 unless he changes them).
+- Only the check on things he said he would do asks a model, at most twice a day; a late morning greeting may too. No new account is read and nothing is sent to anyone.
+- Each message carries one-tap "Stop telling me this kind of thing". The Noticed page (`/noticed`) lists every message with why it was said, and holds the switches and quiet hours. Saying "stop telling me that" in chat does the same through the `flyd` tool.
+- Kept in `~/.flyd/noticed.json`; messages go when his chat is erased. `FLYD_NOTICED=0` switches it off.
 
 ## Council (`flyd council [status|run [--all]|advisories]`, `cli/src/council/`)
 

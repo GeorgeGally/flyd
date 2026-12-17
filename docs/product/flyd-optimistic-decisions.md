@@ -6,7 +6,7 @@ Implemented 12 October 2026. Source and harness verification are distinct from a
 
 Flyd pursues George's goals ambitiously while keeping its evidence honest. It challenges a material flaw with a better path, favors reasonable assumptions for established authorized work, and targets research at facts that could change the next move. Familiarity and old preferences cannot silently narrow current ambition. Routine requests retain their existing path; creative requests can require deeper thought without a longer reply.
 
-`cli/src/lib/decision-policy.ts` provides one compact judgment block. Both conversation prompt modes, the Core overlay resolver, the existing room reader, and LIVE session instructions use it. Fallback room readings with `think`/`decide` get additional bounded-experiment guidance. Confident Jev turns keep their fast path and receive the compact version. The conversation window's Flyd answer path uses the same responder.
+`cli/src/lib/decision-policy.ts` provides one compact judgment block. Both conversation prompt modes, the Core overlay resolver, and LIVE session instructions use it. The conversation window's Flyd answer path uses the same responder.
 
 This adds prompt tokens, not a classifier, provider round trip, retrieval service, scheduler, approval gate, or decision-record write. Changed model behavior may still change total tool calls, rewrite calls, cost, or latency; those require live measurement. Existing route gates, tool visibility, resource budgets, and domain ownership remain authoritative.
 

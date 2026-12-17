@@ -3,7 +3,6 @@ import { join } from "node:path";
 import { retrieveAgentMemory } from "../../commands/code.js";
 import { FlydDesk } from "../../conversation-view/flyd-desk.js";
 import { respondToConversation } from "../../runtime/conversation-responder.js";
-import { roomItemText, roomPrompt, type RoomInput, type RoomRead } from "../../runtime/read-the-room.js";
 import { routeWithJev } from "../../runtime/turn-plan.js";
 import type { FastRouteReading, TurnHistory } from "../../runtime/turn-stages.js";
 import { emptyHome, REPLAY_PROJECT, REPLAY_SESSION, replayProjectRoot, seedHome } from "./home.js";
@@ -14,7 +13,6 @@ const ENV: Record<string, string | undefined> = {
   FLYD_COS: "1",
   FLYD_INITIATIVE: "0",
   FLYD_AUTONOMY: undefined,
-  FLYD_ROOM: undefined,
   FLYD_JEV_TURN_ROUTE: undefined,
   // Each of these would let a developer's own key reach a provider.
   TYPESAFE_API_KEY: undefined,
@@ -65,23 +63,6 @@ async function jevRecap(message: string, history: TurnHistory): Promise<string> 
   }
 }
 
-/**
- * The room reading at its best: it reads the turn correctly and selects every
- * offered item the case needs. What is still missing from the prompt then is
- * the harness's doing, not a reader's bad day.
- */
-function bestReading(testCase: ReplayCase, input: RoomInput): RoomRead {
-  const reading = testCase.reading ?? { route: "answer" };
-  const wanted = testCase.expect.shows ?? [];
-  return {
-    need: reading.need ?? (reading.route === "answer" ? "ask" : "do"),
-    mode: reading.needsCode ? "operator" : "companion",
-    stance: "Answer him plainly.", avoid: "", length: "short",
-    use: input.knowledge.filter((item) => wanted.some((text) => roomItemText(item).includes(text))).slice(0, 4).map((item) => item.id),
-    raise: null, act: null, route: reading.route, cover: [],
-  };
-}
-
 function fastReading(testCase: ReplayCase, path: ReplayPath): FastRouteReading {
   const reading = testCase.reading ?? { route: "answer" };
   return {
@@ -117,7 +98,7 @@ function askDesk<T>(testCase: ReplayCase, now: Date, root: string, answer: (hist
 /**
  * One turn, assembled by the code that answers George: the desk builds the
  * history, then respondToConversation builds the prompt. Only the route
- * reading, the room reading and the model are stood in for. No model call and
+ * reading and the model are stood in for. No model call and
  * no network; `acts` lets scripted tool calls change the throwaway home.
  */
 export async function captureTurn(testCase: ReplayCase, path: ReplayPath, options: { mayAct?: boolean } = {}): Promise<ReplayCapture> {
@@ -126,7 +107,7 @@ export async function captureTurn(testCase: ReplayCase, path: ReplayPath, option
     const now = new Date();
     seedHome(testCase.home ?? {}, now);
     const capture: ReplayCapture = {
-      path, system: "", prompt: "", tools: [], toolChars: 0, jevRecap: "", roomPrompt: "", toolResults: [], rewrites: [], delivered: "", modelCalls: 0,
+      path, system: "", prompt: "", tools: [], toolChars: 0, jevRecap: "", toolResults: [], rewrites: [], delivered: "", modelCalls: 0,
     };
     await askDesk(testCase, now, root, async (history) => {
       capture.jevRecap = await jevRecap(testCase.message, history);
@@ -148,17 +129,14 @@ export async function captureTurn(testCase: ReplayCase, path: ReplayPath, option
       }, {
         readOnly: !(testCase.acts && options.mayAct),
         routeTurn: async () => fastReading(testCase, path),
-        readRoom: async (input) => {
-          capture.roomPrompt = roomPrompt(input);
-          return bestReading(testCase, input);
-        },
         skills: () => [],
         flydSetup: async () => "",
         rewrite: async (prompt) => { capture.rewrites.push(prompt); return ""; },
         persistReceipt: async (receipt) => receipt as never,
-        runAgentLoop: async (system, prompt, tools, handler) => {
+        runAgentLoop: async (system, prompt, tools, handler, _model, _iterations, options) => {
           capture.modelCalls += 1;
-          Object.assign(capture, { system, prompt, tools: tools.map(({ name, description }) => ({ name, description })), toolChars: JSON.stringify(tools).length });
+          const said = (options?.history ?? []).map((turn) => `${turn.role === "user" ? "George" : "Flyd"}: ${turn.content}`).join("\n");
+          Object.assign(capture, { system, prompt: `${said ? `\nConversation so far:\n${said}\n\n` : ""}${prompt}`, tools: tools.map(({ name, description }) => ({ name, description })), toolChars: JSON.stringify(tools).length });
           for (const call of testCase.calls ?? []) capture.toolResults.push(await handler(call.name, call.input));
           return `<final>${testCase.answer ?? "ok."}</final>`;
         },

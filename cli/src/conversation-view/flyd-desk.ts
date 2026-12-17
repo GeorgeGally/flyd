@@ -17,12 +17,14 @@ import { answerBody, plainAnswer, withoutObviousAsk, workingReply, type AnswerBo
 import { answeringLine } from "./living.js";
 import { checkDocuments, MAX_IMAGE_BYTES, MAX_IMAGES, sniffImage } from "./firstmate-inbox.js";
 import { defaultAsksDir, deskImagesDir } from "./desk-paths.js";
+import { readNoticedChat } from "../runtime/noticed.js";
 import { documentText } from "./document-text.js";
 import { isPlaceholderStatus, relayStatus, type InFlightTool } from "./status-text.js";
 import { CrewProgress } from "./crew-progress.js";
 import { handoffStep } from "./handoff-progress.js";
 import type { Objective } from "../command/cos/types.js";
 import { finishedStatus, statusStep, storedStatus, workingStatus } from "./reply-status.js";
+import type { ConversationTurn, TurnLookup } from "../runtime/agent-session.js";
 import type { ChatScope, ConversationMessage, Exchange, FileUpload, ImageData, ImageUpload, SentMessage, SessionSummary } from "./types.js";
 import { collectRoutingCase, routingHash, safeRoutingValue, type RoutingTrace } from "../runtime/routing-learning.js";
 import type { RouteReading } from "../runtime/turn-plan.js";
@@ -209,6 +211,8 @@ interface AskRecord {
   artefact?: string;
   answeredAt?: string;
   error?: string;
+  /** What Flyd looked up for the answer, so his next message can build on it. */
+  lookups?: TurnLookup[];
   /** Set once Flyd has asked it again itself, after an error or a restart cut the first answer off; never twice. */
   retried?: true;
   /** Set once the turn began a tool that changes something outside the conversation; asking it again would repeat that. */
@@ -234,7 +238,7 @@ interface AskRecord {
 /** The turn handed its answer to work in hand: it lands in the conversation when ready, so nothing is shown meanwhile. */
 export interface AnswerDeferred { deferred: true; /** Flyd's own substantive reply, shown at once while the work in hand still owes its result. */ reply?: string }
 
-export type Answerer = (question: string, history: Array<{ role: "user" | "assistant"; content: string }>, onStep?: (step: string, tool?: InFlightTool) => void, turn?: { source: ConversationTurnSource; turnNumber: number; onPreparation(id: string): void; onInteraction(kind: "conversation" | "work_status" | "decision" | "deliverable"): void; onUnderstanding(turn: TurnUnderstanding): void; onArtefact(body: string): void; onMutation(): void; onDraft?(text: string): void; askUser?(prompt: string): Promise<boolean | "always">; outside?: boolean; attached?: string; attachmentRefs?: string[]; scope?: ChatScope; targetTaskId?: string; jobComment?: true }) => Promise<string | AnswerBody | AnswerDeferred>;
+export type Answerer = (question: string, history: ConversationTurn[], onStep?: (step: string, tool?: InFlightTool) => void, turn?: { source: ConversationTurnSource; turnNumber: number; onPreparation(id: string): void; onInteraction(kind: "conversation" | "work_status" | "decision" | "deliverable"): void; onUnderstanding(turn: TurnUnderstanding): void; onArtefact(body: string): void; onLookups(lookups: TurnLookup[]): void; onMutation(): void; onDraft?(text: string): void; askUser?(prompt: string): Promise<boolean | "always">; outside?: boolean; attached?: string; attachmentRefs?: string[]; scope?: ChatScope; targetTaskId?: string; jobComment?: true }) => Promise<string | AnswerBody | AnswerDeferred>;
 
 /** What the screenshots he attached to a question show, in words, for Flyd's turn, which takes words only. */
 export type Seer = (question: string, images: ImageUpload[], onStep?: (step: string, tool?: InFlightTool) => void) => Promise<string>;
@@ -375,7 +379,7 @@ export function workResultsIn(sessionId: string, project?: string): Conversation
   return [...read(sessionId), ...general].sort((a, b) => (a.timestamp ?? "").localeCompare(b.timestamp ?? ""));
 }
 
-type HistoryTurn = { role: "user" | "assistant"; content: string };
+type HistoryTurn = ConversationTurn;
 
 /**
  * The exchanges with the work results that came back between them, in the order it all happened, each result
@@ -391,7 +395,7 @@ function withWorkResults(exchanges: ReadonlyArray<{ at: string; landed: string; 
     return [{ result, after: exchanges.map((exchange) => Date.parse(exchange.landed) <= at).lastIndexOf(true) }];
   }).slice(-MAX_RESULTS);
   const landedAfter = (index: number): HistoryTurn[] => shown.filter((item) => item.after === index).map(({ result }) => {
-    const label = `(Work result, ${dayLabel(result.timestamp!)})\n`;
+    const label = `(${result.noticed ? "You raised this yourself" : "Work result"}, ${dayLabel(result.timestamp!)})\n`;
     const room = index === exchanges.length - 1 ? WORK_RESULT_HISTORY_CHARS : PAST_RESULT_HISTORY_CHARS;
     return { role: "assistant", content: label + clipKeepingLinks(result.text, room - label.length, 40) };
   });
@@ -632,8 +636,9 @@ export class FlydDesk {
       // Genuine CoS outcomes are part of this conversation, not an unseen notification stream.
       ...withWorkResults(earlierAnswered.map((earlier) => ({ at: earlier.at, landed: earlier.answeredAt ?? earlier.at, turns: [
         { role: "user", content: asAsked(earlier, HISTORY_READ_CHARS) },
-        { role: "assistant", content: earlier.artefact && !earlier.answer!.includes(earlier.artefact) ? `${earlier.answer!}\n\n${earlier.artefact}` : earlier.answer! },
-      ] })), workResultsIn(conversation, this.project(conversation))),
+        { role: "assistant", content: earlier.artefact && !earlier.answer!.includes(earlier.artefact) ? `${earlier.answer!}\n\n${earlier.artefact}` : earlier.answer!, ...(earlier.lookups?.length ? { lookups: earlier.lookups } : {}) },
+      ] })), [...workResultsIn(conversation, this.project(conversation)), ...readNoticedChat(conversation)]
+        .sort((a, b) => (a.timestamp ?? "").localeCompare(b.timestamp ?? ""))),
     ];
     // Each attempt is its own: a first attempt's late steps never touch the one asking again.
     const attempt = {};
@@ -679,6 +684,7 @@ export class FlydDesk {
       onUnderstanding: (understanding: TurnUnderstanding) => { if (!live()) return; record = { ...record, understanding }; this.write(record); },
       onPreparation: (preparationId: string) => { if (!live()) return; record = { ...record, preparationId }; this.write(record); },
       onArtefact: (artefact: string) => { if (!live()) return; record = { ...record, artefact }; this.write(record); },
+      onLookups: (lookups: TurnLookup[]) => { if (!live()) return; record = { ...record, lookups }; this.write(record); },
       onMutation: () => { if (!live() || record.acted) return; record = { ...record, acted: true }; this.write(record); },
       // Held in memory only: the stored answer is the finished one, written when it lands.
       onDraft: (text: string) => { if (!live()) return; if (text.trim()) this.drafts.set(id, text); else this.drafts.delete(id); },

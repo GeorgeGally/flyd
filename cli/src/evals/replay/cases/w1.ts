@@ -40,7 +40,7 @@ export const W1: ReplayCase[] = [
   {
     id: "niche-stale-gone", about: "week-old results are not in the conversation at all",
     message: "ok that's one, and the others?", exchanges: [niche], home: { work: STALE },
-    expect: { hides: STALE.map((work) => work.result!), readerNeverSees: STALE.map((work) => work.result!) },
+    expect: { hides: STALE.map((work) => work.result!) },
   },
   {
     id: "result-since", about: "a result that came back after his last exchange is the last thing said, dated",
@@ -73,12 +73,6 @@ export const W1: ReplayCase[] = [
     message: "ok that's one, and the others?", exchanges: [{ ...niche, minutesAgo: 600 }],
     home: { work: [1, 2, 3, 4].map((n) => fresh(`obj-fresh-${n}`, `Buoy ${n} has been painted.`, 0.2)) },
     expect: { routerSees: ["George: which app niches are worth trying?", "worth a look.", "Buoy 4 has been painted."] },
-  },
-  {
-    id: "room-reads-back", about: "the room reader sees further back than three exchanges",
-    message: "so which first?", paths: ["room"],
-    exchanges: Array.from({ length: 6 }, (_, index) => ({ said: `what about sail ${index + 1}?`, replied: `Sail ${index + 1} needs a stitch.`, minutesAgo: 20 - index })),
-    expect: { routerSees: ["George: what about sail 1?", "Sail 6 needs a stitch."] },
   },
   {
     id: "long-last-answer", about: "a long last answer is clipped, never dropped",

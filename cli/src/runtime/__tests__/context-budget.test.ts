@@ -61,31 +61,29 @@ it("keeps one copy of recalled evidence and omits the recap when its turns are p
   expect(result.prompt).not.toContain("kite is red");
 });
 
-it("retains explicit profile constraints on a room-selected companion turn", async () => {
+it("retains explicit profile constraints on a companion turn", async () => {
   const { buildConversationPrompt } = await import("../conversation-responder.js");
   const { compileContext } = await import("../../cognition/context-compiler.js");
   const context = await compileContext({ intent: "hello", jev: { apiKey: "" } });
   context.user.personal = { profile: "# George\n## Constraints\n- Never send without permission.", memory: "", projection: "" };
-  const result = buildConversationPrompt({ message: "hello", history: [], memory: { verdict: "insufficient", matches: [] }, situation: null }, context, { projectTurn: false, room: { core: "George", facts: "George", brief: "" } });
-  expect(result.system).toContain("Never send without permission.");
+  const result = buildConversationPrompt({ message: "hello", history: [], memory: { verdict: "insufficient", matches: [] }, situation: null }, context, { projectTurn: false });
+  expect(`${result.system}\n${result.prompt}`).toContain("Never send without permission.");
 });
 
-it("states each room profile instruction once when the budgeted profile is present", async () => {
+it("states each profile instruction once", async () => {
   const { buildConversationPrompt } = await import("../conversation-responder.js");
-  const { buildRoomContext } = await import("../room-context.js");
   const { compileContext } = await import("../../cognition/context-compiler.js");
   const context = await compileContext({ intent: "hello", jev: { apiKey: "" } });
   const profile = "# George\n## Safety\n- Never share passwords\n## Instructions\n- Keep replies short\n## People\n- Always ask before calling Theo\n- Theo is my brother";
   context.user.personal = { profile, memory: "", projection: "" };
-  const room = buildRoomContext({ profile, memory: [], retrieved: [] });
-  const result = buildConversationPrompt({ message: "how is Theo doing", history: [], memory: { verdict: "insufficient", matches: [] }, situation: null }, context, { projectTurn: false, room: { core: room.core, facts: room.facts, brief: "" } });
-  expect(result.system.match(/Never share passwords/g)).toHaveLength(1);
-  expect(result.system.match(/Keep replies short/g)).toHaveLength(1);
-  expect(result.system.match(/Always ask before calling Theo/g)).toHaveLength(1);
-  expect(result.system.match(/Theo is my brother/g)).toHaveLength(1);
+  const result = buildConversationPrompt({ message: "how is Theo doing", history: [], memory: { verdict: "insufficient", matches: [] }, situation: null }, context, { projectTurn: false });
+  expect(`${result.system}\n${result.prompt}`.match(/Never share passwords/g)).toHaveLength(1);
+  expect(`${result.system}\n${result.prompt}`.match(/Keep replies short/g)).toHaveLength(1);
+  expect(`${result.system}\n${result.prompt}`.match(/Always ask before calling Theo/g)).toHaveLength(1);
+  expect(`${result.system}\n${result.prompt}`.match(/Theo is my brother/g)).toHaveLength(1);
 });
 
-it("keeps imperatives to Flyd and protected sections mandatory, but budgets life facts", async () => {
+it("keeps imperatives to Flyd and protected sections mandatory, and gives life facts the room that is left", async () => {
   const { isProfileInstruction } = await import("../context-budget.js");
   const imperatives = ["- Never call me Georgie", "- Don't feed me platitudes", "- Avoid em dashes", "- Keep answers short", "- Use British spelling", "- Stop hedging", "- Never need to apologise", "- Always proceed without asking for local edits", "- Be prepared to push back"];
   const facts = ["- Only child, grew up in Durban", "- Never owned a car", "- Always loved my grandmother's cooking", "- Never learned to swim, my dad tried"];
@@ -95,9 +93,13 @@ it("keeps imperatives to Flyd and protected sections mandatory, but budgets life
   const selected = budgetPersonalContext({ profile, memory: "", query: "hello", route: "companion" });
   for (const line of imperatives) expect(selected).toContain(line.slice(2));
   expect(selected).toContain("My address stays private");
-  for (const line of facts) expect(selected).not.toContain(line.slice(2));
-  const relevant = budgetPersonalContext({ profile, memory: "", query: "where did I grow up in Durban", route: "companion" });
-  expect(relevant).toContain("Only child, grew up in Durban");
+  // A question rarely shares a word with the fact that answers it, so who he is comes along when there is room.
+  for (const line of facts) expect(selected).toContain(line.slice(2));
+  const crowded = `${profile}\n## About me\n${Array.from({ length: 400 }, (_, index) => `- Life fact number ${index} about a long ago summer`).join("\n")}`;
+  const bounded = budgetPersonalContext({ profile: crowded, memory: "", query: "where did I grow up in Durban", route: "companion" });
+  for (const line of imperatives) expect(bounded).toContain(line.slice(2));
+  expect(bounded).toContain("Only child, grew up in Durban");
+  expect(bounded.length).toBeLessThan(8_000);
 });
 
 it("gives explicit recall questions the recall budget but not save requests", async () => {

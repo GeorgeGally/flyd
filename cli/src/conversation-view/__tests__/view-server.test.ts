@@ -318,7 +318,7 @@ describe("SnapshotDiffer relays", () => {
     expect(update.order).toEqual(["u1", "t1"]);
   });
 
-  it("holds Flyd's own long answer to a few lines, a short one shown whole", () => {
+  it("shows Flyd's own answer whole, however long, since the window has nowhere to open the rest", () => {
     const long = "Christmas is 69 days away. " + "It falls on a Friday this year, so the long weekend runs into Monday and most shops close early on the Thursday. ".repeat(5);
     const update = new SnapshotDiffer().next({ messages: [
       { id: "ask:1", role: "user", text: "how many days until christmas?" },
@@ -327,9 +327,8 @@ describe("SnapshotDiffer relays", () => {
       { id: "ask-reply:2", role: "assistant", text: "76 days, sir.", answers: "ask:2" },
     ], working: false });
     const [first, second] = update.messages.filter((message) => message.role === "assistant");
-    expect(first!.summary!.source).toBe("flyd");
-    expect(first!.summary!.html.replace(/<[^>]+>/g, "").trim().length).toBeLessThanOrEqual(MAX_CHARS);
-    expect(first!.summary!.html).toContain("Christmas is 69 days away.");
+    expect(first!.summary).toBeUndefined();
+    expect(first!.html.split("most shops close early")).toHaveLength(6);
     expect(second!.summary).toBeUndefined();
     expect(second!.html).toContain("76 days, sir.");
   });

@@ -310,7 +310,7 @@ export const PREDICATE_DEFINITIONS: readonly PredicateDefinition[] = [
     // boundary Jev couldn't hold (0.41-0.65 on the same request), this one it can.
     threshold: 0.6, use: "choice", failureMode: "fallback_llm_classifier",
     projection: INTERPRET_PROJECTION, evaluatorVersion: "chat_turn_route.v3", status: "production",
-    consumer: "runtime/turn-plan.ts routeWithJev: decides the chat turn's route at ≥ threshold, before and instead of the LLM room reading; below it the room reading decides",
+    consumer: "runtime/turn-plan.ts routeWithJev: the route at ≥ threshold, else an answer; a hint in typed chat, which keeps every tool either way",
   },
 
   {

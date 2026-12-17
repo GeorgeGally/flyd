@@ -215,7 +215,7 @@ export function chatModelChain(): string[] {
   return apiModelChain("chat");
 }
 
-/** Quick jobs: room reading, rewrites, the view's routing, retold answers, status lines. */
+/** Quick jobs: rewrites, the view's routing, retold answers, status lines. */
 export function quickModelChain(): string[] {
   return apiModelChain("quick");
 }

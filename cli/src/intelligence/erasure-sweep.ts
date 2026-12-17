@@ -150,6 +150,10 @@ const CHAT_STEPS: Step[] = [
     run: async (sweep) => (await import("../conversation-view/flyd-desk.js")).purgeChatErasedAsks(sweep.erasedAt),
   },
   {
+    name: "messages Flyd raised",
+    run: async (sweep) => (await import("../runtime/noticed.js")).purgeNoticedBefore(sweep.erasedAt),
+  },
+  {
     // Hash keys are not privacy: derived summary/interpretation VALUES can
     // reproduce the erased user's words even after the event spine is cleared.
     name: "view caches",

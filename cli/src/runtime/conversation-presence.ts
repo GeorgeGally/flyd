@@ -1,7 +1,8 @@
-import type { RoomNeed } from "./read-the-room.js";
 import type { TurnRoute } from "./turn-plan.js";
 
 export const CONVERSATIONAL_PRESENCE_VERSION = "conversational-presence.v1";
+/** What a turn was for, where something established it. */
+export type TurnNeed = "vent" | "think" | "decide" | "do" | "ask" | "chat";
 export type InteractionClass = "conversation" | "work_status" | "decision" | "deliverable";
 export function isInteractionClass(value: unknown): value is InteractionClass {
   return typeof value === "string" && ["conversation", "work_status", "decision", "deliverable"].includes(value);
@@ -11,7 +12,7 @@ export function isInteractionClass(value: unknown): value is InteractionClass {
 export interface TurnUnderstanding {
   version: typeof CONVERSATIONAL_PRESENCE_VERSION;
   route: TurnRoute | "unplanned";
-  need?: RoomNeed;
+  need?: TurnNeed;
   interactionClass?: InteractionClass;
   source: "room" | "fast" | "fallback";
   project?: string | null;
@@ -23,7 +24,7 @@ export function presenceEnabled(): boolean {
 
 export function understandTurn(input: {
   route?: TurnRoute;
-  need?: RoomNeed;
+  need?: TurnNeed;
   source?: TurnUnderstanding["source"];
   needsCode?: boolean;
 }): TurnUnderstanding {
@@ -54,17 +55,5 @@ export function presenceInstructions(): string {
     "Respond in natural connected prose. No forced checklist, productivity nudge, stock empathy, metaphor, aphorism, flattery or housekeeping narration. No generic greetings, em dashes, or 'not X but Y' framing. Never call him Captain.",
     "End when you've said the useful thing. A reply needs no question or offer. Ask one sharp question only when its answer materially changes what you can do; otherwise use a reasonable assumption. Honor 'just venting' and 'don't do anything'.",
     "Keep one voice: helpers, task ids and internal process stay backstage unless he asks how Flyd works. Show rich comparisons and results through artefacts when available; keep spoken replies short.",
-  ].join("\n");
-}
-
-export function presenceBrief(turn: TurnUnderstanding): string {
-  return [
-    "## This conversation",
-    `Interaction: ${turn.interactionClass ?? "unclassified"}.${turn.need ? ` Need: ${turn.need}.` : " Respond to his actual words; no emotional classification was established."}`,
-    "This describes how to respond, not permission to act. The turn's route and tool policy still govern every effect.",
-    turn.interactionClass === "conversation"
-      ? "Listening, curiosity, an honest opinion or developing the idea can be enough. Do not manufacture a task, deadline, decision or next question."
-      : turn.interactionClass ? "Be decisive about the requested work. Distinguish accepted work, checked results and unresolved outcomes."
-        : "Follow his actual request. Conversation can be enough; a requested draft, decision or status still needs a concrete answer.",
   ].join("\n");
 }

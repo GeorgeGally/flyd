@@ -34,6 +34,7 @@ import { deliverDeferredAnswer } from "../../conversation-view/deferred-answer.j
 import { FlydDesk } from "../../conversation-view/flyd-desk.js";
 import { FlydConversationSource } from "../../conversation-view/flyd-source.js";
 import { ERASED_JOB, jobEvents, startBackgroundJob, type JobResult } from "../../runtime/background-jobs.js";
+import { changeNoticed } from "../../runtime/noticed.js";
 import { IntelligenceEventStore, defaultIntelligenceDbPath } from "../event-store.js";
 import { STOP_NOTE, sweepErasures } from "../erasure-sweep.js";
 
@@ -118,6 +119,7 @@ function seedChatWork(status: DomainRun["status"] = "completed"): { objectiveId:
     mutateObjective(round.id, (o) => o && { ...o, status: status === "completed" ? "done" : "working", runs: [roundRun], reportIds: [`report:${round.id}`] });
     write(join(view, "asks", "1-bbbb.json"), { id: "1-bbbb", sessionId: SESSION, at, text: `please do ${PHRASE}`, answer: `on it: ${PHRASE}`, answeredAt: at });
     deliverDeferredAnswer({ runId, sessionId: SESSION, turnId: "ask:1-bbbb", text: `answer ${PHRASE}`, at });
+    changeNoticed((state) => ({ ...state, posts: [{ id: "n1", key: "follow:1", kind: "follow_up", at, text: `Did you do ${PHRASE}?`, why: `You said: ${PHRASE}`, session: SESSION }] }));
     return { objectiveId: objective.id, runId, roundRunId: roundRun };
   } finally { store.close(); }
 }
@@ -206,7 +208,7 @@ describe("sweepErasures", () => {
   }
 
   const STEPS = [
-    "find erased work", "conversation window asks", "view caches", "deferred answers", "objective reports", "journal",
+    "find erased work", "conversation window asks", "messages Flyd raised", "view caches", "deferred answers", "objective reports", "journal",
     "terminal conversation copies", "memory index", "standing work", "domain runs", "stop running work",
     "background jobs", "agenda inbox", "crew tasks", "self-review", "objectives",
   ];

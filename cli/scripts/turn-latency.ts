@@ -1,13 +1,8 @@
-// Where a chat turn's time goes before the answer starts, and whether Jev can
-// pick the turn's route as well as the LLM room reading does.
-// Run: npx tsx scripts/turn-latency.ts [--llm]   (--llm also times the LLM room reading)
+// Where a chat turn's time goes before the answer starts, and how well Jev reads the kind of turn.
+// Run: npx tsx scripts/turn-latency.ts
 import { compileContext } from "../src/cognition/context-compiler.js";
 import { evaluatePredicates } from "../src/cognition/system-one/jev.js";
-import { readTheRoom } from "../src/runtime/read-the-room.js";
-import { buildRoomContext, privateNotes } from "../src/runtime/room-context.js";
-import { readUserProfile } from "../src/lib/user-profile.js";
-import { readMemoryEntries } from "../src/council/memory-store.js";
-import { query } from "../src/lib/llm.js";
+import { privateNotes } from "../src/runtime/room-context.js";
 import { questionFor } from "../src/cognition/system-one/registry.js";
 
 const ROUTE_QUESTION = questionFor("chat_turn_route");
@@ -48,7 +43,6 @@ const CASES: Array<{ message: string; route: string }> = [
   { message: "fix the typo in the README title of flyd, it says Flyed", route: "delegate" },
   { message: "draft a 2-page proposal for the Brilliant Labs glasses demo", route: "delegate" },
 ];
-const withLlm = process.argv.includes("--llm");
 
 const ms = (start: number) => Math.round(performance.now() - start);
 const now = new Date();
@@ -58,22 +52,17 @@ for (const { message, route } of CASES) {
   await compileContext({ intent: message, projectRoot: process.cwd(), environment: { app: "cli_chat" }, conversation: [], capabilities: ["conversation", "memory", "git", "files", "shell", "web"] }).catch(() => null);
   const compileMs = ms(t);
   t = performance.now();
-  const notes = await privateNotes(now).catch(() => []);
-  const ctx = buildRoomContext({ profile: readUserProfile(), memory: readMemoryEntries(), retrieved: [] });
+  await privateNotes(now).catch(() => []);
   const notesMs = ms(t);
-  t = performance.now();
-  const room = !withLlm ? null : await readTheRoom({ message, history: [], now, core: ctx.core, knowledge: ctx.knowledge, notes }, (p) => query(p, undefined, undefined, undefined, undefined, { json: true }));
-  const roomMs = ms(t);
   t = performance.now();
   const jev = await evaluatePredicates({ utterance: message, conversation_recap: "" }, [ROUTE_QUESTION], { apiKey: process.env.TYPESAFE_API_KEY, timeoutMs: 4_000 });
   const jevMs = ms(t);
   const jevRoute = jev.answers[ROUTE_QUESTION.id]?.choice ?? `error:${jev.error}`;
-  rows.push({ message: message.slice(0, 44), expected: route, ...(withLlm ? { llm: room?.route ?? "null" } : {}), jev: jevRoute, jevConf: jev.answers[ROUTE_QUESTION.id]?.confidence?.toFixed(2), compileMs, notesMs, roomMs, jevMs });
+  rows.push({ message: message.slice(0, 44), expected: route, jev: jevRoute, jevConf: jev.answers[ROUTE_QUESTION.id]?.confidence?.toFixed(2), compileMs, notesMs, jevMs });
 }
 console.table(rows);
 const agree = (key: string) => rows.filter((row) => row[key] === row.expected).length;
 const median = (key: string) => rows.map((row) => Number(row[key])).sort((a, b) => a - b)[Math.floor(rows.length / 2)];
-if (withLlm) console.log(`llm route correct ${agree("llm")}/${rows.length}, median ${median("roomMs")}ms`);
 console.log(`jev route correct ${agree("jev")}/${rows.length}, median ${median("jevMs")}ms`);
 console.log(`compileContext median ${median("compileMs")}ms, notes median ${median("notesMs")}ms`);
 process.exit(0);

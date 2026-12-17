@@ -11,17 +11,14 @@ import {
   LENGTH_RULE,
   respondToConversation,
 } from "../conversation-responder.js";
-import { planTurn } from "../turn-plan.js";
 import { IntelligenceEventStore } from "../../intelligence/event-store.js";
 import { EXPERIENCE_SOURCE_ID } from "../experience-trace.js";
 import { loadLatestTurnReceipt, persistTurnReceipt } from "../turn-receipt.js";
 import { configureTransitionStore } from "../../transitions/writer.js";
 import type { ToolCallOutcome } from "../tool-policy.js";
 
-// These suites exercise the prompt and the tool loop, not routing: turns run
-// unplanned, as with the room reading switched off. Routing tests inject
-// their own readers, which FLYD_ROOM does not touch.
-beforeEach(() => { vi.stubEnv("FLYD_ROOM", "0"); vi.stubEnv("FLYD_COS", "0"); });
+// These suites exercise the prompt and the tool loop with the Chief of Staff off; tests about him switch him on.
+beforeEach(() => { vi.stubEnv("FLYD_COS", "0"); });
 // Every turn compiles real context over this repo (~0.7s), and some tests run several.
 vi.setConfig({ testTimeout: 20_000 });
 afterEach(() => { vi.unstubAllEnvs(); });
@@ -58,7 +55,7 @@ describe("buildConversationPrompt", () => {
       expect(capture).toHaveBeenCalledTimes(times);
     } finally { capture.mockRestore(); }
   });
-  it("records a conversation turn's planned expectation and the observed tool results on its correlated transition", async () => {
+  it("records a conversation turn's observed tool results on its correlated transition", async () => {
     const root = mkdtempSync(join(tmpdir(), "flyd-turn-transition-"));
     const dbPath = join(root, "intelligence.sqlite");
     configureTransitionStore({ dbPath, registryPath: join(root, "transition-registry.json") });
@@ -72,7 +69,6 @@ describe("buildConversationPrompt", () => {
         onToken: () => undefined,
       }, {
         routeTurn: async () => null,
-        readRoom: async () => ({ need: "ask", mode: "operator", route: "answer", cover: ["which files are in this folder"], stance: "Look.", avoid: "", length: "short", use: [], raise: null, act: null }),
         runAgentLoop: async (_system, _prompt, _tools, onToolCall) => {
           await onToolCall("list_files", { path: "." });
           await onToolCall("no_such_tool", {});
@@ -86,8 +82,7 @@ describe("buildConversationPrompt", () => {
         expect(new Set(events.map((event) => event.correlationId)).size).toBe(1);
         const action = events.find((event) => event.idempotencyKey.startsWith("action:"));
         const next = events.find((event) => event.idempotencyKey.startsWith("next:"));
-        expect((action?.payload as { action: { expectedEffect?: string } }).action.expectedEffect)
-          .toBe("answer: which files are in this folder");
+        expect(action).toBeDefined();
         expect((next?.payload as { nextState: { signal: string; observedEffect?: string } }).nextState)
           .toMatchObject({ signal: "succeeded", observedEffect: "1/2 tool calls succeeded" });
       } finally { store.close(); }
@@ -620,11 +615,12 @@ describe("buildConversationPrompt", () => {
   });
 
   it("keeps the everyday tools on a short follow-up only when the last exchange needed nothing more", () => {
-    const plan = planTurn({ route: "answer", source: "jev" });
-    expect(everydayTurn(plan, "what should I cook tonight?", [], false)).toBe(true);
-    expect(everydayTurn(plan, "and what did she say?", [{ role: "user", content: "did Ana email me?" }, { role: "assistant", content: "Yes, this morning." }], false)).toBe(false);
-    expect(everydayTurn(plan, "how is it going?", [], true)).toBe(false);
-    expect(everydayTurn(planTurn({ route: "act", source: "jev" }), "book it", [], false)).toBe(false);
+    expect(everydayTurn("what should I cook tonight?", [], false)).toBe(true);
+    expect(everydayTurn("and what did she say?", [{ role: "user", content: "did Ana email me?" }, { role: "assistant", content: "Yes, this morning." }], false)).toBe(false);
+    expect(everydayTurn("how is it going?", [], true)).toBe(false);
+    expect(everydayTurn("book it", [], false)).toBe(false);
+    // The last reply read a file, though neither message says so: the follow-up can read it again.
+    expect(everydayTurn("and the second one?", [{ role: "user", content: "which is cheaper?" }, { role: "assistant", content: "The first.", lookups: [{ name: "read_file", input: {}, result: "two quotes" }] }], false)).toBe(false);
   });
 
   it("says one length rule, not a sentence count", () => {
@@ -1563,11 +1559,12 @@ describe("conversation action tools", () => {
     }
   });
 
-  it("enforces the turn's route: an answer turn sees no change tools and can't write through bash", async () => {
+  it("never changes a file or starts legacy work from a question, and keeps every way to answer it", async () => {
     const root = mkdtempSync(join(tmpdir(), "flyd-route-"));
     const outputs: string[] = [];
     let offered: string[] = [];
     let system = "";
+    vi.stubEnv("FLYD_COS", "1");
     try {
       await respondToConversation({
         message: "can I make my 7:15 flight if I leave at 4:40?",
@@ -1580,7 +1577,7 @@ describe("conversation action tools", () => {
         },
         onToken: () => undefined,
       }, {
-        readRoom: async () => ({ need: "ask", mode: "companion", route: "answer", cover: ["whether he makes it, with the margin"], stance: "Do the sum.", avoid: "", length: "short", use: [], raise: null, act: null }),
+        routeTurn: async () => null,
         runAgentLoop: async (systemPrompt, _prompt, tools, onToolCall) => {
           system = systemPrompt;
           offered = tools.map((tool) => tool.name);
@@ -1593,9 +1590,10 @@ describe("conversation action tools", () => {
       expect(offered).not.toContain("background_task");
       expect(offered).not.toContain("edit_file");
       expect(offered).toContain("web_search");
-      expect(system).toContain("Your reply must cover, however short it is:\n- whether he makes it, with the margin");
-      expect(outputs[0]).toMatch(/^Skipped \(not this turn\)/);
-      expect(outputs[1]).toMatch(/^Skipped \(not this turn\)/);
+      expect(offered).toEqual(expect.arrayContaining(["recall", "calendar_events", "hand_off"]));
+      expect(system).toContain("answer it yourself, now and in full");
+      expect(outputs[0]).toMatch(/don't change files or code from the shell/);
+      expect(outputs[1]).toMatch(/chief of staff/i);
       expect(existsSync(join(root, "watcher.txt"))).toBe(false);
     } finally {
       rmSync(root, { recursive: true, force: true });
@@ -1708,6 +1706,28 @@ describe("conversation action tools", () => {
     expect(result.answer).not.toContain("I'll look into it");
   });
 
+  it.each([
+    ["nothing was started", [], true],
+    ["a lookup is not a start", ["list_files"], true],
+    ["it really was handed over", ["hand_off"], false],
+  ] as const)("checks a promise to look into it: %s", async (_why, calls, checked) => {
+    vi.stubEnv("FLYD_COS", "1");
+    const root = mkdtempSync(join(tmpdir(), "flyd-promise-"));
+    vi.stubEnv("FLYD_COMMAND_DIR", root);
+    const rewrite = vi.fn(async () => "Nothing new was started.");
+    try {
+      await respondToConversation({ message: "the pricing page looks broken", history: [], memory: { verdict: "insufficient", matches: [] }, situation: null, onToken: () => undefined }, {
+        rewrite,
+        runAgentLoop: async (_system, _prompt, _tools, call) => {
+          for (const name of calls) await call(name, name === "hand_off" ? { words: "the pricing page looks broken" } : { path: "." });
+          return "<final>I'll look into it.</final>";
+        },
+        persistReceipt: async (input) => input as never,
+      });
+      expect(rewrite).toHaveBeenCalledTimes(checked ? 1 : 0);
+    } finally { rmSync(root, { recursive: true, force: true }); }
+  });
+
   it("keeps a promise backed by a correction already delivered to the run", async () => {
     const result = await writtenOnWork("use the shorter draft instead", "correction", { legacyRun: true, librarian: true }, "Passed on. I'll sort it.");
     expect(result.answer).toContain("I'll sort it");
@@ -1746,11 +1766,11 @@ describe("conversation action tools", () => {
         },
         persistReceipt: async (input) => input as never,
       });
-      expect(offered).not.toContain("hand_off");
-      expect(outputs[0]).toMatch(/^Skipped \(not this turn\)/);
+      expect(offered).toContain("work_status");
+      expect(outputs[0]).toMatch(/this work is already under way/);
       expect(readdirSync(dir).filter((file) => file.endsWith(".json"))).toHaveLength(3);
       for (const id of ["obj-status-done", "obj-status-working", "obj-status-intake"]) expect(system.split(`(${id})`)).toHaveLength(2);
-      expect(system).toContain("Start nothing new");
+      expect(system).toContain("answer from the index of his work");
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
@@ -1771,56 +1791,12 @@ describe("conversation action tools", () => {
     expect(output).toMatch(/^Work recorded/);
   });
 
-  it.each(["1", "0"])("keeps the fast handoff unchanged with optimism=%s and records the supplied policy", async (enabled) => {
-    const previous = process.env.FLYD_OPTIMISTIC_DECISIONS;
-    process.env.FLYD_OPTIMISTIC_DECISIONS = enabled;
-    const readRoom = vi.fn(async () => null);
-    let loops = 0;
-    let suppliedSystem = "";
-    let offered: string[] = [];
-    let receipt: { plan?: unknown; decisionPolicy?: string } = {};
-    try {
-      await respondToConversation({
-        sessionId: "route-fast", turnNumber: 1,
-        message: "add a clock to the flyd TUI header",
-        history: [],
-        memory: { verdict: "insufficient", matches: [] },
-        situation: {
-          project: "test/project", branch: "main", head: "abc123", dirty: false,
-          changedFiles: 0, latestCommit: null, outcome: null, status: null, nextAction: null,
-          projectRoot: process.cwd(),
-        },
-        onToken: () => undefined,
-      }, {
-        routeTurn: async () => ({ route: "delegate", domain: "coding", confidence: 0.93, source: "jev", decided: true }),
-        readRoom,
-        runAgentLoop: async (_system, _prompt, tools) => {
-          loops++;
-          suppliedSystem = _system;
-          offered = tools.map((tool) => tool.name);
-          return "<final>Started: a live clock in the header. I'll tell you when it's ready.</final>";
-        },
-        persistReceipt: async (input) => { receipt = input; return input as never; },
-      });
-      expect(readRoom).not.toHaveBeenCalled();
-      expect(loops).toBe(1);
-      expect(suppliedSystem.includes("## Judgment")).toBe(enabled === "1");
-      expect(offered).toEqual(["start_coding_task"]);
-      expect(receipt.plan).toEqual({ route: "delegate", source: "jev", cover: [] });
-      expect(receipt.decisionPolicy).toBe(enabled === "1" ? "optimistic-decisions.v1" : undefined);
-    } finally {
-      if (previous === undefined) delete process.env.FLYD_OPTIMISTIC_DECISIONS;
-      else process.env.FLYD_OPTIMISTIC_DECISIONS = previous;
-    }
-  });
-
   it.each(["1", "0"])("keeps authorized local action and outward approval intact with optimism=%s", async (enabled) => {
     const previous = process.env.FLYD_OPTIMISTIC_DECISIONS;
     process.env.FLYD_OPTIMISTIC_DECISIONS = enabled;
     const previousAutonomy = process.env.FLYD_AUTONOMY;
     process.env.FLYD_AUTONOMY = "trusted";
     const root = realpathSync(mkdtempSync(join(tmpdir(), "flyd-optimistic-action-")));
-    const readRoom = vi.fn(async () => null);
     const askUser = vi.fn(async () => false);
     let loops = 0;
     const outputs: string[] = [];
@@ -1833,7 +1809,6 @@ describe("conversation action tools", () => {
         onToken: () => undefined, askUser,
       }, {
         routeTurn: async () => ({ route: "act", domain: "life", confidence: 0.93, source: "jev", decided: true, needsCode: true }),
-        readRoom,
         runAgentLoop: async (_system, _prompt, _tools, onToolCall) => {
           loops++;
           outputs.push(await onToolCall("write_file", { path: "note.txt", content: "done\n" }));
@@ -1846,7 +1821,6 @@ describe("conversation action tools", () => {
       expect(outputs[1]).toMatch(/^Not approved:/);
       expect(askUser).toHaveBeenCalledTimes(1);
       expect(loops).toBe(1);
-      expect(readRoom).not.toHaveBeenCalled();
     } finally {
       if (previous === undefined) delete process.env.FLYD_OPTIMISTIC_DECISIONS;
       else process.env.FLYD_OPTIMISTIC_DECISIONS = previous;
@@ -1880,40 +1854,7 @@ describe("conversation action tools", () => {
     expect(receipt.plan).toEqual({ route: "answer", source: "jev", cover: [], skill: "chase-payment" });
   });
 
-  it("falls back to the room reading when Jev is unsure, and answers read-only when that fails too", async () => {
-    const plans: unknown[] = [];
-    let offered: string[] = [];
-    const run = (readRoom: () => Promise<null | Record<string, unknown>>) => respondToConversation({
-      sessionId: "route-fallback", turnNumber: 1,
-      message: "remind me at 5 to call the bank", history: [], memory: { verdict: "insufficient", matches: [] },
-      situation: {
-        project: "test/project", branch: "main", head: "abc123", dirty: false,
-        changedFiles: 0, latestCommit: null, outcome: null, status: null, nextAction: null,
-        projectRoot: process.cwd(),
-      },
-      onToken: () => undefined,
-    }, {
-      routeTurn: async () => ({ route: "act", confidence: 0.41, source: "jev", decided: false }),
-      readRoom: readRoom as never,
-      runAgentLoop: async (_system, _prompt, tools) => { offered = tools.map((tool) => tool.name); return "<final>ok</final>"; },
-      persistReceipt: async (input) => { plans.push(input.plan); return input as never; },
-    });
-    await run(async () => ({ need: "ask", mode: "companion", route: "answer", cover: ["what he meant"], stance: "Ask.", avoid: "", length: "short", use: [], raise: null, act: null }));
-    await run(async () => null);
-    await run(async () => { throw new Error("room reader timed out"); });
-    // A slow or broken room reading is not a reason to question George:
-    // Flyd answers, and the unsure guess still cannot change anything.
-    expect(plans).toEqual([
-      { route: "answer", source: "llm", cover: ["what he meant"] },
-      { route: "answer", source: "llm", cover: [] },
-      { route: "answer", source: "llm", cover: [] },
-    ]);
-    expect(offered).toContain("recall");
-    expect(offered).not.toContain("edit_file");
-    expect(offered).not.toContain("start_coding_task");
-  });
-
-  it("runs an unsure turn unplanned when the room reading is switched off", async () => {
+  it("gives a message Jev could not read the same tools as any other", async () => {
     let receipt: { plan?: unknown } = {};
     let offered: string[] = [];
     await respondToConversation({
@@ -1930,7 +1871,7 @@ describe("conversation action tools", () => {
       runAgentLoop: async (_system, _prompt, tools) => { offered = tools.map((tool) => tool.name); return "<final>ok</final>"; },
       persistReceipt: async (input) => { receipt = input; return input as never; },
     });
-    expect(receipt.plan).toEqual({ route: "unplanned", cover: [] });
+    expect(receipt.plan).toEqual({ route: "answer", source: "llm", cover: [] });
     expect(offered).toContain("remember");
   });
 
@@ -2238,7 +2179,6 @@ describe("an article chat", () => {
       onToken: () => undefined,
     }, {
       routeTurn: async () => ({ route: "answer", source: "jev", confidence: 1, decided: true, needsCode: false }),
-      readRoom: async () => null,
       capture,
       runAgentLoop: async (system, prompt, tools, onTool) => {
         expect(system).toContain("not in the article");

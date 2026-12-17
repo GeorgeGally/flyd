@@ -1,6 +1,6 @@
 # Replay gate
 
-Rebuilds a chat turn exactly as production builds it and scores it without a model or the network: the desk makes the history, then `respondToConversation` makes the prompt. Each case runs on both paths, `sure` (Jev decides the route) and `room` (the room reading), because they build different prompts.
+Rebuilds a chat turn exactly as production builds it and scores it without a model or the network: the desk makes the history, then `respondToConversation` makes the prompt. Each case runs on both paths, `sure` (Jev read the message confidently) and `unsure` (it did not), because the answer must hold up on either.
 
 ```sh
 npm run eval:replay   # every case, why each red one fails, then the local cases

@@ -10,7 +10,6 @@ import { createDraft, draftMessage, gmailBody, readMail, searchMail } from "../m
 import { boundedText, createDocument, readDrive, searchDrive } from "../drive.js";
 import { runPersonalTool, isMutatingToolCall } from "../../runtime/personal-tools.js";
 import { classifyToolCall, marksTurnUntrusted } from "../../runtime/tool-policy.js";
-import { planTurn, visibleTools } from "../../runtime/turn-plan.js";
 import { connectorTools } from "../tools.js";
 import { answerAccountIntent, isAccountIntent, requestedComposeTools } from "../invocation.js";
 import type { agentLoopWithFailover } from "../../lib/llm.js";
@@ -145,12 +144,10 @@ describe("Drive", () => {
 });
 
 describe("runtime and overlay", () => {
-  it("treats drafts as reversible writes, account evidence as untrusted, and hides writes on answer turns", () => {
+  it("treats drafts as reversible writes, and account evidence as untrusted", () => {
     expect(isMutatingToolCall("email_draft", {})).toBe(true);
     expect(classifyToolCall("drive_compose", {})).toBe("local");
     expect(marksTurnUntrusted("email_read")).toBe(true);
-    const plan = planTurn({ route: "answer", source: "llm" });
-    expect(visibleTools(connectorTools, plan).map(t => t.name)).not.toContain("email_draft");
     expect(isAccountIntent("Find the latest Nuanu email and Google Drive proposal")).toBe(true);
     expect(isAccountIntent("What am I working on?")).toBe(false);
     // Changing Flyd itself is coding work for FirstMate, even when it names WhatsApp.

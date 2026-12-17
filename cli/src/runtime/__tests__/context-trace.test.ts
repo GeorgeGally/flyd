@@ -21,7 +21,6 @@ it("records the metadata for a real conversation turn", async () => {
   const root = join(process.env.FLYD_DIR!, "context-traces");
   await respondToConversation({ message: "private turn example", history: [], memory: { verdict: "insufficient", matches: [] }, situation: null, onToken: () => undefined }, {
     routeTurn: async () => ({ route: "answer", source: "jev", confidence: 1, decided: true, needsCode: false }),
-    readRoom: async () => null,
     runAgentLoop: async () => "<final>All right.</final>",
     persistReceipt: async (input) => input as never,
   });

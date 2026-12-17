@@ -5,9 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { IntelligenceEventStore } from "../../intelligence/event-store.js";
 import type { ExecutiveDecisionRecord } from "../../intelligence/executive/decision-step.js";
 import { handOffProject, runAssistantTool } from "../../runtime/assistant-tools.js";
-import { handOnQuestion } from "../../runtime/unanswered.js";
 import { chatToolSet } from "../../runtime/conversation-responder.js";
-import { planTurn } from "../../runtime/turn-plan.js";
 import { runRequestId, type Dispatch } from "../cos/dispatch.js";
 import { intakePrompt, parseIntake } from "../cos/intake.js";
 import { cosEnabled, listObjectives, mutateObjective, openObjective, readObjective } from "../cos/objectives.js";
@@ -275,15 +273,6 @@ describe("hand_off", () => {
       words: "Fix this screenshot", contextRefs: ["/tmp/example.png", "/tmp/brief.pdf"],
     });
   });
-  it("opens a question handed on by handOnQuestion as an answer turn in the asking conversation", async () => {
-    process.env.FLYD_COS = "1";
-    const handler = (name: string, input: Record<string, unknown>) => runAssistantTool(name, input, {
-      userMessage: "why was the second run created?", sessionId: "view:window:abc", turnId: "ask:7", answerTurn: true,
-    });
-    expect(await handOnQuestion(handler, "why was the second run created?", "run r1-2 queued")).toBe("hand_off");
-    const [objective] = listObjectives();
-    expect(objective).toMatchObject({ words: "why was the second run created?", answerTurn: true, origin: { sessionId: "view:window:abc", turnId: "ask:7" } });
-  });
   it("from Flyd's general chat is no project's, even though Core runs inside one; from a project's conversation it is that project's", async () => {
     process.env.FLYD_COS = "1";
     const situation = { project: "flyd", projectRoot: "/tmp/flyd" };
@@ -303,15 +292,14 @@ describe("hand_off", () => {
     expect(prompt).not.toContain("HFTW shop hero images");
     expect(intakePrompt(byWords.get("Swap the hero image")!, { work: "HFTW shop hero images" })).toContain("What he is working on: HFTW shop hero images");
   });
-  it("records his exact words as an objective, only with the Chief of Staff on, and is the delegate route's one tool", async () => {
+  it("records his exact words as an objective, only with the Chief of Staff on", async () => {
     process.env.FLYD_COS = "0";
     const context = { userMessage: "Make me three versions of the gallery page", situation: { project: "cap5", projectRoot: "/tmp/cap5" } };
     expect(await runAssistantTool("hand_off", { words: "three gallery versions", notes: "cap5" }, context)).toMatch(/not available/);
-    expect(chatToolSet(null, false).map((tool) => tool.name)).not.toContain("hand_off");
+    expect(chatToolSet(false).map((tool) => tool.name)).not.toContain("hand_off");
     process.env.FLYD_COS = "1";
     expect(await runAssistantTool("hand_off", { words: "three gallery versions", notes: "He liked the dark one last time", urgency: "today" }, context)).toMatch(/^Work recorded/);
     const [objective] = listObjectives();
     expect([objective?.words, objective?.flydNotes, objective?.status, objective?.urgency, objective?.project]).toEqual(["Make me three versions of the gallery page", "He liked the dark one last time", "intake", "today", { name: "cap5", root: "/tmp/cap5" }]);
-    expect([...planTurn({ route: "delegate", source: "jev", domain: "creative" })!.handoffs]).toEqual(["hand_off", "tell_work", "responsibility"]);
   });
 });

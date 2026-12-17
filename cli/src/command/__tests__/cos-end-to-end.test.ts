@@ -123,8 +123,8 @@ describe("George → Flyd → Chief of Staff → team → back, with fake teams"
     const team = flyd({ team: "coding", outcome: "Fix the gallery header", done_when: ["the header is fixed on staging"], project: { root: home }, decisions: { comes_back: ["whether to ship"], settled_by_policy: [] } });
 
     // George's turn: Flyd sees only the hand-over tools, and his exact words become one objective.
-    expect(chatToolSet(null, false).map((tool) => tool.name)).toContain("hand_off");
-    expect(chatToolSet(null, false).map((tool) => tool.name)).not.toContain("start_coding_task");
+    expect(chatToolSet(false).map((tool) => tool.name)).toContain("hand_off");
+    expect(chatToolSet(false).map((tool) => tool.name)).not.toContain("start_coding_task");
     expect(await handOff("fix the gallery header, it overlaps on mobile", ["/tmp/flyd-view-images/shot.png"])).toMatch(/^Work recorded/);
     const [objective] = listObjectives();
     expect(objective).toMatchObject({ words: "fix the gallery header, it overlaps on mobile", contextRefs: ["/tmp/flyd-view-images/shot.png"], status: "intake" });
@@ -305,7 +305,7 @@ describe("George → Flyd → Chief of Staff → team → back, with fake teams"
     await cosTick();
     expect(readObjective(objective!.id)).toMatchObject({ status: "working", runs: [runId] });
     expect(await handOff("another job")).toMatch(/not available/);
-    expect(chatToolSet(null, false).map((tool) => tool.name)).toContain("start_knowledge_task");
+    expect(chatToolSet(false).map((tool) => tool.name)).toContain("start_knowledge_task");
     const paused = cosJobRuns(listDomainRuns(), listObjectives(), [], Date.now(), false);
     expect(paused.find((job) => job.id === objective!.id)).toMatchObject({ status: "incomplete", cosObjective: true });
     // The run finishes meanwhile; its result waits for its objective (the scheduler never delivers it directly: cos.test.ts).
