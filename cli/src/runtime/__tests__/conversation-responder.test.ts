@@ -131,14 +131,14 @@ describe("buildConversationPrompt", () => {
   });
   it("treats memory as personal evidence rather than a refusal boundary", () => {
     const prompt = buildConversationPrompt({
-      message: "What should I work on next to make Flyd my daily driver?",
+      message: "What should I work on next?",
       history: [{ role: "user", content: "I am trying to make Flyd useful." }],
       memory: {
         verdict: "partial",
         matches: [{
           id: "memory-1",
           path: "flyd/product.md",
-          excerpt: "The first proof is that George chooses Flyd as his daily driver for real work.",
+          excerpt: "The first proof is that George chooses Flyd for real work.",
           stale: false,
         }],
       },
@@ -170,7 +170,7 @@ describe("buildConversationPrompt", () => {
     expect(prompt.system).toContain("Do not turn missing evidence into a claim that an action did not happen");
     expect(prompt.system).toContain("memory authority labels");
     expect(prompt.prompt).toContain("<personal-memory>");
-    expect(prompt.prompt).toContain("What should I work on next to make Flyd my daily driver?");
+    expect(prompt.prompt).toContain("What should I work on next?");
   });
 
   it("does not expose an empty evidence section as the answer", () => {
@@ -204,7 +204,7 @@ describe("buildConversationPrompt", () => {
         matches: [{
           id: "confirmed-model",
           path: "corrections/model.md",
-          excerpt: "George explicitly configured gpt-4.6 as the model for primary Flyd chat.",
+          excerpt: "George explicitly configured gpt-4.6 for primary Flyd chat.",
           stale: false,
           authority: "user_confirmed",
           outcome: "accepted",
@@ -297,7 +297,7 @@ describe("buildConversationPrompt", () => {
         matches: [{
           id: "horoscope",
           path: "personal/horoscope.md",
-          excerpt: "Today's horoscope is available here; the current reading is calm.",
+          excerpt: "Today's horoscope is available here.",
           stale: false,
         }],
       },
@@ -576,6 +576,49 @@ describe("buildConversationPrompt", () => {
     expect(toolNames).toContain(needed);
   });
 
+  it.each([
+    ["Did Sarah reply yet?", "email_search"],
+    ["what did my accountant send me?", "email_search"],
+    ["Stop asking me about the Bridgestone thing", "retire_card"],
+    ["Be shorter from now on", "speaking_style"],
+    ["Where is my CV?", "bash"],
+    ["Where’s my CV?", "bash"],
+  ])("keeps the tool %j needs on an everyday question", async (message, needed) => {
+    let toolNames: string[] = [];
+    await respondToConversation({
+      message, history: [], memory: { verdict: "insufficient", matches: [] }, situation: null, onToken: () => undefined,
+    }, {
+      runAgentLoop: async (_system, _prompt, tools) => { toolNames = tools.map((tool) => tool.name); return "<final>ok</final>"; },
+      persistReceipt: async (input) => input as never,
+    });
+    expect(toolNames).toContain(needed);
+  });
+
+  it("keeps the mail tools on a long follow-up inside an email exchange", async () => {
+    let toolNames: string[] = [];
+    await respondToConversation({
+      message: "okay so what exactly did she say about the deposit and when does she want the rest of it paid by then?",
+      history: [{ role: "user", content: "did Priya email me about the studio booking?" }, { role: "assistant", content: "Yes, she wrote this morning about the booking." }],
+      memory: { verdict: "insufficient", matches: [] }, situation: null, onToken: () => undefined,
+    }, {
+      runAgentLoop: async (_system, _prompt, tools) => { toolNames = tools.map((tool) => tool.name); return "<final>ok</final>"; },
+      persistReceipt: async (input) => input as never,
+    });
+    expect(toolNames).toContain("email_search");
+  });
+
+  it("does not tell a plain question to use the shell or the flyd tool it was not given", async () => {
+    let system = "";
+    await respondToConversation({
+      message: "what should I cook tonight?", history: [], memory: { verdict: "insufficient", matches: [] }, situation: null, onToken: () => undefined,
+    }, {
+      runAgentLoop: async (sent) => { system = sent; return "<final>ok</final>"; },
+      persistReceipt: async (input) => input as never,
+    });
+    expect(system).not.toContain("mdfind");
+    expect(system).not.toContain("the flyd tool");
+  });
+
   it("keeps the everyday tools on a short follow-up only when the last exchange needed nothing more", () => {
     const plan = planTurn({ route: "answer", source: "jev" });
     expect(everydayTurn(plan, "what should I cook tonight?", [], false)).toBe(true);
@@ -594,11 +637,13 @@ describe("buildConversationPrompt", () => {
 
   it("pastes an old chat only when it shares most of the question's words, unless he asks about the past", () => {
     const memory = { verdict: "partial" as const, matches: [
-      { id: "noise", path: "conversations/old-1", excerpt: "George: I'm tired, cancel football tonight?", stale: false },
-      { id: "kept", path: "conversations/old-2", excerpt: "George: kayak rental at the harbour is fifteen an hour", stale: false },
+      { id: "noise", path: "conversations/old-1", excerpt: "George: I'm tired, cancel football tonight?", stale: false, kind: "conversation" as const, authority: "user_observation" as const },
+      { id: "kept", path: "conversations/old-2", excerpt: "George: kayak rental at the harbour is fifteen an hour", stale: false, kind: "conversation" as const, authority: "user_observation" as const },
+      { id: "fact", path: "corrections/dinner.md", excerpt: "George is vegetarian.", stale: false, authority: "user_confirmed" as const, outcome: "accepted" as const },
     ] };
     const now = buildConversationPrompt({ message: "What should I cook tonight? I'm tired", history: [], memory, situation: null }, undefined, { projectTurn: false });
     expect(now.prompt).not.toContain("cancel football");
+    expect(now.prompt).toContain("George is vegetarian.");
     const kayak = buildConversationPrompt({ message: "how much is kayak rental at the harbour?", history: [], memory, situation: null }, undefined, { projectTurn: false });
     expect(kayak.prompt).toContain("fifteen an hour");
     expect(kayak.prompt).not.toContain("cancel football");
