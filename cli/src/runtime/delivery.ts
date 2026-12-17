@@ -1,12 +1,8 @@
-import { listDomainRuns } from "../command/store.js";
-import { cameBack } from "../command/run-state.js";
-import { shownLine } from "../command/report.js";
 import type { DomainResult, DomainRun } from "../command/types.js";
 import { notificationLine, sentencesOf } from "../council/standard.js";
 import { ASKS_HIM, fitsAtAGlance, LINE_CHARS, MAX_LINES } from "../conversation-view/for-george.js";
 import { replyArtefact } from "../conversation-view/summaries.js";
 import type { ExecutiveDecisionRecord } from "../intelligence/executive/decision-step.js";
-import { stateOfPlayLines } from "../lib/state-of-play.js";
 import { relayShortfalls } from "./honesty-check.js";
 
 // Delivery: how anything that came back reaches George. One report per piece
@@ -337,27 +333,14 @@ export function answerLead(answer: string): string | null {
   return deliver({ id: "answer", kind: "done", outcome: sentences[0]!, detail: sentences.slice(1).join("\n"), evidenceRefs: [], shape: "words", artefacts: [], urgency: "now" }, "window").text ?? (leadLine(shown) || null);
 }
 
-/** Finished runs outside the Chief of Staff the index carries, newest first, and how far back it reaches. */
-const INDEX_RUNS = 5;
-const INDEX_DAYS = 7;
-
 /**
- * The one index of his work a chat turn carries: work he handed off (`objectives`, from cos/steer.ts workIndexLines),
- * finished runs that belong to none of it, and the staff's last round-up, one line each. It says what there is and
- * never what to answer. A run is in it only with the line he was actually shown: one the notification gate screened
- * out, Flyd's own notes to the staff and its own fixes stay backstage.
+ * The one index of his work a chat turn carries, on every surface: the work he handed off, one line each, as the Chief of
+ * Staff's objectives (cos/steer.ts workIndexLines) record it. It is the only source: no separate list of runs and no
+ * staff round-up is added to it, so two lines can never disagree about one piece of work. It says what there is and never
+ * what to answer.
  */
-export function workIndexBlock(now = new Date(), given: { objectives?: string[]; runs?: DomainRun[]; plays?: string[] } = {}): string {
-  const since = now.getTime() - INDEX_DAYS * 86_400_000;
-  const runs = (given.runs ?? listDomainRuns())
-    .filter((run) => shownLine(run) && cameBack(run.status) && !(given.objectives && run.request.objectiveId)
-      && run.request.source !== "flyd" && run.request.source !== "self-improvement" && Date.parse(run.updatedAt) >= since)
-    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-    .slice(0, INDEX_RUNS)
-    .map((run) => `${shownLine(run)!} (${run.updatedAt.slice(0, 10)})`);
-  const plays = (given.plays ?? stateOfPlayLines(undefined, now.getTime())).map((line) => `${line} (as his staff last reported it, not verified)`);
-  const lines = [...given.objectives ?? [], ...runs, ...plays].map((line) => `- ${line}`);
-  if (!lines.length) return "";
-  return ["", `## His work (open, and finished in the last ${INDEX_DAYS} days)`, ...lines,
-    `These are last-known records, not a live check. Use a line only when what he said is about that work; otherwise leave it out.${given.objectives?.length ? " For more than its line, call work_status with the id in brackets; never say an id to him." : ""}`, ""].join("\n");
+export function workIndexBlock(objectives: readonly string[]): string {
+  if (!objectives.length) return "";
+  return ["", `## His work (open, and finished in the last 7 days)`, ...objectives.map((line) => `- ${line}`),
+    "These are last-known records, not a live check. Use a line only when what he said is about that work; otherwise leave it out. For more than its line, call work_status with the id in brackets; never say an id to him.", ""].join("\n");
 }

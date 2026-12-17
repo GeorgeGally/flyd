@@ -7,7 +7,6 @@ import { dueReport, shownLine } from "../report.js";
 import { notifyRun, tellDue, tellHeld } from "../scheduler.js";
 import { readDomainRun, saveDomainRun, updateDomainRun } from "../store.js";
 import { parseDomainResult } from "../result.js";
-import { workIndexBlock } from "../../runtime/delivery.js";
 import { deliveryState, heldReports } from "../../runtime/delivered.js";
 import type { DomainRun } from "../types.js";
 import type { ExecutiveDecisionRecord } from "../../intelligence/executive/decision-step.js";
@@ -122,7 +121,7 @@ describe("the report record", () => {
     expect(shownLine(readDomainRun(id)!)).toBeUndefined();
   });
 
-  it("never treats a line the notification gate screened out as sent: it stays out of the next chat turn", async () => {
+  it("never treats a line the notification gate screened out as sent", async () => {
     const screened = run("domain-screened-1", "Captain, done.", { report: dueReport("completed", "2026-11-10T09:00:00.000Z") });
     const shown = run("domain-shown-1", "Captain, done.", { report: dueReport("completed", "2026-11-10T09:00:00.000Z") });
     saveDomainRun(screened);
@@ -135,9 +134,7 @@ describe("the report record", () => {
     expect(after.map((item) => item.report?.state)).toEqual(["screened", "shown"]);
     expect(shownLine(after[0]!)).toBeUndefined();
     // Only the shown one is what he was sent.
-    const block = workIndexBlock(new Date("2026-11-10T10:00:00.000Z"), { runs: after, plays: [] });
-    expect(block.match(/^- /gm)).toHaveLength(1);
-    expect(block).toContain(LINE);
+    expect(shownLine(after[1]!)).toBe(LINE);
   });
 
   it("withdraws a held call once he answered it, and it never rings; an unanswered one still does", async () => {

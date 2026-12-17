@@ -325,7 +325,7 @@ ${input.situation.outcome ? `- Recent task outcome: ${input.situation.outcome}` 
   let projects = "";
   try { projects = compiledContext?.projectSummary ?? projectsPromptBlock(); } catch { projects = ""; }
   try { agenda += morningPromptBlock(input.now?.() ?? new Date()); } catch { /* no morning note */ }
-  try { agenda += workIndexBlock(input.now?.() ?? new Date(), { objectives: options.work }); } catch { /* no work to carry */ }
+  try { agenda += workIndexBlock(options.work ?? []); } catch { /* no work to carry */ }
   // Who his message names, resolved once and deterministically, so the answer never guesses between two people.
   try { agenda += peoplePromptBlock(input.message); } catch { /* no people context */ }
   try { if (input.source?.surface === "view") agenda += carePromptBlock(); } catch { /* no reminders context */ }
@@ -1355,10 +1355,6 @@ export async function respondToConversation(
   // Whether he is asking where his work stands is Jev's reading, never shared words.
   const followsWork = !mobile && !unattended && cosEnabled();
   const statusQuestion = followsWork && fast?.commandKind === "status";
-  let work: string[] | undefined;
-  if (followsWork) {
-    try { work = (await import("../command/cos/steer.js")).workIndexLines(roomNow); } catch { work = []; /* never fall back to runs whose objective could not be checked */ }
-  }
   const statusReading = reading ?? (statusQuestion ? { route: "answer" as const, source: "llm" as const } : null);
   const answerReading = preparationNote && statusReading ? { ...statusReading, route: "answer" as const } : statusReading;
   const availableReading = mobile && answerReading?.route === "delegate" ? { ...answerReading, route: "answer" as const } : answerReading;
@@ -1424,11 +1420,17 @@ export async function respondToConversation(
   if (owner === "george" && !dependencies.readOnly && input.surface !== "mobile" && !input.article) {
     try { documents = await personDocumentsBlock(input.message); } catch { /* no documents to quote */ }
   }
+  // The one picture of his work, read from the Chief of Staff's objectives as the prompt is built, so it is current
+  // after everything this turn waited on and the same on every surface; none is ever read from another source.
+  let work: string[] = [];
+  if (cosEnabled()) {
+    try { work = (await import("../command/cos/steer.js")).workIndexLines(input.now?.() ?? new Date()); } catch { work = []; /* never fall back to runs whose objective could not be checked */ }
+  }
   const request = buildConversationPrompt(input, compiledContext, {
     projectTurn,
     ...(room ? { room: { core: roomContext.core, facts: roomContext.facts, brief: roomBrief(room, roomContext.knowledge, notes) } } : {}),
     ...(planBlock ? { plan: planBlock } : {}),
-    ...(work ? { work } : {}),
+    work,
     ...(documents.text ? { documents: documents.text } : {}),
   });
   if (compiledContext.memory.current.length || compiledContext.memory.governedScopeHashes?.length) input.memory = memoryEvidenceFromCompiled(compiledContext.memory, `${request.system}\n${request.prompt}`);

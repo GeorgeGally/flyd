@@ -340,42 +340,17 @@ describe("lists", () => {
 });
 
 describe("workIndexBlock", () => {
-  const now = new Date("2026-11-10T12:00:00Z");
-  const finished = (id: string, overrides: Partial<DomainRun>) => run({ id, notified: true, told: { line: `Report ${id} is in.`, decisionId: `d-${id}` }, updatedAt: "2026-11-10T10:00:00Z", result: result({ brief: `Report ${id} is in.` }), ...overrides });
   const lines = (block: string) => block.split("\n").filter((line) => line.startsWith("- "));
 
-  it("carries a week of finished work he was told of, newest first", () => {
-    const block = workIndexBlock(now, { plays: [], runs: [
-      finished("older", { updatedAt: "2026-11-05T09:00:00Z" }),
-      finished("newer", {}),
-      finished("stale", { updatedAt: "2026-11-02T09:00:00Z" }),
-      finished("unsaid", { notified: false }),
-      finished("held", { told: undefined }),
-      finished("note", { request: { ...run({ result: result({}) }).request, source: "flyd" } }),
-    ] });
-    expect(lines(block)).toEqual(["- Report newer is in. (2026-11-10)", "- Report older is in. (2026-11-05)"]);
-  });
-
-  it("is one list: handed-off work, other finished runs and the staff's round-up, each piece once", () => {
-    const block = workIndexBlock(now, {
-      objectives: ["“fix the kite” — under way (obj-kite)"],
-      runs: [finished("loose", {}), finished("part", { request: { ...run({ result: result({}) }).request, objectiveId: "obj-kite" } })],
-      plays: ["Lanternfish: previews under way."],
-    });
+  it("is one list of the objectives' lines, each once, under one heading", () => {
+    const block = workIndexBlock(["“fix the kite” — under way (obj-kite)", "“sew the tail” — done (obj-tail)"]);
     expect(block.match(/^## /gm)).toHaveLength(1);
-    expect(lines(block)).toEqual([
-      "- “fix the kite” — under way (obj-kite)",
-      "- Report loose is in. (2026-11-10)",
-      "- Lanternfish: previews under way. (as his staff last reported it, not verified)",
-    ]);
-  });
-
-  it("carries the line he was told, not the staff's question, for a call already settled", () => {
-    const settled = finished("settled", { status: "needs_decision", result: result({ unresolvedQuestions: ["Which list should signups go to?"] }), told: { line: "I picked Buttondown for the signups.", decisionId: "d" } });
-    expect(lines(workIndexBlock(now, { plays: [], runs: [settled] }))).toEqual(["- I picked Buttondown for the signups. (2026-11-10)"]);
+    expect(lines(block)).toEqual(["- “fix the kite” — under way (obj-kite)", "- “sew the tail” — done (obj-tail)"]);
+    expect(block).toContain("work_status");
   });
 
   it("is empty with nothing to carry", () => {
-    expect(workIndexBlock(now, { objectives: [], plays: [], runs: [] })).toBe("");
+    expect(workIndexBlock([])).toBe("");
   });
 });
+
