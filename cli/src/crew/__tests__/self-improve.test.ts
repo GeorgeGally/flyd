@@ -118,6 +118,14 @@ describe("runSelfImprovement", () => {
     expect(dispatch).toHaveBeenCalledTimes(1);
   });
 
+  it("reports a built fix waiting for George's /land as ready to land, not as in progress", async () => {
+    saveTask(task({ status: "ready" }));
+    const dispatch = vi.fn();
+    const result = await runSelfImprovement({ complete: vi.fn(), dispatch, flydDir: home, now: () => NOW });
+    expect(result.status).toBe("ready_to_land");
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
   it("waits only on improvements in its own command store", async () => {
     seedEvidence();
     const run = (id: string): DomainRun => ({
