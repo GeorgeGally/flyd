@@ -376,7 +376,7 @@ export async function resendUnstartedFixes(now: Date, options: { flydDir?: strin
 
 const RESEND_LEAD = "Sent again because nobody has started it";
 
-/** The improvement already in flight, whoever holds it. Nothing here waits on George. */
+/** The improvement already in flight, whoever holds it. Only a crew task that is "ready" waits on George (his /land). */
 function fixInFlight(tasks: CrewTask[], now: Date, flydDir?: string): CrewTask | DomainRun | undefined {
   const crew = tasks.find((task) => task.source === "self-improvement" && ["running", "verifying", "ready", "landing"].includes(task.status));
   if (crew) return crew;
@@ -404,8 +404,8 @@ export interface SelfImproveDependencies {
 }
 
 export interface SelfImproveResult {
-  /** waiting_to_start: handed over, not picked up; resent: sent again just now; in_progress: being worked on. */
-  status: "disabled" | "not_due" | "waiting_to_start" | "resent" | "in_progress" | "no_new_evidence" | "nothing_worth_fixing" | "dispatched" | "not_started";
+  /** waiting_to_start: handed over, not picked up; resent: sent again just now; in_progress: being worked on; ready_to_land: built, waiting for George's /land. */
+  status: "disabled" | "not_due" | "waiting_to_start" | "resent" | "in_progress" | "ready_to_land" | "no_new_evidence" | "nothing_worth_fixing" | "dispatched" | "not_started";
   improvement?: Improvement;
   task?: CrewTask | DomainRun;
   evidence?: number;
@@ -446,7 +446,7 @@ export async function runSelfImprovement(deps: SelfImproveDependencies): Promise
   if (!deps.force && state.lastRunAt && now.getTime() - Date.parse(state.lastRunAt) < RUN_EVERY_MS) return { status: "not_due" };
   // One improvement in flight at a time.
   const pending = fixInFlight(listTasks(), now, deps.flydDir);
-  if (pending) return { status: pending.status === "queued" ? "waiting_to_start" : "in_progress", task: pending };
+  if (pending) return { status: pending.status === "queued" ? "waiting_to_start" : pending.status === "ready" ? "ready_to_land" : "in_progress", task: pending };
 
   const seen = new Set(state.seen);
   const evidence = [...(deps.extraEvidence ?? []), ...gatherEvidence({ flydDir: deps.flydDir, now })];

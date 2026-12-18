@@ -440,6 +440,7 @@ export async function runAssistantTool(
                 : `Self-improvement started: ${result.improvement!.title}. The coding boss owns implementation and verification; Flyd will surface any real decision before authority is exceeded. Tell George in plain words what you're changing about yourself; no ids or backstage names.`;
             }
             if (result.status === "waiting_to_start" || result.status === "resent") return "An earlier improvement is handed over and has not started yet, so no second one was opened. Tell George that plainly; it needs nothing from him.";
+            if (result.status === "ready_to_land") return "A self-improvement is already built and waiting for George's /land; tell him that one is ready first.";
             if (result.status === "in_progress") return "An earlier improvement is still being worked on, so no second one was opened. Tell George that plainly; it needs nothing from him.";
             if (result.status === "not_started") return result.task?.failure ?? "I couldn't start that improvement right now; I'll keep it safe and try again when I can.";
             return `No change started (${result.status.replace(/_/g, " ")}). Tell him honestly and say what you'd need to see.`;
