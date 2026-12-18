@@ -40,7 +40,7 @@ export function greetingPrompt(input: GreetingInput): string {
       : ["- Lead with what matters to him right now: something due or overdue, what's on his calendar next, a decision with a clock on it, or news he hasn't heard. If nothing is pressing, say so lightly."]),
     "- Mention good news from work you did for him while he was away, if any.",
     "- End with one concrete offer you can act on now, tied to something above (\"Want me to…?\"), unless nothing fits.",
-    "- Plain prose, up to 6 short sentences, under 120 words. No lists, no headings, no labels like 'Strategist:' or 'Crew:'. Don't open with 'Hello' or his name.",
+    "- Plain prose, one or two short sentences, under 45 words in all. No lists, no headings, no labels like 'Strategist:' or 'Crew:'. Don't open with 'Hello' or his name.",
     "- Weekends and evenings are lighter: don't nag about work, commits, or backlogs.",
     "- Skip your own plumbing (memory, write paths, workstream counts, task ids, commits) unless he must act on it. Never name internal helpers.",
     "- Never invent anything that is not in these notes. No sign-off.",
@@ -53,7 +53,7 @@ export function greetingPrompt(input: GreetingInput): string {
 /** Accept only plain, short prose; anything list-shaped or empty falls back. */
 export function parseGreeting(text: string): string | null {
   const cleaned = text.trim().replace(/^["“]|["”]$/g, "").trim();
-  if (!cleaned || cleaned.length > 900) return null;
+  if (!cleaned || cleaned.length > 400) return null;
   if (/^\s*(?:[-*•]|\d+\.)\s/m.test(cleaned) || /^#/m.test(cleaned)) return null;
   return cleaned.replace(/\s*\n\s*/g, " ");
 }

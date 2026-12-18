@@ -1129,7 +1129,8 @@ async function handleSkillifyRequest(req: IncomingMessage, res: ServerResponse, 
 function handleHealth(_req: IncomingMessage, res: ServerResponse) {
   // `metrics` is counters only — privacy invariant #9 forbids string fields in telemetry.
   // `buildCommit` is build identity, not telemetry: it carries no user-derived content.
-  sendJson(res, 200, { status: "ok", version: "1.0", buildCommit, metrics: overlayMetricsSnapshot() });
+  // `listeners` is how many Mac apps would show a notification now (runtime/agenda.ts macAppListening).
+  sendJson(res, 200, { status: "ok", version: "1.0", buildCommit, listeners: notificationSubscribers.size, metrics: overlayMetricsSnapshot() });
 }
 
 async function handleVoiceStatus(_req: IncomingMessage, res: ServerResponse) {

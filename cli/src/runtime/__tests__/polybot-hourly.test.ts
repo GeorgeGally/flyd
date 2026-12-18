@@ -1,10 +1,10 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { addAgendaItem, agendaPaths, readInbox, runDueAgenda, type AgendaPaths } from "../agenda.js";
 import {
-  cashAt, formatPolybotReport, PC_UNREACHABLE_LINE, runPolybotHourly, type PolybotSnapshot,
+  cashAt, formatPolybotReport, runPolybotHourly, type PolybotSnapshot,
 } from "../polybot-hourly.js";
 
 describe("polybot hourly report", () => {
@@ -48,37 +48,47 @@ describe("polybot hourly report", () => {
     expect(report.line).toContain("PC heartbeat DOWN (last 45m old)");
   });
 
-  it("only returns a line when changed or down, and says plainly when the PC is unreachable", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "flyd-polybot-"));
-    try {
-      const statePath = join(dir, "state.json");
-      const options = { statePath, now: () => new Date(now * 1000) };
-      const first = await runPolybotHourly({ ...options, fetchSnapshot: () => fixture() });
-      expect(first).toContain("Polybot: cash $35.50");
-      expect(await runPolybotHourly({ ...options, fetchSnapshot: () => fixture() })).toBeNull();
+  describe("the hourly check", () => {
+    let dir: string;
+    beforeEach(() => { dir = mkdtempSync(join(tmpdir(), "flyd-polybot-")); });
+    afterEach(() => { rmSync(dir, { recursive: true, force: true }); });
+    const check = (snapshot: Partial<PolybotSnapshot> | null) => runPolybotHourly({
+      statePath: join(dir, "state.json"), now: () => new Date(now * 1000),
+      fetchSnapshot: () => { if (!snapshot) throw new Error("ssh timeout"); return fixture(snapshot); },
+    });
+    const cash = (amount: number, openTied = 0): Partial<PolybotSnapshot> => ({ cashPoints: [[last, amount]], openTied });
 
-      const changed = await runPolybotHourly({
-        ...options,
-        fetchSnapshot: () => fixture({ cashPoints: [[last - 3600, 35.5], [last, 36.1]] }),
-      });
-      expect(changed).toContain("cash $36.10");
+    it("stays quiet through small moves, and money tied up in open positions is not a loss", async () => {
+      expect(await check(cash(35))).toBeNull();
+      expect(await check(cash(33))).toBeNull();
+      expect(await check(cash(20, 13))).toBeNull();
+    });
 
-      const down = await runPolybotHourly({
-        ...options,
-        fetchSnapshot: () => fixture({ cashPoints: [[last - 3600, 35.5], [last, 36.1]], heartbeatTs: now - 40 * 60 }),
-      });
-      expect(down).toContain("trader DOWN");
-      expect(await runPolybotHourly({
-        ...options,
-        fetchSnapshot: () => fixture({ cashPoints: [[last - 3600, 35.5], [last, 36.1]], heartbeatTs: now - 40 * 60 }),
-      })).toContain("trader DOWN");
+    it("says once that the trader stopped, and once that it is back", async () => {
+      expect(await check({ heartbeatTs: now - 40 * 60 })).toBe("The trader has stopped.");
+      expect(await check({ traderRunning: false })).toBeNull();
+      expect(await check({})).toBe("The trader is running again.");
+      expect(await check({})).toBeNull();
+    });
 
-      const unreachable = await runPolybotHourly({ ...options, fetchSnapshot: () => { throw new Error("ssh timeout"); } });
-      expect(unreachable).toBe(PC_UNREACHABLE_LINE);
-      expect(await runPolybotHourly({ ...options, fetchSnapshot: () => { throw new Error("ssh timeout"); } })).toBeNull();
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+    it("says a big loss once, measured from the last high, then only the next one", async () => {
+      await check(cash(40));
+      await check(cash(35));
+      expect(await check(cash(30))).toBe("The trading account is down 25% from its high, from $40.00 to $30.00.");
+      expect(await check(cash(29))).toBeNull();
+      expect(await check(cash(24))).toContain("from $30.00 to $24.00");
+    });
+
+    it("mentions an unreachable PC once, after a few hours", async () => {
+      expect([await check(null), await check(null)]).toEqual([null, null]);
+      expect(await check(null)).toContain("can't tell whether the trader is still running");
+      expect(await check(null)).toBeNull();
+    });
+
+    it("reads the state the old hourly line left behind", async () => {
+      writeFileSync(join(dir, "state.json"), JSON.stringify({ lastLine: "Polybot: cash $28.73", lastAt: "2026-12-18T13:47:58.892Z" }));
+      expect(await check(cash(28.73))).toBeNull();
+    });
   });
 
   it("runs as a deterministic agenda item and stays silent when nothing changed", async () => {

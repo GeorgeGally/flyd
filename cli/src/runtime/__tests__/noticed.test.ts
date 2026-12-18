@@ -24,7 +24,7 @@ beforeEach(() => { home = mkdtempSync(join(tmpdir(), "flyd-noticed-")); path = j
 afterEach(() => { vi.unstubAllEnvs(); rmSync(home, { recursive: true, force: true }); });
 
 const nothing = async () => [];
-const look = (now: Date, deps: NoticedDeps = {}) => runNoticed({ path, now: () => now, finished: nothing, due: nothing, morning: nothing, lines: nothing, session: async () => "window:abcdefgh", ...deps });
+const look = (now: Date, deps: NoticedDeps = {}) => runNoticed({ path, now: () => now, meeting: nothing, finished: nothing, due: nothing, morning: nothing, lines: nothing, session: async () => "window:abcdefgh", ...deps });
 
 describe("what may be said now", () => {
   it("says nothing in his quiet hours, which run past midnight", () => {
@@ -52,7 +52,7 @@ describe("what may be said now", () => {
 
 describe("one look around", () => {
   it("writes one message into his conversation, whole, with why, and nudges him once", async () => {
-    const nudge = vi.fn(async () => undefined);
+    const nudge = vi.fn(async () => true);
     const long = `The harbour quotes are in. ${"Pennard is cheapest by a third. ".repeat(20)}`.trim();
     const due = async () => [{ key: "todo:quotes", kind: "due" as const, text: long, why: "It is on your to-do list with that date." }, finding("todo:later")];
     expect(await look(at(9), { due, nudge })).toMatchObject({ kind: "due", session: "window:abcdefgh" });
@@ -62,6 +62,53 @@ describe("one look around", () => {
     expect(readNoticedChat("window:other-one", path)).toEqual([]);
     expect(nudge).toHaveBeenCalledTimes(1);
     expect(noticedView(path).posts[0]).toMatchObject({ why: "It is on your to-do list with that date." });
+  });
+
+  it("keeps a message unheard while the Mac app is closed, and nudges him once when it opens", async () => {
+    let open = false;
+    const nudge = vi.fn(async () => open);
+    const due = async () => [finding("todo:a")];
+    expect((await look(at(9), { due, nudge }))?.key).toBe("todo:a");
+    expect(readNoticed(path).posts).toMatchObject([{ key: "todo:a", unheard: true }]);
+    expect(await look(at(9, 5), { due, nudge })).toBeNull();
+    open = true;
+    expect(await look(at(9, 10), { due, nudge })).toBeNull();
+    expect(readNoticed(path).posts[0]).not.toHaveProperty("unheard");
+    await look(at(9, 15), { due, nudge });
+    expect(nudge).toHaveBeenCalledTimes(3);
+    expect(readNoticedChat("window:abcdefgh", path)).toHaveLength(1);
+  });
+
+  it("does not nudge about what is past its time, or in his quiet hours", async () => {
+    const closed = async () => false;
+    await look(at(21, 50), { due: async () => [{ ...finding("todo:a"), until: at(0, 0, 11).toISOString() }, finding("todo:b")], nudge: closed });
+    const nudge = vi.fn(async () => true);
+    await look(at(23), { nudge });
+    await look(at(9, 0, 11), { nudge });
+    expect(nudge).not.toHaveBeenCalled();
+  });
+
+  it("nudges about finished work only when its own notification found the app closed", async () => {
+    const nudge = vi.fn(async () => true);
+    const finished = async () => [{ ...finding("inbox:1", "finished"), rang: true }];
+    await look(at(9), { finished, nudge, listening: async () => true });
+    expect(nudge).not.toHaveBeenCalled();
+    await look(at(9, 5), { finished: async () => [{ ...finding("inbox:2", "finished"), rang: true }], nudge, listening: async () => false });
+    expect(nudge).toHaveBeenCalledTimes(1);
+  });
+
+  it("says a meeting first and without the hour's wait, inside the same daily limit", async () => {
+    const meeting = async () => [finding("care:meeting:1", "meeting")];
+    expect((await look(at(9), { due: async () => [finding("todo:a")] }))?.key).toBe("todo:a");
+    expect((await look(at(9, 5), { meeting, due: async () => [finding("todo:b")] }))?.kind).toBe("meeting");
+    changeNoticed((current) => ({ ...current, posts: Array.from({ length: MAX_PER_DAY }, (_, index) => ({ ...finding(`said:${index}`), id: String(index), at: at(9).toISOString() })) }), path);
+    expect(await look(at(10), { meeting })).toBeNull();
+  });
+
+  it("takes a meeting note out of the chat while calendar permission is off", async () => {
+    await look(at(9), { meeting: async () => [finding("care:meeting:1", "meeting")] });
+    expect(readNoticed(path).posts).toHaveLength(1);
+    expect(readNoticedChat("window:abcdefgh", path)).toEqual([]);
   });
 
   it("says nothing at all when there is nothing, and asks no model", async () => {
@@ -150,7 +197,10 @@ describe("what is already on record", () => {
     recordInbox({ itemId: once.id, task: once.task, status: "failed", result: "It broke." }, undefined, at(9));
     expect(await real(at(10))).toBeNull();
     recordInbox({ itemId: once.id, task: once.task, status: "ok", result: "The 07:40 is quickest.\n\nThe 09:10 costs less." }, undefined, at(10));
+    recordInbox({ itemId: hourly.id, task: hourly.task, status: "ok", result: "The tide gauge has stopped.", alert: true }, undefined, at(9));
     expect(await real(at(11))).toMatchObject({ kind: "finished", text: "The 07:40 is quickest.\n\nThe 09:10 costs less." });
+    // A watch that speaks only on a change is news even though it runs every hour.
+    expect(await real(at(11, 5))).toMatchObject({ kind: "finished", text: "The tide gauge has stopped." });
   });
 
   it("says when work he handed over has come back, unless he was still there to see it", async () => {

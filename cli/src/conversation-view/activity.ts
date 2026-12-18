@@ -253,6 +253,8 @@ export interface ActivityRecord {
   sourceRefs?: InitiativeSource[];
   /** Optional longer line for inspectable findings, still subject to plain-word checks. */
   detail?: string;
+  /** The same finding in a sentence or two, for Flyd to say first in chat (runtime/noticed.ts). */
+  say?: string;
   at?: string;
   /** Ambient content stops being relevant after this time; a card is not a week-long alert. */
   expiresAt?: string;

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   rangRecently,
   addAgendaItem, agendaPaths, cancelAgendaItem, deliverNotification, markInboxRead, nextOccurrence, parseLocalDateTime,
-  readAgenda, renewAgendaItem, runDueAgenda, unreadInbox, upcomingAgenda, type AgendaPaths,
+  readAgenda, readInbox, renewAgendaItem, runDueAgenda, unreadInbox, upcomingAgenda, type AgendaPaths, type RunDueDependencies,
 } from "../agenda.js";
 
 describe("agenda", () => {
@@ -156,51 +156,97 @@ describe("agenda", () => {
     }
   });
 
-  it("records a failed task instead of crashing, and skips while another runner holds the lock", async () => {
+  it("skips while another runner holds the lock", async () => {
     addAgendaItem({ task: "Flaky", when: "2026-09-26 08:00" }, paths, at("2026-09-26 07:00"));
     writeFileSync(paths.lock, "");
     const locked = await runDueAgenda({ paths, now: () => at("2026-09-26 08:05"), runTask: async () => "x", notify: async () => {} });
     expect(locked).toEqual({ ran: [], skipped: "locked" });
-    rmSync(paths.lock);
-    const result = await runDueAgenda({
-      paths, now: () => at("2026-09-26 08:05"), notify: async () => {},
-      runTask: async () => { throw new Error("provider down"); },
-    });
-    expect(result.ran[0].status).toBe("failed");
-    expect(unreadInbox(paths)[0].result).toBe("Could not complete: provider down");
   });
 
-  it("runs a failed item again once, and only then tells George plainly, without the error", async () => {
-    addAgendaItem({ task: "Call the bank", when: "2026-09-26 08:00" }, paths, at("2026-09-26 07:00"));
+  describe("a run that failed", () => {
     const seen: Array<{ message: string; kind?: string }> = [];
     const notify = async (_title: string, message: string, kind?: string) => { seen.push({ message, kind }); };
+    const failing = (error: string) => vi.fn(async (): Promise<string> => { throw new Error(error); });
+    const run = async (when: string, runTask: RunDueDependencies["runTask"]) => (await runDueAgenda({ paths, now: () => at(when), runTask, notify })).ran.map((ran) => ran.status);
+    beforeEach(() => { seen.length = 0; });
 
-    let calls = 0;
-    const flaky = vi.fn(async () => { calls += 1; if (calls === 1) throw new Error("provider down"); return "Rang them; all clear."; });
-    await runDueAgenda({ paths, now: () => at("2026-09-26 08:05"), runTask: flaky, notify });
-    expect(flaky).toHaveBeenCalledTimes(2);
-    expect(seen).toEqual([{ message: "Rang them; all clear.", kind: "deliverable" }]);
+    it("is tried again quietly after 10 and 30 minutes, and a late success is all George hears", async () => {
+      addAgendaItem({ task: "Morning brief", when: "2026-09-28 08:00", repeat: "weekdays" }, paths, at("2026-09-27 07:00"));
+      const down = failing("Connection error.");
+      expect(await run("2026-09-28 08:00", down)).toEqual(["retrying"]);
+      expect(await run("2026-09-28 08:05", down)).toEqual([]);
+      expect(await run("2026-09-28 08:10", down)).toEqual(["retrying"]);
+      expect(await run("2026-09-28 08:25", down)).toEqual([]);
+      expect(seen).toEqual([]);
+      expect(readInbox(paths)).toEqual([]);
+      expect(await run("2026-09-28 08:30", async () => "Two people are waiting on you.")).toEqual(["ok"]);
+      expect(seen).toEqual([{ message: "Two people are waiting on you.", kind: "deliverable" }]);
+      expect(readAgenda(paths)[0]).toMatchObject({ enabled: true, lastStatus: "ok", runs: 1, nextRunAt: at("2026-09-29 08:00").toISOString() });
+      expect(readAgenda(paths)[0]).not.toHaveProperty("retry");
+    });
 
-    addAgendaItem({ task: "Second try", when: "2026-09-26 09:00" }, paths, at("2026-09-26 07:00"));
-    const down = vi.fn(async () => { throw new Error("Command failed: ENOENT /tmp/x.sh"); });
-    await runDueAgenda({ paths, now: () => at("2026-09-26 09:05"), runTask: down, notify });
-    expect(down).toHaveBeenCalledTimes(2);
-    expect(seen[1]).toEqual({ message: "\"Second try\" is blocked: I ran it again and it failed. Tell me whether to try another way or drop it.", kind: "blocker" });
-    expect(seen[1]!.message).not.toMatch(/ENOENT|Command failed|\/tmp/);
+    it("that comes round again soon is told only when it keeps failing, and never as a question about a connection", async () => {
+      addAgendaItem({ task: "Morning brief", when: "2026-09-28 08:00", repeat: "weekdays" }, paths, at("2026-09-27 07:00"));
+      const down = failing("Connection error.");
+      const day = async (date: string) => { for (const time of ["08:00", "08:10", "08:30"]) await run(`${date} ${time}`, down); };
+      await day("2026-09-28");
+      expect(down).toHaveBeenCalledTimes(3);
+      expect(seen).toEqual([]);
+      expect(unreadInbox(paths)).toEqual([]);
+      await day("2026-09-29");
+      expect(seen).toEqual([{ message: "\"Morning brief\" hasn't run: the connection was down each time I tried. I'll try again at its next time.", kind: "deliverable" }]);
+      await day("2026-09-30");
+      expect(seen).toHaveLength(1);
+    });
+
+    it("and was wanted once is told after the last try, plainly and without the error", async () => {
+      addAgendaItem({ task: "Call the bank", when: "2026-09-26 09:00" }, paths, at("2026-09-26 07:00"));
+      const down = failing("Command failed: ENOENT /tmp/x.sh");
+      expect(await run("2026-09-26 09:00", down)).toEqual(["retrying"]);
+      expect(upcomingAgenda(paths)).toHaveLength(1);
+      expect(await run("2026-09-26 09:10", down)).toEqual(["retrying"]);
+      expect(await run("2026-09-26 09:30", down)).toEqual(["failed"]);
+      expect(await run("2026-09-26 10:30", down)).toEqual([]);
+      expect(seen).toEqual([{ message: "\"Call the bank\" didn't work, and neither did trying it again. Want me to find another way, or drop it?", kind: "blocker" }]);
+      expect(unreadInbox(paths)[0]!.result).toBe("Could not complete: Command failed: ENOENT /tmp/x.sh");
+    });
+
+    it("is never run again once a tool has run in it", async () => {
+      addAgendaItem({ task: "Draft the reply", when: "2026-09-26 08:00" }, paths, at("2026-09-26 07:00"));
+      const late = vi.fn(async (_task: string, _item: unknown, onTool: (name: string) => void): Promise<string> => {
+        onTool("email_draft");
+        throw new Error("model timed out");
+      });
+      expect(await run("2026-09-26 08:05", late)).toEqual(["failed"]);
+      expect(await run("2026-09-26 08:40", late)).toEqual([]);
+      expect(late).toHaveBeenCalledTimes(1);
+      expect(seen).toEqual([{ message: "\"Draft the reply\" stopped partway, so I haven't run it again in case part of it is already done. Want me to check how far it got?", kind: "blocker" }]);
+    });
   });
 
-  it("never runs a turn again once a tool has run in it, and leaves the failure for George", async () => {
-    addAgendaItem({ task: "Draft the reply", when: "2026-09-26 08:00" }, paths, at("2026-09-26 07:00"));
-    const seen: Array<{ message: string; kind?: string }> = [];
-    const notify = async (_title: string, message: string, kind?: string) => { seen.push({ message, kind }); };
-    const late = vi.fn(async (_task: string, _item: unknown, onTool: (name: string) => void) => {
-      onTool("email_draft");
-      throw new Error("model timed out");
-    });
-    const result = await runDueAgenda({ paths, now: () => at("2026-09-26 08:05"), runTask: late, notify });
-    expect(late).toHaveBeenCalledTimes(1);
-    expect(result.ran[0]!.status).toBe("failed");
-    expect(seen).toEqual([{ message: "\"Draft the reply\" is blocked: it stopped partway, so I didn't run it twice. Tell me whether to try another way or drop it.", kind: "blocker" }]);
+  it("refuses a schedule that is already there, but not the same words at another time", () => {
+    const now = at("2026-09-26 07:00");
+    addAgendaItem({ task: "Hourly Polybot update", when: "2026-09-26 08:00", repeat: "hourly", command: "polybot" }, paths, now);
+    expect(() => addAgendaItem({ task: "Polybot hourly trading update", when: "2026-09-26 08:47", repeat: "hourly", command: "polybot" }, paths, now)).toThrow("already scheduled");
+    addAgendaItem({ task: "Stretch", when: "2026-09-26 09:00", repeat: "daily" }, paths, now);
+    expect(() => addAgendaItem({ task: "stretch.", when: "2026-09-27 09:00", repeat: "daily" }, paths, now)).toThrow("already scheduled");
+    addAgendaItem({ task: "Stretch", when: "2026-09-26 16:00", repeat: "daily" }, paths, now);
+    expect(readAgenda(paths)).toHaveLength(3);
+  });
+
+  it("drops a duplicate that was set up before, keeping the first, and runs it once", async () => {
+    const item = addAgendaItem({ task: "Hourly Polybot update", when: "2026-09-26 08:00", repeat: "hourly", command: "polybot" }, paths, at("2026-09-26 07:00"));
+    writeFileSync(paths.agenda, JSON.stringify([{ ...item, id: "later", task: "Polybot hourly trading update", createdAt: at("2026-09-26 07:30").toISOString() }, item]));
+    const runCommand = vi.fn(async () => null);
+    await runDueAgenda({ paths, now: () => at("2026-09-26 08:05"), runTask: async () => "x", runCommand, notify: async () => {} });
+    expect(runCommand).toHaveBeenCalledTimes(1);
+    expect(readAgenda(paths).map((kept) => kept.id)).toEqual([item.id]);
+  });
+
+  it("marks a result whose notification found no app open", async () => {
+    addAgendaItem({ task: "Compare ferries", when: "2026-09-26 08:00" }, paths, at("2026-09-26 07:00"));
+    await runDueAgenda({ paths, now: () => at("2026-09-26 08:05"), runTask: async () => "The 07:40.", notify: async () => "undelivered" });
+    expect(readInbox(paths)[0]).toMatchObject({ result: "The 07:40.", unheard: true });
   });
 
   it("counts a line as heard only once it was delivered, so one no adapter took can be said again", async () => {

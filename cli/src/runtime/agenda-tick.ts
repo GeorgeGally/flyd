@@ -120,13 +120,14 @@ export async function defaultTickJobs(options: { now?: () => Date; backoffPath?:
       // the Mac only when that conversation is not open. A model is called at most twice a day, for the follow-up.
       name: "noticed", usesModel: false,
       run: async () => {
-        const [{ runNoticed }, { windowOpen }, { deliverNotification }] = await Promise.all([
+        const [{ runNoticed }, { windowOpen }, { deliverNotification, macAppListening }] = await Promise.all([
           import("./noticed.js"), import("../conversation-view/window-presence.js"), import("./agenda.js"),
         ]);
         const post = await runNoticed({
           complete: completeFor("noticed"), ...(options.now ? { now: options.now } : {}),
-          // Finished work has already rung once, when it landed.
-          nudge: async (line, said) => said.kind === "finished" || (said.session && windowOpen(said.session)) ? undefined : deliverNotification("Flyd", line),
+          // With the conversation open he is looking at it. Otherwise only a closed app is worth another go: a line held back for its words stays held.
+          nudge: async (line, said) => Boolean(said.session && windowOpen(said.session)) || await deliverNotification("Flyd", line) !== "undelivered",
+          listening: macAppListening,
         });
         return post ? `said one thing (${post.kind})` : undefined;
       },

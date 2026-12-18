@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { appendJournalTurn } from "../../council/journal.js";
 import { saveTask, type CrewTask } from "../crew.js";
 import { gatherEvidence, improverPrompt, parseImprovement, runSelfImprovement } from "../self-improve.js";
+import { FirstmateDomainTransport } from "../../command/firstmate.js";
 import { saveDomainRun } from "../../command/store.js";
 import type { DomainRun } from "../../command/types.js";
 
@@ -97,7 +98,7 @@ describe("runSelfImprovement", () => {
     title: "Check the calendar for day questions", outcome: "Add a prompt rule and test", why: "George had to ask twice", evidence: ["fix:f1"],
   } }));
 
-  it("dispatches one evidence-backed fix to the crew, then waits for George", async () => {
+  it("dispatches one evidence-backed fix to the crew, then waits for it to finish", async () => {
     seedEvidence();
     const dispatch = vi.fn(async (repo: string, outcome: string) => {
       const dispatched = task({ repo, outcome, status: "running" });
@@ -111,10 +112,18 @@ describe("runSelfImprovement", () => {
     // Starting a fix of its own is Flyd's business, not George's.
     expect(notify).not.toHaveBeenCalled();
 
-    // A day later the fix is still waiting on George: nothing new is started.
+    // A day later the fix is still under way: nothing new is started.
     const later = () => new Date(NOW.getTime() + 25 * 3_600_000);
-    expect((await runSelfImprovement({ complete, dispatch, flydDir: home, now: later })).status).toBe("awaiting_george");
+    expect((await runSelfImprovement({ complete, dispatch, flydDir: home, now: later })).status).toBe("in_progress");
     expect(dispatch).toHaveBeenCalledTimes(1);
+  });
+
+  it("reports a built fix waiting for George's /land as ready to land, not as in progress", async () => {
+    saveTask(task({ status: "ready" }));
+    const dispatch = vi.fn();
+    const result = await runSelfImprovement({ complete: vi.fn(), dispatch, flydDir: home, now: () => NOW });
+    expect(result.status).toBe("ready_to_land");
+    expect(dispatch).not.toHaveBeenCalled();
   });
 
   it("waits only on improvements in its own command store", async () => {
@@ -139,7 +148,7 @@ describe("runSelfImprovement", () => {
       saveDomainRun(run("domain-here"), join(home, "command"));
       const later = () => new Date(NOW.getTime() + 25 * 3_600_000);
       const held = await runSelfImprovement({ complete, dispatch: vi.fn(), flydDir: home, now: later });
-      expect(held).toMatchObject({ status: "awaiting_george", task: { id: "domain-here" } });
+      expect(held).toMatchObject({ status: "in_progress", task: { id: "domain-here" } });
     } finally {
       vi.unstubAllEnvs();
     }
@@ -164,10 +173,42 @@ describe("runSelfImprovement", () => {
       transport: { kind: "firstmate", requestId: "domain-improve", externalId: "note-1" },
     });
     saveDomainRun(run(new Date(NOW.getTime() - 86_400_000).toISOString()));
-    expect((await runSelfImprovement({ complete, flydDir: home, now: () => NOW })).status).toBe("awaiting_george");
+    expect((await runSelfImprovement({ complete, flydDir: home, now: () => NOW })).status).toBe("in_progress");
 
     saveDomainRun(run(new Date(NOW.getTime() - 8 * 86_400_000).toISOString()));
     expect((await runSelfImprovement({ complete, flydDir: home, now: () => NOW })).status).toBe("no_new_evidence");
+  });
+
+  it("sends a fix nobody started within the hour once more, as the same work, and says what it is waiting on", async () => {
+    const run: DomainRun = {
+      id: "domain-stuck", owner: "FirstMate", status: "queued", createdAt: NOW.toISOString(), updatedAt: NOW.toISOString(),
+      request: { id: "domain-stuck", domain: "coding", originalMessage: "Flyd self-improvement: x", intendedOutcome: "Check the list length", doneWhen: ["works"], createdAt: NOW.toISOString(), source: "self-improvement" },
+      transport: { kind: "firstmate", requestId: "domain-stuck", externalId: "note-1" },
+    };
+    vi.stubEnv("FLYD_COMMAND_DIR", join(home, "command"));
+    vi.stubEnv("FLYD_FIRSTMATE", "1");
+    try {
+      saveDomainRun(run);
+      const notes: string[] = [];
+      let up = false;
+      const transport = new FirstmateDomainTransport({ home, exec: async (_script, args, options) => {
+        if (!up) throw new Error("down");
+        notes.push(`${args.join(" ")}\n${options.input}`);
+        return { stdout: JSON.stringify({ id: "note-2", saved: true }), stderr: "" };
+      } });
+      const after = async (minutes: number) => (await runSelfImprovement({ complete, flydDir: home, transport, force: true, now: () => new Date(NOW.getTime() + minutes * 60_000) })).status;
+      up = true;
+      expect(await after(50)).toBe("waiting_to_start");
+      up = false;
+      expect(await after(61)).toBe("waiting_to_start");
+      up = true;
+      expect(await after(66)).toBe("resent");
+      expect(await after(71)).toBe("waiting_to_start");
+      expect(await after(24 * 60)).toBe("waiting_to_start");
+      expect(notes).toHaveLength(1);
+      expect(notes[0]).toContain("FOR ACTIVE DOMAIN RUN domain-stuck");
+      expect(notes[0]).toContain("Check the list length");
+    } finally { vi.unstubAllEnvs(); }
   });
 
   it("does nothing once George has turned it off", async () => {

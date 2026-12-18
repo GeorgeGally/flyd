@@ -28,11 +28,17 @@ Flyd's proactive agenda: self-scheduled follow-ups/briefings run unattended (Cor
 
 Repeating items end: `--until YYYY-MM-DD` (or the `schedule` tool's `until`) sets a last day. A repeating reminder whose task names one project in `projects.json` (never Flyd itself) stops instead of running once it is four weeks old, or at once when the project is paused or done, and George hears one line saying so. `flyd agenda renew <id>` (or `schedule` action `renew`) starts it again with four more weeks. Repo commits are not used as a sign he still works on a project: agents commit under his name.
 
+A run that fails is tried again quietly 10 and 30 minutes after it first failed, unless a tool had already run in it: that one is never run twice. George hears about a one-off or weekly job once its last try fails, a daily one when it fails two days running, an hourly one after a day of failures; a connection error is told as that, never as a question. The same schedule twice is refused, and an old duplicate is dropped (the first made stays).
+
+The hourly Polybot check (`runtime/polybot-hourly.ts`) speaks only when something changed: the trader stopped or came back, the account (cash and open positions) is down 20% from its last high, or the PC has been unreachable for three checks. `flyd polybot report` still prints the full line.
+
 ## Flyd noticed (`cli/src/runtime/noticed.ts`)
 
-Flyd writes to George first. After each agenda pass Core looks once at what it already holds (scheduled and handed-off work that came back, to-dos and dated promises, the prepared morning, and things he said in chat he would do) and posts at most one message into his main conversation. Nothing to say means nothing is said.
+Flyd writes to George first. After each agenda pass Core looks once at what it already holds (a meeting about to begin with someone he has notes on, scheduled and handed-off work that came back, to-dos and dated promises, the prepared morning, and things he said in chat he would do) and posts at most one message into his main conversation. Nothing to say means nothing is said.
 
 - Limits: four a day, an hour between messages that can wait, never the same thing twice, nothing in his quiet hours (22:00 to 07:00 unless he changes them).
+- A message counts as heard only once its Mac notification showed or the conversation was open. Said while the app was closed, it is nudged again within about five minutes of the app opening, unless its time has passed (the meeting began, the day ended).
+- Meetings come from the cards proactive care prepares, under the same Calendar consent; taking that back takes them out of the chat. Reference findings stay in the activity column.
 - Only the check on things he said he would do asks a model, at most twice a day; a late morning greeting may too. No new account is read and nothing is sent to anyone.
 - Each message carries one-tap "Stop telling me this kind of thing". The Noticed page (`/noticed`) lists every message with why it was said, and holds the switches and quiet hours. Saying "stop telling me that" in chat does the same through the `flyd` tool.
 - Kept in `~/.flyd/noticed.json`; messages go when his chat is erased. `FLYD_NOTICED=0` switches it off.
@@ -77,4 +83,4 @@ Flyd writes to George first. After each agenda pass Core looks once at what it a
 
 ## Self-improvement (`flyd improve [status|evidence|run|routing-import|routing-audit|routing-evaluate]`)
 
-Daily governed improvement; routing audits sample successful decisions and weekly retest reviewed assumptions, feeding reviewed development failures into the same one-fix-at-a-time loop. Private data, judge/fallback configuration, review commands and shadow rollout: [flyd-routing-learning.md](flyd-routing-learning.md). `FLYD_SELF_IMPROVE=0` disables.
+Daily governed improvement; routing audits sample successful decisions and weekly retest reviewed assumptions, feeding reviewed development failures into the same one-fix-at-a-time loop. Private data, judge/fallback configuration, review commands and shadow rollout: [flyd-routing-learning.md](flyd-routing-learning.md). A fix FirstMate has not started within an hour is sent once more on the same run. The tick logs `waiting_to_start`, `resent` or `in_progress` for a fix in flight, none of which waits on George, and `ready_to_land` for a built fix that waits for his `/land`. `FLYD_SELF_IMPROVE=0` disables.
