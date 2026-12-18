@@ -9,6 +9,7 @@ import { dispatchCrewTask, listTasks, type CrewTask } from "./crew.js";
 import { listDomainRuns } from "../command/store.js";
 import { isSettled } from "../command/run-state.js";
 import type { DomainRun } from "../command/types.js";
+import type { FirstmateDomainTransport } from "../command/firstmate.js";
 import { routingFailureEvidence } from "../runtime/routing-learning.js";
 import { reviewEvidence, selfReviewDir } from "../council/reply-review.js";
 import { IntelligenceEventStore } from "../intelligence/event-store.js";
@@ -346,7 +347,37 @@ const RUN_EVERY_MS = 24 * 60 * 60 * 1000;
 /** A FirstMate run with no word for this long no longer holds the loop: it was landed or dropped outside Flyd. */
 const DOMAIN_RUN_HOLD_MS = 7 * 86_400_000;
 
-function awaitingGeorge(tasks: CrewTask[], now: Date, flydDir?: string): CrewTask | DomainRun | undefined {
+/** A fix handed over this long ago and still not picked up is sent once more. */
+const RESEND_AFTER_MS = 60 * 60_000;
+
+/**
+ * Sends a fix again that nobody has started within the hour: one message on the same run, carrying the whole request,
+ * so it can never become a second job. Returns the runs sent again now; one that could not be sent is tried next time.
+ */
+export async function resendUnstartedFixes(now: Date, options: { flydDir?: string; transport?: FirstmateDomainTransport } = {}): Promise<DomainRun[]> {
+  if (process.env.FLYD_FIRSTMATE === "0") return [];
+  const late = listDomainRuns(options.flydDir ? join(options.flydDir, "command") : undefined).filter((run) => run.request.source === "self-improvement"
+    && run.transport.kind === "firstmate" && run.status === "queued"
+    // While FirstMate is not running the note waits for it, and is announced when it is back (command/firstmate.ts).
+    && !run.waiting && now.getTime() - Date.parse(run.createdAt) >= RESEND_AFTER_MS
+    && !run.messages?.some((message) => message.from === "flyd" && message.body.startsWith(RESEND_LEAD) && message.deliveredAt));
+  if (!late.length) return [];
+  const [{ FirstmateDomainTransport: Transport, firstmateRequestBody }, { sendRunMessage }] = await Promise.all([import("../command/firstmate.js"), import("../command/messages.js")]);
+  const transport = options.transport ?? new Transport();
+  if (!transport.available()) return [];
+  const sent: DomainRun[] = [];
+  for (const run of late) {
+    const body = `${RESEND_LEAD}, handed over at ${run.createdAt}. It is the same work, not a second job: start it, or say why it can't start.\n\n${firstmateRequestBody(run.request)}`;
+    const outcome = await sendRunMessage({ run, kind: "question", body, from: "flyd", transport });
+    if (outcome.delivered) sent.push(outcome.run ?? run);
+  }
+  return sent;
+}
+
+const RESEND_LEAD = "Sent again because nobody has started it";
+
+/** The improvement already in flight, whoever holds it. Nothing here waits on George. */
+function fixInFlight(tasks: CrewTask[], now: Date, flydDir?: string): CrewTask | DomainRun | undefined {
   const crew = tasks.find((task) => task.source === "self-improvement" && ["running", "verifying", "ready", "landing"].includes(task.status));
   if (crew) return crew;
   return listDomainRuns(flydDir ? join(flydDir, "command") : undefined).find((run) => run.request.source === "self-improvement"
@@ -366,12 +397,15 @@ export interface SelfImproveDependencies {
   notify?: (title: string, message: string) => Promise<void>;
   /** Evidence George just gave in person ("you need to be smarter at X"). */
   extraEvidence?: Evidence[];
+  /** Test seam for sending an unstarted fix again. */
+  transport?: FirstmateDomainTransport;
   /** Test seam; defaults to dispatching a real crewmate. */
   dispatch?: (repo: string, outcome: string, doneWhen: string[]) => Promise<CrewTask>;
 }
 
 export interface SelfImproveResult {
-  status: "disabled" | "not_due" | "awaiting_george" | "no_new_evidence" | "nothing_worth_fixing" | "dispatched" | "not_started";
+  /** waiting_to_start: handed over, not picked up; resent: sent again just now; in_progress: being worked on. */
+  status: "disabled" | "not_due" | "waiting_to_start" | "resent" | "in_progress" | "no_new_evidence" | "nothing_worth_fixing" | "dispatched" | "not_started";
   improvement?: Improvement;
   task?: CrewTask | DomainRun;
   evidence?: number;
@@ -404,12 +438,15 @@ export async function runSelfImprovement(deps: SelfImproveDependencies): Promise
       }
     } catch { /* evidence capture is best effort */ }
   }
+  // Before the daily gate: an unstarted fix is sent again within the hour, not the next day.
+  const resent = await resendUnstartedFixes(now, deps).catch(() => []);
   const dir = deps.dir ?? selfImproveDir();
   const state = readState(dir);
+  if (resent.length) return { status: "resent", task: resent[0]! };
   if (!deps.force && state.lastRunAt && now.getTime() - Date.parse(state.lastRunAt) < RUN_EVERY_MS) return { status: "not_due" };
-  // One improvement in flight at a time: George reviews before the next.
-  const pending = awaitingGeorge(listTasks(), now, deps.flydDir);
-  if (pending) return { status: "awaiting_george", task: pending };
+  // One improvement in flight at a time.
+  const pending = fixInFlight(listTasks(), now, deps.flydDir);
+  if (pending) return { status: pending.status === "queued" ? "waiting_to_start" : "in_progress", task: pending };
 
   const seen = new Set(state.seen);
   const evidence = [...(deps.extraEvidence ?? []), ...gatherEvidence({ flydDir: deps.flydDir, now })];

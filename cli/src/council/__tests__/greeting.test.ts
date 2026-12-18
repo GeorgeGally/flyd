@@ -15,6 +15,7 @@ describe("greeting", () => {
     expect(prompt).toContain("Sunday 27 September");
     expect(prompt).toContain("- Due today: Call Sam 17:00");
     expect(prompt).toContain("No lists");
+    expect(prompt).toContain("one or two short sentences, under 45 words");
     expect(prompt).toContain("Weekends and evenings are lighter");
   });
 
@@ -36,6 +37,7 @@ describe("greeting", () => {
   it("rejects list-shaped or empty replies", () => {
     expect(parseGreeting("- one\n- two")).toBeNull();
     expect(parseGreeting("   ")).toBeNull();
+    expect(parseGreeting("Far too much to read first thing. ".repeat(20))).toBeNull();
     expect(parseGreeting("\"You've got Sam at five.\nThe rest can wait.\"")).toBe("You've got Sam at five. The rest can wait.");
   });
 

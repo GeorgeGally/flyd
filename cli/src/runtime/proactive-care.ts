@@ -6,7 +6,7 @@ import { readMemoryEntries, memoryEntryIsStale, type MemoryEntry } from "../coun
 import { readProjects, type Project } from "../council/projects.js";
 import { latestEdition, type Edition } from "../council/scout.js";
 import { contextScore, lexicalTokens, workFocusFromProjects } from "../council/inspiration.js";
-import { MEETING_PREP_CONTRACT, SourceContractRegistry } from "../intelligence/sensors/source-contracts.js";
+import { GOOGLE_MEETING_PREP_CONTRACT, MEETING_PREP_CONTRACT, SourceContractRegistry } from "../intelligence/sensors/source-contracts.js";
 import { careItems, readCareState } from "../people/care.js";
 import { derivePeople, NOT_PREPARED, personInTitle } from "../people/people.js";
 
@@ -28,6 +28,8 @@ const CREATIVE = /\b(?:design|graphic|visual|art|creative|identity|branding|typo
 const hash = (s: string) => createHash("sha256").update(s).digest("hex").slice(0, 20);
 const dayOf = (d: Date) => [d.getFullYear(), String(d.getMonth() + 1).padStart(2, "0"), String(d.getDate()).padStart(2, "0")].join("-");
 const clean = (s: string, max = 150) => s.replace(/\s+/g, " ").trim().slice(0, max);
+const shortDay = (date: string) => new Date(date + "T00:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "long" });
+const firstSentence = (s: string) => { const line = s.replace(/\s+/g, " ").trim(); return clean((/^.{12,}?[.!?](?=\s)/.exec(line)?.[0] ?? line).replace(/[.!?]+$/, "")) + "."; };
 function validUrl(raw: string): boolean {
   try { const u = new URL(raw); return u.protocol === "https:" && !!u.hostname && !u.username && !u.password; }
   catch { return false; }
@@ -125,7 +127,10 @@ export function meetingCard(event: CareEvent, memory: MemoryEntry[], now: Date):
     ...followups.map(followup),
     ...people.slice(1).map(describePerson),
   ];
+  const told = followups[0] ?? people[0]!;
+  const clock = [start.getHours(), start.getMinutes()].map((part) => String(part).padStart(2, "0")).join(":");
   return {
+    say: "“" + clean(event.title, 72) + "” is at " + clock + ". You noted on " + shortDay(told.date) + ": " + firstSentence(told.text),
     key: "care:meeting:" + hash(event.id + "|" + event.start), kind: "noted", state: "done", at: now.toISOString(), expiresAt: start.toISOString(),
     title: "Before " + clean(event.title, 72),
     line: ("Call in " + Math.ceil(delay / 60_000) + " min · " + facts.join(" · ")).slice(0, 500),
@@ -162,6 +167,31 @@ export function creativeCard(projects: Project[], edition: Edition | null, now: 
       source: clean(item.source, 80), kind: "relevant", ...(item.media && item.media !== "article" ? { media: item.media } : {}),
     })),
   };
+}
+
+/**
+ * The meeting cards prepared for now, as Flyd may say them first in chat. Read from the cards this job
+ * just wrote, so the calendar is not read twice, and only while his consent to meeting prep stands.
+ */
+export function meetingsToSay(now: Date): Array<{ key: string; say: string; expiresAt: string }> {
+  // Google meeting prep puts its own card in the chat (runtime/meeting-prep.ts): never both.
+  if (!meetingChatAllowed() || new SourceContractRegistry().status(GOOGLE_MEETING_PREP_CONTRACT.sourceId) === "enabled") return [];
+  let lines: string[];
+  try { lines = readFileSync(activityRecordPath(), "utf8").split("\n").slice(-300); } catch { return []; }
+  const found = new Map<string, { key: string; say: string; expiresAt: string }>();
+  for (const line of lines) {
+    try {
+      const { key, say, expiresAt } = JSON.parse(line) as ActivityRecord;
+      if (key?.startsWith("care:meeting:") && say && expiresAt && Date.parse(expiresAt) > now.getTime()) found.set(key, { key, say, expiresAt });
+    } catch { /* a truncated record is not a card */ }
+  }
+  return [...found.values()].sort((a, b) => a.expiresAt.localeCompare(b.expiresAt));
+}
+
+/** Whether meeting notes may be said, or still shown, in chat. It only reads his consent: chat draws call it. */
+export function meetingChatAllowed(): boolean {
+  if (process.env.FLYD_PROACTIVE_CARE === "0" || process.env.FLYD_PERSONAL_BRIEFING === "0") return false;
+  try { return new SourceContractRegistry().status(MEETING_PREP_CONTRACT.sourceId) === "enabled"; } catch { return false; }
 }
 
 /** Up to three dated, curated commitments, ordered by due date.

@@ -183,9 +183,46 @@ export function formatPolybotReport(snapshot: PolybotSnapshot, now = snapshot.no
 
 export const PC_UNREACHABLE_LINE = "Polybot: PC unreachable — no update";
 
+/** What the hourly check remembers, so it speaks once about each change. */
 export interface PolybotState {
-  lastLine?: string;
+  /** He has been told the trader stopped. */
+  stopped?: boolean;
+  /** Checks in a row that could not reach the PC. */
+  missed?: number;
+  /** The most the account has held (cash and open positions) since the last loss he was told about. */
+  high?: number;
   lastAt?: string;
+}
+
+/** A loss worth telling him: this much of the account gone since its last high. */
+export const BIG_LOSS = 0.2;
+/** Checks in a row the PC may be unreachable before he hears the trader can't be seen. */
+export const UNREACHABLE_CHECKS = 3;
+
+/** What changed since the last check, in a sentence or two, or null when nothing he needs to hear did. Pure. */
+export function polybotNews(previous: PolybotState, snapshot: PolybotSnapshot | null, now: number): { line: string | null; state: PolybotState } {
+  const lastAt = new Date(now * 1000).toISOString();
+  if (!snapshot) {
+    const missed = (previous.missed ?? 0) + 1;
+    return {
+      line: missed === UNREACHABLE_CHECKS ? "I haven't been able to reach the trading PC for a few hours, so I can't tell whether the trader is still running." : null,
+      state: { ...previous, missed, lastAt },
+    };
+  }
+  const { down } = formatPolybotReport(snapshot, now);
+  const cash = snapshot.cashPoints.at(-1)?.[1];
+  const held = cash === undefined ? undefined : cash + snapshot.openTied;
+  const high = held === undefined ? previous.high : Math.max(previous.high ?? held, held);
+  const lost = held !== undefined && high !== undefined && high > 0 && held <= high * (1 - BIG_LOSS);
+  const says = [
+    ...(down && !previous.stopped ? ["The trader has stopped."] : !down && previous.stopped ? ["The trader is running again."] : []),
+    ...(lost ? [`The trading account is down ${Math.round((1 - held / high) * 100)}% from its high, from ${usd(high)} to ${usd(held)}.`] : []),
+  ];
+  const next = lost ? held : high;
+  return {
+    line: says.length ? says.join(" ") : null,
+    state: { ...(down ? { stopped: true } : {}), ...(next === undefined ? {} : { high: next }), lastAt },
+  };
 }
 
 export function statePath(): string {
@@ -209,6 +246,7 @@ function writeState(path: string, state: PolybotState): void {
   renameSync(temporary, path);
 }
 
+/** The hourly check he asked for: it looks every hour and speaks only when something changed. */
 export async function runPolybotHourly(options: {
   statePath?: string;
   now?: () => Date;
@@ -216,20 +254,9 @@ export async function runPolybotHourly(options: {
 } = {}): Promise<string | null> {
   const path = options.statePath ?? statePath();
   const nowDate = (options.now ?? (() => new Date()))();
-  let line: string;
-  let down = false;
-  try {
-    const snapshot = await (options.fetchSnapshot ?? fetchPolybotSnapshot)();
-    const report = formatPolybotReport(snapshot, nowDate.getTime() / 1000);
-    line = report.line;
-    down = report.down;
-  } catch {
-    line = PC_UNREACHABLE_LINE;
-  }
-  const previous = readState(path);
-  const changed = previous.lastLine !== line;
-  if (!changed && !down) return null;
-  writeState(path, { lastLine: line, lastAt: nowDate.toISOString() });
+  const snapshot = await (async () => (options.fetchSnapshot ?? fetchPolybotSnapshot)())().catch(() => null);
+  const { line, state } = polybotNews(readState(path), snapshot, nowDate.getTime() / 1000);
+  writeState(path, state);
   return line;
 }
 

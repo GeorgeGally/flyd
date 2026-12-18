@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { meetingPrepConsented, commitmentCards, commitmentCard, creativeCard, prepareCreativeForConversation, matchingPeople, meetingCard, runProactiveCare, type CareEvent } from "../proactive-care.js";
+import { meetingPrepConsented, commitmentCards, commitmentCard, creativeCard, prepareCreativeForConversation, matchingPeople, meetingCard, meetingsToSay, runProactiveCare, type CareEvent } from "../proactive-care.js";
 import { parseCalendarMetadata } from "../proactive-calendar.js";
 import { CALENDAR_METADATA_CONTRACT, MEETING_PREP_CONTRACT, SourceContractRegistry } from "../../intelligence/sensors/source-contracts.js";
 import type { MemoryEntry } from "../../council/memory-store.js";
@@ -53,6 +53,19 @@ describe("proactive local personal care", () => {
     );
     expect(entries.map((event) => event.id)).toEqual(["a", "z"]);
     expect(entries.some((event) => event.id === "bad")).toBe(false);
+  });
+
+  it("puts a meeting in a sentence or two he can be told, and tells nothing without his consent", () => {
+    expect(meetingCard(meeting, memory, now)!.say).toBe("“Call with Chris Jones” is at 10:45. You noted on 14 November: Chris Jones has two children.");
+    const promised: MemoryEntry = { id: "c1", section: "Commitments", text: "Send Chris Jones the quote. He asked twice.", date: "2026-11-13", tier: "aging" };
+    expect(meetingCard(meeting, [...memory, promised], now)!.say).toBe("“Call with Chris Jones” is at 10:45. You noted on 13 November: Send Chris Jones the quote.");
+    recordActivity(meetingCard(meeting, memory, now)!);
+    expect(meetingsToSay(now)).toEqual([]);
+    const consent = vi.spyOn(SourceContractRegistry.prototype, "status").mockImplementation((id) => id === MEETING_PREP_CONTRACT.sourceId ? "enabled" : undefined);
+    try {
+      expect(meetingsToSay(now)).toMatchObject([{ expiresAt: new Date(meeting.start).toISOString() }]);
+      expect(meetingsToSay(new Date("2026-11-15T10:46:00"))).toEqual([]);
+    } finally { consent.mockRestore(); }
   });
 
   it("requires fresh, unambiguous full-name evidence before a relationship card", () => {

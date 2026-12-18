@@ -56,7 +56,7 @@ export const assistantTools: AgentTool[] = [
       type: "object",
       properties: {
         action: { type: "string", enum: ["setup", "news", "skills", "skillify", "jobs_status", "run_briefing", "job_hunt", "noticed", "improve"], description: "What to do" },
-        kind: { type: "string", enum: ["finished", "due", "morning", "follow_up"], description: "For noticed: which kind to turn on or off" },
+        kind: { type: "string", enum: ["meeting", "finished", "due", "morning", "follow_up"], description: "For noticed: which kind to turn on or off" },
         on: { type: "boolean", description: "For noticed: whether Flyd may raise that kind" },
         quiet_from: { type: "string", description: "For noticed: HH:MM, when quiet hours begin" },
         quiet_to: { type: "string", description: "For noticed: HH:MM, when they end" },
@@ -439,7 +439,8 @@ export async function runAssistantTool(
                 ? `Self-improvement started: ${result.improvement!.title}. It is built and tested on its own branch and lands only when George says /land. Tell him in plain words what you're changing about yourself; no ids.`
                 : `Self-improvement started: ${result.improvement!.title}. The coding boss owns implementation and verification; Flyd will surface any real decision before authority is exceeded. Tell George in plain words what you're changing about yourself; no ids or backstage names.`;
             }
-            if (result.status === "awaiting_george") return "A self-improvement is already built and waiting for George's /land; tell him that one is ready first.";
+            if (result.status === "waiting_to_start" || result.status === "resent") return "An earlier improvement is handed over and has not started yet, so no second one was opened. Tell George that plainly; it needs nothing from him.";
+            if (result.status === "in_progress") return "An earlier improvement is still being worked on, so no second one was opened. Tell George that plainly; it needs nothing from him.";
             if (result.status === "not_started") return result.task?.failure ?? "I couldn't start that improvement right now; I'll keep it safe and try again when I can.";
             return `No change started (${result.status.replace(/_/g, " ")}). Tell him honestly and say what you'd need to see.`;
           }

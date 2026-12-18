@@ -33,6 +33,10 @@ export interface AgendaItem {
   endedReason?: string;
   /** Deterministic built-in runner instead of a model turn; silent result means nothing to tell George. */
   command?: "polybot";
+  /** A failed run Flyd is quietly trying again: when next, when it first failed, and the run before that one. */
+  retry?: { at: string; firstFailedAt: string; attempt: number; lastRunAt?: string };
+  /** Scheduled runs in a row that never worked, retries included. */
+  missed?: number;
 }
 
 export interface InboxEntry {
@@ -46,6 +50,10 @@ export interface InboxEntry {
   read: boolean;
   /** Flyd's own follow-up (stalled fleet work), never shown to George. */
   internal?: boolean;
+  /** A watch that speaks only on a real change: worth a message in chat even though it runs every hour. */
+  alert?: boolean;
+  /** The Mac app was closed when this finished, so its notification never showed. */
+  unheard?: boolean;
 }
 
 export interface AgendaPaths {
@@ -115,6 +123,34 @@ export function nextOccurrence(previous: Date, repeat: AgendaRepeat, after: Date
   return next;
 }
 
+const clockOf = (item: AgendaItem, parts: "time" | "day" | "full"): string => {
+  const at = formatLocalDateTime(new Date(item.nextRunAt));
+  return parts === "full" ? at : parts === "day" ? `${new Date(item.nextRunAt).getDay()} ${at.slice(11)}` : at.slice(11);
+};
+
+/** Whether two live schedules are the same job: the same built-in watch, or the same words at the same times. Pure. */
+export function sameSchedule(a: AgendaItem, b: AgendaItem): boolean {
+  if (!a.enabled || !b.enabled || a.repeat !== b.repeat || a.command !== b.command) return false;
+  if (a.command) return a.repeat !== "none" || a.nextRunAt === b.nextRunAt;
+  const words = (item: AgendaItem): string => item.task.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  if (words(a) !== words(b)) return false;
+  // Every hour is every hour, whatever the minute; the rest differ by their time of day, weekday or date.
+  if (a.repeat === "hourly") return true;
+  const parts = a.repeat === "none" ? "full" : a.repeat === "weekly" ? "day" : "time";
+  return clockOf(a, parts) === clockOf(b, parts);
+}
+
+function refuseDuplicate(item: AgendaItem, items: readonly AgendaItem[]): void {
+  const twin = items.find((existing) => existing.id !== item.id && sameSchedule(existing, item));
+  if (twin) throw new Error(`That is already scheduled: ${describeAgendaItem(twin)}`);
+}
+
+/** The agenda with each schedule kept once, the earliest made. Pure. */
+export function withoutDuplicates(items: readonly AgendaItem[]): AgendaItem[] {
+  return items.filter((item, index) => !items.some((other, at) => sameSchedule(other, item)
+    && (other.createdAt < item.createdAt || (other.createdAt === item.createdAt && at < index))));
+}
+
 export function addAgendaItem(
   input: { task: string; when: string; repeat?: AgendaRepeat; until?: string; command?: "polybot" },
   paths = agendaPaths(),
@@ -147,7 +183,9 @@ export function addAgendaItem(
     ...(until && repeat !== "none" ? { until: until.toISOString() } : {}),
     ...(input.command ? { command: input.command } : {}),
   };
-  writeAgenda([...readAgenda(paths), item], paths);
+  const items = readAgenda(paths);
+  refuseDuplicate(item, items);
+  writeAgenda([...items, item], paths);
   return item;
 }
 
@@ -158,7 +196,7 @@ export function renewAgendaItem(id: string, paths = agendaPaths(), now = new Dat
   if (!found || found.repeat === "none") return null;
   const due = new Date(found.nextRunAt);
   const next = due.getTime() > now.getTime() ? due : nextOccurrence(due, found.repeat, now)!;
-  const { endedReason: _ended, until, ...rest } = found;
+  const { endedReason: _ended, retry: _retry, until, ...rest } = found;
   const renewed: AgendaItem = {
     ...rest,
     // An end date already behind it would stop it again at once; it is dropped so the renewal stands.
@@ -167,6 +205,7 @@ export function renewAgendaItem(id: string, paths = agendaPaths(), now = new Dat
     nextRunAt: next.toISOString(),
     renewedAt: now.toISOString(),
   };
+  refuseDuplicate(renewed, items);
   writeAgenda(items.map((item) => item.id === id ? renewed : item), paths);
   return renewed;
 }
@@ -241,15 +280,15 @@ export function cancelAgendaItem(id: string, paths = agendaPaths()): AgendaItem 
 
 export function upcomingAgenda(paths = agendaPaths()): AgendaItem[] {
   return readAgenda(paths)
-    .filter((item) => item.enabled)
-    .sort((a, b) => a.nextRunAt.localeCompare(b.nextRunAt));
+    .filter((item) => item.enabled || item.retry)
+    .sort((a, b) => (a.retry?.at ?? a.nextRunAt).localeCompare(b.retry?.at ?? b.nextRunAt));
 }
 
 export function describeAgendaItem(item: AgendaItem): string {
   const repeat = item.repeat === "none" ? "" : ` (${item.repeat}${item.until ? ` until ${formatLocalDateTime(new Date(item.until))}` : ""})`;
   if (!item.enabled && item.endedReason) return `[${item.id}] stopped: ${item.endedReason}${repeat} — ${item.task}`;
-  const when = formatLocalDateTime(new Date(item.nextRunAt));
-  return `[${item.id}] ${when}${repeat} — ${item.task}`;
+  const when = formatLocalDateTime(new Date(item.retry?.at ?? item.nextRunAt));
+  return `[${item.id}] ${when}${item.retry ? ", trying again" : ""}${repeat} — ${item.task}`;
 }
 
 export function readInbox(paths = agendaPaths()): InboxEntry[] {
@@ -300,6 +339,11 @@ export function recordInbox(entry: Omit<InboxEntry, "id" | "at" | "read">, paths
 function appendInbox(entry: InboxEntry, paths: AgendaPaths): void {
   mkdirSync(dirname(paths.inbox), { recursive: true, mode: 0o700 });
   appendFileSync(paths.inbox, `${JSON.stringify(entry)}\n`, { encoding: "utf8", mode: 0o600 });
+}
+
+/** Notes that this result's notification never showed, so the message in chat nudges him instead (runtime/noticed.ts). */
+function markUnheard(id: string, paths: AgendaPaths): void {
+  atomicWrite(paths.inbox, `${readInbox(paths).map((entry) => JSON.stringify(entry.id === id ? { ...entry, unheard: true } : entry)).join("\n")}\n`);
 }
 
 const STALE_LOCK_MS = 20 * 60 * 1000;
@@ -424,6 +468,16 @@ export async function deliverNotificationLine(title: string, message: string, ki
   }
 }
 
+/** Whether the Mac app is connected to Core, so a notification sent now would show. */
+export async function macAppListening(get: (url: string, init: RequestInit) => Promise<{ ok: boolean; json(): Promise<unknown> }> = fetch): Promise<boolean> {
+  try {
+    const response = await get("http://127.0.0.1:4815/health", { signal: AbortSignal.timeout(5_000) });
+    return response.ok && ((await response.json()) as { listeners?: number }).listeners !== 0;
+  } catch {
+    return false;
+  }
+}
+
 export interface RunDueDependencies {
   now?: () => Date;
   paths?: AgendaPaths;
@@ -431,97 +485,145 @@ export interface RunDueDependencies {
   runTask(task: string, item: AgendaItem, onTool: (name: string) => void): Promise<string>;
   /** Runs a deterministic command-backed item; null/empty means nothing to tell George. */
   runCommand?: (command: string, item: AgendaItem) => Promise<string | null>;
-  notify?: (title: string, message: string, kind?: GeorgeKind) => Promise<void>;
+  /** Says one line to George; what became of it, when the sender knows. */
+  notify?: (title: string, message: string, kind?: GeorgeKind) => Promise<NotificationOutcome | void>;
   send?: NotificationSender;
   /** The project a task is about; read from George's projects by default. */
   projectFor?: (task: string) => Promise<AgendaProject | null>;
 }
 
 export interface RunDueResult {
-  ran: Array<{ id: string; task: string; status: "ok" | "failed" }>;
+  ran: Array<{ id: string; task: string; status: "ok" | "failed" | "retrying" }>;
   /** Repeating items that stopped instead of running. */
   ended?: Array<{ id: string; task: string; reason: string }>;
   skipped?: "locked";
 }
 
+/** A failed run is tried again this long after it first failed, before George hears anything. */
+export const RETRY_AFTER_MS = [10 * 60_000, 30 * 60_000] as const;
+
+/**
+ * How many scheduled runs in a row must fail before he is told, once. What comes round again soon matters only when it
+ * keeps failing; a one-off or a weekly job he would otherwise miss.
+ */
+const TELL_AFTER: Record<AgendaRepeat, number> = { none: 1, weekly: 1, daily: 2, weekdays: 2, hourly: 24 };
+
+const CONNECTION_FAILED = /\b(?:connection (?:error|refused|reset|closed|timed? ?out)|fetch failed|network (?:error|unreachable|is unreachable)|socket hang up|ETIMEDOUT|ECONNREFUSED|ECONNRESET|EPIPE|ENOTFOUND|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH)\b/i;
+
+const isDue = (item: AgendaItem, now: Date): boolean =>
+  Boolean(item.retry && Date.parse(item.retry.at) <= now.getTime()) || (item.enabled && Date.parse(item.nextRunAt) <= now.getTime());
+
+/** What George hears about a run that never worked: what happened, and an offer only when there is something to choose. Pure. */
+export function failureLine(item: Pick<AgendaItem, "task" | "repeat">, error: string, acted: boolean): { line: string; kind: GeorgeKind } {
+  const task = `"${item.task.length > 90 ? `${item.task.slice(0, 89)}…` : item.task}"`;
+  const connection = CONNECTION_FAILED.test(error);
+  if (acted) {
+    return connection
+      ? { line: `${task} stopped partway when the connection dropped. I haven't run it again, in case part of it is already done.`, kind: "deliverable" }
+      : { line: `${task} stopped partway, so I haven't run it again in case part of it is already done. Want me to check how far it got?`, kind: "blocker" };
+  }
+  if (connection) {
+    return { line: `${task} hasn't run: the connection was down each time I tried. ${item.repeat === "none" ? "Ask me again whenever you still want it." : "I'll try again at its next time."}`, kind: "deliverable" };
+  }
+  return { line: `${task} didn't work, and neither did trying it again. Want me to find another way, or drop it?`, kind: "blocker" };
+}
+
 export async function runDueAgenda(deps: RunDueDependencies): Promise<RunDueResult> {
   const paths = deps.paths ?? agendaPaths();
   const now = (deps.now ?? (() => new Date()))();
-  if (!readAgenda(paths).some((item) => item.enabled && new Date(item.nextRunAt).getTime() <= now.getTime())) {
+  if (!readAgenda(paths).some((item) => isDue(item, now))) {
     return { ran: [] };
   }
   if (!acquireLock(paths.lock)) return { ran: [], skipped: "locked" };
-  const notify = deps.notify ?? (async (title: string, message: string, kind: GeorgeKind = "deliverable") => {
-    await deliverNotification(title, message, kind, undefined, { send: deps.send });
-  });
+  const notify = deps.notify ?? ((title: string, message: string, kind: GeorgeKind = "deliverable") =>
+    deliverNotification(title, message, kind, undefined, { send: deps.send }));
   const ran: RunDueResult["ran"] = [];
   const ended: NonNullable<RunDueResult["ended"]> = [];
   try {
-    const due = readAgenda(paths).filter((item) => item.enabled && new Date(item.nextRunAt).getTime() <= now.getTime());
-    for (const item of due) {
+    // The same schedule set up twice would do everything twice: the first made is kept.
+    const items = readAgenda(paths);
+    const kept = withoutDuplicates(items);
+    if (kept.length < items.length) writeAgenda(kept, paths);
+    for (const item of kept.filter((candidate) => isDue(candidate, now))) {
+      // Its own time has come round (again), rather than only another try at a run that failed.
+      const scheduled = item.enabled && Date.parse(item.nextRunAt) <= now.getTime();
+      const change = (update: (existing: AgendaItem) => AgendaItem): void =>
+        writeAgenda(readAgenda(paths).map((existing) => existing.id === item.id ? update(existing) : existing), paths);
       // A reminder about a project he has left, or one that has run its four weeks, stops and says so once instead of running again.
-      const project = item.repeat === "none" ? null : await (deps.projectFor ?? namedProject)(item.task);
+      const project = item.repeat === "none" || !scheduled ? null : await (deps.projectFor ?? namedProject)(item.task);
       const stale = staleAgendaItem(item, project, now);
       if (stale) {
-        writeAgenda(readAgenda(paths).map((existing) => existing.id !== item.id ? existing : { ...existing, enabled: false, endedReason: stale.reason }), paths);
+        change(({ retry: _retry, ...existing }) => ({ ...existing, enabled: false, endedReason: stale.reason }));
         appendInbox({ id: randomUUID().slice(0, 8), itemId: item.id, task: item.task, at: now.toISOString(), status: "ok", result: stale.line, read: false }, paths);
         await notify("Flyd", stale.line, "deliverable").catch(() => undefined);
         ended.push({ id: item.id, task: item.task, reason: stale.reason });
         continue;
       }
-      // Advance the schedule before running so a crash cannot re-run the item in a loop.
-      let next = nextOccurrence(new Date(item.nextRunAt), item.repeat, now);
-      const pastEnd = next !== null && item.until !== undefined && next.getTime() > new Date(item.until).getTime();
-      if (pastEnd) next = null;
-      writeAgenda(readAgenda(paths).map((existing) => existing.id !== item.id ? existing : {
-        ...existing,
-        enabled: next !== null,
-        nextRunAt: next ? next.toISOString() : existing.nextRunAt,
-        lastRunAt: now.toISOString(),
-        runs: existing.runs + 1,
-        ...(pastEnd ? { endedReason: "its end date passed" } : {}),
-      }), paths);
-      let status: "ok" | "failed" = "ok";
-      let result: string | null;
-      let toolRan = false;
-      let retried = false;
-      const onTool = () => { toolRan = true; };
-      if (item.command) {
-        try {
-          const runner = deps.runCommand ?? (async (command: string) => (await import("./polybot-hourly.js")).runPolybotAgendaCommand(command));
-          result = ((await runner(item.command, item)) ?? "").trim() || null;
-        } catch (error) {
-          status = "failed";
-          result = `Could not complete: ${error instanceof Error ? error.message : String(error)}`;
-        }
+      // Advance the schedule (and spend the retry) before running so a crash cannot re-run the item in a loop.
+      if (scheduled) {
+        let next = nextOccurrence(new Date(item.nextRunAt), item.repeat, now);
+        const pastEnd = next !== null && item.until !== undefined && next.getTime() > new Date(item.until).getTime();
+        if (pastEnd) next = null;
+        change(({ retry: _retry, ...existing }) => ({
+          ...existing,
+          enabled: next !== null,
+          nextRunAt: next ? next.toISOString() : existing.nextRunAt,
+          lastRunAt: now.toISOString(),
+          runs: existing.runs + 1,
+          ...(pastEnd ? { endedReason: "its end date passed" } : {}),
+        }));
       } else {
-        try {
-          result = (await deps.runTask(item.task, item, onTool)).trim() || "(no answer)";
-        } catch (first) {
-          // Flyd's own to repair: a turn that failed before any tool ran is run again once. One that
-          // failed after a tool ran may already have had effects, so it is never run twice; George decides.
-          try {
-            if (toolRan) throw first;
-            retried = true;
-            result = (await deps.runTask(item.task, item, onTool)).trim() || "(no answer)";
-          } catch (error) {
-            status = "failed";
-            result = `Could not complete: ${error instanceof Error ? error.message : String(error)}`;
-          }
+        change(({ retry: _retry, ...existing }) => existing);
+      }
+      // Another try covers the same ground as the run that failed ("what changed since the last brief").
+      const lastRunAt = scheduled ? item.lastRunAt : item.retry?.lastRunAt;
+      const { lastRunAt: _lastRunAt, ...asSet } = item;
+      const run: AgendaItem = { ...asSet, ...(lastRunAt ? { lastRunAt } : {}) };
+      let failure: string | null = null;
+      let result: string | null = null;
+      let toolRan = false;
+      const onTool = () => { toolRan = true; };
+      try {
+        if (item.command) {
+          const runner = deps.runCommand ?? (async (command: string) => (await import("./polybot-hourly.js")).runPolybotAgendaCommand(command));
+          result = ((await runner(item.command, run)) ?? "").trim() || null;
+        } else {
+          result = (await deps.runTask(item.task, run, onTool)).trim() || "(no answer)";
         }
+      } catch (error) {
+        failure = error instanceof Error ? error.message : String(error);
       }
-      writeAgenda(readAgenda(paths).map((existing) => existing.id === item.id ? { ...existing, lastStatus: status } : existing), paths);
-      if (result !== null) {
-        appendInbox({ id: randomUUID().slice(0, 8), itemId: item.id, task: item.task, at: now.toISOString(), status, result, read: false }, paths);
-        // A failure is his to hear about plainly: what failed, what was tried, and the one thing that clears it.
-        const tried = retried ? "I ran it again and it failed" : "it stopped partway, so I didn't run it twice";
-        await notify(
-          `Flyd — ${item.task.slice(0, 60)}`,
-          status === "failed" ? `"${item.task}" is blocked: ${tried}. Tell me whether to try another way or drop it.` : result,
-          status === "failed" ? "blocker" : "deliverable",
-        ).catch(() => undefined);
+      if (failure === null) {
+        change(({ missed: _missed, ...existing }) => ({ ...existing, lastStatus: "ok" }));
+        if (result !== null) {
+          const id = randomUUID().slice(0, 8);
+          appendInbox({ id, itemId: item.id, task: item.task, at: now.toISOString(), status: "ok", result, read: false, ...(item.command ? { alert: true } : {}) }, paths);
+          const outcome = await notify(`Flyd — ${item.task.slice(0, 60)}`, result, "deliverable").catch(() => undefined);
+          if (outcome === "undelivered") markUnheard(id, paths);
+        }
+        ran.push({ id: item.id, task: item.task, status: "ok" });
+        continue;
       }
-      ran.push({ id: item.id, task: item.task, status });
+      // Flyd's own to repair, quietly. A run that failed after a tool ran may already have had effects, so it is never run again.
+      const attempt = scheduled ? 0 : item.retry?.attempt ?? 0;
+      const firstFailedAt = scheduled ? now.toISOString() : item.retry?.firstFailedAt ?? now.toISOString();
+      const wait = toolRan ? undefined : RETRY_AFTER_MS[attempt];
+      if (wait !== undefined) {
+        // After a sleep the planned time may be long gone: it still waits a while after the try that just failed.
+        const at = new Date(Math.max(Date.parse(firstFailedAt) + wait, now.getTime() + RETRY_AFTER_MS[0])).toISOString();
+        change((existing) => ({ ...existing, lastStatus: "failed", retry: { at, firstFailedAt, attempt: attempt + 1, ...(lastRunAt ? { lastRunAt } : {}) } }));
+        ran.push({ id: item.id, task: item.task, status: "retrying" });
+        continue;
+      }
+      const missed = (item.missed ?? 0) + 1;
+      change((existing) => ({ ...existing, lastStatus: "failed", missed }));
+      const tell = toolRan || missed === TELL_AFTER[item.repeat];
+      appendInbox({ id: randomUUID().slice(0, 8), itemId: item.id, task: item.task, at: now.toISOString(), status: "failed", result: `Could not complete: ${failure}`, read: false, ...(tell ? {} : { internal: true }) }, paths);
+      if (tell) {
+        const { line, kind } = failureLine(item, failure, toolRan);
+        await notify(`Flyd — ${item.task.slice(0, 60)}`, line, kind).catch(() => undefined);
+      }
+      ran.push({ id: item.id, task: item.task, status: "failed" });
     }
   } finally {
     try { unlinkSync(paths.lock); } catch { /* already gone */ }

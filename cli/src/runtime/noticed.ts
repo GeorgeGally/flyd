@@ -12,9 +12,11 @@ import { chatCacheEpoch } from "../conversation-view/chat-cache-erasure.js";
 import { inFlydsVoice } from "../conversation-view/flyd-voice.js";
 import { FLYD_DIR } from "../lib/config.js";
 import { assertNotRealFlydHome } from "../lib/test-home-guard.js";
+import { meetingChatAllowed } from "./proactive-care.js";
 
 /** What a message was about; he can stop each kind on its own. */
 export const NOTICED_KINDS = {
+  meeting: "Before a meeting",
   finished: "Work that came back",
   due: "Something due soon",
   morning: "Your morning",
@@ -33,6 +35,10 @@ export interface NoticedPost {
   why: string;
   /** The conversation it was said in. */
   session?: string;
+  /** ISO: no use nudging him about it after this (the meeting has begun, the day is over). */
+  until?: string;
+  /** In the chat, but no nudge has reached him yet: the Mac app was closed. He is nudged once it is open. */
+  unheard?: true;
 }
 
 export interface NoticedState {
@@ -46,7 +52,10 @@ export interface NoticedState {
 }
 
 /** A thing worth saying, before the limits are applied. */
-export type Finding = Pick<NoticedPost, "key" | "kind" | "text" | "why">;
+export type Finding = Pick<NoticedPost, "key" | "kind" | "text" | "why" | "until"> & {
+  /** It had its own notification when it landed, so with the Mac app open the message needs no nudge. */
+  rang?: boolean;
+};
 
 /** At most this many in a day, and this long between two that can wait. */
 export const MAX_PER_DAY = 4;
@@ -103,11 +112,12 @@ export function quietNow(state: Pick<NoticedState, "quietFrom" | "quietTo">, now
 }
 
 const dayOf = (date: Date): string => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+const endOfDay = (date: Date): string => new Date(date.getFullYear(), date.getMonth(), date.getDate() + 1).toISOString();
 const flat = (text: string): string => text.replace(/\s+/g, " ").trim();
 const clip = (text: string, max: number): string => { const line = flat(text); return line.length > max ? `${line.slice(0, line.lastIndexOf(" ", max - 1) > max / 2 ? line.lastIndexOf(" ", max - 1) : max - 1)}…` : line; };
 const keyOf = (...parts: string[]): string => `${parts[0]}:${createHash("sha256").update(parts.join("|")).digest("hex").slice(0, 16)}`;
 
-/** The first of these he may be told now, or null. Finished work and things due do not wait for the gap. Pure. */
+/** The first of these he may be told now, or null. Meetings, finished work and things due do not wait for the gap. Pure. */
 export function nextToSay(state: NoticedState, findings: readonly Finding[], now: Date): Finding | null {
   if (quietNow(state, now)) return null;
   const today = state.posts.filter((post) => dayOf(new Date(post.at)) === dayOf(now));
@@ -116,7 +126,7 @@ export function nextToSay(state: NoticedState, findings: readonly Finding[], now
   const last = Math.max(0, ...state.posts.map((post) => Date.parse(post.at)));
   const waited = now.getTime() - last >= GAP_MS;
   return findings.find((finding) => !state.stopped.includes(finding.kind) && !said.has(finding.key) && finding.text.trim()
-    && (waited || finding.kind === "finished" || finding.kind === "due")) ?? null;
+    && (waited || finding.kind === "meeting" || finding.kind === "finished" || finding.kind === "due")) ?? null;
 }
 
 // ── What there is to say ───────────────────────────────────────────────────────────────────────────────────────────
@@ -130,11 +140,11 @@ async function finishedFindings(now: Date): Promise<Finding[]> {
   const items = new Map(readAgenda().map((item) => [item.id, item]));
   const scheduled = georgeInbox().filter((entry) => recent(entry.at) && entry.status !== "failed").flatMap((entry): Finding[] => {
     const item = items.get(entry.itemId);
-    // What runs every hour is a feed, not news; a held decision keeps its own card.
-    if (!item || item.repeat === "hourly" || !entry.result.trim()) return [];
+    // What runs every hour is a feed, not news, unless it is a watch that speaks only on a change; a held decision keeps its own card.
+    if (!item || (item.repeat === "hourly" && !entry.alert) || !entry.result.trim()) return [];
     const morning = isMorningBriefTask(entry.task);
     return [{
-      key: morning ? `morning:${dayOf(new Date(entry.at))}` : `inbox:${entry.id}`, kind: morning ? "morning" : "finished", text: inFlydsVoice(entry.result.trim()),
+      key: morning ? `morning:${dayOf(new Date(entry.at))}` : `inbox:${entry.id}`, kind: morning ? "morning" : "finished", text: inFlydsVoice(entry.result.trim()), rang: !entry.unheard,
       why: morning ? "You asked for a morning brief." : `You asked me to do this: “${clip(entry.task, 120)}”`,
     }];
   });
@@ -148,6 +158,8 @@ async function finishedFindings(now: Date): Promise<Finding[]> {
     return [{
       key: `answer:${answer.reportId ?? answer.runId}`, kind: "finished",
       text: `What you asked for is back: “${clip(objective.words, 90)}”\n\n${lead}\n\nThe whole of it is under your message.`,
+      // Its report rings on its own when it lands (runtime/delivered.ts).
+      rang: true,
       why: "You handed me this, and the team has finished it.",
     }];
   });
@@ -166,15 +178,23 @@ async function dueFindings(now: Date): Promise<Finding[]> {
     if (!status || status.daysPastDue < -1 || status.daysPastDue > 2) return [];
     const when = status.state === "passed" ? "This was due" : status.state === "today" ? "Due today" : "Due tomorrow";
     const day = status.state === "passed" ? ` ${status.daysPastDue === 1 ? "yesterday" : "two days ago"}` : "";
-    return [{ key: keyOf("todo", todo.id, todo.dueAt ?? "", status.state), kind: "due", text: `${when}${day}: ${clip(todo.description, 240)}`, why: "It is on your to-do list with that date." }];
+    return [{ key: keyOf("todo", todo.id, todo.dueAt ?? "", status.state), kind: "due", until: endOfDay(now), text: `${when}${day}: ${clip(todo.description, 240)}`, why: "It is on your to-do list with that date." }];
   });
   // A dated promise to a known person already has its own line in the chat (people/care.ts).
   const memory = attempt(() => readMemoryEntries());
   const inChat = new Set(attempt(() => care.careItems(derivePeople({ now, memory }), now)).flatMap((item) => item.texts));
   const promises = attempt(() => commitmentCards(memory.filter((entry) => !inChat.has(entry.text)), now)).map((card): Finding => ({
-    key: card.key!, kind: "due", text: `${card.title}. ${card.line}`, why: "You told me about it and gave it a date.",
+    key: card.key!, kind: "due", until: endOfDay(now), text: `${card.title}. ${card.line}`, why: "You told me about it and gave it a date.",
   }));
   return [...todos, ...promises];
+}
+
+/** A meeting about to begin with someone he has notes on, from the cards proactive care prepared. */
+async function meetingFindings(now: Date): Promise<Finding[]> {
+  const { meetingsToSay } = await import("./proactive-care.js");
+  return meetingsToSay(now).map((card): Finding => ({
+    key: card.key, kind: "meeting", text: card.say, until: card.expiresAt, why: "It is in your calendar, and you told me about the person you are meeting.",
+  }));
 }
 
 /** Today's opening, as prepared before he was up; composed now if the morning went by with the Mac asleep. */
@@ -185,7 +205,7 @@ async function morningFinding(now: Date, state: NoticedState, complete: ((prompt
     import("../council/morning.js"), import("./session-briefing.js"), import("../council/greeting.js"), import("../lib/user-profile.js"), import("./agenda.js"),
   ]);
   // His own morning brief is on its way today: that one is said instead.
-  if (readAgenda().some((item) => item.enabled && isMorningBriefTask(item.task) && dayOf(new Date(item.nextRunAt)) === dayOf(now))) return [];
+  if (readAgenda().some((item) => isMorningBriefTask(item.task) && (item.retry || (item.enabled && dayOf(new Date(item.nextRunAt)) === dayOf(now))))) return [];
   const prepared = readMorning(now);
   const said = state.posts.some((post) => dayOf(new Date(post.at)) === dayOf(now));
   let briefing = prepared?.briefing ?? [];
@@ -197,7 +217,7 @@ async function morningFinding(now: Date, state: NoticedState, complete: ((prompt
   const text = greeting.replace(/\s*\(\/brief[^)]*\)/g, "").trim();
   // Nothing gathered, or nothing pressing: he is not told that there is nothing to tell.
   if (!briefing.length || !text || /^(?:Nothing pressing|What's on your mind|A few other things are waiting)/.test(text)) return [];
-  return [{ key, kind: "morning", text, why: "What matters today, from your agenda, to-dos, notes and the work under way." }];
+  return [{ key, kind: "morning", text, until: endOfDay(now), why: "What matters today, from your agenda, to-dos, notes and the work under way." }];
 }
 
 /** Him saying he will do something, not asking for it. */
@@ -258,20 +278,31 @@ export interface NoticedDeps {
   path?: string;
   /** The model call for the follow-up check and a late morning; without one, neither runs. */
   complete?: (prompt: string) => Promise<string>;
+  meeting?: (now: Date) => Promise<Finding[]>;
   finished?: (now: Date) => Promise<Finding[]>;
   due?: (now: Date) => Promise<Finding[]>;
   morning?: (now: Date, state: NoticedState) => Promise<Finding[]>;
   lines?: (now: Date) => Promise<ChatLine[]>;
   /** The conversation he last talked in. */
   session?: () => Promise<string | undefined>;
-  /** A nudge on the Mac, so he knows there is a message; the message itself is in the chat. */
-  nudge?: (line: string, post: NoticedPost) => Promise<unknown>;
+  /** A nudge on the Mac, so he knows there is a message; the message itself is in the chat. False when the Mac app was not there to show it. */
+  nudge?: (line: string, post: NoticedPost) => Promise<boolean>;
+  /** Whether the Mac app is there now to show a notification. */
+  listening?: () => Promise<boolean>;
 }
 
 /** His one lasting conversation, which every window opens. */
 async function mainSession(): Promise<string | undefined> {
   const [{ FlydDesk }, { LASTING_SESSION }] = await Promise.all([import("../conversation-view/flyd-desk.js"), import("../conversation-view/window-presence.js")]);
   return new FlydDesk({ answer: async () => "" }).historySessions().find((session) => LASTING_SESSION.test(session.id))?.id;
+}
+
+/** Nudges him about a message in the chat, and marks it heard only if the nudge got to him. */
+async function nudgeFor(post: NoticedPost, nudge: NonNullable<NoticedDeps["nudge"]>, path: string): Promise<boolean> {
+  const line = clip(post.text.split("\n").find((part) => part.trim()) ?? post.text, 180);
+  if (!await nudge(line, post).catch(() => false)) return false;
+  changeNoticed((current) => ({ ...current, posts: current.posts.map((item) => { if (item.id !== post.id) return item; const { unheard: _unheard, ...heard } = item; return heard; }) }), path);
+  return true;
 }
 
 let running = false;
@@ -285,6 +316,9 @@ export async function runNoticed(deps: NoticedDeps = {}): Promise<NoticedPost | 
     const path = deps.path ?? noticedPath();
     const state = readNoticed(path);
     if (quietNow(state, now)) return null;
+    // What was said while the Mac app was closed, one nudge a look, oldest first.
+    const unheard = state.posts.find((post) => post.unheard && !state.stopped.includes(post.kind) && (post.kind !== "meeting" || meetingChatAllowed()) && !(Date.parse(post.until ?? "") <= now.getTime()));
+    if (unheard && deps.nudge && await nudgeFor(unheard, deps.nudge, path)) return null;
     const wanted = (kind: NoticedKind): boolean => !state.stopped.includes(kind);
     // One source that cannot be read never silences the others.
     const from = async (kind: NoticedKind, read: () => Promise<Finding[]>): Promise<Finding[]> => {
@@ -295,7 +329,10 @@ export async function runNoticed(deps: NoticedDeps = {}): Promise<NoticedPost | 
       const finding = nextToSay(state, findings, now);
       if (!finding) return null;
       const session = await (deps.session ?? mainSession)().catch(() => undefined);
-      const post: NoticedPost = { id: keyOf("noticed", finding.key, now.toISOString()).slice("noticed:".length), ...finding, at: now.toISOString(), ...(session ? { session } : {}) };
+      const { rang, ...about } = finding;
+      const nudge = rang && await (deps.listening ?? (async () => true))() ? undefined : deps.nudge;
+      // Unheard until the nudge is known to have shown, so a crash in between loses nothing.
+      const post: NoticedPost = { id: keyOf("noticed", finding.key, now.toISOString()).slice("noticed:".length), ...about, at: now.toISOString(), ...(session ? { session } : {}), ...(nudge ? { unheard: true as const } : {}) };
       let said = false;
       // Another process may have said it while this one looked: the file decides.
       changeNoticed((current) => {
@@ -303,10 +340,11 @@ export async function runNoticed(deps: NoticedDeps = {}): Promise<NoticedPost | 
         said = true;
         return { ...current, posts: [...current.posts, post] };
       }, path);
-      if (said) await deps.nudge?.(clip(post.text.split("\n").find((line) => line.trim()) ?? post.text, 180), post)?.catch(() => undefined);
+      if (said && nudge) await nudgeFor(post, nudge, path);
       return said ? post : null;
     };
     const urgent = [
+      ...await from("meeting", () => (deps.meeting ?? meetingFindings)(now)),
       ...await from("finished", () => (deps.finished ?? finishedFindings)(now)),
       ...await from("due", () => (deps.due ?? dueFindings)(now)),
       ...await from("morning", () => deps.morning ? deps.morning(now, state) : morningFinding(now, state, deps.complete)),
@@ -327,7 +365,9 @@ export async function runNoticed(deps: NoticedDeps = {}): Promise<NoticedPost | 
 
 /** When chat was last erased, so nothing drawn from it is shown again. */
 function shownPosts(path: string): NoticedPost[] {
-  const { posts } = readNoticed(path);
+  const { posts: all } = readNoticed(path);
+  // What came from his calendar goes from the chat as soon as he takes that permission back.
+  const posts = all.some((post) => post.kind === "meeting") && !meetingChatAllowed() ? all.filter((post) => post.kind !== "meeting") : all;
   const erased = posts.length ? Date.parse(chatCacheEpoch()) : NaN;
   return posts.filter((post) => !(Date.parse(post.at) <= erased));
 }
