@@ -281,6 +281,8 @@ const TOOL_GUIDE: Array<[string[], string]> = [
   [["drive_search", "drive_read"], "- drive_search / drive_read: find and read Google Drive documents"],
   [["email_draft"], "- email_draft: compose and save a draft in the chosen email account; never sends"],
   [["drive_compose"], "- drive_compose: create a Google Doc"],
+  [["mac_mail_mailboxes", "mac_mail_search", "mac_mail_unread", "mac_mail_read"], "- mac_mail_mailboxes / mac_mail_search / mac_mail_unread / mac_mail_read: the Mail app on this Mac, read-only, once George has switched Mac Mail on in Settings; attachment names only"],
+  [["mac_mail_draft"], "- mac_mail_draft: open a new, unsent draft in the Mac's Mail app when George asks; he approves it first and sends it himself"],
   [["web_search"], "- web_search(query): current facts from the web — news, sports, prices, weather, schedules, releases, people"],
   [["read_url"], "- read_url(url): read a specific page"],
   [["recall"], "- recall(action=search|window|trace|sessions, query?, source?, radius?): search past evidence, inspect surrounding original conversation turns, or follow decision/source causation when needed. Use event:source citations; an old Flyd reply is not proof the work happened."],
@@ -299,7 +301,7 @@ const TOOL_GUIDE: Array<[string[], string]> = [
   [["edit_file", "write_file"], "- edit_file / write_file(…, repo?): change code"],
   [["bash"], "- bash(…, repo?): run a shell command; verify code changes with it"],
 ];
-const ACCOUNT_TOOLS = ["connected_accounts", "email_search", "email_read", "email_mailboxes", "drive_search", "drive_read", "email_draft", "drive_compose"];
+const ACCOUNT_TOOLS = ["connected_accounts", "email_search", "email_read", "email_mailboxes", "drive_search", "drive_read", "email_draft", "drive_compose", "mac_mail_mailboxes", "mac_mail_search", "mac_mail_unread", "mac_mail_read", "mac_mail_draft"];
 
 /** The prompt's tool guide for the tools offered (every tool when the caller does not say). */
 export function toolGuide(offered?: string[]): string {
@@ -1106,6 +1108,11 @@ export function describeToolActivity(name: string, input: Record<string, unknown
     case "email_search":
     case "email_mailboxes": return "Checking your email";
     case "email_draft": return "Drafting the email";
+    case "mac_mail_mailboxes":
+    case "mac_mail_search":
+    case "mac_mail_unread":
+    case "mac_mail_read": return "Checking Mail";
+    case "mac_mail_draft": return "Opening a draft in Mail";
     case "drive_read":
     case "drive_search": return "Looking through your Drive";
     case "drive_compose": return "Writing the document";

@@ -1182,6 +1182,10 @@ export class ConversationViewServer {
       await this.feedsAction(req, res);
       return;
     }
+    if (url.pathname === "/api/mac-mail") {
+      await this.macMailAction(req, res);
+      return;
+    }
     if (url.pathname === "/api/noticed") {
       await this.noticedAction(req, res);
       return;
@@ -2444,6 +2448,28 @@ export class ConversationViewServer {
       if (error instanceof feeds.FeedError) { sendJson(res, 400, { error: error.message }); return; }
       if (error instanceof SyntaxError) { sendJson(res, 400, { error: "That request wasn't understood." }); return; }
       sendJson(res, 500, { error: "The feeds couldn't be saved. Try again in a moment." });
+    }
+  }
+
+  /** Settings' Mac Mail switch: George's own choice, off until he turns it on. Only this page changes it. */
+  private async macMailAction(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const origin = req.headers.origin;
+    if ((origin !== undefined && !isLoopbackHost(origin.replace(/^http:\/\//, ""), this.port)) ||
+        !sameToken(req.headers["x-flyd-view-token"], this.token)) {
+      sendJson(res, 403, { error: "forbidden" });
+      return;
+    }
+    const mail = await import("../connectors/mac-mail.js");
+    if (req.method === "GET") { sendJson(res, 200, { enabled: mail.macMailEnabled() }); return; }
+    if (req.method !== "POST") { sendJson(res, 405, { error: "method not allowed" }); return; }
+    try {
+      const payload = JSON.parse(await readBody(req, 1024)) as Record<string, unknown> | null;
+      if (!payload || typeof payload.enabled !== "boolean") { sendJson(res, 400, { error: "That request wasn't understood." }); return; }
+      mail.setMacMailEnabled(payload.enabled);
+      sendJson(res, 200, { enabled: mail.macMailEnabled() });
+    } catch (error) {
+      if (error instanceof SyntaxError) { sendJson(res, 400, { error: "That request wasn't understood." }); return; }
+      sendJson(res, 500, { error: "The switch couldn't be saved. Try again in a moment." });
     }
   }
 

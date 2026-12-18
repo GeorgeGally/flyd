@@ -3,7 +3,7 @@ import { BASE_STYLE } from "./page/base-style.js";
 import { DOCK_STYLE, dockMarkup } from "./page/dock.js";
 import { themeBootScript, type ViewTheme } from "./view-theme.js";
 
-// Settings, reached from the rail on the main screen. Its one section is Feeds: the RSS feeds and
+// Settings, reached from the rail on the main screen. Its sections are Feeds and Mac Mail. Feeds: the RSS feeds and
 // subreddits the news is read from. The narrower column adds one; the wider one lists them by kind
 // and category, each with Pause or Resume and Remove (asked in place, never a browser dialog).
 // Every change goes through /api/feeds to the scout's own sources file.
@@ -56,6 +56,12 @@ h2 { margin: 0 0 10px; font: 600 21px/1.25 var(--sans); color: var(--strong); le
 @media (prefers-reduced-motion: reduce) { .feed.fresh { animation: none; } }
 .note { margin: 40px 0 0; max-width: 36em; font: 400 15px/1.5 var(--sans); color: var(--muted); text-wrap: pretty; }
 .empty { color: var(--muted); }
+.source { margin: 48px 0 0; padding: 40px 0 0; border-top: 1px solid var(--faint); }
+.source .lede { margin-bottom: 16px; }
+.source ul { margin: 0 0 20px; padding: 0 0 0 1.1em; max-width: 30em; color: var(--muted); font: 400 15px/1.5 var(--sans); }
+.source li { margin: 0 0 6px; }
+.source-state { margin: 0; font: 500 16px/1.4 var(--sans); color: var(--strong); }
+.source .go { margin-top: 36px; }
 ${DOCK_STYLE}
 @media (max-width: 760px) {
   body { overflow: auto; font-size: 16px; }
@@ -238,6 +244,47 @@ const SCRIPT = String.raw`
 })();
 `;
 
+// Mac Mail: one switch, off until George turns it on. Every change goes through /api/mac-mail.
+const MAIL_SCRIPT = String.raw`
+(function () {
+  var token = document.body.dataset.token || "";
+  var state = document.getElementById("mail-state");
+  var button = document.getElementById("mail-toggle");
+  var said = document.getElementById("mail-said");
+  var on = false;
+  function api(body, retried) {
+    return fetch("/api/mac-mail", {
+      method: body ? "POST" : "GET",
+      headers: { "content-type": "application/json", "x-flyd-view-token": token },
+      body: body ? JSON.stringify(body) : undefined
+    }).then(function (res) {
+      if (res.status === 403 && !retried) {
+        return fetch("/api/token").then(function (r) { return r.json(); }).then(function (data) { token = data.token || token; return api(body, true); });
+      }
+      return res.json().catch(function () { return {}; }).then(function (data) {
+        if (!res.ok) throw new Error(data.error || "That didn't work. Try again in a moment.");
+        return data;
+      });
+    });
+  }
+  function show(enabled) {
+    on = !!enabled;
+    state.textContent = on ? "On. Flyd can read Mail when you ask." : "Off. Flyd can't see your Mail.";
+    button.textContent = on ? "Turn off Mac Mail" : "Turn on Mac Mail";
+    button.disabled = false;
+  }
+  button.addEventListener("click", function () {
+    button.disabled = true;
+    said.textContent = "";
+    api({ enabled: !on }).then(function (data) {
+      show(data.enabled);
+      said.textContent = data.enabled ? "The first time Flyd reads Mail, macOS asks whether Flyd may control Mail. Choose OK." : "";
+    }).catch(function (error) { button.disabled = false; said.textContent = error.message; });
+  });
+  api().then(function (data) { show(data.enabled); }).catch(function (error) { state.textContent = error.message; });
+})();
+`;
+
 export function renderSettingsPage(options: { token: string; theme?: ViewTheme }): string {
   return `<!doctype html>
 <html lang="en" data-theme="dark">
@@ -263,10 +310,24 @@ ${themeBootScript(options.theme)}
       <button class="go" id="go" type="submit">Add feed</button>
       <p class="said" id="said" role="status" aria-live="polite"></p>
     </form>
+    <section class="source" aria-labelledby="mail-title">
+      <h2 id="mail-title">Mac Mail</h2>
+      <p class="lede">Let Flyd look through the Mail app on this Mac when you ask it to.</p>
+      <ul>
+        <li>It can list your mailboxes, search, show what's unread and read a message.</li>
+        <li>It can open a new draft for you to check, after you say yes. You send it yourself.</li>
+        <li>It never sends, deletes, moves or flags mail, and never opens attachments.</li>
+        <li>What it reads isn't kept in its memory unless you ask it to remember something.</li>
+      </ul>
+      <p class="source-state" id="mail-state" role="status" aria-live="polite">Off. Flyd can't see your Mail.</p>
+      <button class="go" id="mail-toggle" type="button">Turn on Mac Mail</button>
+      <p class="said" id="mail-said" role="status" aria-live="polite"></p>
+    </section>
   </section>
   <div class="feeds" id="feeds" aria-label="Your feeds"></div>
 </div>
 <script>${SCRIPT}</script>
+<script>${MAIL_SCRIPT}</script>
 </body>
 </html>`;
 }

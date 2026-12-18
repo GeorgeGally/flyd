@@ -102,7 +102,7 @@ export const personalTools: AgentTool[] = [
   },
   {
     name: "mac",
-    description: "Control George's Mac. action=open opens a URL, file, or app (target); notify shows a notification (text); clipboard_read / clipboard_write (text) use the clipboard — write only when George asks to copy something, never unprompted, since it replaces what he has copied; applescript runs an AppleScript (script) to drive any app — Notes, Mail drafts, Music, Finder, Safari tabs.",
+    description: "Control George's Mac. action=open opens a URL, file, or app (target); notify shows a notification (text); clipboard_read / clipboard_write (text) use the clipboard — write only when George asks to copy something, never unprompted, since it replaces what he has copied; applescript runs an AppleScript (script) to drive any app — Notes, Music, Finder, Safari tabs. Never the Mail app: use the mac_mail tools.",
     input_schema: {
       type: "object",
       properties: {
@@ -518,7 +518,7 @@ export async function runPersonalTool(
   input: Record<string, unknown>,
   deps: PersonalToolDependencies = {},
 ): Promise<string> {
-  if (CONNECTOR_TOOL_NAMES.has(name)) return runConnectorTool(name, input, deps.connectors);
+  if (CONNECTOR_TOOL_NAMES.has(name)) return runConnectorTool(name, input, { ...deps.connectors, ...(deps.background ? { background: true } : {}) });
   const run = deps.runOsascript ?? ((script: string, args: string[]) => defaultOsascript(script, args, deps.background));
   const osascript = deps.background
     ? async (script: string, args: string[]) => {

@@ -54,7 +54,7 @@ export function resetSessionAllowances(): void {
 }
 
 /** Tools whose output is third-party content that could carry injected instructions. */
-const UNTRUSTED_OUTPUT_TOOLS = new Set(["read_url", "web_search", "email_search", "email_read", "drive_search", "drive_read", "whatsapp_search", "whatsapp_read"]);
+const UNTRUSTED_OUTPUT_TOOLS = new Set(["read_url", "web_search", "email_search", "email_read", "drive_search", "drive_read", "whatsapp_search", "whatsapp_read", "mac_mail_search", "mac_mail_unread", "mac_mail_read"]);
 
 export function marksTurnUntrusted(name: string): boolean {
   return UNTRUSTED_OUTPUT_TOOLS.has(name);
@@ -239,6 +239,7 @@ export function classifyToolCall(name: string, input: Record<string, unknown>): 
     case "whatsapp_draft":
     case "email_draft":
     case "drive_compose":
+    case "mac_mail_draft":
       return "local";
     case "schedule": return input.action === "list" ? "read" : "local";
     case "todos": return input.action === "list" ? "read" : "local";
@@ -324,6 +325,7 @@ function describe(name: string, input: Record<string, unknown>): string {
       const after = Array.isArray(input.after_land) ? input.after_land.map(String) : [];
       return `build "${clip(String(input.outcome ?? ""), 80)}"${after.length ? `, then ${after.join(" and ")} once you land it` : ""}`;
     }
+    case "mac_mail_draft": return `open a Mail draft to ${clip(String(input.to ?? ""), 80)}: "${clip(String(input.subject ?? ""), 60)}"`;
     case "whatsapp_send": return `send WhatsApp draft ${clip(String(input.id ?? ""), 40)}`;
     case "start_knowledge_task":
       return `research "${clip(String(input.outcome ?? ""), 80)}"`;
@@ -439,6 +441,17 @@ export function touchesSecret(name: string, input: Record<string, unknown>): boo
   return Boolean(text) && SECRET.test(text);
 }
 
+const MAIL_APP = /\bapp(?:lication)?\s+(?:id\s+)?["'](?:Mail|com\.apple\.mail)["']|\bApplication\(\s*["'](?:Mail|com\.apple\.mail)["']\s*\)|Library\/(?:Mail|Containers\/com\.apple\.mail)\b/i;
+
+/** A call that would drive the Mail app or read its files on disk outside the mac_mail tools. */
+export function drivesMail(name: string, input: Record<string, unknown>): boolean {
+  const text = name === "bash" ? String(input.command ?? "")
+    : name === "mac" ? `${String(input.script ?? "")} ${String(input.target ?? "")}`
+    : ["read_file", "list_files", "grep", "glob"].includes(name) ? `${String(input.path ?? "")} ${String(input.pattern ?? "")}`
+    : "";
+  return Boolean(text) && MAIL_APP.test(text);
+}
+
 /** What became of one requested tool call, in the words its worker was given. */
 export type ToolCallStatus = "executed" | "denied" | "unavailable" | "skipped";
 
@@ -494,6 +507,11 @@ export function decideToolCall(
   if (touchesSecret(name, input)) {
     return { kind: "deny", category, reason: `${describe(name, input)} (credentials stay out of the conversation; use the tool that needs them instead)` };
   }
+  // Mac Mail is reached only through its own tools, which honour George's switch and mark what they read as outside
+  // content. AppleScript or shell driving Mail, or reading Mail's files on disk, would go round both.
+  if (drivesMail(name, input)) {
+    return { kind: "deny", category, reason: `${describe(name, input)} (the Mail app is reached only through the mac_mail tools)` };
+  }
   // A WhatsApp draft goes out only on George's own "Send WhatsApp draft <id>" or the
   // People page's Send, after he has seen it; no autonomy level or "always" covers it.
   if (name === "whatsapp_send") {
@@ -526,6 +544,8 @@ function confirmOrAllow(
   const action = describe(name, input);
   if (category === "destructive") return { kind: "confirm", category, reason: `${action} (can't be undone)` };
   if (category === "outward") return { kind: "confirm", category, reason: `${action} (leaves this machine)` };
+  // A Mail draft opens on his screen; he says yes to it first, whatever the turn read.
+  if (name === "mac_mail_draft") return { kind: "confirm", category, reason: `${action} (opens in Mail, unsent)` };
   // Local, reversible work runs on its own unless George chose "ask".
   if (level === "ask") return { kind: "confirm", category, reason: action };
   const steerable = name === "bash" || (name === "mac" && input.action === "applescript") || name === "schedule" || (name === "flyd" && input.action === "noticed");
