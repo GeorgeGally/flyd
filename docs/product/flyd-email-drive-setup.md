@@ -29,6 +29,16 @@ This is Bash syntax. On zsh use `read -s 'FLYD_DREAMHOST_PASSWORD?DreamHost mail
 
 The connector uses DreamHost's `imap.dreamhost.com:993` over TLS. Reads use read-only mailbox locks; composing appends a draft to an existing Drafts folder. No SMTP or sending capability is enabled. DreamHost reply threading is not yet implemented.
 
+## Mac Mail
+
+Flyd can also read the Mail app on the Mac it runs on, through Mail's own scripting (JXA via `osascript`). It never reads Mail's database files or touches account passwords. It is **off by default**: switch it on in the conversation view's Settings, under Mac Mail (the switch is stored in `~/.flyd/connectors/mac-mail.json`).
+
+- Tools: `mac_mail_mailboxes`, `mac_mail_search` (sender, subject, received date range, unread; free text matches subject and sender only, because Mail's scripting is too slow to search bodies), `mac_mail_unread`, `mac_mail_read` (headers, plain-text body clipped to 20,000 characters, attachment names only; attachments are never opened or saved).
+- `mac_mail_draft` opens a new, visible, unsent draft window, and always asks George first. Flyd cannot send, delete, move or flag mail. Background runs never launch Mail or open drafts.
+- Everything read is outside content: the turn is marked untrusted, so a later `remember` is saved as outside content and steerable tools ask first. Results are returned to the one reply only; receipts keep the call's input, not the mail.
+- AppleScript, shell or file tools that drive Mail or read `~/Library/Mail` are refused; the Mail app is reached only through these tools.
+- The first read makes macOS ask whether Flyd (or `node`) may control Mail. If it was refused, allow it in System Settings → Privacy & Security → Automation.
+
 ## Check
 
 ```bash
