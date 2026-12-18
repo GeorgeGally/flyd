@@ -36,10 +36,10 @@ export function greetingPrompt(input: GreetingInput): string {
     "",
     "Rules:",
     ...(morning && freshNews
-      ? ["- It's morning and he hasn't had the news: lead with it: the one story that matters most to him and why, unless something due today matters more."]
+      ? ["- It's morning and he hasn't had the news: lead with it. The two or three stories that matter most to him, each with a few words on why it matters to him specifically. Then his day: calendar, anything due."]
       : ["- Lead with what matters to him right now: something due or overdue, what's on his calendar next, a decision with a clock on it, or news he hasn't heard. If nothing is pressing, say so lightly."]),
-    "- Pick the one or two things that matter most and leave the rest. Good news from work you did for him while he was away counts.",
-    "- If it fits in those sentences, make one concrete offer you can act on now, tied to something above (\"Want me to…?\").",
+    "- Mention good news from work you did for him while he was away, if any.",
+    "- End with one concrete offer you can act on now, tied to something above (\"Want me to…?\"), unless nothing fits.",
     "- Plain prose, one or two short sentences, under 45 words in all. No lists, no headings, no labels like 'Strategist:' or 'Crew:'. Don't open with 'Hello' or his name.",
     "- Weekends and evenings are lighter: don't nag about work, commits, or backlogs.",
     "- Skip your own plumbing (memory, write paths, workstream counts, task ids, commits) unless he must act on it. Never name internal helpers.",
