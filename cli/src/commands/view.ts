@@ -526,6 +526,7 @@ export async function runView(options: ViewOptions = {}): Promise<void> {
   source = withThreads(source, flydSource, transcript);
   const server = new ConversationViewServer(source, { summarizer, interpreter, artefacts: artefactJudgeFromEnv(), semantic: semanticJudgeFromEnv(), importance: importanceJudgeFromEnv(), always: process.env.FLYD_SUMMARY_ALWAYS === "1" }, plan, { projects: () => readProjects() }, feed, new WeatherReader(), undefined, undefined, undefined, new MemoryReader(), undefined, new ActivityReader(), new WhatsAppPairing(), new MachinesBoard(), new WeekReader());
   const port = await listenNear(server, options.port ?? DEFAULT_VIEW_PORT, options.port !== undefined);
+  const phone = (await import("../mobile/companion.js")).startPhoneCompanion(FLYD_DIR);
   const url = `http://${VIEW_HOST}:${port}/${options.session ? `?session=${encodeURIComponent(options.session)}` : ""}`;
   console.log(`flyd view — ${source.assistantLabel} at ${url}`);
   console.log(source.canSend ? "Flyd answers what you type. Ctrl-C to stop." : "Read-only. Ctrl-C to stop.");
@@ -547,7 +548,7 @@ export async function runView(options: ViewOptions = {}): Promise<void> {
       // A stray timer or child (a fleet read, a model call) must not keep a stopped
       // view alive and port-less, where Flyd.app's supervisor never sees it exit.
       setTimeout(() => process.exit(0), 5_000).unref();
-      void server.close().then(resolve);
+      void Promise.allSettled([server.close(), phone.close()]).then(() => resolve());
     };
     process.on("SIGINT", stop);
     process.on("SIGTERM", stop);

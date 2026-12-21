@@ -4,7 +4,7 @@ Implemented 2026-10-18. This is a server-native web adapter to the existing Type
 
 ## What works in this release
 
-- Phone-sized Flyd surface, Home Screen manifest, typed requests, safe Markdown result artefacts and the existing People/WhatsApp renderer.
+- Phone-sized Flyd surface, Home Screen manifest, typed requests, safe Markdown result artefacts, People, and the existing WhatsApp renderer.
 - One-use, ten-minute phone pairing; revocable thirty-day cookie sessions, hashed credentials in a private SQLite auth store, exact HTTPS Host/Origin, CSRF, endpoint allowlist and loopback-only port 4819.
 - Accepted requests and terminal receipts on the canonical intelligence event spine. A reconnect reads server state; closing the browser does not cancel work. Same id/text returns the same receipt; reused id with different text is rejected. Turns run sequentially with server-derived history, up to eight pending requests. A queued message can be removed before it starts. A turn still running after ten minutes is aborted and settles as unknown, so the queue moves on.
 - Restarted in-flight/queued requests become unknown and are never automatically replayed. A succeeded receipt means the runtime returned an answer, not that an external message was delivered. Uncertain account effects are not silently retried.
@@ -18,6 +18,15 @@ Implemented 2026-10-18. This is a server-native web adapter to the existing Type
 There is no paired Mac execution bridge in this release. The page's menu says which machine it runs on (`FLYD_MOBILE_HOST_LABEL`), that memories made from the phone stay on that machine, and that it cannot control your Mac or iPhone; mobile cannot control Mac/iPhone apps, run FirstMate jobs or queue desktop operations. No LIVE/background voice, push notifications, offline submission, uploaded-file analysis, account OAuth setup in the phone, or generated executable HTML artefacts are exposed. Static assets may load online; no service worker caches private data.
 
 The broader [implementation plan](flyd-mobile-hetzner-implementation-plan.md) still has outstanding companion, automatic migration tooling, scheduler ownership/cutover and full operational acceptance work. This release does not start the desktop Core's schedulers. Do not claim it implements all plan phases or is live just because it builds.
+
+## Open the Flyd on your Mac to your phone
+
+```bash
+flyd mobile connect      # publishes to your Tailscale devices only, prints a pairing code
+flyd mobile disconnect   # takes it away again
+```
+
+Then restart Flyd, open the printed `https://<mac>.<tailnet>.ts.net` address on the phone and enter the code; `flyd mobile pair` prints another. The desktop view (`flyd view`) carries the phone server beside itself on `127.0.0.1:4819`, so the phone reads the Mac's own memory, people and news. Phone chat is its own conversation. Login, CSRF and the mobile capability ceiling are unchanged, and accounts and voice still need their own switches. `connect` needs HTTPS certificates on for the tailnet, never uses Funnel, and refuses to replace anything else Tailscale Serve publishes at that address. The phone reaches the Mac only while it is awake. A phone paired with another host, such as the PC below, is not moved over: it is a separate address with separate state.
 
 ## Host on your own Linux PC, private to your tailnet
 
@@ -51,7 +60,7 @@ For other hosts: `flyd-mobile.service` is the unit the installer above uses, whi
 4. Over the existing private SSH admin connection, run the same entry with `pair` as the same service user/home. Enter its printed one-use code in the phone's login page. Do not paste the code into chat, URLs, source or service logs. Run `revoke` to invalidate all phones and outstanding pairing codes; Sign out revokes that phone.
 5. Add Flyd to Home Screen using Safari's Share menu and test its standalone session independently. Pairing supports additional devices without sharing the Core's bearer token.
 
-The service takes an exclusive SQLite owner lock for its state directory and refuses a live local desktop Core; desktop Core/view now refuse a live mobile owner. This protects local ownership only. It is not a distributed cross-host lock. Never run writable Mac and Hetzner copies of the same personal state; migration/cutover must explicitly stop the former. The one exception is the one-time seed above: the two copies diverge and are never treated as the same state.
+The service takes an exclusive SQLite owner lock for its state directory and refuses a live local desktop Core; desktop Core/view now refuse a live mobile owner. (`flyd mobile connect` is the way to run beside the desktop: there the view, already a desktop owner, serves the phone.) This protects local ownership only. It is not a distributed cross-host lock. Never run writable Mac and Hetzner copies of the same personal state; migration/cutover must explicitly stop the former. The one exception is the one-time seed above: the two copies diverge and are never treated as the same state.
 
 ## Accounts and memory cutover
 
@@ -59,7 +68,9 @@ Use a synthetic/empty state directory for the first smoke test. For real state, 
 
 Read [email/Drive setup](flyd-email-drive-setup.md) and [WhatsApp setup](flyd-whatsapp-setup.md). Provision/re-enroll accounts as the service user, outside git. Enable `FLYD_MOBILE_ACCOUNTS=1` only after the account/credential migration has been reviewed. It authorizes existing account tooling, not new account permissions. A server-side WhatsApp linked-device connection must have exactly one owner; do not leave a Mac socket active. The current PID lock cannot prove another host has stopped. Re-pair only when required, explicitly. Never retry a send whose result is uncertain.
 
-The phone cannot pair WhatsApp. While it is unlinked, People says to run `sudo flyd-mobile-admin whatsapp connect` on the host. That wrapper comes from the tailnet installer above; on other hosts, run `node /opt/flyd/current/cli/dist/entry.js whatsapp connect` as the service user with its home.
+People lists who this host knows, from its own memory, and needs no account. Only with accounts on does it also link to WhatsApp conversations.
+
+The phone cannot pair WhatsApp. While it is unlinked, that page says to run `sudo flyd-mobile-admin whatsapp connect` on the host. That wrapper comes from the tailnet installer above; on other hosts, run `node /opt/flyd/current/cli/dist/entry.js whatsapp connect` as the service user with its home.
 
 Enable `FLYD_MOBILE_VOICE=1` after testing its configured OpenAI transcription key. The phone sends only an explicitly recorded utterance to the server and configured transcription provider. PRESENT and desktop sensing are unchanged. Speech corrections here are editable input, not automatic promotion of dictation correction rules; existing voice vocabulary is reused.
 

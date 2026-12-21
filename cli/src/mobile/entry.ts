@@ -4,8 +4,84 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { acquireMobileOwner } from "./owner.js";
 import { MobileAuth } from "./auth.js";
+import { connectPhone, disconnectPhone } from "./companion.js";
+import { readMobilePeople } from "./people.js";
+import type { MobileServer } from "./server.js";
 import { listMeetingPrep, readMeetingPrepChat } from "../runtime/meeting-prep.js";
 import { renderMarkdown as renderMeetingCard } from "../conversation-view/markdown.js";
+
+/** The phone's server with its real runtime, for a host of its own or beside the desktop on the Mac. */
+export async function createMobileServer({ origin, hostLabel }: { origin: string; hostLabel?: string }): Promise<{ server: MobileServer; close: () => Promise<void> }> {
+  const { FLYD_DIR } = await import("../lib/config.js");
+  const auth = new MobileAuth(join(FLYD_DIR, "mobile"));
+  const [{ IntelligenceEventStore }, { MobileRequests }, { MobileServer: Server }, { respondToConversation }] = await Promise.all([
+    import("../intelligence/event-store.js"), import("./requests.js"), import("./server.js"), import("../runtime/conversation-responder.js"),
+  ]);
+  const accounts = process.env.FLYD_MOBILE_ACCOUNTS === "1", voice = process.env.FLYD_MOBILE_VOICE === "1";
+  if (voice && !process.env.OPENAI_API_KEY) throw new Error("Mobile voice needs OPENAI_API_KEY, separately from any non-OpenAI chat key");
+  const { chatModelChain, resolveModelConnection } = await import("../lib/config.js");
+  resolveModelConnection(chatModelChain()[0]);
+  const db = new IntelligenceEventStore(), requests = new MobileRequests(db);
+  const mail = accounts ? new (await import("./mail.js")).MobileMail(db) : undefined;
+  const scout = await import("../council/scout.js");
+  const decisions = process.env.FLYD_DECISION_LOOP === "1" && process.env.FLYD_MOBILE_DECISIONS === "1"
+    ? await import("./decision-offers.js") : undefined;
+  const server = new Server({
+    origin, auth, requests, hostLabel, people: readMobilePeople,
+    ...(decisions ? { decisionCards: decisions.mobileDecisionCards, decide: decisions.mobileDecisionAction,
+      decisionReceipt: decisions.mobileDecisionReceipt } : {}),
+    // A canonical-owner's Google meeting attempts also appear in mobile Flyd chat.
+    // On a separate remote host with no synchronized authority, this is empty rather than fake.
+    meetingCards: () => {
+      try {
+        const rows = new Map(listMeetingPrep().map(row => [row.key, row]));
+        return readMeetingPrepChat("conversation").flatMap(message => {
+          const key = message.id.replace(/^meeting-prep:/, "");
+          const row = rows.get(key);
+          if (!row) return [];
+          return [{
+            id: message.id, text: row.key === "setup" ? "Google Calendar preparation" : "Meeting prep: " + row.title,
+            html: renderMeetingCard(message.text), status: row.status, at: message.timestamp ?? row.createdAt,
+            kind: "meeting" as const, ...(row.target ? { target: row.target } : {}),
+          }];
+        });
+      } catch { return []; }
+    },
+    // Today's news with the desktop's more/less: a local preference write, no tool or outward action.
+    news: () => {
+      const edition = scout.latestEdition();
+      return edition ? { date: edition.date, items: edition.items.map(({ n, title, url, source, why, kind, evidenceUrls, evidenceStatus, updatedFrom, evidenceSnippets, evidenceCheckedAt }) => ({ n, title, url, source, why, kind, evidenceUrls, evidenceStatus, updatedFrom, evidenceSnippets, evidenceCheckedAt })) } : null;
+    },
+    rateStory: ({ n, url, verdict, reason }) => scout.latestEdition()?.items.find((item) => item.n === n)?.url === url && Boolean(scout.recordScoutFeedback(n, verdict, scout.scoutDir(), new Date(), reason as Parameters<typeof scout.recordScoutFeedback>[4])),
+    ...(mail ? { mail: (action: string, input: Record<string, unknown>) => mail.run(action, input) } : {}),
+    answer: (message, history, id, askUser, signal) => respondToConversation({
+      surface: "mobile", mobileAccounts: accounts,
+      sessionId: "mobile", turnNumber: requests.list().findIndex(row => row.id === id) + 1,
+      message, history, memory: { verdict: "insufficient", matches: [] }, situation: null, onToken: () => {}, askUser, signal,
+    }),
+    ...(accounts ? { whatsapp: async (name: string, input: Record<string, unknown>) => {
+      const { runWhatsAppTool } = await import("../connectors/whatsapp-tools.js");
+      return runWhatsAppTool(name, input);
+    } } : {}),
+    ...(voice ? { transcribe: async (pcm: Buffer): Promise<string> => {
+      const { transcribeBufferedAudio } = await import("../transcription.js");
+      let text: string | undefined, error: string | undefined;
+      await transcribeBufferedAudio([pcm], { send: raw => {
+        const result = JSON.parse(String(raw));
+        if (result.type === "complete") text = result.text;
+        if (result.type === "error") error = result.message;
+      } }, { kind: "conversation" }, AbortSignal.timeout(50_000));
+      if (error || text === undefined) throw new Error("Voice transcription unavailable");
+      return text;
+    } } : {}),
+  });
+  const close = async (): Promise<void> => {
+    await server.close();
+    if (accounts) { const { whatsappClient } = await import("../connectors/whatsapp.js"); whatsappClient().stop(); }
+    db.close();
+  };
+  return { server, close };
+}
 
 /** Separate adapter entry; no Rails, desktop Core launcher or FirstMate startup. */
 export async function runMobile(args: string[] = []): Promise<void> {
@@ -19,85 +95,28 @@ export async function runMobile(args: string[] = []): Promise<void> {
   if (resolve(FLYD_DIR) !== dir) throw new Error("A cached Flyd configuration points at another state directory; launch the mobile entry in a fresh process");
   const privateDir = join(dir, "mobile"), auth = new MobileAuth(privateDir);
   const action = args[0] ?? "serve";
-  if (args.length > 1 || !["serve", "pair", "revoke"].includes(action)) throw new Error("Usage: flyd mobile [serve|pair|revoke]");
+  if (args.length > 1 || !["serve", "pair", "revoke", "connect", "disconnect"].includes(action)) throw new Error("Usage: flyd mobile [connect|disconnect|serve|pair|revoke]");
   if (action === "pair") { console.log(`Pairing code (one use, expires in 10 minutes):\n${auth.pair()}`); return; }
   if (action === "revoke") { auth.revokeAll(); console.log("All mobile sessions and pairing codes revoked."); return; }
+  if (action === "connect") {
+    const { origin: phone } = connectPhone(dir);
+    console.log(`Phone access is on, for your Tailscale devices only.\nOpen ${phone} on the phone once Flyd on this Mac has restarted.\nPairing code (one use, expires in 10 minutes):\n${auth.pair()}`);
+    return;
+  }
+  if (action === "disconnect") { disconnectPhone(dir); console.log("Phone access is off. Restart Flyd to close the phone server."); return; }
   const origin = process.env.FLYD_MOBILE_ORIGIN;
   if (!origin) throw new Error("Set FLYD_MOBILE_ORIGIN to your exact HTTPS origin");
   const port = Number(process.env.FLYD_MOBILE_PORT ?? 4819);
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("Invalid FLYD_MOBILE_PORT");
   // Refuse a competing local desktop Core before taking ownership.
   const activeCore = await fetch("http://127.0.0.1:4815/health", { signal: AbortSignal.timeout(1000) }).then(() => true, () => false);
-  if (activeCore) throw new Error("Stop local desktop Core before starting the mobile owner");
+  if (activeCore) throw new Error("Flyd is already running on this machine. Run `flyd mobile connect` to open it to your phone.");
   const releaseOwner = acquireMobileOwner(dir);
   let close: (() => Promise<void>) | undefined;
   try {
-    const [{ IntelligenceEventStore }, { MobileRequests }, { MobileServer }, { respondToConversation }] = await Promise.all([
-      import("../intelligence/event-store.js"), import("./requests.js"), import("./server.js"), import("../runtime/conversation-responder.js"),
-    ]);
-    const accounts = process.env.FLYD_MOBILE_ACCOUNTS === "1", voice = process.env.FLYD_MOBILE_VOICE === "1";
-    if (voice && !process.env.OPENAI_API_KEY) throw new Error("Mobile voice needs OPENAI_API_KEY, separately from any non-OpenAI chat key");
-    const { chatModelChain, resolveModelConnection } = await import("../lib/config.js");
-    resolveModelConnection(chatModelChain()[0]);
-    const db = new IntelligenceEventStore(), requests = new MobileRequests(db);
-    const mail = accounts ? new (await import("./mail.js")).MobileMail(db) : undefined;
-    const scout = await import("../council/scout.js");
-    const decisions = process.env.FLYD_DECISION_LOOP === "1" && process.env.FLYD_MOBILE_DECISIONS === "1"
-      ? await import("./decision-offers.js") : undefined;
-    const server = new MobileServer({
-      origin, auth, requests, hostLabel: process.env.FLYD_MOBILE_HOST_LABEL?.trim(),
-      ...(decisions ? { decisionCards: decisions.mobileDecisionCards, decide: decisions.mobileDecisionAction,
-        decisionReceipt: decisions.mobileDecisionReceipt } : {}),
-      // A canonical-owner's Google meeting attempts also appear in mobile Flyd chat.
-      // On a separate remote host with no synchronized authority, this is empty rather than fake.
-      meetingCards: () => {
-        try {
-          const rows = new Map(listMeetingPrep().map(row => [row.key, row]));
-          return readMeetingPrepChat("conversation").flatMap(message => {
-            const key = message.id.replace(/^meeting-prep:/, "");
-            const row = rows.get(key);
-            if (!row) return [];
-            return [{
-              id: message.id, text: row.key === "setup" ? "Google Calendar preparation" : "Meeting prep: " + row.title,
-              html: renderMeetingCard(message.text), status: row.status, at: message.timestamp ?? row.createdAt,
-              kind: "meeting" as const, ...(row.target ? { target: row.target } : {}),
-            }];
-          });
-        } catch { return []; }
-      },
-      // Today's news with the desktop's more/less: a local preference write, no tool or outward action.
-      news: () => {
-        const edition = scout.latestEdition();
-        return edition ? { date: edition.date, items: edition.items.map(({ n, title, url, source, why, kind, evidenceUrls, evidenceStatus, updatedFrom, evidenceSnippets, evidenceCheckedAt }) => ({ n, title, url, source, why, kind, evidenceUrls, evidenceStatus, updatedFrom, evidenceSnippets, evidenceCheckedAt })) } : null;
-      },
-      rateStory: ({ n, url, verdict, reason }) => scout.latestEdition()?.items.find((item) => item.n === n)?.url === url && Boolean(scout.recordScoutFeedback(n, verdict, scout.scoutDir(), new Date(), reason as Parameters<typeof scout.recordScoutFeedback>[4])),
-      ...(mail ? { mail: (action: string, input: Record<string, unknown>) => mail.run(action, input) } : {}),
-      answer: (message, history, id, askUser, signal) => respondToConversation({
-        surface: "mobile", mobileAccounts: accounts,
-        sessionId: "mobile", turnNumber: requests.list().findIndex(row => row.id === id) + 1,
-        message, history, memory: { verdict: "insufficient", matches: [] }, situation: null, onToken: () => {}, askUser, signal,
-      }),
-      ...(accounts ? { whatsapp: async (name: string, input: Record<string, unknown>) => {
-        const { runWhatsAppTool } = await import("../connectors/whatsapp-tools.js");
-        return runWhatsAppTool(name, input);
-      } } : {}),
-      ...(voice ? { transcribe: async (pcm: Buffer): Promise<string> => {
-        const { transcribeBufferedAudio } = await import("../transcription.js");
-        let text: string | undefined, error: string | undefined;
-        await transcribeBufferedAudio([pcm], { send: raw => {
-          const result = JSON.parse(String(raw));
-          if (result.type === "complete") text = result.text;
-          if (result.type === "error") error = result.message;
-        } }, { kind: "conversation" }, AbortSignal.timeout(50_000));
-        if (error || text === undefined) throw new Error("Voice transcription unavailable");
-        return text;
-      } } : {}),
-    });
-    close = async () => {
-      await server.close();
-      if (accounts) { const { whatsappClient } = await import("../connectors/whatsapp.js"); whatsappClient().stop(); }
-      db.close();
-    };
+    const mobile = await createMobileServer({ origin, hostLabel: process.env.FLYD_MOBILE_HOST_LABEL?.trim() });
+    const { server } = mobile;
+    close = mobile.close;
     await server.listen(port);
     console.log(`Flyd mobile listening privately on 127.0.0.1:${port}; HTTPS origin ${origin}`);
     await new Promise<void>(done => {

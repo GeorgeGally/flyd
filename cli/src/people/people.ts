@@ -159,6 +159,8 @@ const ROLES = "best friend|business partner|studio partner|co-?founder|partner|w
 const ROLE_LEAD = new RegExp(`^(?:(?:my|his|george's)\\s+)?(${ROLES})(?:\\s*(?:is\\b|:|—|–)\\s*|\\s+-\\s+)`, "iu");
 // Read case-sensitively, apart from the role before it: a name is capitalised, "away today" is not.
 const NAME_AFTER_ROLE = new RegExp(`^(${TITLED})(?![\\p{L}])`, "u");
+/** "His wife is Singaporean" says where she is from, not her name. */
+const NATIONALITIES = new Set("african american argentinian asian australian austrian balinese belgian brazilian british canadian chilean chinese colombian croatian czech danish dutch egyptian english european filipino finnish french german greek hungarian indian indonesian iranian irish israeli italian japanese javanese kenyan korean lebanese malaysian mexican moroccan nigerian norwegian pakistani peruvian polish portuguese romanian russian scottish singaporean slovak spanish swedish swiss taiwanese thai turkish ukrainian vietnamese welsh zimbabwean".split(" "));
 /** First names that are also ordinary words: they count only where the text gives a reason to read them as a name. */
 const WORD_NAMES = new Set(["will", "mark", "may", "made", "rose", "art", "grace", "hope", "bill", "sue", "pat", "rob", "max", "june", "april", "sky", "joy", "dawn", "frank", "jack", "nick", "guy", "angel", "faith", "summer", "page", "chase", "drew", "wade", "lane", "dean", "ray", "gene", "bob", "don", "ken", "red", "van", "sunny", "baby", "long", "young", "rich", "bali", "sam"]);
 /** Capitalised words that may follow a name without being a surname. */
@@ -195,7 +197,7 @@ export function leadName(text: string, notPeople: ReadonlySet<string> = new Set(
   const afterRole = role ? NAME_AFTER_ROLE.exec(line.slice(role[0].length))?.[1] : undefined;
   if (role && afterRole) {
     const name = tidyName(afterRole);
-    if (!NOT_NAMES.has(firstNameOf(name)) && !notPeople.has(name.toLowerCase())) return { name, relation: role[1]!.toLowerCase() };
+    if (!NOT_NAMES.has(firstNameOf(name)) && !NATIONALITIES.has(name.toLowerCase()) && !notPeople.has(name.toLowerCase())) return { name, relation: role[1]!.toLowerCase() };
   }
   const lead = LEAD.exec(line);
   if (!lead) return null;
