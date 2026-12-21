@@ -5,6 +5,7 @@ import { MobileRequests } from "./requests.js";
 import type { MobileDecisionCard, MobileDecisionIntent, MobileDecisionReceiptStatus } from "./decision-offers.js";
 import { renderMarkdown } from "../conversation-view/markdown.js";
 import { renderWhatsAppPage } from "../conversation-view/whatsapp-page.js";
+import { isUsageLimitError } from "../runtime/model-backoff.js";
 import { MOBILE_PNG_ICONS } from "./icons.js";
 import { PEOPLE_PAGE, PEOPLE_SCRIPT } from "./people-surface.js";
 import type { MobilePeople } from "./people.js";
@@ -265,9 +266,14 @@ export class MobileServer {
           const askUser = (prompt: string): Promise<boolean> => !turn.signal.aborted && this.options.auth.session(req.headers.cookie)?.digest === session.digest
             ? this.askUser(session.digest, id, prompt) : Promise.resolve(false);
           try { this.options.requests.settle(id, "succeeded", await Promise.race([this.options.answer(text, history, id, askUser, turn.signal), expired])); }
-          catch {
+          catch (error) {
+            // The phone only hears that it failed, so the host's log is the one place that says why. His words stay out of it.
+            const why = error instanceof Error ? `${error.name}: ${error.message}` : "unreadable error";
+            console.error(`[mobile] answer failed: ${why.replaceAll(text, "[message]").replace(/\bsk-[\w-]+/g, "[key]").replace(/\s+/g, " ").slice(0, 300)}`);
             this.options.requests.settle(id, "unknown", turn.signal.aborted
               ? "This took too long, so I stopped waiting. Check any account changes before trying again; I haven't retried this request."
+              : isUsageLimitError(error) || /active quota\/outage cooldown/.test(why)
+              ? "I can't answer right now: the AI model I use here has reached its usage limit or is unavailable. If you asked me to change something, check it before trying again; I haven't retried this request."
               : "I couldn't confirm the result. Check any account changes before trying again; I haven't retried this request.");
           } finally { clearTimeout(timer); }
         }).catch(() => { /* Persistence failed: restart recovery marks it unknown. Never dispatch it again. */ })

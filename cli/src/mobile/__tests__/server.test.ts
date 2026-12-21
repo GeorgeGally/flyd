@@ -221,6 +221,21 @@ describe("durable ingress", () => {
     await vi.waitFor(() => expect(rows.get("failing-call-1234567")?.status).toBe("unknown"));
     expect(rows.get("failing-call-1234567")?.answer).not.toContain("sk-secret"); expect(answer).toHaveBeenCalledTimes(1);
   });
+  it.each([
+    "429 OpenCode Go usage limit reached (monthly) for sk-secret while answering Plan my day",
+    "All configured Flyd model routes are in an active quota/outage cooldown; no provider request was made",
+  ])("says the model is unavailable and logs why without his words or a key: %s", async message => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await start({ answer: async () => { throw new Error(message); } });
+      await request("/api/send", { id: "limited-call-1234567", text: "Plan my day" });
+      await vi.waitFor(() => expect(rows.get("limited-call-1234567")?.status).toBe("unknown"));
+      expect(rows.get("limited-call-1234567")?.answer).toContain("usage limit");
+      const logged = log.mock.calls.flat().join("\n");
+      expect(logged).toContain(`[mobile] answer failed: Error: ${message.slice(0, 20)}`);
+      expect(logged).not.toMatch(/sk-secret|Plan my day/);
+    } finally { log.mockRestore(); }
+  });
   it("does not replay erased request ids, even after a source is explicitly renewed", async () => {
     const id = "erased-request-123456";
     rows.accept(id, "Write an email draft"); rows.settle(id, "succeeded", "Draft created");
