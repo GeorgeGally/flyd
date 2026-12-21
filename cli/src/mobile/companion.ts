@@ -30,7 +30,7 @@ function published(run: Run, host: string): boolean {
   if (config.AllowFunnel?.[`${host}:443`]) throw new Error("Tailscale Funnel makes this Mac's address public. Turn it off before opening Flyd to the phone.");
   const handlers = Object.entries(config.Web?.[`${host}:443`]?.Handlers ?? {});
   if (!handlers.length) return false;
-  if (handlers.length > 1 || handlers[0][0] !== "/" || handlers[0][1].Proxy !== TARGET) throw new Error("Tailscale Serve already publishes something else on this Mac's address. Nothing was changed.");
+  if (handlers.length > 1 || handlers[0][0] !== "/" || handlers[0][1].Proxy !== TARGET) throw new Error("Tailscale Serve already publishes something else on this Mac's address.");
   return true;
 }
 function self(run: Run): { host: string; https: boolean } {
@@ -50,7 +50,11 @@ export function connectPhone(stateDir: string, run: Run = tailscale): { origin: 
 }
 export function disconnectPhone(stateDir: string, run: Run = tailscale): void {
   rmSync(settingsPath(stateDir), { force: true });
-  if (published(run, self(run).host)) run(["serve", "--https=443", "off"]);
+  try {
+    if (published(run, self(run).host)) run(["serve", "--https=443", "off"]);
+  } catch (error) {
+    throw new Error(`Phone access is off in Flyd; restart Flyd to close the phone server. Tailscale Serve was left alone: ${error instanceof Error ? error.message : "it could not be read"}`);
+  }
 }
 
 interface PhoneServer { server: { listen(port: number): Promise<number> }; close(): Promise<void> }

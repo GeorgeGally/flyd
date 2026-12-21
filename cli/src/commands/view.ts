@@ -64,6 +64,7 @@ import { CognitiveCurator } from "../cognition/curator/curator.js";
 import { runCuratorSweep } from "../cognition/curator/reconcile.js";
 import { autonomyLevel } from "../runtime/tool-policy.js";
 import { PHONE_PORT, startPhoneCompanion } from "../mobile/companion.js";
+import { SURFACE_PORT } from "../evidence/compose-surface.js";
 
 export interface ViewOptions {
   project?: string;
@@ -77,7 +78,7 @@ const PORT_ATTEMPTS = 10;
 export async function listenNear(server: Pick<ConversationViewServer, "listen">, port: number, explicit: boolean): Promise<number> {
   if (explicit && port === PHONE_PORT) throw new Error(`Port ${PHONE_PORT} is kept for your phone. Pick another port.`);
   for (let attempt = 0; ; attempt += 1) {
-    if (port + attempt === PHONE_PORT) continue;
+    if (!explicit && [PHONE_PORT, SURFACE_PORT].includes(port + attempt)) continue;
     try {
       return await server.listen(port + attempt);
     } catch (error) {

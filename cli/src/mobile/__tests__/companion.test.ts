@@ -24,6 +24,13 @@ it("publishes only the phone port on the tailnet, and takes only that away", () 
   expect(on).toHaveBeenLastCalledWith(["serve", "--https=443", "off"]);
   expect(phoneOrigin(dir)).toBeNull();
 });
+it("says phone access is off when another site now holds the address, and leaves that site alone", () => {
+  connectPhone(dir, tailscale());
+  const run = tailscale(serving("http://127.0.0.1:3000"));
+  expect(() => disconnectPhone(dir, run)).toThrow(/off in Flyd.*left alone/);
+  expect(run.mock.calls.some(([args]) => args.includes("off"))).toBe(false);
+  expect(phoneOrigin(dir)).toBeNull();
+});
 it.each([
   ["a public address", tailscale({ AllowFunnel: { [`${HOST}:443`]: true } }), /public/],
   ["someone else's site", tailscale(serving("http://127.0.0.1:3000")), /something else/],
