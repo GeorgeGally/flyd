@@ -181,7 +181,7 @@ export class MobileServer {
       let people: MobilePeople;
       try { people = await this.options.people(); }
       catch (error) { console.error(`[mobile] people: ${error instanceof Error ? error.message : "unreadable"}`); throw new HttpError(500, failed); }
-      json(res, 200, { ...people, messages: !!this.options.whatsapp, host: this.options.hostLabel || "your Flyd host" }); return;
+      json(res, 200, { ...people, messages: !!this.options.whatsapp }); return;
     }
     // With no messages account there is nothing to show there, and People was once this address.
     if (req.method === "GET" && path === "/whatsapp" && !this.options.whatsapp) { res.writeHead(302, { Location: "/people" }); res.end(); return; }

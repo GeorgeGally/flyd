@@ -63,6 +63,7 @@ import { deliverBossNote } from "../command/scheduler.js";
 import { CognitiveCurator } from "../cognition/curator/curator.js";
 import { runCuratorSweep } from "../cognition/curator/reconcile.js";
 import { autonomyLevel } from "../runtime/tool-policy.js";
+import { PHONE_PORT, startPhoneCompanion } from "../mobile/companion.js";
 
 export interface ViewOptions {
   project?: string;
@@ -73,8 +74,10 @@ export interface ViewOptions {
 
 const PORT_ATTEMPTS = 10;
 
-async function listenNear(server: ConversationViewServer, port: number, explicit: boolean): Promise<number> {
+export async function listenNear(server: Pick<ConversationViewServer, "listen">, port: number, explicit: boolean): Promise<number> {
+  if (explicit && port === PHONE_PORT) throw new Error(`Port ${PHONE_PORT} is kept for your phone. Pick another port.`);
   for (let attempt = 0; ; attempt += 1) {
+    if (port + attempt === PHONE_PORT) continue;
     try {
       return await server.listen(port + attempt);
     } catch (error) {
@@ -526,7 +529,7 @@ export async function runView(options: ViewOptions = {}): Promise<void> {
   source = withThreads(source, flydSource, transcript);
   const server = new ConversationViewServer(source, { summarizer, interpreter, artefacts: artefactJudgeFromEnv(), semantic: semanticJudgeFromEnv(), importance: importanceJudgeFromEnv(), always: process.env.FLYD_SUMMARY_ALWAYS === "1" }, plan, { projects: () => readProjects() }, feed, new WeatherReader(), undefined, undefined, undefined, new MemoryReader(), undefined, new ActivityReader(), new WhatsAppPairing(), new MachinesBoard(), new WeekReader());
   const port = await listenNear(server, options.port ?? DEFAULT_VIEW_PORT, options.port !== undefined);
-  const phone = (await import("../mobile/companion.js")).startPhoneCompanion(FLYD_DIR);
+  const phone = startPhoneCompanion(FLYD_DIR);
   const url = `http://${VIEW_HOST}:${port}/${options.session ? `?session=${encodeURIComponent(options.session)}` : ""}`;
   console.log(`flyd view — ${source.assistantLabel} at ${url}`);
   console.log(source.canSend ? "Flyd answers what you type. Ctrl-C to stop." : "Read-only. Ctrl-C to stop.");

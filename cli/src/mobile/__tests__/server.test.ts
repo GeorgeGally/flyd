@@ -350,8 +350,8 @@ describe("a stuck turn", () => {
 describe("People", () => {
   const person = { id: "p1", name: "Tomas Vale", relation: "Fabrication partner", notes: [{ text: "Builds the sets." }], open: [], projects: ["Atrium"] };
   it("lists the host's people with accounts off, and sends the old address there", async () => {
-    await start({ people: async () => ({ people: [person] }), hostLabel: "your Mac" });
-    expect(await (await request("/api/people")).json()).toEqual({ people: [person], messages: false, host: "your Mac" });
+    await start({ people: async () => ({ people: [person] }) });
+    expect(await (await request("/api/people")).json()).toEqual({ people: [person], messages: false });
     const old = await request("/whatsapp");
     expect([old.status, old.headers.get("location")]).toEqual([302, "/people"]);
     expect(await (await request("/people")).text()).toContain("/people.js");
