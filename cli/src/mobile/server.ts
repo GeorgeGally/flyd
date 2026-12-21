@@ -6,6 +6,8 @@ import type { MobileDecisionCard, MobileDecisionIntent, MobileDecisionReceiptSta
 import { renderMarkdown } from "../conversation-view/markdown.js";
 import { renderWhatsAppPage } from "../conversation-view/whatsapp-page.js";
 import { MOBILE_PNG_ICONS } from "./icons.js";
+import { PEOPLE_PAGE, PEOPLE_SCRIPT } from "./people-surface.js";
+import type { MobilePeople } from "./people.js";
 import { MAIL_PAGE, MAIL_SCRIPT } from "./mail-surface.js";
 import { MOBILE_PAGE, LOGIN_PAGE, MOBILE_STYLE, MOBILE_SCRIPT, MOBILE_ICON } from "./surface.js";
 
@@ -29,6 +31,8 @@ export interface MobileServerOptions {
   transcribe?(pcm: Buffer): Promise<string>;
   mail?(action: string, input: Record<string, unknown>): Promise<unknown>;
   whatsapp?(name: string, input: Record<string, unknown>): Promise<unknown>;
+  /** The people this host knows, read-only. */
+  people?(): Promise<MobilePeople>;
   /** Today's news edition, as the desktop shows it. */
   news?(): MobileNews | null;
   /** George's more/less on a story: a local preference write (recordScoutFeedback), not an outward action. False when it is not in today's edition. */
@@ -144,6 +148,7 @@ export class MobileServer {
     if (req.method === "GET") {
       if (path === "/healthz") { json(res, 200, { ok: true }); return; }
       if (path === "/mobile.css") { asset("text/css", MOBILE_STYLE); return; }
+      if (path === "/people.js") { asset("text/javascript", PEOPLE_SCRIPT); return; }
       if (path === "/mail.js") { asset("text/javascript", MAIL_SCRIPT); return; }
       if (path === "/mobile.js") { asset("text/javascript", MOBILE_SCRIPT); return; }
       if (path === "/icon.svg") { asset("image/svg+xml", MOBILE_ICON); return; }
@@ -169,6 +174,17 @@ export class MobileServer {
     if (req.method === "POST") this.csrf(req, session);
     if (req.method === "GET" && path === "/") { asset("text/html; charset=utf-8", MOBILE_PAGE); return; }
     if (req.method === "GET" && path === "/mail") { asset("text/html; charset=utf-8", MAIL_PAGE); return; }
+    if (req.method === "GET" && path === "/people") { asset("text/html; charset=utf-8", PEOPLE_PAGE); return; }
+    if (req.method === "GET" && path === "/api/people") {
+      const failed = "People couldn't be loaded. Try again in a minute.";
+      if (!this.options.people) throw new HttpError(503, failed);
+      let people: MobilePeople;
+      try { people = await this.options.people(); }
+      catch (error) { console.error(`[mobile] people: ${error instanceof Error ? error.message : "unreadable"}`); throw new HttpError(500, failed); }
+      json(res, 200, { ...people, messages: !!this.options.whatsapp }); return;
+    }
+    // With no messages account there is nothing to show there, and People was once this address.
+    if (req.method === "GET" && path === "/whatsapp" && !this.options.whatsapp) { res.writeHead(302, { Location: "/people" }); res.end(); return; }
     if (req.method === "GET" && path === "/whatsapp") {
       // Existing renderer: use this session's CSRF token, with a nonce for its static script.
       // Provider content is rendered via textContent by this page.

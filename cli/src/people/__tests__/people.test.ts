@@ -44,7 +44,7 @@ describe("reading a name out of a line", () => {
     expect(leadName("Sam is moving to Ubud next month.")).toEqual({ name: "Sam" });
   });
   it("does not make a person out of an instruction, a pronoun, a project or a lower-case word", () => {
-    for (const line of ["Always ask before calling Theo", "He likes tea.", "The gallery is closed.", "partner is away today", "Never book Mondays", "Accountant: needs the Q3 receipts"]) expect(leadName(line)).toBeNull();
+    for (const line of ["Always ask before calling Theo", "He likes tea.", "The gallery is closed.", "partner is away today", "Never book Mondays", "George's wife is Singaporean", "George's wife is South African", "George's wife is New Zealander", "George's wife is Chinese American", "Accountant: needs the Q3 receipts"]) expect(leadName(line)).toBeNull();
     expect(leadName("Lantern is due in March.", new Set(["lantern"]))).toBeNull();
   });
 });

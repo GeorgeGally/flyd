@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { IntelligenceEventStore } from "../../intelligence/event-store.js";
 import { COOKIE, MobileAuth } from "../auth.js";
 import { MobileRequests } from "../requests.js";
+import { projectPeople } from "../people.js";
 import { MobileServer } from "../server.js";
 import { acquireMobileOwner, acquireDesktopOwner, assertNoMobileOwner } from "../owner.js";
 
@@ -44,7 +45,7 @@ afterEach(async () => { await server?.close(); server = undefined; db.close(); r
 describe("remote boundary", () => {
   it("requires authentication on all personal surfaces and APIs; returns only a public login shell", async () => {
     await start();
-    for (const path of ["/api/state", "/mail", "/api/mail", "/whatsapp", "/api/token", "/api/image", "/surface", "/api/rail/file"]) {
+    for (const path of ["/api/state", "/mail", "/api/mail", "/whatsapp", "/people", "/api/people", "/api/token", "/api/image", "/surface", "/api/rail/file"]) {
       expect((await request(path, undefined, { Cookie: "" })).status).toBe(401);
     }
     const page = await request("/", undefined, { Cookie: "" }); expect(await page.text()).toContain('id="login"');
@@ -134,7 +135,7 @@ describe("remote boundary", () => {
     expect(state.requests[0].html).not.toContain("<script>"); expect(state.requests[0].html).not.toContain('href="javascript:');
   });
   it("keeps People behind the same login and uses a nonce, not unsafe inline scripts", async () => {
-    await start(); const page = await request("/whatsapp"); const text = await page.text();
+    await start({ whatsapp: async () => ({}) }); const page = await request("/whatsapp"); const text = await page.text();
     expect(page.headers.get("content-security-policy")).toContain("script-src 'nonce-");
     expect(text).toMatch(/<script nonce="[a-f0-9]+">/); expect(text).toContain(csrf);
   });
@@ -342,5 +343,31 @@ describe("a stuck turn", () => {
     expect(answer.mock.calls.map(call => call[0])).toEqual(["hang", "later"]);
     const state = await (await request("/api/state")).json();
     expect(state.requests.map((row: { id: string }) => row.id)).not.toContain("queued-request-12345");
+  });
+});
+
+// Bug: the phone's People was only the WhatsApp page, so with accounts off it showed "Accounts are not enabled".
+describe("People", () => {
+  const person = { id: "p1", name: "Tomas Vale", relation: "Fabrication partner", notes: [{ text: "Builds the sets." }], open: [], projects: ["Atrium"] };
+  it("lists the host's people with accounts off, and sends the old address there", async () => {
+    await start({ people: async () => ({ people: [person] }) });
+    expect(await (await request("/api/people")).json()).toEqual({ people: [person], messages: false });
+    const old = await request("/whatsapp");
+    expect([old.status, old.headers.get("location")]).toEqual([302, "/people"]);
+    expect(await (await request("/people")).text()).toContain("/people.js");
+  });
+  it("says one plain sentence when People cannot be read", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    await start({ people: async () => { throw new Error("/private/path/people.json is not valid"); } });
+    const failed = await request("/api/people");
+    expect(failed.status).toBe(500);
+    expect(await failed.json()).toEqual({ error: "People couldn't be loaded. Try again in a minute." });
+    log.mockRestore();
+  });
+  it("leaves out file paths and lapsed commitments", () => {
+    const view = { people: [{ id: "p1", name: "Tomas Vale", aliases: [], objectives: [], letters: ["/Users/g/letter.pdf"], projects: [{ id: "a", name: "Atrium", status: "active" }],
+      notes: [{ text: "Builds the sets.", source: "memory" as const, provenance: "from your own words" as const, matchedBy: "name" as const }],
+      openLoops: [{ text: "Old", date: "2026-01-01", stale: true, matchedBy: "name" as const }, { text: "Send drawings", date: "2026-12-20", due: "2026-12-23", stale: false, matchedBy: "name" as const }] }] };
+    expect(projectPeople(view).people[0]).toEqual({ id: "p1", name: "Tomas Vale", notes: [{ text: "Builds the sets." }], open: [{ text: "Send drawings", due: "2026-12-23" }], projects: ["Atrium"] });
   });
 });
