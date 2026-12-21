@@ -6,6 +6,7 @@ import type { MobileDecisionCard, MobileDecisionIntent, MobileDecisionReceiptSta
 import { renderMarkdown } from "../conversation-view/markdown.js";
 import { renderWhatsAppPage } from "../conversation-view/whatsapp-page.js";
 import { isUsageLimitError } from "../runtime/model-backoff.js";
+import { classifyProviderFailure } from "../lib/llm.js";
 import { MOBILE_PNG_ICONS } from "./icons.js";
 import { PEOPLE_PAGE, PEOPLE_SCRIPT } from "./people-surface.js";
 import type { MobilePeople } from "./people.js";
@@ -270,9 +271,10 @@ export class MobileServer {
             // The phone only hears that it failed, so the host's log is the one place that says why. His words stay out of it.
             const why = error instanceof Error ? `${error.name}: ${error.message}` : "unreadable error";
             console.error(`[mobile] answer failed: ${why.replaceAll(text, "[message]").replace(/\bsk-[\w-]+/g, "[key]").replace(/\s+/g, " ").slice(0, 300)}`);
+            const failure = classifyProviderFailure(error);
             this.options.requests.settle(id, "unknown", turn.signal.aborted
               ? "This took too long, so I stopped waiting. Check any account changes before trying again; I haven't retried this request."
-              : isUsageLimitError(error) || /active quota\/outage cooldown/.test(why)
+              : failure === "quota" || failure === "budget" || isUsageLimitError(error) || /active quota\/outage cooldown/.test(why)
               ? "I can't answer right now: the AI model I use here has reached its usage limit or is unavailable. If you asked me to change something, check it before trying again; I haven't retried this request."
               : "I couldn't confirm the result. Check any account changes before trying again; I haven't retried this request.");
           } finally { clearTimeout(timer); }

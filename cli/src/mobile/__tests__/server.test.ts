@@ -222,12 +222,14 @@ describe("durable ingress", () => {
     expect(rows.get("failing-call-1234567")?.answer).not.toContain("sk-secret"); expect(answer).toHaveBeenCalledTimes(1);
   });
   it.each([
-    "429 OpenCode Go usage limit reached (monthly) for sk-secret while answering Plan my day",
-    "All configured Flyd model routes are in an active quota/outage cooldown; no provider request was made",
-  ])("says the model is unavailable and logs why without his words or a key: %s", async message => {
+    ["429 OpenCode Go usage limit reached (monthly) for sk-secret while answering Plan my day", {}],
+    ["All configured Flyd model routes are in an active quota/outage cooldown; no provider request was made", {}],
+    ["Insufficient balance", { status: 402 }],
+    ["Monthly metered cap would be exceeded", { code: "FLYD_METERED_BUDGET" }],
+  ])("says the model is unavailable and logs why without his words or a key: %s", async (message, details) => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
-      await start({ answer: async () => { throw new Error(message); } });
+      await start({ answer: async () => { throw Object.assign(new Error(message), details); } });
       await request("/api/send", { id: "limited-call-1234567", text: "Plan my day" });
       await vi.waitFor(() => expect(rows.get("limited-call-1234567")?.status).toBe("unknown"));
       expect(rows.get("limited-call-1234567")?.answer).toContain("usage limit");
