@@ -129,13 +129,13 @@ fi
 install -m 0644 "$repo/deploy/mobile/flyd-mobile.service" /etc/systemd/system/flyd-mobile.service
 cat > /usr/local/bin/flyd-mobile-admin <<'ADMIN'
 #!/usr/bin/env bash
-# sudo flyd-mobile-admin pair|revoke|whatsapp connect|codex login|codex status
+# sudo flyd-mobile-admin pair [minutes]|revoke|whatsapp connect|codex login|codex status
 case "$*" in
-  pair|revoke) entry=dist/mobile/entry.js ;;
+  pair|revoke|"pair "[1-9]|"pair "[1-5][0-9]|"pair 60") entry=dist/mobile/entry.js ;;
   "whatsapp connect") entry=dist/entry.js ;;
   "codex login") exec runuser -u flyd -- env HOME=/var/lib/flyd CODEX_HOME=/var/lib/flyd/.codex /opt/flyd/codex/bin/codex login --device-auth ;;
   "codex status") exec runuser -u flyd -- env HOME=/var/lib/flyd CODEX_HOME=/var/lib/flyd/.codex /opt/flyd/codex/bin/codex login status ;;
-  *) echo "Usage: sudo flyd-mobile-admin pair|revoke|whatsapp connect|codex login|codex status" >&2; exit 2 ;;
+  *) echo "Usage: sudo flyd-mobile-admin pair [minutes]|revoke|whatsapp connect|codex login|codex status" >&2; exit 2 ;;
 esac
 cd /opt/flyd/current/cli && exec runuser -u flyd -- env HOME=/var/lib/flyd /usr/bin/node "$entry" "$@"
 ADMIN
