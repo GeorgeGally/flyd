@@ -210,7 +210,10 @@ export async function runWatch(deps: WatchDeps = {}): Promise<WatchSummary | nul
           // A note from the template is no judgement: it stays in line for a look the model can make.
           if ((decision.decision === "quiet" || decision.decision === "note") && loop.fact.kind !== "waiting_on_him" && result.by === "model") {
             const noted: Loop = { ...loop, state: "noted", saidRevision: loop.revision, why: decision.why };
-            if (rungs.has(loop.id) && noted.tier === 1) noted.nextAt = nextRung(noted, now, TOUCHPOINTS[0]);
+            if (rungs.has(loop.id) && noted.tier === 1) {
+              const rung = nextRung(noted, now, TOUCHPOINTS[0]);
+              noted.nextAt = rung && Date.parse(rung) > now.getTime() ? rung : new Date(now.getTime() + 6 * 3_600_000).toISOString();
+            }
             return noted;
           }
           return loop;

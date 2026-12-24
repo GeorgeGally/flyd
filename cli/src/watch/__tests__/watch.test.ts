@@ -245,6 +245,22 @@ describe("the watch", () => {
     expect(summary?.said).toContain("Decide logan?");
   });
 
+  it("when a due rung is judged quiet, does not look again on the next tick", async () => {
+    let down = true;
+    const senses = [fixed("machines", () => ({ status: "ok", facts: [down ? fact() : fact({ kind: "recovered" })], cursor: null }))];
+    const tell = async (prompt: string) => JSON.stringify({ decisions: [{ id: /"id":"([^"]+)"/.exec(prompt)![1], decision: "tell", tier: 1, why: "w", message: "Trading PC down." }] });
+    await runWatch(deps({ now: at(10), senses, complete: tell }));
+    const quiet = vi.fn(async (prompt: string) => JSON.stringify({ decisions: [{ id: /"id":"([^"]+)"/.exec(prompt)![1], decision: "quiet", tier: 1, why: "w" }] }));
+    await runWatch(deps({ now: at(16, 5), senses, complete: quiet }));
+    expect(quiet).toHaveBeenCalledTimes(1);
+    await runWatch(deps({ now: at(16, 20), senses, complete: quiet }));
+    await runWatch(deps({ now: at(17), senses, complete: quiet }));
+    expect(quiet).toHaveBeenCalledTimes(1);
+    down = true;
+    await runWatch(deps({ now: at(22, 10), senses, complete: quiet }));
+    expect(quiet).toHaveBeenCalledTimes(1);
+  });
+
   it("writes nothing in a dry run", async () => {
     const senses = [fixed("machines", () => ({ status: "ok", facts: [fact()], cursor: null }))];
     const summary = await runWatch(deps({ now: at(18), senses, dryRun: true }));
