@@ -7,7 +7,6 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ftsQuery, mailboxPlace, MacMailArchive, macMailArchiveDir, messageDirs, syncMacMailArchive, forgetMacMailArchive } from "../mac-mail-archive.js";
 import { setMacMailEnabled } from "../mac-mail.js";
 import { runConnectorTool } from "../tools.js";
-import { mailLines, withSnippets } from "../../runtime/waiting-messages.js";
 import { decideToolCall } from "../../runtime/tool-policy.js";
 
 // Invented fixtures only: no real mail, names or addresses. A fake ~/Library/Mail is built in a temp folder.
@@ -234,15 +233,15 @@ describe("Flyd's local copy of Mac Mail", () => {
     expect(calls).toEqual(["search"]);
   });
 
-  it("adds the opening words of each waiting email to the morning brief", async () => {
+  it("frees the sync lock when the copy cannot be opened", async () => {
     buildIndex(FIXTURES).close();
-    await syncMacMailArchive({ mailRoot });
-    const rows = [{ id: 1234, sender: "Bo Sample", subject: "Invoice 42" }, { id: 2001, sender: "Di Test", subject: "Lunch" }];
-    expect(await withSnippets(rows)).toEqual(rows);
-    setMacMailEnabled(true);
-    const lines = await mailLines(new Date(0), async () => withSnippets(rows));
-    expect(lines[1]).toBe("  • Bo Sample: Invoice 42 — The total is €1200 for the walnut table.");
-    expect(lines[2]).toBe("  • Di Test: Lunch");
+    const directory = macMailArchiveDir();
+    mkdirSync(join(directory, "archive.sqlite"), { recursive: true });
+    await expect(syncMacMailArchive({ mailRoot })).rejects.toThrow();
+    rmSync(join(directory, "archive.sqlite"), { recursive: true, force: true });
+    const result = await syncMacMailArchive({ mailRoot });
+    expect(result.busy).toBeUndefined();
+    expect(result.added).toBeGreaterThan(0);
   });
 
   it("erases the copy on request", async () => {

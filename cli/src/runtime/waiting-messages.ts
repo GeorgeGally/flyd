@@ -16,7 +16,7 @@ export const WHATSAPP_NOT_LINKED =
 
 // Mail's own index: unanswered inbox mail from people (not lists or automated senders).
 const UNANSWERED_MAIL = `
-  SELECT m.ROWID AS id, coalesce(nullif(a.comment, ''), a.address) AS sender, coalesce(m.subject_prefix, '') || s.subject AS subject
+  SELECT coalesce(nullif(a.comment, ''), a.address) AS sender, coalesce(m.subject_prefix, '') || s.subject AS subject
   FROM messages m
   JOIN mailboxes box ON box.ROWID = m.mailbox
   LEFT JOIN addresses a ON a.ROWID = m.sender
@@ -28,25 +28,10 @@ const UNANSWERED_MAIL = `
 /** How long a Mail that was just started gets to fetch new mail. */
 const FETCH_MS = 60_000;
 
-export interface WaitingMail { id?: number; sender: string; subject: string; snippet?: string }
-
-export function queryMail(indexPath: string, since: Date): WaitingMail[] {
+export function queryMail(indexPath: string, since: Date): { sender: string; subject: string }[] {
   const db = new Database(indexPath, { readonly: true, fileMustExist: true });
-  try { return db.prepare(UNANSWERED_MAIL).all(Math.floor(since.getTime() / 1000)) as WaitingMail[]; }
+  try { return db.prepare(UNANSWERED_MAIL).all(Math.floor(since.getTime() / 1000)) as { sender: string; subject: string }[]; }
   finally { db.close(); }
-}
-
-/** The opening words of each shown message, from Flyd's local copy of Mail, while the Mac Mail switch is on. */
-export async function withSnippets(rows: WaitingMail[]): Promise<WaitingMail[]> {
-  const [{ macMailEnabled }, { MacMailArchive }] = await Promise.all([import("../connectors/mac-mail.js"), import("../connectors/mac-mail-archive.js")]);
-  if (!macMailEnabled()) return rows;
-  const archive = MacMailArchive.open();
-  if (!archive) return rows;
-  try {
-    const shown = rows.slice(0, SHOWN);
-    const snippets = archive.snippets(shown.flatMap((row) => typeof row.id === "number" ? [row.id] : []), 120);
-    return rows.map((row) => typeof row.id === "number" && snippets.has(row.id) ? { ...row, snippet: snippets.get(row.id) } : row);
-  } finally { archive.close(); }
 }
 
 function mailIndexPath(): string {
@@ -56,13 +41,12 @@ function mailIndexPath(): string {
 }
 
 // Read from the index, not by scripting Mail: scripting a large mailbox hangs.
-async function readMail(since: Date): Promise<WaitingMail[]> {
+async function readMail(since: Date): Promise<{ sender: string; subject: string }[]> {
   if (process.platform !== "darwin" || process.env.VITEST) return [];
   const wasRunning = await appRunning("Mail");
   return withHiddenApp("Mail", async () => {
     if (!wasRunning) await new Promise((resolve) => setTimeout(resolve, FETCH_MS));
-    const rows = queryMail(mailIndexPath(), since);
-    try { return await withSnippets(rows); } catch { return rows; }
+    return queryMail(mailIndexPath(), since);
   });
 }
 
@@ -73,14 +57,14 @@ function oneLine(text: string, max = 100): string {
 
 export async function mailLines(
   since: Date,
-  read: (since: Date) => Promise<WaitingMail[]> = readMail,
+  read: (since: Date) => Promise<{ sender: string; subject: string }[]> = readMail,
 ): Promise<string[]> {
-  let rows: WaitingMail[];
+  let rows: { sender: string; subject: string }[];
   try { rows = await read(since); } catch { return [COULD_NOT_READ_MAIL]; }
   if (!rows.length) return [];
   return [
     `Mail from people, not yet answered (${rows.length}):`,
-    ...rows.slice(0, SHOWN).map((row) => `  • ${oneLine(row.sender ?? "", 60)}: ${oneLine(row.subject ?? "")}${row.snippet ? ` — ${oneLine(row.snippet, 120)}` : ""}`),
+    ...rows.slice(0, SHOWN).map((row) => `  • ${oneLine(row.sender ?? "", 60)}: ${oneLine(row.subject ?? "")}`),
   ];
 }
 

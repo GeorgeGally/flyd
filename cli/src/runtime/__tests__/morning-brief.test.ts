@@ -101,7 +101,7 @@ describe("the morning brief agenda job", () => {
     add.run(1, "", now, 0, 0, 7);    // newsletter
     add.run(1, "", now - 999_999, 0, 0, 0);
     db.close();
-    expect(queryMail(path, new Date(Date.now() - 60_000))).toEqual([{ id: 1, sender: "Ana", subject: "Re: Invoice" }]);
+    expect(queryMail(path, new Date(Date.now() - 60_000))).toEqual([{ sender: "Ana", subject: "Re: Invoice" }]);
   });
 
   it("counts a chat as waiting only while the last word is theirs", () => {

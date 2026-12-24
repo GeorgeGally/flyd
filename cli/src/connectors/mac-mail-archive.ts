@@ -10,7 +10,7 @@
 
 import Database from "better-sqlite3";
 import { MailParser, type AttachmentStream, type MessageText } from "mailparser";
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, linkSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { connectorDir } from "./accounts.js";
@@ -206,18 +206,6 @@ export class MacMailArchive {
     return row ? this.shape(row) : null;
   }
 
-  /** The first words of each message's text, for a one-line mention; missing ids are left out. */
-  snippets(ids: number[], length = 140): Map<number, string> {
-    const out = new Map<number, string>();
-    const get = this.db.prepare("SELECT body FROM messages WHERE id=? AND body_state='ok'");
-    for (const id of ids) {
-      const row = get.get(id) as { body: string } | undefined;
-      const line = row?.body.replace(/\s+/g, " ").trim();
-      if (line) out.set(id, line.length > length ? `${line.slice(0, length - 1)}…` : line);
-    }
-    return out;
-  }
-
   /** Newest first; one result per message even when Gmail files it in several folders. */
   search(query: ArchiveSearch): { total: number; messages: Array<Omit<ArchiveMessage, "body" | "to" | "cc" | "bodyState"> & { snippet: string }> } {
     const where: string[] = [];
@@ -240,14 +228,19 @@ export class MacMailArchive {
     const clause = where.length ? `WHERE ${where.join(" AND ")}` : "";
     const limit = Math.min(50, Math.max(1, Math.floor(query.limit ?? 10)));
     const total = (this.db.prepare(`SELECT count(DISTINCT coalesce(nullif(m.gid, 0), -m.id)) AS n FROM messages m ${clause}`).get(...params) as { n: number }).n;
-    const rows = this.db.prepare(`SELECT m.* FROM messages m ${clause} ORDER BY m.date DESC LIMIT ?`).all(...params, limit * 4) as Row[];
+    const page = this.db.prepare(`SELECT m.* FROM messages m ${clause} ORDER BY m.date DESC, m.id DESC LIMIT ? OFFSET ?`);
     const seen = new Set<number>();
     const picked: Row[] = [];
-    for (const row of rows) {
-      const key = row.gid ? row.gid : -row.id;
-      if (seen.has(key)) continue;
-      seen.add(key); picked.push(row);
-      if (picked.length >= limit) break;
+    const size = limit * 4;
+    for (let offset = 0; picked.length < limit; offset += size) {
+      const rows = page.all(...params, size, offset) as Row[];
+      for (const row of rows) {
+        const key = row.gid ? row.gid : -row.id;
+        if (seen.has(key)) continue;
+        seen.add(key); picked.push(row);
+        if (picked.length >= limit) break;
+      }
+      if (rows.length < size) break;
     }
     const words = (query.text ?? "").toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
     return {
@@ -319,11 +312,15 @@ function openIndex(dataRoot: string): Database.Database {
 /** One sync at a time per archive: a stale lock (its process gone) is taken over. */
 function takeLock(directory: string): (() => void) | null {
   const lock = join(directory, "sync.lock");
+  const pending = join(directory, `sync.lock.${process.pid}`);
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      writeFileSync(lock, String(process.pid), { flag: "wx", mode: 0o600 });
+      writeFileSync(pending, String(process.pid), { mode: 0o600 });
+      linkSync(pending, lock);
+      unlinkSync(pending);
       return () => { try { if (readFileSync(lock, "utf8") === String(process.pid)) unlinkSync(lock); } catch { /* gone */ } };
     } catch (error) {
+      try { unlinkSync(pending); } catch { /* none */ }
       if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
       const holder = Number(readFileSync(lock, "utf8"));
       let alive = false;
@@ -343,11 +340,12 @@ export async function syncMacMailArchive(options: SyncOptions = {}): Promise<Syn
   const directory = options.directory ?? macMailArchiveDir();
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   const release = takeLock(directory);
-  const archive = new MacMailArchive(directory);
   const empty = { indexed: 0, added: 0, removed: 0, updated: 0, rechecked: 0, pending: 0, withText: 0, notDownloaded: 0, unreadable: 0, complete: false };
-  if (!release) { archive.close(); return { busy: true, ...empty }; }
+  if (!release) return { busy: true, ...empty };
+  let archive: MacMailArchive | undefined;
   let index: Database.Database | undefined;
   try {
+    archive = new MacMailArchive(directory);
     let dataRoot: string;
     try {
       dataRoot = mailDataRoot(options.mailRoot ?? defaultMailRoot());
@@ -364,7 +362,7 @@ export async function syncMacMailArchive(options: SyncOptions = {}): Promise<Syn
     return result;
   } finally {
     index?.close();
-    archive.close();
+    archive?.close();
     release();
   }
 }
