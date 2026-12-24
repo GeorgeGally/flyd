@@ -33,22 +33,46 @@ install -m 0644 "$here/flyd-backup.service" "$here/flyd-backup.timer" /etc/syste
 systemctl daemon-reload
 systemctl enable --now flyd-backup.timer >/dev/null
 
-# 3. Caddy may fetch this machine's *.ts.net certificate from tailscaled.
-if ! grep -qs '^TS_PERMIT_CERT_UID=caddy$' /etc/default/tailscaled; then
-  echo 'TS_PERMIT_CERT_UID=caddy' >> /etc/default/tailscaled
-  systemctl restart tailscaled
-  for _ in $(seq 1 20); do tailscale status >/dev/null 2>&1 && break; sleep 1; done
+# 3. The *.ts.net certificate, from our own ACME client (ts-cert.mjs says why not
+# `tailscale cert`), renewed daily. Caddy may read the certificate, never mobile.env.
+acme_client_version="5.4.0"
+chmod 0711 /etc/flyd
+if [ "$(/usr/bin/node -p 'require("/opt/flyd/ts-cert/node_modules/acme-client/package.json").version' 2>/dev/null || true)" != "$acme_client_version" ]; then
+  tmp="$(mktemp -d)"; chown flyd:flyd "$tmp"
+  runuser -u flyd -- env HOME="$tmp" PATH=/usr/bin:/bin npm install --prefix "$tmp/ts-cert" --no-audit --no-fund --ignore-scripts --save-exact "acme-client@$acme_client_version" </dev/null
+  rm -rf /opt/flyd/ts-cert && mv "$tmp/ts-cert" /opt/flyd/ts-cert && rm -rf "$tmp"
+  chown -R root:root /opt/flyd/ts-cert && chmod -R a+rX,go-w /opt/flyd/ts-cert
 fi
+install -m 0755 "$here/ts-cert.mjs" /usr/local/sbin/flyd-ts-cert
+install -m 0755 "$here/flyd-ts-cert-renew.sh" /usr/local/sbin/flyd-ts-cert-renew
+install -m 0644 "$here/flyd-ts-cert.service" "$here/flyd-ts-cert.timer" /etc/systemd/system/
+systemctl daemon-reload
+FLYD_HOSTS="$host" /usr/local/sbin/flyd-ts-cert-renew
+systemctl enable --now flyd-ts-cert.timer >/dev/null
 
-# 4. Caddy: back up, add the site once, validate, reload.
+# 4. Caddy: back up, put the site in (or refresh it between its markers), validate, reload.
 backup="/root/backups/caddy-pre-flyd-$(date -u +%Y%m%dT%H%M%SZ)"
 install -d -m 0700 "$backup" && cp -a /etc/caddy/. "$backup/"
 changed=""
-if ! grep -q '{\$FLYD_HOSTS}' /etc/caddy/Caddyfile; then
+if grep -q '^# >>> flyd' /etc/caddy/Caddyfile; then
+  awk -v block="$here/Caddyfile.flyd" '
+    /^# >>> flyd/ { while ((getline line < block) > 0) print line; skip = 1; next }
+    /^# <<< flyd/ { skip = 0; next }
+    !skip' /etc/caddy/Caddyfile > /etc/caddy/Caddyfile.new
+  cmp -s /etc/caddy/Caddyfile.new /etc/caddy/Caddyfile || changed=1
+  mv /etc/caddy/Caddyfile.new /etc/caddy/Caddyfile
+elif grep -q '{\$FLYD_HOSTS}' /etc/caddy/Caddyfile; then
+  echo "/etc/caddy/Caddyfile has a Flyd site without the '# >>> flyd' markers; replace it with Caddyfile.flyd by hand." >&2; exit 1
+else
   { echo; cat "$here/Caddyfile.flyd"; } >> /etc/caddy/Caddyfile; changed=1
 fi
+chmod 0644 /etc/caddy/Caddyfile
 if ! grep -q '^FLYD_HOSTS=' /etc/caddy/hosts.env; then
   echo "FLYD_HOSTS=\"$host\"" >> /etc/caddy/hosts.env; changed=1
+fi
+if ! runuser -u caddy -- test -r "/etc/flyd/ts-cert/$host.crt" || ! runuser -u caddy -- test -r "/etc/flyd/ts-cert/$host.key"; then
+  cp -a "$backup/." /etc/caddy/
+  echo "Caddy cannot read the certificate in /etc/flyd/ts-cert; the old config is back and Caddy was not reloaded." >&2; exit 1
 fi
 if ! (set -a; . /etc/caddy/hosts.env; set +a; caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null 2>&1); then
   cp -a "$backup/." /etc/caddy/

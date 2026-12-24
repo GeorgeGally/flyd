@@ -1,0 +1,9 @@
+[Unit]
+Description=Get or renew the phone Flyd's *.ts.net certificate
+After=tailscaled.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/caddy/hosts.env
+ExecStart=/usr/local/sbin/flyd-ts-cert-renew
