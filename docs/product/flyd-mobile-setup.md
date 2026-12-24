@@ -5,7 +5,7 @@ Implemented 2026-10-18. This is a server-native web adapter to the existing Type
 ## What works in this release
 
 - Phone-sized Flyd surface, Home Screen manifest, typed requests, safe Markdown result artefacts, People, and the existing WhatsApp renderer.
-- One-use, ten-minute phone pairing; revocable thirty-day cookie sessions, hashed credentials in a private SQLite auth store, exact HTTPS Host/Origin, CSRF, endpoint allowlist and loopback-only port 4819.
+- One-use phone pairing code (ten minutes by default, up to an hour with `pair <minutes>`); revocable thirty-day cookie sessions, hashed credentials in a private SQLite auth store, exact HTTPS Host/Origin, CSRF, endpoint allowlist and loopback-only port 4819.
 - Accepted requests and terminal receipts on the canonical intelligence event spine. A reconnect reads server state; closing the browser does not cancel work. Same id/text returns the same receipt; reused id with different text is rejected. Turns run sequentially with server-derived history, up to eight pending requests. A queued message can be removed before it starts. A turn still running after ten minutes is aborted and settles as unknown, so the queue moves on.
 - Restarted in-flight/queued requests become unknown and are never automatically replayed. A succeeded receipt means the runtime returned an answer, not that an external message was delivered. Uncertain account effects are not silently retried.
 - Optional explicit voice capture, resampled to the existing 24 kHz mono PCM16 transcription path. Maximum sixty seconds; raw audio is transient only. Transcript stays editable until Send. Backgrounding, locking, logout and navigation stop capture; background listening is not supported.
@@ -36,13 +36,13 @@ For an always-on PC with Tailscale, this replaces the proxy steps below. Turn on
 
 ```bash
 sudo bash deploy/mobile/install-tailnet-host.sh --label "your PC" --timezone Area/City --seed /path/to/seed
-sudo flyd-mobile-admin pair      # once for Safari, again for the Home Screen app
+sudo flyd-mobile-admin pair      # once for Safari, again for the Home Screen app; `pair 60` lasts an hour
 sudo flyd-mobile-admin revoke    # signs every phone out
 ```
 
 The installer creates the `flyd` user, uses the system Node at `/usr/bin/node` (building with a pinned npm 10, because Ubuntu's npm 9 cannot read this package), asks for an OpenCode Go key at a hidden prompt, installs `flyd-mobile.service` with its CPU and memory limits, and publishes `127.0.0.1:4819` with `tailscale serve` on 443. It never uses Funnel. Run it again to update; it keeps the environment file and any state already there.
 
-`--seed` is optional: a folder holding `USER.md`, `TASTE.md`, `MEMORY.md`, `SOUL.md` (if you have one), copied once from `~/.flyd`. Only those four files are copied. The Mac stays the canonical copy and keeps writing its own memory; the PC's copy is a separate fork, not a cutover. Nothing syncs afterwards: memories made from the phone stay on the PC. Conversations, accounts and WhatsApp are not copied. The PC does not run Scout, so the phone shows no news.
+`--seed` is optional: a folder holding `USER.md`, `TASTE.md`, `MEMORY.md`, `SOUL.md` (if you have one), copied once from `~/.flyd`. A hand-made folder copies only those four files. The Mac stays the canonical copy and keeps writing its own memory; the PC's copy is a separate fork, not a cutover. Nothing syncs afterwards: memories made from the phone stay on the PC. Conversations, accounts and WhatsApp are not copied. The PC does not run Scout, so the phone shows no news.
 
 `--seed` can also take a folder made by `deploy/mobile/export-memory-seed.sh` on the Mac, which holds the rest of Flyd's memory too: the memory archive and its bookkeeping, people, projects, interests, taste state, the `memory`, `knowledge`, `wiki` and `raw` folders, and a consistent copy of `intelligence.sqlite` (SQLite's online backup, so the Mac's Flyd keeps running). Conversations, accounts, keys and `.env` are never in it. Keep the folder private and delete it after the install.
 
