@@ -107,6 +107,17 @@ describe("the Claude tool loop", () => {
     await expect(agentLoop("system", "hi", [tool], () => "ok", "anthropic:claude-sonnet-5-6")).rejects.toThrow("empty reply");
   });
 
+  it("returns an empty final turn after a tool ran, because the tool delivered", async () => {
+    state.replies.push(
+      { stop_reason: "tool_use", content: [{ type: "tool_use", id: "t1", name: "grep", input: {} }], usage },
+      thinkingOnly("end_turn"),
+    );
+    const ran: string[] = [];
+    const answer = await agentLoop("system", "hand it off", [tool], (name) => { ran.push(name); return "done"; }, "anthropic:claude-sonnet-5-6");
+    expect(answer).toBe("");
+    expect(ran).toEqual(["grep"]);
+  });
+
   it("asks again with more room when cut off half-way through a tool call, then runs the whole call", async () => {
     const ran: string[] = [];
     state.replies.push(

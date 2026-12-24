@@ -162,9 +162,9 @@ function anthropicText(content: any[]): string {
   return claudeText(content);
 }
 
-/** A tool loop's final answer: never an empty string. */
-function answerOrThrow(answer: string, model: string): string {
-  if (!answer.trim()) throw emptyReply(apiModelId(model));
+/** A tool loop's final answer: empty only when a tool already ran (its effect was the delivery); otherwise never an empty string. */
+function answerOrThrow(answer: string, model: string, toolCallsUsed: number): string {
+  if (!answer.trim() && toolCallsUsed === 0) throw emptyReply(apiModelId(model));
   return answer;
 }
 
@@ -877,7 +877,7 @@ async function agentLoopAnthropic(
     messages.push({ role: "assistant", content: resContent });
 
     if (res.stop_reason === "end_turn") {
-      return answerOrThrow(written + anthropicText(resContent), model);
+      return answerOrThrow(written + anthropicText(resContent), model, toolCallsUsed);
     }
 
     if (res.stop_reason === "max_tokens" && !resContent.some((block) => block.type === "tool_use")) {
@@ -913,7 +913,7 @@ async function agentLoopAnthropic(
 
     // Cut off part-way through a tool call, or out of context window: never passed on as the answer.
     if (cutOff) throw cutOffReply(apiModelId(model));
-    return answerOrThrow(written + anthropicText(res.content), model);
+    return answerOrThrow(written + anthropicText(res.content), model, toolCallsUsed);
   }
 
   throw new Error("agentLoop: exceeded max iterations");
@@ -971,7 +971,7 @@ async function agentLoopOpenAI(
         messages.push({ role: "user", content: SERIALIZED_TOOL_PROTOCOL_RETRY });
         continue;
       }
-      return answerOrThrow(written + (choice.message.content ?? ""), model);
+      return answerOrThrow(written + (choice.message.content ?? ""), model, toolCallsUsed);
     }
 
     if (choice.finish_reason === "length" && !choice.message.tool_calls?.length && choice.message.content?.trim()) {
@@ -1003,7 +1003,7 @@ async function agentLoopOpenAI(
       continue;
     }
 
-    return answerOrThrow(written + (choice.message.content ?? ""), model);
+    return answerOrThrow(written + (choice.message.content ?? ""), model, toolCallsUsed);
   }
 
   throw new Error("agentLoop: exceeded max iterations");
@@ -1062,7 +1062,7 @@ async function agentLoopOpenAIResponses(
         iteration -= 1;
         continue;
       }
-      return answerOrThrow(written + (response.output_text ?? ""), model);
+      return answerOrThrow(written + (response.output_text ?? ""), model, toolCallsUsed);
     }
 
     const outputs = await runToolBatch(

@@ -94,11 +94,10 @@ describe("crystallize", () => {
 
   it("keeps the proposed actions when the model's last turn has nothing to say", async () => {
     const { agentLoop } = await import("../../lib/llm.js");
-    const { emptyReply } = await import("../../runtime/claude-reply.js");
     (agentLoop as ReturnType<typeof vi.fn>).mockImplementation(
       async (_system: string, _msg: string, _tools: unknown[], handler: (name: string, input: Record<string, unknown>) => string) => {
         handler("propose_new_page", { path: "projects/quiet.md", content: "# Quiet\nA page.", summary: "Add quiet page" });
-        throw emptyReply("claude-sonnet-5-6");
+        return "";
       },
     );
 

@@ -184,6 +184,17 @@ describe("agentLoop tool budget", () => {
     await expect(agentLoop("system", "hi", [readTool], () => "ok", "gpt-4o-mini")).rejects.toThrow("empty reply");
   });
 
+  it("returns an empty OpenAI final turn after a tool ran", async () => {
+    state.openAIResponses = [
+      { finish_reason: "tool_calls", content: "", tool_calls: [{ id: "c1", type: "function", function: { name: "grep", arguments: "{}" } }] },
+      { finish_reason: "stop", content: "" },
+    ];
+    const ran: string[] = [];
+    const answer = await agentLoop("system", "hi", [readTool], (name) => { ran.push(name); return "ok"; }, "gpt-4o-mini");
+    expect(answer).toBe("");
+    expect(ran).toEqual(["grep"]);
+  });
+
   it("names Flyd's own tool limit instead of faking an external failure", async () => {
     process.env.FLYD_MODEL_API_KEY = "test-key";
     state.script = Array.from({ length: 64 }, () => "grep");
