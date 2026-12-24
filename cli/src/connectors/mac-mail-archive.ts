@@ -271,11 +271,18 @@ function snippet(body: string, words: string[], length = 200): string {
 }
 
 /** Removes the archive and everything in it. */
-export function forgetMacMailArchive(directory = macMailArchiveDir()): boolean {
-  const archive = MacMailArchive.open(directory);
-  if (!archive) return false;
-  archive.forget();
-  return true;
+export async function forgetMacMailArchive(directory = macMailArchiveDir(), waitMs = 60_000): Promise<boolean> {
+  mkdirSync(directory, { recursive: true, mode: 0o700 });
+  const deadline = Date.now() + waitMs;
+  let release = takeLock(directory);
+  while (!release && Date.now() < deadline) { await sleep(250); release = takeLock(directory); }
+  if (!release) throw new Error("A sync is still running; try again in a moment.");
+  try {
+    const archive = MacMailArchive.open(directory);
+    if (!archive) return false;
+    archive.forget();
+    return true;
+  } finally { release(); }
 }
 
 // ---- Sync ------------------------------------------------------------------------------------------------------
@@ -294,6 +301,8 @@ export interface SyncOptions {
   /** Counts only, never mail. */
   onProgress?: (progress: { added: number; pending: number }) => void;
   signal?: AbortSignal;
+  /** Checked between batches; true ends the slice. */
+  stop?: () => boolean;
 }
 
 export interface SyncResult {
@@ -313,7 +322,7 @@ function openIndex(dataRoot: string): Database.Database {
 function takeLock(directory: string): (() => void) | null {
   const lock = join(directory, "sync.lock");
   const pending = join(directory, `sync.lock.${process.pid}`);
-  for (let attempt = 0; attempt < 2; attempt++) {
+  for (let attempt = 0; attempt < 3; attempt++) {
     try {
       writeFileSync(pending, String(process.pid), { mode: 0o600 });
       linkSync(pending, lock);
@@ -322,11 +331,13 @@ function takeLock(directory: string): (() => void) | null {
     } catch (error) {
       try { unlinkSync(pending); } catch { /* none */ }
       if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-      const holder = Number(readFileSync(lock, "utf8"));
+      let text: string;
+      try { text = readFileSync(lock, "utf8"); } catch { continue; }
+      const holder = Number(text);
       let alive = false;
       try { if (holder > 0) { process.kill(holder, 0); alive = true; } } catch (err) { alive = (err as NodeJS.ErrnoException).code === "EPERM"; }
       if (alive) return null;
-      try { unlinkSync(lock); } catch { /* raced */ }
+      try { if (readFileSync(lock, "utf8") === text) unlinkSync(lock); } catch { /* raced */ }
     }
   }
   return null;
@@ -416,7 +427,7 @@ async function syncWith(archive: MacMailArchive, index: Database.Database, dataR
   const insert = archive.db.prepare(`INSERT INTO messages (id, gid, account, mailbox, sender, to_addr, cc_addr, subject, date, read, flagged, body, attachments, body_state, tries, checked)
     VALUES (@id, @gid, @account, @mailbox, @sender, @to_addr, @cc_addr, @subject, @date, @read, @flagged, @body, @attachments, @body_state, @tries, @checked) ON CONFLICT(id) DO NOTHING`);
   let added = 0;
-  const out = () => now() - started >= budget || added >= maxMessages || options.signal?.aborted;
+  const out = () => now() - started >= budget || added >= maxMessages || options.signal?.aborted || options.stop?.();
   for (let at = 0; at < fresh.length && !out(); at += batchSize) {
     const ids = fresh.slice(at, at + Math.min(batchSize, maxMessages - added));
     const rows = await describe(index, ids, mailboxes, files, now);

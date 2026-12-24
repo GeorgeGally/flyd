@@ -247,9 +247,22 @@ describe("Flyd's local copy of Mac Mail", () => {
   it("erases the copy on request", async () => {
     buildIndex(FIXTURES).close();
     await syncMacMailArchive({ mailRoot });
-    expect(forgetMacMailArchive()).toBe(true);
+    expect(await forgetMacMailArchive()).toBe(true);
     expect(MacMailArchive.open()).toBeNull();
-    expect(forgetMacMailArchive()).toBe(false);
+    expect(await forgetMacMailArchive()).toBe(false);
+  });
+
+  it("waits for a running sync before erasing, and a sync stops when told to", async () => {
+    buildIndex(FIXTURES).close();
+    const stopped = await syncMacMailArchive({ mailRoot, batch: 1, stop: () => true });
+    expect(stopped.added).toBe(0);
+    await syncMacMailArchive({ mailRoot });
+    const directory = macMailArchiveDir();
+    writeFileSync(join(directory, "sync.lock"), String(process.pid));
+    await expect(forgetMacMailArchive(directory, 300)).rejects.toThrow(/still running/);
+    expect(MacMailArchive.open()).not.toBeNull();
+    rmSync(join(directory, "sync.lock"));
+    expect(await forgetMacMailArchive(directory, 300)).toBe(true);
   });
 
   it("keeps chat tools away from the copy and from `flyd mail`", () => {

@@ -21,7 +21,7 @@ export async function macMailSyncTick(options: SyncOptions = {}, enabled: () => 
   if (running || !enabled()) return false;
   running = true;
   try {
-    const result = await syncMacMailArchive({ budgetMs: SLICE_MS, batch: 50, pauseMs: 250, ...options });
+    const result = await syncMacMailArchive({ budgetMs: SLICE_MS, batch: 50, pauseMs: 250, stop: () => !enabled(), ...options });
     lastProblem = "";
     if (!result.busy && (result.added || result.removed)) {
       console.log(`[Flyd Core] Mail copy: ${result.added} added, ${result.removed} removed, ${result.pending} still to copy`);

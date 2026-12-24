@@ -61,7 +61,13 @@ export async function runMail(args: string[]): Promise<void> {
       return;
     case "sync": await sync(); return;
     case "forget":
-      say(forgetMacMailArchive() ? "Erased Flyd's local copy of your mail." : "There was no local copy to erase.");
+      setMacMailEnabled(false);
+      try {
+        say(await forgetMacMailArchive() ? "Erased Flyd's local copy of your mail. Mac Mail is now off." : "There was no local copy to erase. Mac Mail is now off.");
+      } catch (error) {
+        say(`Mac Mail is now off, but the copy was not erased: ${(error as Error).message}`);
+        process.exitCode = 1;
+      }
       return;
     default: throw new Error(USAGE);
   }
