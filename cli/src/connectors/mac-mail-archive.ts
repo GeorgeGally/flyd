@@ -343,7 +343,8 @@ function takeLock(directory: string): (() => void) | null {
   return null;
 }
 
-const sleep = (ms: number) => new Promise<void>((resolve) => { const timer = setTimeout(resolve, ms); timer.unref?.(); });
+// Not unref'd: a CLI sync would otherwise exit between batches with work still to do.
+const sleep = (ms: number) => new Promise<void>((resolve) => { setTimeout(resolve, ms); });
 
 /** Brings the copy in step with Mail: new messages in (newest first), deleted ones out, read and folder changes kept. */
 export async function syncMacMailArchive(options: SyncOptions = {}): Promise<SyncResult> {

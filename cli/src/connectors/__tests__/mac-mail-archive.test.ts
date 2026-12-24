@@ -1,8 +1,10 @@
 import Database from "better-sqlite3";
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ftsQuery, mailboxPlace, MacMailArchive, macMailArchiveDir, messageDirs, syncMacMailArchive, forgetMacMailArchive } from "../mac-mail-archive.js";
 import { setMacMailEnabled } from "../mac-mail.js";
@@ -242,6 +244,14 @@ describe("Flyd's local copy of Mac Mail", () => {
     const result = await syncMacMailArchive({ mailRoot });
     expect(result.busy).toBeUndefined();
     expect(result.added).toBeGreaterThan(0);
+  });
+
+  it("finishes a paced sync in a plain process, where nothing else keeps Node running", () => {
+    buildIndex(FIXTURES).close();
+    const module = join(dirname(fileURLToPath(import.meta.url)), "..", "mac-mail-archive.ts");
+    const script = `const m = await import(${JSON.stringify(module)}); const r = await m.syncMacMailArchive({ mailRoot: ${JSON.stringify(mailRoot)}, batch: 1, pauseMs: 5 }); console.log(JSON.stringify({ added: r.added, complete: r.complete }));`;
+    const out = execFileSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", script], { env: { ...process.env, VITEST: "" }, encoding: "utf8" });
+    expect(JSON.parse(out.trim().split("\n").at(-1)!)).toEqual({ added: 6, complete: true });
   });
 
   it("erases the copy on request", async () => {
