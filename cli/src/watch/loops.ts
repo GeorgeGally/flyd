@@ -123,9 +123,10 @@ export const wasTold = (loop: Loop): boolean => loop.said.some((said) => said.de
 export function foldFacts(loops: readonly Loop[], readings: ReadonlyArray<{ sense: SenseId; status: "ok" | "unknown"; facts: readonly Fact[]; keep?: readonly string[] }>, now: Date):
   { loops: Loop[]; changed: Loop[]; closed: Loop[] } {
   const at = now.toISOString();
-  const next = loops.filter((loop) => isOpen(loop) || now.getTime() - Date.parse(loop.closedAt ?? at) < CLOSED_KEPT_MS).map((loop) => ({ ...loop }));
+  const next = loops.filter((loop) => isOpen(loop) || loop.closedBy === "him" || now.getTime() - Date.parse(loop.closedAt ?? at) < CLOSED_KEPT_MS).map((loop) => ({ ...loop }));
   const changed: Loop[] = [];
   const closed: Loop[] = [];
+  const forgotten = new Set<Loop>();
   // Only a sense saying it is fixed owes him the line; a fact that simply went (a decision answered) closes quietly.
   const close = (loop: Loop, by: Loop["closedBy"], fixed = false): void => {
     loop.state = "closed"; loop.closedAt = at; loop.closedBy = by; delete loop.nextAt;
@@ -140,13 +141,16 @@ export function foldFacts(loops: readonly Loop[], readings: ReadonlyArray<{ sens
     for (const fact of reading.facts) {
       seen.add(fact.key);
       const loop = next.find((item) => item.factKey === fact.key && isOpen(item));
+      const left = next.find((item) => item.factKey === fact.key && item.closedBy === "him" && !isOpen(item));
       if (fact.kind === "recovered") {
+        if (left) forgotten.add(left);
         if (loop) { loop.fact = { ...loop.fact, title: fact.title, detail: fact.detail }; close(loop, "world", true); }
         continue;
       }
       const revision = factRevision(fact);
       if (!loop) {
-        if (next.some((item) => item.factKey === fact.key && item.closedBy === "him" && item.revision === revision)) continue;
+        if (left?.revision === revision) { left.absent = 0; continue; }
+        if (left) forgotten.add(left);
         const opened: Loop = { id: loopId(fact.key, at), factKey: fact.key, sense: reading.sense, subject: fact.subject, openedAt: at, changedAt: at,
           state: "open", tier: fact.severity, fact, revision, said: [], absent: 0 };
         next.push(opened);
@@ -161,12 +165,12 @@ export function foldFacts(loops: readonly Loop[], readings: ReadonlyArray<{ sens
       }
     }
     for (const loop of next) {
-      if (loop.sense !== reading.sense || !isOpen(loop) || seen.has(loop.factKey) || prefixes.some((prefix) => loop.factKey.startsWith(prefix))) continue;
+      if (loop.sense !== reading.sense || (!isOpen(loop) && loop.closedBy !== "him") || seen.has(loop.factKey) || prefixes.some((prefix) => loop.factKey.startsWith(prefix))) continue;
       loop.absent = (loop.absent ?? 0) + 1;
-      if (loop.absent >= ABSENT_CLOSES) close(loop, "world");
+      if (loop.absent >= ABSENT_CLOSES) { if (isOpen(loop)) close(loop, "world"); else forgotten.add(loop); }
     }
   }
-  return { loops: next, changed, closed };
+  return { loops: next.filter((loop) => !forgotten.has(loop)), changed, closed };
 }
 
 /** The next rung for a tier-1 loop he has been told about: +6 hours, +24 hours, then daily at the morning touchpoint. Pure. */

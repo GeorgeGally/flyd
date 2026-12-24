@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { encryptPayload, pushKeys, readPush, sendPush, setPushContent, subscribe, validSubscription, vapidAuthorization } from "../push.js";
+import { encryptPayload, pushKeys, readPush, sendPush, subscribe, validSubscription, vapidAuthorization } from "../push.js";
 
 let dir: string;
 let path: string;
@@ -49,7 +49,7 @@ describe("phone alerts", () => {
     expect(validSubscription({ ...subscription, auth: "short" })).toBeNull();
   });
 
-  it("sends to each phone, hides the words when he asked, and forgets a phone that is gone", async () => {
+  it("sends to each phone, and forgets a phone that is gone", async () => {
     subscribe(subscription, path);
     subscribe({ ...subscription, endpoint: "https://fcm.googleapis.com/fcm/send/old" }, path);
     const sent: Array<{ url: string; headers: Record<string, string>; size: number }> = [];
@@ -57,10 +57,6 @@ describe("phone alerts", () => {
     expect(await sendPush("I can't reach the trading PC.", { path, send })).toBe(1);
     expect(sent.map((item) => item.headers["Content-Encoding"])).toEqual(["aes128gcm", "aes128gcm"]);
     expect(readPush(path)!.subscriptions.map((item) => item.endpoint)).toEqual([endpoint]);
-    setPushContent("private", path);
-    expect(await sendPush("I can't reach the trading PC.", { path, send })).toBe(1);
-    // The ciphertext is the length of "Flyd has something for you." now, not of the line.
-    expect(sent.at(-1)!.size).toBeLessThan(sent[0]!.size);
     expect(await sendPush("x", { path: join(dir, "none.json"), send })).toBe(0);
   });
 });

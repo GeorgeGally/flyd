@@ -106,6 +106,32 @@ describe("loops", () => {
     expect(changed.loops.filter((loop) => loop.state !== "closed")).toHaveLength(1);
   });
 
+  it("keeps a left loop closed past seven days while its fact persists, and treats a fact that recovers and returns as new", () => {
+    const read = (facts: Fact[]) => [{ sense: "machines" as const, status: "ok" as const, facts }];
+    const opened = foldFacts([], read([fact()]), at(15, 0, 10)).loops;
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "loops.json"), JSON.stringify({ loops: opened, touchpoints: {}, migrated: [] }));
+    dismissLoops("trading pc", "leave", dir, at(16, 0, 10));
+    let loops = readWatch(dir).loops;
+    for (const day of [14, 18, 22]) loops = foldFacts(loops, read([fact()]), at(9, 0, day)).loops;
+    expect(loops).toHaveLength(1);
+    expect(loops[0]).toMatchObject({ state: "closed", closedBy: "him" });
+    loops = foldFacts(loops, read([fact({ kind: "recovered", title: "The trading PC answers again." })]), at(9, 0, 23)).loops;
+    expect(loops).toHaveLength(0);
+    loops = foldFacts(loops, read([fact()]), at(9, 0, 24)).loops;
+    expect(loops).toHaveLength(1);
+    expect(loops[0]).toMatchObject({ state: "open" });
+  });
+
+  it("forgets a left loop once its fact is gone from two readable reads", () => {
+    const read = (facts: Fact[]) => [{ sense: "machines" as const, status: "ok" as const, facts }];
+    let loops: Loop[] = foldFacts([], read([fact()]), at(15, 0, 10)).loops.map((loop) => ({ ...loop, state: "closed" as const, closedBy: "him" as const, closedAt: at(16, 0, 10).toISOString() }));
+    loops = foldFacts(loops, read([]), at(9, 0, 12)).loops;
+    expect(loops).toHaveLength(1);
+    loops = foldFacts(loops, read([]), at(10, 0, 12)).loops;
+    expect(loops).toHaveLength(0);
+  });
+
   it("forgets what it kept from his words when his chat is erased", () => {
     const loops = foldFacts([], [
       { sense: "words", status: "ok", facts: [fact({ key: "follow:1", sense: "words", kind: "due", severity: 2, since: at(9, 0, 18).toISOString() })] },

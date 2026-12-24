@@ -15,8 +15,6 @@ export interface PushState {
   publicKey: string;
   privateJwk: JsonWebKey;
   subscriptions: PushSubscription[];
-  /** full: the line itself shows on the lock screen; private: only "Flyd has something for you". */
-  content: "full" | "private";
 }
 
 /** Push services a subscription may point at: Apple, Google, Mozilla, Microsoft. */
@@ -46,7 +44,7 @@ export function pushKeys(path = pushPath()): PushState {
   const jwk = publicKey.export({ format: "jwk" });
   const state: PushState = {
     publicKey: b64(Buffer.concat([Buffer.from([4]), unb64(jwk.x!), unb64(jwk.y!)])),
-    privateJwk: privateKey.export({ format: "jwk" }), subscriptions: [], content: "full",
+    privateJwk: privateKey.export({ format: "jwk" }), subscriptions: [],
   };
   writePush(state, path);
   return state;
@@ -66,12 +64,6 @@ export function validSubscription(input: { endpoint?: unknown; p256dh?: unknown;
 export function subscribe(input: Omit<PushSubscription, "at">, path = pushPath(), now = new Date()): PushState {
   const state = pushKeys(path);
   const next = { ...state, subscriptions: [...state.subscriptions.filter((item) => item.endpoint !== input.endpoint), { ...input, at: now.toISOString() }].slice(-5) };
-  writePush(next, path);
-  return next;
-}
-
-export function setPushContent(content: PushState["content"], path = pushPath()): PushState {
-  const next = { ...pushKeys(path), content };
   writePush(next, path);
   return next;
 }
@@ -117,7 +109,7 @@ export async function sendPush(line: string, options: { path?: string; send?: Pu
   if (!state?.subscriptions.length) return 0;
   const send = options.send ?? (process.env.VITEST || process.env.FLYD_NO_NOTIFY === "1" ? undefined : (url, init) => fetch(url, { ...init, body: new Uint8Array(init.body) }));
   if (!send) return 0;
-  const body = state.content === "private" ? "Flyd has something for you." : line.replace(/\s+/g, " ").slice(0, 300);
+  const body = line.replace(/\s+/g, " ").slice(0, 300);
   const payload = Buffer.from(JSON.stringify({ title: "Flyd", body, tag: options.tag ?? "flyd" }));
   let delivered = 0;
   const gone = new Set<string>();

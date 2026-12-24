@@ -26,9 +26,8 @@ export interface MobileServerOptions {
   posts?(): Array<{ id: string; text: string; html: string; status: string; at: string; kind: "noticed"; said: string; seen: boolean }>;
   /** Phone alerts (mobile/push.ts): only on the host whose watch sends them. */
   push?: {
-    info(): { key: string; on: boolean; content: "full" | "private" };
+    info(): { key: string; on: boolean };
     subscribe(subscription: { endpoint: string; p256dh: string; auth: string }): void;
-    content(content: "full" | "private"): void;
   };
   /** The phone showed these posts: a receipt, so a post seen here is not pushed at him again elsewhere. */
   seen?(ids: string[]): void;
@@ -121,7 +120,7 @@ export class MobileServer {
   private news(): MobileNews | null {
     try { return this.options.news?.() ?? null; } catch { return null; }
   }
-  private pushInfo(): { key: string; on: boolean; content: "full" | "private" } | undefined {
+  private pushInfo(): { key: string; on: boolean } | undefined {
     try { return this.options.push?.info(); } catch { return undefined; }
   }
   private posts(): NonNullable<ReturnType<NonNullable<MobileServerOptions["posts"]>>> {
@@ -228,13 +227,9 @@ export class MobileServer {
       this.options.auth.revoke(session);
       res.setHeader("Set-Cookie", `${COOKIE}=; Secure; HttpOnly; SameSite=Strict; Path=/; Max-Age=0`); json(res, 200, { ok: true }); return;
     }
-    if (req.method === "POST" && (path === "/api/push/subscribe" || path === "/api/push/settings")) {
+    if (req.method === "POST" && path === "/api/push/subscribe") {
       if (!this.options.push) throw new HttpError(404, "Alerts are not offered by this Flyd host");
       const value = await parse(req);
-      if (path === "/api/push/settings") {
-        if (value.content !== "full" && value.content !== "private") throw new HttpError(400, "Choose full or private");
-        this.options.push.content(value.content); json(res, 200, { ok: true }); return;
-      }
       const subscription = validSubscription(value);
       if (!subscription) throw new HttpError(400, "That is not a phone alert subscription Flyd can use");
       this.options.push.subscribe(subscription); json(res, 200, { ok: true }); return;

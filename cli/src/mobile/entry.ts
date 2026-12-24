@@ -10,7 +10,7 @@ import type { MobileServer } from "./server.js";
 import { listMeetingPrep, readMeetingPrepChat } from "../runtime/meeting-prep.js";
 import { renderMarkdown as renderMeetingCard } from "../conversation-view/markdown.js";
 import { NOTICED_KINDS, noticedView } from "../runtime/noticed.js";
-import { pushKeys, setPushContent, subscribe } from "./push.js";
+import { pushKeys, subscribe } from "./push.js";
 
 /** Flyd's own posts in the lasting conversation, as phone cards, newest 20. */
 function readMobilePosts(): Array<{ id: string; text: string; html: string; status: string; at: string; kind: "noticed"; said: string; seen: boolean }> {
@@ -63,9 +63,8 @@ export async function createMobileServer({ origin, hostLabel }: { origin: string
     posts: () => readMobilePosts(),
     // Alerts only where the watch that sends them runs: this Mac's own Core. A host of its own has no watch yet.
     ...(process.platform === "darwin" && process.env.FLYD_MOBILE_PUSH !== "0" ? { push: {
-      info: () => { const state = pushKeys(); return { key: state.publicKey, on: state.subscriptions.length > 0, content: state.content }; },
+      info: () => { const state = pushKeys(); return { key: state.publicKey, on: state.subscriptions.length > 0 }; },
       subscribe: (subscription: { endpoint: string; p256dh: string; auth: string }) => { subscribe(subscription); },
-      content: (content: "full" | "private") => { setPushContent(content); },
     } } : {}),
     seen: (ids: string[]) => { void import("../watch/reach.js").then(({ markSeen }) => markSeen(ids)); },
     // Today's news with the desktop's more/less: a local preference write, no tool or outward action.
