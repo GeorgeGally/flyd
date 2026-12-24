@@ -404,12 +404,17 @@ describe("the times he is told", () => {
     try {
       const { changeNoticed } = await import("../noticed.js");
       const { runAssistantTool } = await import("../assistant-tools.js");
-      const at = "2026-12-17T13:54:00.000Z";
+      // Relative to now so the post never ages out of the "noticed" window; Singapore is UTC+8 with no DST.
+      const instant = new Date(Date.now() - 60 * 60 * 1000);
+      instant.setUTCSeconds(0, 0);
+      const at = instant.toISOString();
+      const utc = at.slice(11, 16);
+      const local = new Date(instant.getTime() + 8 * 3600_000).toISOString().slice(0, 16).replace("T", " ");
       changeNoticed((state) => ({ ...state, posts: [{ id: "n1", kind: "morning", key: "k", text: "Your brief.", why: "you asked for one", at }] as unknown as typeof state.posts }));
       const said = await runAssistantTool("flyd", { action: "noticed" }, {});
-      expect(said).toContain("2026-12-17 21:54");
-      expect(said).not.toContain("13:54");
-      expect(describeJobs([{ id: "j1", status: "ok", startedAt: at, checks: [], contract: { task: "Compare kilns", doneWhen: [] } } as unknown as Parameters<typeof describeJobs>[0] extends Array<infer J> | undefined ? J : never])).toContain("started 2026-12-17 21:54");
+      expect(said).toContain(local);
+      expect(said).not.toContain(utc);
+      expect(describeJobs([{ id: "j1", status: "ok", startedAt: at, checks: [], contract: { task: "Compare kilns", doneWhen: [] } } as unknown as Parameters<typeof describeJobs>[0] extends Array<infer J> | undefined ? J : never])).toContain(`started ${local}`);
     } finally {
       if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone;
     }
