@@ -131,6 +131,7 @@ export function fetchPolybotSnapshotAsync(host = "pc-firstmate"): Promise<Polybo
       if (code !== 0) { reject(new Error(stderr.trim() || `ssh exit ${code}`)); return; }
       try { resolve(parseSnapshot(stdout)); } catch (error) { reject(error); }
     });
+    child.stdin.on("error", () => {});
     child.stdin.end(REMOTE_SCRIPT);
   });
 }
