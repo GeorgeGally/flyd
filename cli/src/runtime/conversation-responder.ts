@@ -281,7 +281,7 @@ const TOOL_GUIDE: Array<[string[], string]> = [
   [["drive_search", "drive_read"], "- drive_search / drive_read: find and read Google Drive documents"],
   [["email_draft"], "- email_draft: compose and save a draft in the chosen email account; never sends"],
   [["drive_compose"], "- drive_compose: create a Google Doc"],
-  [["mac_mail_mailboxes", "mac_mail_search", "mac_mail_unread", "mac_mail_read"], "- mac_mail_mailboxes / mac_mail_search / mac_mail_unread / mac_mail_read: the Mail app on this Mac, read-only, once George has switched Mac Mail on in Settings; attachment names only"],
+  [["mac_mail_mailboxes", "mac_mail_search", "mac_mail_unread", "mac_mail_read"], "- mac_mail_mailboxes / mac_mail_search / mac_mail_unread / mac_mail_read: George's mail in the Mail app on this Mac, read-only, once he has switched Mac Mail on in Settings; search covers every account and folder and the message text from Flyd's local copy; attachment names only"],
   [["mac_mail_draft"], "- mac_mail_draft: open a new, unsent draft in the Mac's Mail app when George asks; he approves it first and sends it himself"],
   [["web_search"], "- web_search(query): current facts from the web — news, sports, prices, weather, schedules, releases, people"],
   [["read_url"], "- read_url(url): read a specific page"],

@@ -1801,6 +1801,8 @@ export async function startServer(port = 4815, host = "127.0.0.1", options: { so
         }
       }
       void import("./connectors/whatsapp.js").then(m => m.startPairedWhatsApp()).catch(() => console.log("[Flyd Core] WhatsApp unavailable; check flyd whatsapp status"));
+      // Flyd's local copy of Mail fills and stays current only while George's Mac Mail switch is on.
+      void import("./connectors/mac-mail-sync.js").then(m => m.startMacMailSync()).catch(() => console.log("[Flyd Core] Mail copy unavailable; check flyd mail status"));
 
       try {
         const pluginSync = await syncInstalledOpenCodePlugin();
@@ -1887,6 +1889,7 @@ export function stopServer(): Promise<void> {
         stopBriefScheduler();
         stopAgendaScheduler();
         stopTransitionJudge();
+        void import("./connectors/mac-mail-sync.js").then(m => m.stopMacMailSync()).catch(() => undefined);
         stopTranscriptionServer().then(() => stopRealtimeServer()).then(() => stopContinuousSupervision()).then(() => {
           clearTimeout(fallback);
           resolvePromise();

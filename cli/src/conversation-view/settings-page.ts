@@ -278,7 +278,7 @@ const MAIL_SCRIPT = String.raw`
     said.textContent = "";
     api({ enabled: !on }).then(function (data) {
       show(data.enabled);
-      said.textContent = data.enabled ? "The first time Flyd reads Mail, macOS asks whether Flyd may control Mail. Choose OK." : "";
+      said.textContent = data.enabled ? "The first time Flyd reads Mail, macOS asks whether Flyd may control Mail. Choose OK." : "Flyd has stopped reading Mail. Its local copy is kept; run flyd mail forget in Terminal to erase it.";
     }).catch(function (error) { button.disabled = false; said.textContent = error.message; });
   });
   api().then(function (data) { show(data.enabled); }).catch(function (error) { state.textContent = error.message; });
@@ -317,7 +317,8 @@ ${themeBootScript(options.theme)}
         <li>It can list your mailboxes, search, show what's unread and read a message.</li>
         <li>It can open a new draft for you to check, after you say yes. You send it yourself.</li>
         <li>It never sends, deletes, moves or flags mail, and never opens attachments.</li>
-        <li>What it reads isn't kept in its memory unless you ask it to remember something.</li>
+        <li>To search all of it quickly, it keeps a private copy of your mail's text (every account and folder, not attachments) on this Mac and keeps it current. That copy never leaves this Mac.</li>
+        <li>What it reads isn't added to its memory unless you ask it to remember something.</li>
       </ul>
       <p class="source-state" id="mail-state" role="status" aria-live="polite">Off. Flyd can't see your Mail.</p>
       <button class="go" id="mail-toggle" type="button">Turn on Mac Mail</button>

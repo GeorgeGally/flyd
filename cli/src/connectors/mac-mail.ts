@@ -3,17 +3,20 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync, chmodSy
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { connectorDir } from "./accounts.js";
+import { MacMailArchive } from "./mac-mail-archive.js";
 
-// The Mail app on George's Mac, through Mail's own scripting (JXA via osascript).
-// Never reads Mail's database files, never touches credentials, never sends,
-// deletes, moves or flags. A draft opens visibly in Mail, unsent. Off until he
-// switches it on in Settings. Nothing read here is written anywhere: the result
-// goes back to the one reply that asked for it.
+// The Mail app on George's Mac. Search and read use Flyd's private local copy of his mail
+// (mac-mail-archive.ts) once it has been filled, and otherwise Mail's own scripting (JXA via
+// osascript). Never touches credentials, never sends, deletes, moves or flags. A draft opens
+// visibly in Mail, unsent. Off until he switches it on in Settings. What these tools read goes
+// back to the one reply that asked for it.
 
 export type MacMailRunner = (mode: string, params: Record<string, unknown>) => Promise<string>;
 export interface MacMailDependencies {
   /** Runs the Mail script; tests pass a fake so osascript never runs. */
   macMail?: MacMailRunner;
+  /** Opens the local copy of Mail; tests pass their own. Null when there is none. */
+  macMailArchive?: () => MacMailArchive | null;
   /** Nobody asked for this run: never launch Mail, never open a draft. */
   background?: boolean;
 }
@@ -149,7 +152,37 @@ export async function macMailMailboxes(deps: MacMailDependencies = {}): Promise<
   return call("mailboxes", {}, deps);
 }
 
+/** The local copy, when it holds mail and the switch is on; the caller closes it. */
+function localCopy(deps: MacMailDependencies): MacMailArchive | null {
+  if (!macMailEnabled()) throw new MacMailError(MAC_MAIL_OFF);
+  let archive: MacMailArchive | null = null;
+  try {
+    archive = (deps.macMailArchive ?? (() => MacMailArchive.open()))();
+    if (archive && archive.count() > 0) return archive;
+  } catch { /* fall back to Mail itself */ }
+  archive?.close();
+  return null;
+}
+
+function copyNote(archive: MacMailArchive): string {
+  const status = archive.status();
+  const synced = status.lastSync ? ` Last brought up to date ${status.lastSync}.` : "";
+  const filling = status.complete ? "" : ` The copy is still filling (${status.messages}${status.indexed ? ` of ${status.indexed}` : ""} messages so far, newest first), so older mail may not be found yet.`;
+  return `Searched Flyd's local copy of every account and folder in Mail: subject, sender, recipients and message text.${synced}${filling} No match is not proof the email doesn't exist.`;
+}
+
 export async function macMailSearch(input: Record<string, unknown>, deps: MacMailDependencies = {}): Promise<unknown> {
+  const archive = localCopy(deps);
+  if (archive) {
+    try {
+      const found = archive.search({
+        from: text(input.from) || undefined, subject: text(input.subject) || undefined, text: text(input.text) || undefined,
+        unread: input.unread === true, since: date(input.since, "since"), before: date(input.before, "before"),
+        account: text(input.account) || undefined, mailbox: text(input.mailbox) || undefined, limit: limit(input.limit),
+      });
+      return { ...found, searched: "every account and folder (local copy)", note: copyNote(archive) };
+    } finally { archive.close(); }
+  }
   const params = {
     ...place(input),
     ...(text(input.from) ? { from: text(input.from) } : {}),
@@ -166,12 +199,29 @@ export async function macMailSearch(input: Record<string, unknown>, deps: MacMai
 }
 
 export async function macMailUnread(input: Record<string, unknown>, deps: MacMailDependencies = {}): Promise<unknown> {
+  const archive = localCopy(deps);
+  if (archive) {
+    try {
+      const found = archive.search({ unread: true, account: text(input.account) || undefined, mailbox: text(input.mailbox) || "INBOX", limit: limit(input.limit) });
+      return { ...found, searched: `${text(input.mailbox) || "inboxes"} (local copy)`, note: copyNote(archive) };
+    } finally { archive.close(); }
+  }
   return call("search", { ...place(input), unread: true, limit: limit(input.limit) }, deps);
 }
 
 export async function macMailRead(input: Record<string, unknown>, deps: MacMailDependencies = {}): Promise<unknown> {
   const id = text(input.id, 20);
   if (!/^\d+$/.test(id)) throw new MacMailError("Mac Mail read needs a message id from mac_mail_search or mac_mail_unread");
+  const archive = localCopy(deps);
+  if (archive) {
+    try {
+      const kept = archive.read(Number(id));
+      if (kept && kept.bodyState === "ok") {
+        const { bodyState: _state, body, ...rest } = kept;
+        return { ...rest, body: body.slice(0, MAX_BODY), truncated: body.length > MAX_BODY, source: "Flyd's local copy of Mail; attachment names only" };
+      }
+    } finally { archive.close(); }
+  }
   const found = await call("read", { ...place(input), id: Number(id) }, deps);
   if (found.notFound) throw new MacMailError("Mac Mail has no message with that id in that mailbox any more; search again.");
   const body = String(found.body ?? "");

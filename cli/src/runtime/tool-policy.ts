@@ -441,9 +441,9 @@ export function touchesSecret(name: string, input: Record<string, unknown>): boo
   return Boolean(text) && SECRET.test(text);
 }
 
-const MAIL_APP = /\bapp(?:lication)?\s+(?:id\s+)?["'](?:Mail|com\.apple\.mail)["']|\bApplication\(\s*["'](?:Mail|com\.apple\.mail)["']\s*\)|Library\/(?:Mail|Containers\/com\.apple\.mail)\b/i;
+const MAIL_APP = /\bapp(?:lication)?\s+(?:id\s+)?["'](?:Mail|com\.apple\.mail)["']|\bApplication\(\s*["'](?:Mail|com\.apple\.mail)["']\s*\)|Library\/(?:Mail|Containers\/com\.apple\.mail)\b|\.flyd\/connectors\/mac-mail\b|\bflyd\s+mail\s+(?:on|off|sync|status|forget)\b/i;
 
-/** A call that would drive the Mail app or read its files on disk outside the mac_mail tools. */
+/** A call that would drive the Mail app, read its files or Flyd's local copy of them, or run `flyd mail`, outside the mac_mail tools. */
 export function drivesMail(name: string, input: Record<string, unknown>): boolean {
   const text = name === "bash" ? String(input.command ?? "")
     : name === "mac" ? `${String(input.script ?? "")} ${String(input.target ?? "")}`

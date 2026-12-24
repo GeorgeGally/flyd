@@ -43,6 +43,11 @@ async function main(): Promise<void> {
     await runAccounts(process.argv.slice(3));
     return;
   }
+  if (process.argv[2] === "mail") {
+    const { runMail } = await import("./commands/mail.js");
+    await runMail(process.argv.slice(3));
+    return;
+  }
   if (process.argv[2] === "memory-index") {
     const action = process.argv[3] ?? "status";
     if (!["status", "repair"].includes(action) || process.argv.length > 4) throw new Error("Usage: flyd memory-index [status|repair]");
