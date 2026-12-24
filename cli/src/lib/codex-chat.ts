@@ -77,8 +77,8 @@ export class CodexChatError extends Error {
 
 function failure(stderr: string, code: number | null): CodexChatError {
   const said = stderr.split("\n").map((line) => line.trim()).filter(Boolean).slice(-3).join(" ").slice(0, 400);
-  if (/usage limit|rate limit|quota|too many requests|429/i.test(said)) return new CodexChatError(`Codex usage limit reached: ${said}`, 429);
-  if (/not logged in|login|unauthori[sz]ed|401|403|expired/i.test(said)) return new CodexChatError(`Codex is not signed in on this host: ${said}`, 401);
+  if (/usage limit|rate limit|\bquota\b|too many requests|\b429\b/i.test(said)) return new CodexChatError(`Codex usage limit reached: ${said}`, 429);
+  if (/not logged in|\blog ?in\b|unauthori[sz]ed|\b40[13]\b|\bexpired\b/i.test(said)) return new CodexChatError(`Codex is not signed in on this host: ${said}`, 401);
   if (/ENOENT/.test(said)) return new CodexChatError(`Codex CLI not found: ${said}`, 503);
   return new CodexChatError(`Codex exited ${code ?? "on a signal"}: ${said || "no output"}`, 503);
 }

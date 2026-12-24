@@ -17,10 +17,8 @@ done
 [ ! -e "$out" ] || { echo "$out already exists; choose a new folder." >&2; exit 1; }
 command -v sqlite3 >/dev/null || { echo "sqlite3 is needed to copy databases safely." >&2; exit 1; }
 
-# Keep these lists the same as install-tailnet-host.sh's seed_files and seed_dirs.
-files="USER.md SOUL.md TASTE.md MEMORY.md memory-archive.md memory-sources.json memory-superseded.json memory-undo.json memory-vetoes.json memory-review-pointers.json people-documents.json projects.json interests.json taste-state.json"
-databases="intelligence.sqlite"
-dirs="memory knowledge wiki raw"
+. "$(dirname "$0")/seed-lib.sh"
+files="$seed_files"; databases="$seed_databases"; dirs="$seed_dirs"
 
 (umask 077; mkdir -p "$out")
 copied=""

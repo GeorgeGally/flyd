@@ -40,12 +40,14 @@ const files = {
   crt: join(dir, `${tag}${domain}.crt`),
   pending: join(dir, `${tag}pending-${domain}.json`),
 };
+const isRoot = process.getuid?.() === 0;
+const PENDING_MAX_DAYS = 3;
 const log = (...m) => console.log(`[ts-cert] ${new Date().toISOString()}`, ...m);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function writePrivate(path, data, group) {
   writeFileSync(`${path}.new`, data, { mode: group ? 0o640 : 0o600 });
-  if (group) {
+  if (group && isRoot) {
     const gid = Number(execFileSync("getent", ["group", group]).toString().split(":")[2]);
     chownSync(`${path}.new`, 0, gid);
   }
@@ -103,7 +105,7 @@ async function download(client, order) {
 async function main() {
   // Caddy reads the certificate and key; the account key stays root-only.
   mkdirSync(dir, { recursive: true, mode: 0o750 });
-  chownSync(dir, 0, Number(execFileSync("getent", ["group", "caddy"]).toString().split(":")[2]));
+  if (isRoot) chownSync(dir, 0, Number(execFileSync("getent", ["group", "caddy"]).toString().split(":")[2]));
   chmodSync(dir, 0o750);
   const left = daysLeft(files.crt);
   if (left > renewDays && !existsSync(files.pending)) { log(`${domain}: ${left.toFixed(1)} days left, nothing to do`); return true; }
@@ -115,17 +117,25 @@ async function main() {
   });
   await client.createAccount({ termsOfServiceAgreed: true });
 
-  // A certificate already issued but not yet downloaded: fetch it, never order again.
+  // A certificate already issued but not yet downloaded: fetch it instead of ordering again,
+  // unless that order is invalid, expired, too old or cannot be downloaded: then order afresh.
   if (existsSync(files.pending)) {
-    const pending = JSON.parse(readFileSync(files.pending, "utf8"));
-    log(`${domain}: downloading the certificate issued at ${pending.at}`);
-    const order = await client.getOrder({ url: pending.url });
-    const cert = await download(client, order);
-    writePrivate(files.key, pending.key, "caddy");
-    writePrivate(files.crt, cert, "caddy");
-    rmSync(files.pending);
-    log(`${domain}: certificate saved, ${daysLeft(files.crt).toFixed(1)} days left`);
-    return true;
+    try {
+      const pending = JSON.parse(readFileSync(files.pending, "utf8"));
+      if (Date.now() - new Date(pending.at).getTime() > PENDING_MAX_DAYS * 86_400_000) throw new Error(`order from ${pending.at} is too old`);
+      log(`${domain}: downloading the certificate issued at ${pending.at}`);
+      const order = await client.getOrder({ url: pending.url });
+      if (order.status === "invalid" || order.status === "expired") throw new Error(`order is ${order.status}`);
+      const cert = await download(client, order);
+      writePrivate(files.key, pending.key, "caddy");
+      writePrivate(files.crt, cert, "caddy");
+      rmSync(files.pending);
+      log(`${domain}: certificate saved, ${daysLeft(files.crt).toFixed(1)} days left`);
+      return true;
+    } catch (error) {
+      log(`${domain}: dropping the pending order (${error?.message ?? error}); ordering afresh`);
+      rmSync(files.pending, { force: true });
+    }
   }
 
   const key = await acme.crypto.createPrivateEcdsaKey("P-256");

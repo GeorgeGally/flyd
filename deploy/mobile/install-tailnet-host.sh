@@ -28,13 +28,9 @@ done
 repo="$(cd "$(dirname "$0")/../.." && pwd)"
 port=4819
 codex_version="0.162.0"
-# Flyd's memory, as export-memory-seed.sh writes it. Nothing else in a seed folder is copied.
-seed_files="USER.md SOUL.md TASTE.md MEMORY.md memory-archive.md memory-sources.json memory-superseded.json memory-undo.json memory-vetoes.json memory-review-pointers.json people-documents.json projects.json interests.json taste-state.json intelligence.sqlite"
-seed_dirs="memory knowledge wiki raw"
+. "$(dirname "$0")/seed-lib.sh"
 if [ -n "$seed" ]; then
-  found=""
-  for file in $seed_files; do [ -f "$seed/$file" ] && found=1; done
-  [ -n "$found" ] || { echo "No seed file ($seed_files) in $seed. Nothing was changed." >&2; exit 1; }
+  seed_has_content "$seed" || { echo "No seed file ($seed_files $seed_databases) in $seed. Nothing was changed." >&2; exit 1; }
 fi
 if [ -n "$models" ] && [ ! -f "$models" ]; then echo "No models file at $models. Nothing was changed." >&2; exit 1; fi
 
@@ -92,20 +88,7 @@ ENV
 fi
 
 # A one-time copy of these files only: never overwrite what the phone has since learned.
-if [ -n "$seed" ]; then
-  for file in $seed_files; do
-    target="/var/lib/flyd/.flyd/$file"
-    if [ -f "$seed/$file" ] && [ ! -L "$seed/$file" ] && [ ! -e "$target" ]; then install -o flyd -g flyd -m 0600 "$seed/$file" "$target"; fi
-  done
-  for folder in $seed_dirs; do
-    target="/var/lib/flyd/.flyd/$folder"
-    if [ -d "$seed/$folder" ] && [ ! -L "$seed/$folder" ] && [ ! -e "$target" ]; then
-      cp -R --no-dereference "$seed/$folder" "$target"
-      find "$target" -type l -delete
-      chown -R flyd:flyd "$target"; chmod -R u+rwX,go-rwx "$target"
-    fi
-  done
-fi
+if [ -n "$seed" ]; then install_seed "$seed" /var/lib/flyd/.flyd flyd; fi
 if [ -n "$models" ] && [ ! -e /var/lib/flyd/.flyd/models.json ]; then
   install -o flyd -g flyd -m 0600 "$models" /var/lib/flyd/.flyd/models.json
 fi

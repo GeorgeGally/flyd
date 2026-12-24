@@ -7,25 +7,13 @@ import { afterEach, describe, expect, it } from "vitest";
 
 const deploy = fileURLToPath(new URL("../../../../deploy/mobile/", import.meta.url));
 const exporter = join(deploy, "export-memory-seed.sh");
-const installer = join(deploy, "install-tailnet-host.sh");
+const lib = join(deploy, "seed-lib.sh");
 const hasSqlite = spawnSync("sqlite3", ["-version"]).status === 0;
-
-function list(script: string, name: string): string[] {
-  const value = new RegExp(`^${name}="([^"]+)"`, "m").exec(readFileSync(script, "utf8"))?.[1];
-  if (!value) throw new Error(`${name} not found in ${script}`);
-  return value.split(/\s+/);
-}
 
 let dir: string;
 afterEach(() => { if (dir) rmSync(dir, { recursive: true, force: true }); });
 
 describe("memory seed", () => {
-  it("exports exactly what the installer copies", () => {
-    const exported = [...list(exporter, "files"), ...list(exporter, "databases")].sort();
-    expect(list(installer, "seed_files").sort()).toEqual(exported);
-    expect(list(installer, "seed_dirs")).toEqual(list(exporter, "dirs"));
-  });
-
   it.skipIf(!hasSqlite)("copies memory and a consistent database, never keys, chat or links", () => {
     dir = mkdtempSync(join(tmpdir(), "flyd-seed-"));
     const home = join(dir, "home");
@@ -50,6 +38,18 @@ describe("memory seed", () => {
     for (const absent of [".env", "conversations", "mobile", "TASTE.md", "intelligence.sqlite-wal"]) expect(existsSync(join(out, absent))).toBe(false);
     expect(statSync(out).mode & 0o077).toBe(0);
     expect(statSync(join(out, "USER.md")).mode & 0o077).toBe(0);
+
+    // The installer's seed step lands exactly what was exported, and never overwrites.
+    const dest = join(dir, "dest");
+    mkdirSync(dest);
+    writeFileSync(join(dest, "MEMORY.md"), "phone learned this");
+    execFileSync("bash", ["-c", `. "${lib}"; install_seed "${out}" "${dest}"`]);
+    expect(readFileSync(join(dest, "USER.md"), "utf8")).toBe("user");
+    expect(readFileSync(join(dest, "MEMORY.md"), "utf8")).toBe("phone learned this");
+    expect(readFileSync(join(dest, "wiki", "people", "someone.md"), "utf8")).toBe("person");
+    expect(execFileSync("sqlite3", [join(dest, "intelligence.sqlite"), "select x from t"]).toString().trim()).toBe("42");
+    for (const absent of [".env", "conversations", "mobile", "TASTE.md"]) expect(existsSync(join(dest, absent))).toBe(false);
+    expect(statSync(join(dest, "USER.md")).mode & 0o077).toBe(0);
 
     // Never into a folder that already exists.
     expect(spawnSync("bash", [exporter, "--from", home, "--out", out]).status).not.toBe(0);
