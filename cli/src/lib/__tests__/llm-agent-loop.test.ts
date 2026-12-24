@@ -179,6 +179,11 @@ describe("agentLoop tool budget", () => {
     expect(answer).toContain("cut off before I finished");
   });
 
+  it("never returns an empty OpenAI reply as the answer", async () => {
+    state.openAIResponses = [{ finish_reason: "stop", content: "" }];
+    await expect(agentLoop("system", "hi", [readTool], () => "ok", "gpt-4o-mini")).rejects.toThrow("empty reply");
+  });
+
   it("names Flyd's own tool limit instead of faking an external failure", async () => {
     process.env.FLYD_MODEL_API_KEY = "test-key";
     state.script = Array.from({ length: 64 }, () => "grep");

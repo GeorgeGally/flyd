@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { modelRoutes, refuseOpenCodeRule } from "../runtime/model-routing.js";
-import { boundedThinking, deepseekShortAnswer } from "../runtime/claude-thinking.js";
+import { boundedOutputTokens, boundedThinking, deepseekShortAnswer } from "../runtime/claude-thinking.js";
+import { cutOffReply, readClaudeReply } from "../runtime/claude-reply.js";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
@@ -401,16 +402,19 @@ export function anthropicProvider(apiKey: string, model: string, fetchFn: FetchF
       const { claudeHeaders, recordClaudeUsage, spendStatus } = await import("../lib/claude-spend.js");
       if (spendStatus().capped) throw new Error("Claude is over this month's cap");
       const request = {
-        model, max_tokens: 320, ...boundedThinking(model), system: SUMMARY_PROMPT,
+        model, max_tokens: boundedOutputTokens(model, 320), ...boundedThinking(model), system: SUMMARY_PROMPT,
         messages: [{ role: "user", content: text }],
       };
       const body = await meteredSummary<{
-        content?: Array<{ type?: string; text?: unknown }>; usage?: ClaudeUsage;
+        stop_reason?: string | null; content?: Array<{ type?: string; text?: unknown }>; usage?: ClaudeUsage;
       }>("anthropic:" + model, request, "https://api.anthropic.com/v1/messages",
         { "content-type": "application/json", "x-api-key": apiKey, "anthropic-version": "2023-06-01", ...claudeHeaders() },
         signal, fetchFn, "anthropic");
       recordClaudeUsage(model, body.usage, "quick");
-      return tidySummary(body.content?.filter((block) => block.type === "text").map((block) => block.text).join(""));
+      // Half a summary is never kept: the next provider summarises instead.
+      const reply = readClaudeReply(body, model);
+      if (reply.kind === "cut_off") throw cutOffReply(model);
+      return tidySummary(reply.text);
     },
   };
 }

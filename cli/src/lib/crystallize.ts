@@ -3,6 +3,7 @@ import { join, dirname } from "path";
 import { RAW_DIR, WIKI_DIR, CRYSTALLIZE_STATE_PATH, defaultModel } from "./config.js";
 import { parse } from "./frontmatter.js";
 import { agentLoop } from "./llm.js";
+import { isIncompleteReply } from "../runtime/claude-reply.js";
 import { walkWikiFiles } from "./wiki.js";
 import { pushGraphEdge, type BodyEdge } from "./graph.js";
 import { updateRaw } from "./qmd.js";
@@ -232,8 +233,11 @@ ${c.body}`)
     try {
       await agentLoop(systemPrompt, userMessage, tools, handleToolCall, defaultModel(), 10);
     } catch (e) {
-      console.log(`  batch ${Math.floor(i / batchSize) + 1}: LLM error — ${e}`);
-      continue;
+      // Only the proposed actions matter here, so a final turn with nothing to say still keeps them.
+      if (!(isIncompleteReply(e) && e.reason === "empty")) {
+        console.log(`  batch ${Math.floor(i / batchSize) + 1}: LLM error — ${e}`);
+        continue;
+      }
     }
 
     // Execute actions
