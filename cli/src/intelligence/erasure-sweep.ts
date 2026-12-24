@@ -154,6 +154,11 @@ const CHAT_STEPS: Step[] = [
     run: async (sweep) => (await import("../runtime/noticed.js")).purgeNoticedBefore(sweep.erasedAt),
   },
   {
+    // The watch's loops quote what he said he would do, and its words sense remembers when it first saw them.
+    name: "things the watch kept from his words",
+    run: async (sweep) => (await import("../watch/loops.js")).purgeWordsBefore(sweep.erasedAt),
+  },
+  {
     // Hash keys are not privacy: derived summary/interpretation VALUES can
     // reproduce the erased user's words even after the event spine is cleared.
     name: "view caches",

@@ -90,6 +90,18 @@ describe("remote boundary", () => {
     expect(state.requests[0].html).toContain("Reddit API unavailable");
     expect(rows.list()).toHaveLength(0); // Read-only projection; no duplicate mobile task.
   });
+  it("shows what Flyd raised unprompted, and takes a seen receipt only from the paired phone", async () => {
+    const posts = vi.fn(() => [{ id: "noticed:abc", text: "Something I spotted", html: "<p>I can't reach the trading PC.</p>", status: "ready", at: "2026-12-21T10:10:00Z", kind: "noticed" as const, said: "I can't reach the trading PC.", seen: false }]);
+    const seen = vi.fn();
+    await start({ posts, seen });
+    const state = await (await request("/api/state")).json();
+    expect(state.requests[0]).toMatchObject({ id: "noticed:abc", kind: "noticed", said: "I can't reach the trading PC." });
+    expect((await request("/api/seen", { ids: ["noticed:abc"] }, { "x-flyd-view-token": "bad" })).status).toBe(403);
+    expect(seen).not.toHaveBeenCalled();
+    expect((await request("/api/seen", { ids: ["noticed:abc", 7] })).status).toBe(200);
+    expect(seen).toHaveBeenCalledWith(["noticed:abc"]);
+    expect(rows.list()).toHaveLength(0);
+  });
   it("projects only canonical decisions and requires paired CSRF + exact action schema", async () => {
     const id = "cos:offer:obj-demo-123:report-one";
     const decide = vi.fn(async () => "delivered" as const);

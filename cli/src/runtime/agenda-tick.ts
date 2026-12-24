@@ -85,6 +85,8 @@ export async function defaultTickJobs(options: { now?: () => Date; backoffPath?:
       // and metadata-only meeting preparation. No notifications or model calls.
       name: "proactive-care", usesModel: false,
       run: async () => {
+        // Its meeting notes need a calendar he does not use: off unless FLYD_CALENDAR=1 (runtime/noticed.ts).
+        if (!(await import("./noticed.js")).calendarOn()) return;
         const { runProactiveCare } = await import("./proactive-care.js");
         const result = await runProactiveCare({ ...(options.now ? { now: options.now } : {}) });
         return result.meetings || result.inspiration || result.commitments
@@ -96,6 +98,7 @@ export async function defaultTickJobs(options: { now?: () => Date; backoffPath?:
       // Google Calendar is separately authorized; one source-owned attempt appears in Flyd chat even on failure.
       name: "google-meeting-prep", usesModel: false,
       run: async () => {
+        if (!(await import("./noticed.js")).calendarOn()) return;
         const { runGoogleMeetingPrep } = await import("./meeting-prep.js");
         const result = await runGoogleMeetingPrep({ ...(options.now ? { now: options.now() } : {}) });
         return result.started || result.updated || result.blocked
@@ -116,17 +119,36 @@ export async function defaultTickJobs(options: { now?: () => Date; backoffPath?:
       },
     },
     {
+      // The watch: model-free senses over his team, repos' CI, the trading PC and scheduled jobs; one judgement only
+      // when something changed, and what it says reaches him with the Flyd app closed (watch/tick.ts).
+      name: "watch", usesModel: false,
+      run: async () => {
+        const [{ runWatch }, { chatModelChain }] = await Promise.all([import("../watch/tick.js"), import("../lib/config.js")]);
+        const complete = guardModelCall((prompt: string) => query(prompt, undefined, undefined, undefined, undefined, { json: true, chain: chatModelChain(), source: agendaTickSource("watch") }), guard);
+        const result = await runWatch({ complete, ...(options.now ? { now: options.now } : {}) });
+        if (!result) return;
+        const parts = [
+          result.said ? `said: ${result.said.replace(/\s+/g, " ").slice(0, 160)} (${result.confirmed ?? "not yet shown"})` : "",
+          result.looked ? `looked (${result.looked})` : "",
+          result.changed || result.closed ? `${result.changed} changed, ${result.closed} closed, ${result.open} open` : "",
+          result.unknown.length ? `unreadable: ${result.unknown.map((item) => item.sense).join(", ")}` : "",
+        ].filter(Boolean);
+        return parts.join("; ") || undefined;
+      },
+    },
+    {
       // Flyd writes to George first when something is worth saying: one message in the chat, with a nudge on
       // the Mac only when that conversation is not open. A model is called at most twice a day, for the follow-up.
       name: "noticed", usesModel: false,
       run: async () => {
-        const [{ runNoticed }, { windowOpen }, { deliverNotification, macAppListening }] = await Promise.all([
-          import("./noticed.js"), import("../conversation-view/window-presence.js"), import("./agenda.js"),
+        const [{ runNoticed }, { windowOpen }, { deliverNotification, macAppListening }, { macSystemNotify }] = await Promise.all([
+          import("./noticed.js"), import("../conversation-view/window-presence.js"), import("./agenda.js"), import("../watch/reach.js"),
         ]);
         const post = await runNoticed({
           complete: completeFor("noticed"), ...(options.now ? { now: options.now } : {}),
           // With the conversation open he is looking at it. Otherwise only a closed app is worth another go: a line held back for its words stays held.
-          nudge: async (line, said) => Boolean(said.session && windowOpen(said.session)) || await deliverNotification("Flyd", line) !== "undelivered",
+          // With the Flyd app closed, the Mac's own notification centre shows it.
+          nudge: async (line, said) => Boolean(said.session && windowOpen(said.session)) || await deliverNotification("Flyd", line, "deliverable", undefined, { fallback: macSystemNotify }) !== "undelivered",
           listening: macAppListening,
         });
         return post ? `said one thing (${post.kind})` : undefined;

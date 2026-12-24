@@ -1,5 +1,6 @@
 // Flyd writes to George first. While Core runs, each background tick asks whether anything is worth saying, and says
-// at most one thing: work that came back, something due, his morning, or something he said he would do. It lands in the
+// at most one thing: work that came back or his morning. Things due and things he said he would do are the watch's
+// (watch/tick.ts), whose posts land here too as "Something I spotted"; FLYD_WATCH=0 hands them back to this job. It lands in the
 // main conversation as a message he can answer, and is kept with why it was said ("Flyd noticed" in the window).
 //
 // It reads only what Flyd already holds: his saved facts and to-dos, the agenda, finished work and his own chats. No
@@ -21,6 +22,7 @@ export const NOTICED_KINDS = {
   due: "Something due soon",
   morning: "Your morning",
   follow_up: "Things you said you'd do",
+  spotted: "Something I spotted",
 } as const;
 export type NoticedKind = keyof typeof NOTICED_KINDS;
 
@@ -39,6 +41,10 @@ export interface NoticedPost {
   until?: string;
   /** In the chat, but no nudge has reached him yet: the Mac app was closed. He is nudged once it is open. */
   unheard?: true;
+  /** A watch post about something that could not wait (broken, losing money): it has its own daily cap, so it never uses up his day's allowance. */
+  now?: true;
+  /** When the phone page showed it. */
+  seenAt?: string;
 }
 
 export interface NoticedState {
@@ -56,6 +62,11 @@ export type Finding = Pick<NoticedPost, "key" | "kind" | "text" | "why" | "until
   /** It had its own notification when it landed, so with the Mac app open the message needs no nudge. */
   rang?: boolean;
 };
+
+/** His calendar is out ("I never have anything on my calendar"): meeting notes run only when it is switched back on. */
+export const calendarOn = (): boolean => process.env.FLYD_CALENDAR === "1";
+/** The watch (watch/tick.ts) owns things due and things he said he'd do; FLYD_WATCH=0 hands them back here. */
+export const watchOn = (): boolean => process.env.FLYD_WATCH !== "0";
 
 /** At most this many in a day, and this long between two that can wait. */
 export const MAX_PER_DAY = 4;
@@ -111,7 +122,7 @@ export function quietNow(state: Pick<NoticedState, "quietFrom" | "quietTo">, now
   return from === to ? false : from < to ? at >= from && at < to : at >= from || at < to;
 }
 
-const dayOf = (date: Date): string => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+export const dayOf = (date: Date): string => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 const endOfDay = (date: Date): string => new Date(date.getFullYear(), date.getMonth(), date.getDate() + 1).toISOString();
 const flat = (text: string): string => text.replace(/\s+/g, " ").trim();
 const clip = (text: string, max: number): string => { const line = flat(text); return line.length > max ? `${line.slice(0, line.lastIndexOf(" ", max - 1) > max / 2 ? line.lastIndexOf(" ", max - 1) : max - 1)}…` : line; };
@@ -120,7 +131,7 @@ const keyOf = (...parts: string[]): string => `${parts[0]}:${createHash("sha256"
 /** The first of these he may be told now, or null. Meetings, finished work and things due do not wait for the gap. Pure. */
 export function nextToSay(state: NoticedState, findings: readonly Finding[], now: Date): Finding | null {
   if (quietNow(state, now)) return null;
-  const today = state.posts.filter((post) => dayOf(new Date(post.at)) === dayOf(now));
+  const today = state.posts.filter((post) => dayOf(new Date(post.at)) === dayOf(now) && !post.now);
   if (today.length >= MAX_PER_DAY) return null;
   const said = new Set(state.posts.map((post) => post.key));
   const last = Math.max(0, ...state.posts.map((post) => Date.parse(post.at)));
@@ -167,7 +178,7 @@ async function finishedFindings(now: Date): Promise<Finding[]> {
 }
 
 /** His to-dos and promises that are due today or tomorrow, or went past in the last two days. */
-async function dueFindings(now: Date): Promise<Finding[]> {
+export async function dueFindings(now: Date): Promise<Finding[]> {
   const [{ listOpenConfirmedTodos }, { dueStatus }, { readMemoryEntries }, { commitmentCards }, care, { derivePeople }] = await Promise.all([
     import("../work/work-hypothesis/confirmed-todos.js"), import("../work/work-hypothesis/due-dates.js"), import("../council/memory-store.js"),
     import("./proactive-care.js"), import("../people/care.js"), import("../people/people.js"),
@@ -221,7 +232,7 @@ async function morningFinding(now: Date, state: NoticedState, complete: ((prompt
 }
 
 /** Him saying he will do something, not asking for it. */
-const SAID_HE_WOULD = /\b(?:I['’]?ll|I will|I['’]?m (?:going to|gonna)|I need to|I have to|I must|I should|remind myself to)\s+(?!be\b|think\b|see\b|say\b|take\b|go with\b)\w+/i;
+export const SAID_HE_WOULD = /\b(?:I['’]?ll|I will|I['’]?m (?:going to|gonna)|I need to|I have to|I must|I should|remind myself to)\s+(?!be\b|think\b|see\b|say\b|take\b|go with\b)\w+/i;
 
 export interface ChatLine { sequence: number; at: string; text: string }
 
@@ -257,7 +268,7 @@ async function followUpFinding(now: Date, complete: (prompt: string) => Promise<
 }
 
 /** What George himself typed lately, oldest first. */
-async function hisLines(now: Date): Promise<ChatLine[]> {
+export async function hisLines(now: Date): Promise<ChatLine[]> {
   const { existsSync } = await import("node:fs");
   const { IntelligenceEventStore, defaultIntelligenceDbPath } = await import("../intelligence/event-store.js");
   if (!existsSync(defaultIntelligenceDbPath())) return [];
@@ -344,15 +355,15 @@ export async function runNoticed(deps: NoticedDeps = {}): Promise<NoticedPost | 
       return said ? post : null;
     };
     const urgent = [
-      ...await from("meeting", () => (deps.meeting ?? meetingFindings)(now)),
+      ...(calendarOn() || deps.meeting ? await from("meeting", () => (deps.meeting ?? meetingFindings)(now)) : []),
       ...await from("finished", () => (deps.finished ?? finishedFindings)(now)),
-      ...await from("due", () => (deps.due ?? dueFindings)(now)),
+      ...(watchOn() && !deps.due ? [] : await from("due", () => (deps.due ?? dueFindings)(now))),
       ...await from("morning", () => deps.morning ? deps.morning(now, state) : morningFinding(now, state, deps.complete)),
     ];
     const said = await sayFrom(urgent);
     if (said) return said;
     const checked = state.followCheckedAt ? now.getTime() - Date.parse(state.followCheckedAt) : Infinity;
-    if (!deps.complete || !wanted("follow_up") || checked < FOLLOW_CHECK_MS || now.getHours() < 10 || now.getHours() >= 19) return null;
+    if (!deps.complete || !wanted("follow_up") || (watchOn() && !deps.lines) || checked < FOLLOW_CHECK_MS || now.getHours() < 10 || now.getHours() >= 19) return null;
     // Only worth a model call when a message could be said now.
     if (!nextToSay(state, [{ key: "follow:any", kind: "follow_up", text: "x", why: "" }], now)) return null;
     changeNoticed((current) => ({ ...current, followCheckedAt: now.toISOString() }), path);

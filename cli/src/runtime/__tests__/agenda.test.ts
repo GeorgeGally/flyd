@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  disableAgendaItem,
   rangRecently,
   addAgendaItem, agendaPaths, cancelAgendaItem, deliverNotification, markInboxRead, nextOccurrence, parseLocalDateTime,
   readAgenda, readInbox, renewAgendaItem, runDueAgenda, unreadInbox, upcomingAgenda, type AgendaPaths, type RunDueDependencies,
@@ -277,6 +278,46 @@ describe("agenda", () => {
       rmSync(home, { recursive: true, force: true });
       rmSync(rung, { recursive: true, force: true });
     }
+  });
+
+  it("shows the screened line through the fallback when no Flyd app is listening, and only then counts it heard", async () => {
+    const home = mkdtempSync(join(tmpdir(), "flyd-agenda-home-"));
+    const rung = mkdtempSync(join(tmpdir(), "flyd-rang-"));
+    mkdirSync(join(home, ".flyd", "overlay"), { recursive: true });
+    writeFileSync(join(home, ".flyd", "overlay", "auth-token"), "token\n");
+    const previousHome = process.env.HOME;
+    const previousPlatform = process.platform;
+    process.env.HOME = home;
+    vi.stubEnv("FLYD_AGENDA_DIR", rung);
+    Object.defineProperty(process, "platform", { value: "darwin", configurable: true });
+    const send = vi.fn(async () => ({ ok: true, json: async () => ({ delivered: 0 }) }));
+    const shown: string[] = [];
+    let works = false;
+    const fallback = vi.fn(async (_title: string, line: string) => { if (works) shown.push(line); return works; });
+    try {
+      const line = "I can't reach the trading PC (ETIMEDOUT), so I can't tell whether the trader is running.";
+      expect(await deliverNotification("Flyd", line, "spotted", undefined, { send, fallback })).toBe("undelivered");
+      works = true;
+      expect(await deliverNotification("Flyd", line, "spotted", undefined, { send, fallback })).toBe("shown");
+      expect(shown).toEqual(["I can't reach the trading PC, so I can't tell whether the trader is running."]);
+      expect(await deliverNotification("Flyd", line, "spotted", undefined, { send, fallback })).toBe("repeat");
+      // Kept from him by the gate: the fallback never sees it.
+      expect(await deliverNotification("Flyd", "Command failed: exit code 1", "fault", undefined, { send, fallback })).toBe("kept");
+      expect(fallback).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.unstubAllEnvs();
+      Object.defineProperty(process, "platform", { value: previousPlatform, configurable: true });
+      process.env.HOME = previousHome;
+      rmSync(home, { recursive: true, force: true });
+      rmSync(rung, { recursive: true, force: true });
+    }
+  });
+
+  it("switches an item off without deleting it", () => {
+    const item = addAgendaItem({ task: "Hourly Polybot update", when: "2026-09-26 08:00", repeat: "hourly" }, paths, at("2026-09-26 07:00"));
+    expect(disableAgendaItem(item.id, "The watch has it.", paths)).toMatchObject({ enabled: false, endedReason: "The watch has it." });
+    expect(readAgenda(paths)).toEqual([expect.objectContaining({ id: item.id, enabled: false })]);
+    expect(disableAgendaItem("missing", "x", paths)).toBeNull();
   });
 
   it("sends nothing to the OS when FLYD_NO_NOTIFY=1 even outside tests", async () => {

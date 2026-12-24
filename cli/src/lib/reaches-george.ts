@@ -1,5 +1,5 @@
 // What may reach George, as code. Flyd is his personal assistant (lib/soul.ts):
-// five kinds of thing are worth his attention, and each reaches him as one
+// six kinds of thing are worth his attention, and each reaches him as one
 // plain line. Everything else is Flyd's own to handle: a fault or a stale
 // reading is repaired or worked around, staff silence is chased quietly,
 // routine work is settled. Every surface that puts words in front of him
@@ -18,6 +18,8 @@ export type GeorgeKind =
   | "credential"
   /** Something destructive or irreversible, before it happens. */
   | "irreversible"
+  /** Something in his world changed that he would want to know now: broken, losing money, failing again and again. */
+  | "spotted"
   /** Where work stands, on a screen he opened himself. */
   | "status"
   /** A command failed, a read broke. */
@@ -51,17 +53,18 @@ export const REACHES_HIM: ReadonlyArray<{ kind: GeorgeKind; says: string }> = [
   { kind: "blocker", says: "A real blocker you have run out of moves on, with the one thing that would clear it." },
   { kind: "credential", says: "A login or credential only he can give." },
   { kind: "irreversible", says: "Anything destructive or irreversible, before it happens." },
+  { kind: "spotted", says: "Something in his world that changed and that he would want to know now (broken, losing money, failing again and again), with what you already know about it." },
 ];
 
 const WHITELIST = new Set(REACHES_HIM.map((item) => item.kind));
 
 /** Every kind, for callers that receive one from outside (Core's /notify). */
 export const GEORGE_KINDS: ReadonlySet<string> = new Set<GeorgeKind>([
-  "decision", "deliverable", "blocker", "credential", "irreversible", "status", "fault", "stale", "silence", "routine",
+  "decision", "deliverable", "blocker", "credential", "irreversible", "spotted", "status", "fault", "stale", "silence", "routine",
 ]);
 
 const HANDLING: Record<GeorgeKind, Handling> = {
-  decision: "settle", deliverable: "settle", blocker: "settle", credential: "settle", irreversible: "settle",
+  decision: "settle", deliverable: "settle", blocker: "settle", credential: "settle", irreversible: "settle", spotted: "settle",
   status: "settle", fault: "repair", stale: "repair", silence: "chase", routine: "settle",
 };
 
@@ -110,7 +113,7 @@ export function untaggedKind(text: string): GeorgeKind {
 
 /**
  * The gate, on the kind its producer gave: the words never change what a
- * thing is. The five kinds on the whitelist reach him anywhere; where work
+ * thing is. The six kinds on the whitelist reach him anywhere; where work
  * stands reaches him only on a screen he opened (the panel, the line under his
  * own message), never pushed. Whatever reaches him is said in plain words.
  * Everything else is kept, with how Flyd handles it. Pure.

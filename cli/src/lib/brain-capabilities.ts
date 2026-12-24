@@ -20,6 +20,7 @@ export const BRAIN_CAPABILITIES = ([
   { id: "scout", integration: "runtime", description: "Personal news: ranked editions, pre-emptive must-know alerts, and sources that evolve with feedback.", mutatesArchive: false },
   { id: "council", integration: "runtime", description: "Run and inspect the council: Librarian curation, Critic and Strategist advisories, Muse.", mutatesArchive: false },
   { id: "agenda", integration: "runtime", description: "Schedule, run, and review Flyd's proactive follow-ups and recurring briefings.", mutatesArchive: false },
+  { id: "watch", integration: "runtime", description: "What Flyd keeps watch over (team, repos' CI, trading PC, scheduled jobs, his words) and what it would say now; the background watch's own state.", mutatesArchive: false },
   { id: "polybot", integration: "runtime", description: "Read-only Polybot trading report from the PC: wallet cash, 1h/24h change, settled fills, open positions and liveness.", mutatesArchive: false },
   { id: "people", integration: "runtime", description: "Who Flyd can name from George's own memory, profile and projects, and what it holds about one of them. Read-only; identity corrections are made in the People tab.", mutatesArchive: false },
   { id: "care", integration: "runtime", description: "Consent-aware proactive meeting preparation, source-linked design references, and quiet commitments in Flyd's existing activity surface.", mutatesArchive: false },

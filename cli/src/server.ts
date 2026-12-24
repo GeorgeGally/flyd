@@ -1859,8 +1859,11 @@ export async function startServer(port = 4815, host = "127.0.0.1", options: { so
         console.log(`[Flyd Core] Agenda scheduler started`);
       }
 
-      startTransitionJudge();
-      console.log(`[Flyd Core] Transition judge sweep started`);
+      // Its model calls recorded nothing for two months: off unless switched back on.
+      if (process.env.FLYD_TRANSITION_JUDGE === "1") {
+        startTransitionJudge();
+        console.log(`[Flyd Core] Transition judge sweep started`);
+      }
 
       resolvePromise();
     });

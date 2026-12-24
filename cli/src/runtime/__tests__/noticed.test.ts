@@ -182,7 +182,13 @@ describe("what is already on record", () => {
   afterEach(() => { closeDb(); resetWorkIndexPath(); });
   const real = (now: Date) => runNoticed({ path, now: () => now, lines: nothing, session: async () => undefined });
 
-  it("raises a to-do due today from his own list, with no model and no account", async () => {
+  it("leaves a to-do due today to the watch, which owns things due", async () => {
+    appendConfirmedTodos(["Send the harbour permit form by 2027-03-10"]);
+    expect(await real(at(9))).toBeNull();
+  });
+
+  it("raises a to-do due today from his own list, with no model and no account, with the watch off", async () => {
+    vi.stubEnv("FLYD_WATCH", "0");
     appendConfirmedTodos(["Send the harbour permit form by 2027-03-10", "Oil the winch by 2027-04-20"]);
     const said = await real(at(9));
     expect(said).toMatchObject({ kind: "due", why: "It is on your to-do list with that date." });

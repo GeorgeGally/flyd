@@ -401,6 +401,8 @@ describe("the times he is told", () => {
   it("are local, not UTC, for jobs and for what Flyd raised itself", async () => {
     const zone = process.env.TZ;
     process.env.TZ = "Asia/Singapore";
+    // Inside the week a message Flyd raised is kept for, whatever day the suite runs.
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-18T09:00:00.000Z") });
     try {
       const { changeNoticed } = await import("../noticed.js");
       const { runAssistantTool } = await import("../assistant-tools.js");
@@ -411,6 +413,7 @@ describe("the times he is told", () => {
       expect(said).not.toContain("13:54");
       expect(describeJobs([{ id: "j1", status: "ok", startedAt: at, checks: [], contract: { task: "Compare kilns", doneWhen: [] } } as unknown as Parameters<typeof describeJobs>[0] extends Array<infer J> | undefined ? J : never])).toContain("started 2026-12-17 21:54");
     } finally {
+      vi.useRealTimers();
       if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone;
     }
   });
