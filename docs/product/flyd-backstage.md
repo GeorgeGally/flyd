@@ -30,16 +30,29 @@ Repeating items end: `--until YYYY-MM-DD` (or the `schedule` tool's `until`) set
 
 A run that fails is tried again quietly 10 and 30 minutes after it first failed, unless a tool had already run in it: that one is never run twice. George hears about a one-off or weekly job once its last try fails, a daily one when it fails two days running, an hourly one after a day of failures; a connection error is told as that, never as a question. The same schedule twice is refused, and an old duplicate is dropped (the first made stays).
 
-The hourly Polybot check (`runtime/polybot-hourly.ts`) speaks only when something changed: the trader stopped or came back, the account (cash and open positions) is down 20% from its last high, or the PC has been unreachable for three checks. `flyd polybot report` still prints the full line.
+The trading PC is watched by the watch's machines sense (below), not by the old hourly agenda item: on its first run the watch switches that item off (kept, not deleted) and starts from the misses it had counted. `flyd polybot report` still prints the full line.
+
+## The watch (`cli/src/watch/`, `flyd watch [status|preview|run]`)
+
+Flyd keeps watch over George's world and speaks first when something there changed. It is the `watch` job on the agenda tick, before `noticed`.
+
+- **Senses** (`watch/senses/`) read without a model, each on its own cadence with a saved position: the team (FirstMate's snapshot: decisions waiting on him, work silent for two days), code (CI on the default branch of every GitHub repository with a local commit in three weeks, plus a red check on an open pull request that only touches docs, which means every pull request will fail; uses the token `gh` holds), machines (the trading PC: unreachable from the third miss, the trader stopped, the account down a fifth from its high), jobs (his Hermes jobs failing three runs in a row, by error class only, never their prompts; Flyd's own agenda items; merged work not running for six hours) and his words (dated to-dos and promises, and things he said he would do).
+- **Loops** (`watch/loops.ts`, `~/.flyd/watch/loops.json`): one per fact. A loop closes itself when its sense says it recovered (then he gets one "Sorted:" line at the next check-in, only if he was told it was broken) or when the fact is gone for two readable reads (quietly). An unreadable sense changes nothing it owns.
+- **The look** (`watch/look.ts`): one call on the `chat` route, only when something that could be said now changed, or a ladder rung is due. Something broken or losing money (tier 1) is judged at once; the rest waits for the check-ins at about 08:00, 13:00 and 18:30, and goes out as one message of at most three items. The model's default is quiet; code holds its tiers (it may lower one, never raise it) and allows at most one question per check-in, only about a decision waiting on him, oldest first, with Flyd's own pick. If the model fails, tier-1 things are told from a fixed template.
+- **The ladder**: something still broken is told again at +6 hours, +24 hours, then each morning, with how long it has lasted; never the same sentence twice. An unanswered decision comes round again after a week.
+- **Reach** (`watch/reach.ts`): the post lands in his main conversation as "Something I spotted" (so the window, the phone page and his reply all see it), then climbs: the open window; away from the Mac for five minutes, a push to his phone; otherwise the Flyd app's island or, with the app closed, the Mac's own notification centre. It counts as told only when a surface showed it (a phone push counts once the phone page reports it seen).
+- **Limits**: his quiet hours; the shared four a day; tier-1 messages on their own cap of three a day, so a bad day is never muted by a chatty one.
+- In chat: "what are you watching?" lists the open loops; "leave it" / "not now" closes or snoozes one (the `flyd` tool's `noticed` action). "Stop telling me this kind of thing" on a post stops the `spotted` kind.
+- `flyd watch preview` reads every sense now and shows what it would say, writing nothing. `FLYD_WATCH=0` switches the watch off and hands things due back to `noticed`.
 
 ## Flyd noticed (`cli/src/runtime/noticed.ts`)
 
-Flyd writes to George first. After each agenda pass Core looks once at what it already holds (a meeting about to begin with someone he has notes on, scheduled and handed-off work that came back, to-dos and dated promises, the prepared morning, and things he said in chat he would do) and posts at most one message into his main conversation. Nothing to say means nothing is said.
+Flyd writes to George first. After each agenda pass Core looks once at what it already holds (scheduled and handed-off work that came back, and the prepared morning) and posts at most one message into his main conversation. To-dos, dated promises and things he said he would do belong to the watch (above) unless `FLYD_WATCH=0`. Meeting notes need his calendar, which he does not use: they, and the proactive-care and Google meeting-prep jobs, run only with `FLYD_CALENDAR=1`. Nothing to say means nothing is said.
 
 - Limits: four a day, an hour between messages that can wait, never the same thing twice, nothing in his quiet hours (22:00 to 07:00 unless he changes them).
-- A message counts as heard only once its Mac notification showed or the conversation was open. Said while the app was closed, it is nudged again within about five minutes of the app opening, unless its time has passed (the meeting began, the day ended).
+- A message counts as heard only once a notification showed or the conversation was open. With the Flyd app closed, the nudge goes to the Mac's own notification centre; one nothing showed is nudged again on a later pass, unless its time has passed (the day ended).
 - Meetings come from the cards proactive care prepares, under the same Calendar consent; taking that back takes them out of the chat. Reference findings stay in the activity column.
-- Only the check on things he said he would do asks a model, at most twice a day; a late morning greeting may too. No new account is read and nothing is sent to anyone.
+- Only a late morning greeting may ask a model here (with `FLYD_WATCH=0`, the check on things he said he would do too, at most twice a day). No new account is read and nothing is sent to anyone.
 - Each message carries one-tap "Stop telling me this kind of thing". The Noticed page (`/noticed`) lists every message with why it was said, and holds the switches and quiet hours. Saying "stop telling me that" in chat does the same through the `flyd` tool.
 - Kept in `~/.flyd/noticed.json`; messages go when his chat is erased. `FLYD_NOTICED=0` switches it off.
 

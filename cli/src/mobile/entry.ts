@@ -9,6 +9,17 @@ import { readMobilePeople } from "./people.js";
 import type { MobileServer } from "./server.js";
 import { listMeetingPrep, readMeetingPrepChat } from "../runtime/meeting-prep.js";
 import { renderMarkdown as renderMeetingCard } from "../conversation-view/markdown.js";
+import { NOTICED_KINDS, noticedView } from "../runtime/noticed.js";
+import { pushKeys, setPushContent, subscribe } from "./push.js";
+
+/** Flyd's own posts in the lasting conversation, as phone cards, newest 20. */
+function readMobilePosts(): Array<{ id: string; text: string; html: string; status: string; at: string; kind: "noticed"; said: string; seen: boolean }> {
+  const { posts } = noticedView();
+  return posts.slice(0, 20).reverse().map((post) => ({
+    id: `noticed:${post.id}`, text: NOTICED_KINDS[post.kind], html: renderMeetingCard(post.text), status: "ready", at: post.at,
+    kind: "noticed" as const, said: post.text.replace(/\s+/g, " ").slice(0, 200), seen: Boolean(post.seenAt),
+  }));
+}
 
 /** The phone's server with its real runtime, for a host of its own or beside the desktop on the Mac. */
 export async function createMobileServer({ origin, hostLabel }: { origin: string; hostLabel?: string }): Promise<{ server: MobileServer; close: () => Promise<void> }> {
@@ -47,6 +58,16 @@ export async function createMobileServer({ origin, hostLabel }: { origin: string
         });
       } catch { return []; }
     },
+    // What Flyd raised unprompted in his main conversation, with a reply in place and a receipt once shown.
+    // On a separate remote host with no copy of this Mac's conversation, this is empty rather than fake.
+    posts: () => readMobilePosts(),
+    // Alerts only where the watch that sends them runs: this Mac's own Core. A host of its own has no watch yet.
+    ...(process.platform === "darwin" && process.env.FLYD_MOBILE_PUSH !== "0" ? { push: {
+      info: () => { const state = pushKeys(); return { key: state.publicKey, on: state.subscriptions.length > 0, content: state.content }; },
+      subscribe: (subscription: { endpoint: string; p256dh: string; auth: string }) => { subscribe(subscription); },
+      content: (content: "full" | "private") => { setPushContent(content); },
+    } } : {}),
+    seen: (ids: string[]) => { void import("../watch/reach.js").then(({ markSeen }) => markSeen(ids)); },
     // Today's news with the desktop's more/less: a local preference write, no tool or outward action.
     news: () => {
       const edition = scout.latestEdition();

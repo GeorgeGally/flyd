@@ -12,6 +12,7 @@ import { PEOPLE_PAGE, PEOPLE_SCRIPT } from "./people-surface.js";
 import type { MobilePeople } from "./people.js";
 import { MAIL_PAGE, MAIL_SCRIPT } from "./mail-surface.js";
 import { MOBILE_PAGE, LOGIN_PAGE, MOBILE_STYLE, MOBILE_SCRIPT, MOBILE_ICON } from "./surface.js";
+import { SERVICE_WORKER, validSubscription } from "./push.js";
 
 export interface MobileServerOptions {
   origin: string;
@@ -21,6 +22,16 @@ export interface MobileServerOptions {
   requests: MobileRequests;
   /** Read-only projection from the canonical local meeting-prep store, never mobile task authority. */
   meetingCards?(): Array<{ id: string; text: string; html: string; status: string; at: string; kind: "meeting"; target?: string }>;
+  /** What Flyd said first in his main conversation on this host, read-only: the watch's posts and the speak-first job's. */
+  posts?(): Array<{ id: string; text: string; html: string; status: string; at: string; kind: "noticed"; said: string; seen: boolean }>;
+  /** Phone alerts (mobile/push.ts): only on the host whose watch sends them. */
+  push?: {
+    info(): { key: string; on: boolean; content: "full" | "private" };
+    subscribe(subscription: { endpoint: string; p256dh: string; auth: string }): void;
+    content(content: "full" | "private"): void;
+  };
+  /** The phone showed these posts: a receipt, so a post seen here is not pushed at him again elsewhere. */
+  seen?(ids: string[]): void;
   /** This host\'s canonical current wait, not a mobile ticket store or Mac sync. */
   decisionCards?(): MobileDecisionCard[];
   /** Status-only actions, resolved again through the original CoS receipt path. */
@@ -110,6 +121,12 @@ export class MobileServer {
   private news(): MobileNews | null {
     try { return this.options.news?.() ?? null; } catch { return null; }
   }
+  private pushInfo(): { key: string; on: boolean; content: "full" | "private" } | undefined {
+    try { return this.options.push?.info(); } catch { return undefined; }
+  }
+  private posts(): NonNullable<ReturnType<NonNullable<MobileServerOptions["posts"]>>> {
+    try { return this.options.posts?.() ?? []; } catch { return []; }
+  }
   private decisionCards(): MobileDecisionCard[] {
     // A revoked/unreadable source cannot break the rest of the mobile chat or
     // resurrect a stale card from a prior poll.
@@ -140,7 +157,7 @@ export class MobileServer {
     res.setHeader("Cache-Control", "no-store"); res.setHeader("Referrer-Policy", "no-referrer");
     res.setHeader("X-Content-Type-Options", "nosniff"); res.setHeader("X-Frame-Options", "DENY");
     res.setHeader("Permissions-Policy", "camera=(), geolocation=(), microphone=(self)");
-    res.setHeader("Content-Security-Policy", "default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; img-src 'self' data:; manifest-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'");
+    res.setHeader("Content-Security-Policy", "default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; img-src 'self' data:; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'");
     if (req.headers.host !== this.origin.host) throw new HttpError(421, "Wrong host");
     const url = new URL(req.url ?? "/", this.origin);
     if (url.origin !== this.origin.origin) throw new HttpError(400, "Invalid URL");
@@ -154,6 +171,8 @@ export class MobileServer {
       if (path === "/mail.js") { asset("text/javascript", MAIL_SCRIPT); return; }
       if (path === "/mobile.js") { asset("text/javascript", MOBILE_SCRIPT); return; }
       if (path === "/icon.svg") { asset("image/svg+xml", MOBILE_ICON); return; }
+      // Static and personal-content-free, so the browser can fetch it before a session cookie is sent.
+      if (path === "/sw.js" && this.options.push) { asset("text/javascript", SERVICE_WORKER); return; }
       const png = MOBILE_PNG_ICONS.get(path);
       if (png) { asset("image/png", png); return; }
       if (path === "/manifest.webmanifest") { json(res, 200, { name: "Flyd", short_name: "Flyd", start_url: "/", display: "standalone", background_color: "#f5f4ef", theme_color: "#f5f4ef", icons: [192, 512].map(size => ({ src: `/icon-${size}.png`, sizes: `${size}x${size}`, type: "image/png", purpose: "any maskable" })) }); return; }
@@ -199,15 +218,32 @@ export class MobileServer {
       asset("text/html; charset=utf-8", page); return;
     }
     if (req.method === "GET" && path === "/api/state") {
-      json(res, 200, { csrf: session.csrf, accountsEnabled: !!this.options.whatsapp, host: this.options.hostLabel || "your Flyd host", voice: !!this.options.transcribe,
+      json(res, 200, { csrf: session.csrf, accountsEnabled: !!this.options.whatsapp, push: this.pushInfo(), host: this.options.hostLabel || "your Flyd host", voice: !!this.options.transcribe,
         news: this.news(),
         confirm: [...this.confirmations.entries()].filter(([, item]) => item.session === session.digest).map(([id, item]) => ({ id, requestId: item.requestId, prompt: item.prompt }))[0],
-        requests: [...this.options.requests.list().filter(row => row.status !== "cancelled").slice(-40).map(row => ({ ...row, html: row.answer ? renderMarkdown(row.answer) : undefined })), ...(this.options.meetingCards?.() ?? []), ...this.decisionCards()] }); return;
+        requests: [...this.options.requests.list().filter(row => row.status !== "cancelled").slice(-40).map(row => ({ ...row, html: row.answer ? renderMarkdown(row.answer) : undefined })), ...(this.options.meetingCards?.() ?? []), ...this.posts(), ...this.decisionCards()] }); return;
     }
     if (req.method === "POST" && path === "/auth/logout") {
       for (const [id, pending] of this.confirmations) if (pending.session === session.digest) this.resolveConfirm(id, false);
       this.options.auth.revoke(session);
       res.setHeader("Set-Cookie", `${COOKIE}=; Secure; HttpOnly; SameSite=Strict; Path=/; Max-Age=0`); json(res, 200, { ok: true }); return;
+    }
+    if (req.method === "POST" && (path === "/api/push/subscribe" || path === "/api/push/settings")) {
+      if (!this.options.push) throw new HttpError(404, "Alerts are not offered by this Flyd host");
+      const value = await parse(req);
+      if (path === "/api/push/settings") {
+        if (value.content !== "full" && value.content !== "private") throw new HttpError(400, "Choose full or private");
+        this.options.push.content(value.content); json(res, 200, { ok: true }); return;
+      }
+      const subscription = validSubscription(value);
+      if (!subscription) throw new HttpError(400, "That is not a phone alert subscription Flyd can use");
+      this.options.push.subscribe(subscription); json(res, 200, { ok: true }); return;
+    }
+    if (req.method === "POST" && path === "/api/seen") {
+      const value = await parse(req);
+      const ids = Array.isArray(value.ids) ? value.ids.filter((id): id is string => typeof id === "string" && id.length <= 80).slice(0, 50) : [];
+      if (ids.length) { try { this.options.seen?.(ids); } catch { /* a receipt that cannot be written is not the phone's problem */ } }
+      json(res, 200, { ok: true }); return;
     }
     if (req.method === "POST" && path === "/api/confirm") {
       const value = await parse(req);

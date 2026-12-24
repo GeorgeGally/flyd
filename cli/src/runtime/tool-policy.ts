@@ -263,7 +263,7 @@ export function classifyToolCall(name: string, input: Record<string, unknown>): 
     // Merging into George's branch or deleting a crew branch is his call, every time.
     case "crew": return input.action === "land" || input.action === "discard" ? "destructive" : "read";
     case "flyd":
-      if (input.action === "noticed") return input.kind !== undefined || input.on !== undefined || input.quiet_from !== undefined || input.quiet_to !== undefined ? "local" : "read";
+      if (input.action === "noticed") return input.kind !== undefined || input.on !== undefined || input.quiet_from !== undefined || input.quiet_to !== undefined || input.dismiss !== undefined ? "local" : "read";
       return input.action === "run_briefing" || input.action === "skillify" || input.action === "improve" ? "local" : "read";
     case "reminders": return input.action === "list" ? "read" : input.action === "delete" ? "destructive" : "local";
     case "mac":

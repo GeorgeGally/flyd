@@ -278,6 +278,16 @@ export function cancelAgendaItem(id: string, paths = agendaPaths()): AgendaItem 
   return found;
 }
 
+/** Switches a scheduled item off without deleting it, so it can be switched back on. Returns it, or null. */
+export function disableAgendaItem(id: string, reason: string, paths = agendaPaths()): AgendaItem | null {
+  const items = readAgenda(paths);
+  const found = items.find((item) => item.id === id);
+  if (!found) return null;
+  const disabled: AgendaItem = { ...found, enabled: false, endedReason: reason };
+  writeAgenda(items.map((item) => (item.id === id ? disabled : item)), paths);
+  return disabled;
+}
+
 export function upcomingAgenda(paths = agendaPaths()): AgendaItem[] {
   return readAgenda(paths)
     .filter((item) => item.enabled || item.retry)
@@ -396,14 +406,16 @@ export function rangRecently(message: string, dir = process.env.FLYD_AGENDA_DIR?
 }
 
 export type NotificationSender = (url: string, init: RequestInit) => Promise<{ ok: boolean; json(): Promise<unknown> }>;
+/** Shows a screened line some other way when no Flyd app is listening; true when it was shown. */
+export type NotificationFallback = (title: string, line: string) => Promise<boolean>;
 
 /** `work` names what the notification is about, for the line he hears when a held decision or blocker still needs his call. */
-export async function deliverNotification(title: string, message: string, kind: GeorgeKind = "deliverable", work?: string, options: { once?: boolean; send?: NotificationSender } = {}): Promise<NotificationOutcome> {
+export async function deliverNotification(title: string, message: string, kind: GeorgeKind = "deliverable", work?: string, options: { once?: boolean; send?: NotificationSender; fallback?: NotificationFallback } = {}): Promise<NotificationOutcome> {
   return (await deliverNotificationLine(title, message, kind, work, options)).outcome;
 }
 
 /** As deliverNotification, with the line he was shown when it was. */
-export async function deliverNotificationLine(title: string, message: string, kind: GeorgeKind = "deliverable", work?: string, options: { once?: boolean; send?: NotificationSender } = {}): Promise<{ outcome: NotificationOutcome; line?: string }> {
+export async function deliverNotificationLine(title: string, message: string, kind: GeorgeKind = "deliverable", work?: string, options: { once?: boolean; send?: NotificationSender; fallback?: NotificationFallback } = {}): Promise<{ outcome: NotificationOutcome; line?: string }> {
   // One line, outcome first: the rest of what was said is Flyd's to keep or show elsewhere.
   const { isIdleNotice, notificationLine, screenBeforeDisplay } = await import("../council/standard.js");
   // A coding session idle at its prompt is never George's to hear about.
@@ -445,10 +457,19 @@ export async function deliverNotificationLine(title: string, message: string, ki
   }
   // The same line twice in a day is noise: he heard it the first time. A report told once by its own key (flyd.delivered) is news of its own.
   if (!options.once && rangRecently(message, undefined, undefined, false)) return { outcome: "repeat" };
+  // With the Flyd app closed, the caller's fallback (the Mac's own notification centre) shows the same screened line.
+  let noted = false;
+  const fallback = async (): Promise<{ outcome: NotificationOutcome; line?: string }> => {
+    if (!options.fallback || !await options.fallback(title, message.replace(/\s+/g, " ").slice(0, 220)).catch(() => false)) return { outcome: "undelivered" };
+    if (!noted) noteSaid({ surface: "notification", text: message });
+    rangRecently(message);
+    return { outcome: "shown", line: message };
+  };
   if (process.platform !== "darwin") return { outcome: "undelivered" };
   const send = options.send ?? (process.env.VITEST || process.env.FLYD_NO_NOTIFY === "1" ? undefined : fetch);
-  if (!send) return { outcome: "undelivered" };
+  if (!send) return fallback();
   noteSaid({ surface: "notification", text: message });
+  noted = true;
   try {
     const token = readFileSync(join(homedir(), ".flyd", "overlay", "auth-token"), "utf8").trim();
     const response = await send("http://127.0.0.1:4815/notify", {
@@ -457,14 +478,14 @@ export async function deliverNotificationLine(title: string, message: string, ki
       body: JSON.stringify({ title, message: message.replace(/\s+/g, " ").slice(0, 220), kind: gated.kind }),
       signal: AbortSignal.timeout(10_000),
     });
-    if (!response.ok) return { outcome: "undelivered" };
+    if (!response.ok) return fallback();
     const { delivered } = await response.json() as { delivered?: number };
-    if ((delivered ?? 0) === 0) return { outcome: "undelivered" };
+    if ((delivered ?? 0) === 0) return fallback();
     // Only a line that reached him counts as heard, so one never delivered can be tried again.
     rangRecently(message);
     return { outcome: "shown", line: message };
   } catch {
-    return { outcome: "undelivered" };
+    return fallback();
   }
 }
 

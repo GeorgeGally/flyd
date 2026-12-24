@@ -229,6 +229,17 @@ program
   });
 
 program
+  .command("watch")
+  .description("What Flyd keeps watch over (team, repos' CI, trading PC, scheduled jobs, his own words): status | preview | run")
+  .argument("[action]", "status, preview (read and judge, say nothing), run")
+  .option("--no-model", "preview: judge with the fixed template only")
+  .option("--json", "machine-readable output")
+  .action(async (action: string | undefined, opts: { model?: boolean; json?: boolean }) => {
+    const { runWatchCommand } = await import("./commands/watch.js");
+    await runWatchCommand(action, opts);
+  });
+
+program
   .command("polybot")
   .description("Read-only Polybot trading report from the PC: wallet cash, 1h/24h change, settled fills, open positions, liveness")
   .argument("[action]", "report")

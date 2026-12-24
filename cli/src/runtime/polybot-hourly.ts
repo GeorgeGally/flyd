@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { FLYD_DIR } from "../lib/config.js";
@@ -95,7 +95,11 @@ export function fetchPolybotSnapshot(host = "pc-firstmate"): PolybotSnapshot {
   );
   if (result.error) throw result.error;
   if (result.status !== 0) throw new Error(result.stderr?.trim() || `ssh exit ${result.status}`);
-  const parsed = JSON.parse(result.stdout) as {
+  return parseSnapshot(result.stdout);
+}
+
+function parseSnapshot(stdout: string): PolybotSnapshot {
+  const parsed = JSON.parse(stdout) as {
     now: number;
     cash_points: Array<[number, number]>;
     fills: Array<[number, number]>;
@@ -111,6 +115,24 @@ export function fetchPolybotSnapshot(host = "pc-firstmate"): PolybotSnapshot {
     traderRunning: parsed.trader_running,
     heartbeatTs: parsed.heartbeat_ts,
   };
+}
+
+/** As fetchPolybotSnapshot, without holding the process while ssh waits (the watch runs inside Core). */
+export function fetchPolybotSnapshotAsync(host = "pc-firstmate"): Promise<PolybotSnapshot> {
+  return new Promise((resolve, reject) => {
+    const child = spawn("ssh", ["-o", "BatchMode=yes", "-o", "ConnectTimeout=10", host, "/home/radarboy/polybot/.venv/bin/python", "-"], { stdio: ["pipe", "pipe", "pipe"] });
+    let stdout = "", stderr = "";
+    const timer = setTimeout(() => child.kill("SIGKILL"), 30_000);
+    child.stdout.on("data", (chunk: Buffer) => { if (stdout.length < 10 * 1024 * 1024) stdout += chunk.toString("utf8"); });
+    child.stderr.on("data", (chunk: Buffer) => { stderr += chunk.toString("utf8"); });
+    child.on("error", (error) => { clearTimeout(timer); reject(error); });
+    child.on("close", (code) => {
+      clearTimeout(timer);
+      if (code !== 0) { reject(new Error(stderr.trim() || `ssh exit ${code}`)); return; }
+      try { resolve(parseSnapshot(stdout)); } catch (error) { reject(error); }
+    });
+    child.stdin.end(REMOTE_SCRIPT);
+  });
 }
 
 function segments(points: Array<[number, number]>): Array<Array<[number, number]>> {
@@ -226,10 +248,10 @@ export function polybotNews(previous: PolybotState, snapshot: PolybotSnapshot | 
 }
 
 export function statePath(): string {
-  return join(FLYD_DIR, "polybot-hourly.json");
+  return join(process.env.FLYD_DIR?.trim() || FLYD_DIR, "polybot-hourly.json");
 }
 
-function readState(path: string): PolybotState {
+export function readPolybotState(path = statePath()): PolybotState {
   if (!existsSync(path)) return {};
   try {
     const parsed = JSON.parse(readFileSync(path, "utf8")) as PolybotState;
@@ -255,7 +277,7 @@ export async function runPolybotHourly(options: {
   const path = options.statePath ?? statePath();
   const nowDate = (options.now ?? (() => new Date()))();
   const snapshot = await (async () => (options.fetchSnapshot ?? fetchPolybotSnapshot)())().catch(() => null);
-  const { line, state } = polybotNews(readState(path), snapshot, nowDate.getTime() / 1000);
+  const { line, state } = polybotNews(readPolybotState(path), snapshot, nowDate.getTime() / 1000);
   writeState(path, state);
   return line;
 }

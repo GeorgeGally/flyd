@@ -51,12 +51,14 @@ export const assistantTools: AgentTool[] = [
   },
   {
     name: "flyd",
-    description: "Flyd's own setup, skills and jobs. action=setup gives Flyd's live setup: which model does each job (chat, one-shot thinking, routing, overlay, crew, web search, memory search, summaries, transcription, dictation, LIVE, speech, learning), the switches that are set and which provider keys are present (never the keys) — use it for any question about Flyd's own models, configuration or features instead of guessing or offering to look; news gives today's news edition, already picked for George's taste with why each item matters to him — start there for any news question; skills lists durable skills, standards and pending Skillify proposals; skillify proposes turning recent work into a reusable skill; jobs_status shows background work you took on (status, which done_when points were met) plus scheduled overnight jobs; run_briefing runs the morning briefing job now; job_hunt shows job-search status; noticed lists what Flyd raised with George unasked and why, and sets it: pass kind with on=false when he says to stop telling him that kind of thing (on=true to resume), or quiet_from and quiet_to to change his quiet hours; improve starts a self-improvement run now — pass George's words as feedback when he says Flyd should get better at something.",
+    description: "Flyd's own setup, skills and jobs. action=setup gives Flyd's live setup: which model does each job (chat, one-shot thinking, routing, overlay, crew, web search, memory search, summaries, transcription, dictation, LIVE, speech, learning), the switches that are set and which provider keys are present (never the keys) — use it for any question about Flyd's own models, configuration or features instead of guessing or offering to look; news gives today's news edition, already picked for George's taste with why each item matters to him — start there for any news question; skills lists durable skills, standards and pending Skillify proposals; skillify proposes turning recent work into a reusable skill; jobs_status shows background work you took on (status, which done_when points were met) plus scheduled overnight jobs; run_briefing runs the morning briefing job now; job_hunt shows job-search status; noticed lists what Flyd raised with George unasked and why, and what Flyd is keeping watch over (use it for “what are you watching?”), and sets it: pass kind with on=false when he says to stop telling him that kind of thing (on=true to resume), or quiet_from and quiet_to to change his quiet hours; when he answers something Flyd raised with “leave it” or “I know”, pass dismiss with the words naming it (such as “trading PC”) and dismiss_how=leave, or dismiss_how=snooze for “not now”; improve starts a self-improvement run now — pass George's words as feedback when he says Flyd should get better at something.",
     input_schema: {
       type: "object",
       properties: {
         action: { type: "string", enum: ["setup", "news", "skills", "skillify", "jobs_status", "run_briefing", "job_hunt", "noticed", "improve"], description: "What to do" },
-        kind: { type: "string", enum: ["meeting", "finished", "due", "morning", "follow_up"], description: "For noticed: which kind to turn on or off" },
+        kind: { type: "string", enum: ["meeting", "finished", "due", "morning", "follow_up", "spotted"], description: "For noticed: which kind to turn on or off" },
+        dismiss: { type: "string", description: "For noticed: a few words naming something Flyd raised that George wants left (\"trading PC\", \"flyd CI\")" },
+        dismiss_how: { type: "string", enum: ["leave", "snooze"], description: "For noticed with dismiss: leave = stop raising it until it changes again; snooze = not for a day" },
         on: { type: "boolean", description: "For noticed: whether Flyd may raise that kind" },
         quiet_from: { type: "string", description: "For noticed: HH:MM, when quiet hours begin" },
         quiet_to: { type: "string", description: "For noticed: HH:MM, when they end" },
@@ -413,8 +415,18 @@ export async function runAssistantTool(
               if (!noticed.isClock(from) || !noticed.isClock(to)) return "Error: quiet hours need quiet_from and quiet_to, each as HH:MM.";
               noticed.changeNoticed((state) => ({ ...state, quietFrom: from, quietTo: to }));
             }
+            const loops = await import("../watch/loops.js");
+            let dismissed = "";
+            if (typeof input.dismiss === "string" && input.dismiss.trim()) {
+              const touched = loops.dismissLoops(input.dismiss, input.dismiss_how === "snooze" ? "snooze" : "leave");
+              dismissed = touched.length ? `${input.dismiss_how === "snooze" ? "Snoozed for a day" : "Left"}: ${touched.map((loop) => loop.fact.title).join("; ")}` : `Nothing open matches "${input.dismiss}".`;
+            }
             const view = noticed.noticedView();
+            let watching = "";
+            try { watching = loops.describeLoops(loops.readWatch()); } catch { watching = "The watch list could not be read."; }
             return [
+              ...(dismissed ? [dismissed] : []),
+              "Keeping watch over:", watching,
               ...view.kinds.map((kind) => `${kind.name} (${kind.id}): ${kind.on ? "on" : "stopped"}`),
               `Quiet from ${view.quietFrom} to ${view.quietTo}.`,
               view.posts.length ? "Raised lately, newest first:" : "Nothing raised yet.",
