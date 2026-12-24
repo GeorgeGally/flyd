@@ -230,6 +230,21 @@ describe("the watch", () => {
     expect(readWatch(dir).loops.filter((loop) => loop.state === "asked")).toHaveLength(2);
   });
 
+  it("makes no model call at a check-in for a fresh decision alone, and looks once it has waited three days", async () => {
+    const decision = (days: number): Fact => fact({ key: "team:decision:logan", sense: "team", kind: "waiting_on_him", severity: days >= 3 ? 2 : 3, subject: "logan",
+      title: "Waiting on your decision: logan", since: new Date(at(8).getTime() - days * 86_400_000).toISOString() });
+    let days = 1;
+    const senses = [fixed("team", () => ({ status: "ok", facts: [decision(days)], cursor: null }))];
+    const complete = vi.fn(async (prompt: string) => JSON.stringify({ decisions: [{ id: /"id":"([^"]+)"/.exec(prompt)![1], decision: "ask", tier: 2, why: "w", message: "Decide logan?", pick: "Yes." }] }));
+    await runWatch(deps({ now: at(8, 5), senses, complete }));
+    await runWatch(deps({ now: at(13, 5), senses, complete }));
+    expect(complete).not.toHaveBeenCalled();
+    days = 3;
+    const summary = await runWatch(deps({ now: at(18, 35), senses, complete }));
+    expect(complete).toHaveBeenCalledTimes(1);
+    expect(summary?.said).toContain("Decide logan?");
+  });
+
   it("writes nothing in a dry run", async () => {
     const senses = [fixed("machines", () => ({ status: "ok", facts: [fact()], cursor: null }))];
     const summary = await runWatch(deps({ now: at(18), senses, dryRun: true }));

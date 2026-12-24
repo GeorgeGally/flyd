@@ -147,7 +147,7 @@ export async function runWatch(deps: WatchDeps = {}): Promise<WatchSummary | nul
     const stopped = noticed.stopped.includes("spotted");
     const rungs = new Set(dueRungs(next.loops, now).map((loop) => loop.id));
     const candidates = worthLooking(next.loops, now);
-    const decisions = candidates.filter((loop) => loop.fact.kind === "waiting_on_him").sort((a, b) => a.fact.since.localeCompare(b.fact.since)).slice(0, DECISIONS_LOOKED);
+    const decisions = candidates.filter((loop) => loop.fact.kind === "waiting_on_him" && loop.tier < 3).sort((a, b) => a.fact.since.localeCompare(b.fact.since)).slice(0, DECISIONS_LOOKED);
     const urgent = candidates.filter((loop) => loop.tier === 1 && loop.fact.kind !== "waiting_on_him");
     const ordinary = Boolean(touch.at) && allowance.today > 0;
     const looked = quiet || stopped ? []
