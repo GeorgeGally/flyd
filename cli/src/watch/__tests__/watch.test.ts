@@ -91,6 +91,21 @@ describe("loops", () => {
     expect(dismissLoops("trading pc", "leave", dir, at(16))[0]).toMatchObject({ state: "closed", closedBy: "him" });
     expect(dismissLoops("bunny", "leave", dir, at(16))).toHaveLength(0);
   });
+  it("keeps a loop he left closed across further folds of the same fact, and reopens it when the fact changes", () => {
+    const read = (over: Partial<Fact>) => [{ sense: "machines" as const, status: "ok" as const, facts: [fact(over)] }];
+    const opened = foldFacts([], read({}), at(15)).loops;
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "loops.json"), JSON.stringify({ loops: opened, touchpoints: {}, migrated: [] }));
+    dismissLoops("trading pc", "leave", dir, at(16));
+    let loops = readWatch(dir).loops;
+    for (const hour of [17, 18, 19]) loops = foldFacts(loops, read({}), at(hour)).loops;
+    expect(loops).toHaveLength(1);
+    expect(loops[0]).toMatchObject({ state: "closed", closedBy: "him" });
+    const changed = foldFacts(loops, read({ kind: "broke", title: "The trading PC is back but the trader is not running.", severity: 2 }), at(20));
+    expect(changed.changed).toHaveLength(1);
+    expect(changed.loops.filter((loop) => loop.state !== "closed")).toHaveLength(1);
+  });
+
   it("forgets what it kept from his words when his chat is erased", () => {
     const loops = foldFacts([], [
       { sense: "words", status: "ok", facts: [fact({ key: "follow:1", sense: "words", kind: "due", severity: 2, since: at(9, 0, 18).toISOString() })] },

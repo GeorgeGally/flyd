@@ -146,6 +146,7 @@ export function foldFacts(loops: readonly Loop[], readings: ReadonlyArray<{ sens
       }
       const revision = factRevision(fact);
       if (!loop) {
+        if (next.some((item) => item.factKey === fact.key && item.closedBy === "him" && item.revision === revision)) continue;
         const opened: Loop = { id: loopId(fact.key, at), factKey: fact.key, sense: reading.sense, subject: fact.subject, openedAt: at, changedAt: at,
           state: "open", tier: fact.severity, fact, revision, said: [], absent: 0 };
         next.push(opened);
