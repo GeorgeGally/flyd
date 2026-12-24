@@ -1,0 +1,13 @@
+# Flyd phone: Node on 127.0.0.1:4819, for tailnet devices only. Caddy gets the
+# *.ts.net certificate from the local tailscaled (TS_PERMIT_CERT_UID=caddy) and keeps
+# the Host header, which Flyd checks against its exact FLYD_MOBILE_ORIGIN.
+# Anyone reaching this name from outside the tailnet is dropped. No access log.
+{$FLYD_HOSTS} {
+	@outside not remote_ip 100.64.0.0/10 fd7a:115c:a1e0::/48
+	abort @outside
+	encode zstd gzip
+	request_body {
+		max_size 3MB
+	}
+	reverse_proxy 127.0.0.1:4819
+}

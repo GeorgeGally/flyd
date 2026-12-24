@@ -1,0 +1,8 @@
+[Unit]
+Description=Back up the phone Flyd's state
+
+[Service]
+Type=oneshot
+Nice=10
+IOSchedulingClass=idle
+ExecStart=/usr/local/sbin/flyd-backup

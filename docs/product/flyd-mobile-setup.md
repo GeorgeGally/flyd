@@ -44,6 +44,14 @@ The installer creates the `flyd` user, uses the system Node at `/usr/bin/node` (
 
 `--seed` is optional: a folder holding `USER.md`, `TASTE.md`, `MEMORY.md`, `SOUL.md` (if you have one), copied once from `~/.flyd`. Only those four files are copied. The Mac stays the canonical copy and keeps writing its own memory; the PC's copy is a separate fork, not a cutover. Nothing syncs afterwards: memories made from the phone stay on the PC. Conversations, accounts and WhatsApp are not copied. The PC does not run Scout, so the phone shows no news.
 
+`--seed` can also take a folder made by `deploy/mobile/export-memory-seed.sh` on the Mac, which holds the rest of Flyd's memory too: the memory archive and its bookkeeping, people, projects, interests, taste state, the `memory`, `knowledge`, `wiki` and `raw` folders, and a consistent copy of `intelligence.sqlite` (SQLite's online backup, so the Mac's Flyd keeps running). Conversations, accounts, keys and `.env` are never in it. Keep the folder private and delete it after the install.
+
+### On a server shared with other sites
+
+When the server's 443 already belongs to a web server, install with `--no-serve` and publish through it. `deploy/mobile/shared-host/install.sh` does this for Caddy: it adds one site for the machine's `*.ts.net` name (Caddy gets the certificate from tailscaled, and anyone reaching that name from outside the tailnet is dropped), a firewall rule that stops the `flyd` user opening connections to the machine's own services (the other sites, their Redis and Postgres, Caddy's admin API; DNS stays open), extra hidden paths for the service, and a nightly backup to `/var/backups/flyd` (last 7). It backs Caddy's config up first and restores it if the new one does not validate. Put the server on the tailnet with a tag (`tailscale up --hostname=<name> --advertise-tags=tag:<name> --accept-dns=false --ssh=false`) so the tailnet policy can let only your phone and Mac reach it on 443 and let it reach nothing.
+
+With `--codex --models deploy/mobile/models.subscriptions.json`, chat runs on DeepSeek through OpenCode Go and falls back to Codex on your ChatGPT plan, with no metered key. Sign Codex in once with `sudo flyd-mobile-admin codex login` (a device code for your browser); `sudo flyd-mobile-admin codex status` checks it. Codex answers in text only, without Flyd's tools ([models](flyd-models.md)).
+
 A normal `systemctl restart` waits for the running turn to finish. A turn cut off by a crash or a hard kill is marked unknown and is never run again.
 
 ## Validate before deployment

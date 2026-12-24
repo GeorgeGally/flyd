@@ -1,0 +1,9 @@
+{
+  "imagesOnly": [],
+  "jobs": {
+    "chat": [{ "provider": "opencode-go", "model": "deepseek-v4.1-flash" }, { "provider": "codex", "model": "default" }],
+    "quick": [{ "provider": "opencode-go", "model": "deepseek-v4.1-flash" }, { "provider": "codex", "model": "default" }],
+    "background": [{ "provider": "opencode-go", "model": "deepseek-v4.1-flash" }, { "provider": "codex", "model": "default" }],
+    "worker": [{ "provider": "opencode-go", "model": "deepseek-v4.1-flash" }, { "provider": "codex", "model": "default" }]
+  }
+}

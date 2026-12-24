@@ -1,4 +1,5 @@
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from "fs";
+import { codexModelId, isCodexModel } from "./codex-chat.js";
 import { join, basename } from "path";
 import { fileURLToPath } from "url";
 import { execSync } from "child_process";
@@ -307,6 +308,8 @@ export function resolveModelConnection(model = defaultChatModel()): ModelConnect
 
 function modelConnection(model: string): ModelConnection {
   refuseForText(model, "this call");
+  // The Codex CLI signs in to the ChatGPT plan itself; there is no key here (lib/codex-chat.ts).
+  if (isCodexModel(model)) return { model, apiKey: "", providerIdentity: `chatgpt.com/codex/${codexModelId(model) ?? "default"}` };
   const qualified = explicitProvider(model);
   if (qualified) return qualifiedConnection(qualified, model);
   const canonicalKey = getKey("FLYD_MODEL_API_KEY")?.trim();

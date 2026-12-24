@@ -56,6 +56,15 @@ ChatGPT/Codex allowance is for images only. The checks live in
 `cli/src/runtime/provider-policy.ts` and read the config. Flyd's own `openai:…`
 models bill the separate `OPENAI_API_KEY` and are not that allowance.
 
+A host whose `models.json` sets `"imagesOnly": []` may list `codex:default` (or
+`codex:<model>`) for the text jobs. Each such call is one ephemeral `codex exec` on
+the host's signed-in Codex CLI (`cli/src/lib/codex-chat.ts`): read-only sandbox, no
+approvals, Codex's apps, plugins, hooks, browser, computer use, image generation and
+web search off, and no Flyd tools, so it answers in text from the prompt. A used-up
+plan counts as a quota wall and the chain moves on. `FLYD_CODEX_BIN` names the CLI.
+The phone server on apps1 uses this (`deploy/mobile/models.subscriptions.json`):
+DeepSeek on OpenCode Go first, Codex on the ChatGPT plan behind it, no metered key.
+
 ## Who answers what
 
 | Job (`jobs.<name>`) | Default | Notes |
