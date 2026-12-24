@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { georgeInbox } from "../../runtime/agenda.js";
 import { setModelRouting } from "../../runtime/model-routing.js";
-import { crewClaudeArgs, MAX_CREW_ATTEMPTS, REVIEW_SHORT_FAILURE, MAX_NO_PROGRESS_ITERATIONS, blockedBy, checkCommand, cleanupCrewWorktree, completeBaseline, runCheckCommand, crewBrief, crewBackupModels, discardCrewTask, nextBackupModel, dispatchCrewTask, failureSignatures, landCrewTask, lastSummary, onlyPreExistingFailures, listTasks, plainOutcome, providerFailure, readTask, superviseCrew, pruneCrewTasks, saveTask, scrubErasedTasks } from "../crew.js";
+import { crewClaudeArgs, sessionModel, MAX_CREW_ATTEMPTS, REVIEW_SHORT_FAILURE, MAX_NO_PROGRESS_ITERATIONS, blockedBy, checkCommand, cleanupCrewWorktree, completeBaseline, runCheckCommand, crewBrief, crewBackupModels, discardCrewTask, nextBackupModel, dispatchCrewTask, failureSignatures, landCrewTask, lastSummary, onlyPreExistingFailures, listTasks, plainOutcome, providerFailure, readTask, superviseCrew, pruneCrewTasks, saveTask, scrubErasedTasks } from "../crew.js";
 
 let home: string;
 let repo: string;
@@ -443,6 +443,44 @@ describe("crew", () => {
 
   it("refuses to launch a real crewmate under tests", async () => {
     await expect(dispatchCrewTask({ repo, outcome: "Would be real" })).rejects.toThrow("refusing to launch a real Claude crewmate under tests");
+  });
+
+  it("starts a Claude crewmate on Flyd's fixed worker setup, never George's personal one", () => {
+    const flag = (args: string[], name: string) => args[args.indexOf(name) + 1];
+    const args = crewClaudeArgs("claude/default", "-fix it");
+    // An explicit model and effort, so changing his own editor's choice never changes the crew's.
+    expect(flag(args, "--model")).toBe("sonnet");
+    expect(flag(args, "--effort")).toBe("xhigh");
+    // No connector (his Drive, Canva) is reachable with prompts skipped, and none of his hooks run.
+    expect(args).toContain("--strict-mcp-config");
+    expect(JSON.parse(flag(args, "--settings"))).toEqual({ disableAllHooks: true });
+    expect(args).not.toContain("--setting-sources");
+    expect(args.slice(-2)).toEqual(["--", "-fix it"]);
+
+    setModelRouting({ jobs: { crew: [{ provider: "claude", model: "opus", effort: "medium" }, { provider: "claude", model: "sonnet" }] } });
+    expect(flag(crewClaudeArgs("claude/opus", "x"), "--model")).toBe("opus");
+    expect(flag(crewClaudeArgs("claude/opus", "x"), "--effort")).toBe("medium");
+    // A backup entry that names no effort, and a model no entry lists, keep the worker default.
+    expect(flag(crewClaudeArgs("claude/sonnet", "x"), "--effort")).toBe("xhigh");
+    expect(flag(crewClaudeArgs("anthropic/haiku", "x"), "--effort")).toBe("xhigh");
+  });
+
+  it("records the model each crewmate session says it runs on", async () => {
+    const init = (model: string) => `${JSON.stringify({ type: "system", subtype: "init", model, apiKeySource: "none" })}\n`;
+    const launch = vi.fn((task: { log: string }) => {
+      writeFileSync(task.log, `${init("claude-sonnet-5-6")}not json\n`);
+      return 424242;
+    });
+    const task = await dispatchCrewTask({ repo, outcome: "Add a feature file", launch });
+    expect(sessionModel(task.log)).toBe("claude-sonnet-5-6");
+    // Recorded while the crewmate still runs, before anything else in the log changes.
+    expect(await superviseCrew({ alive: () => true, runCommand: async () => ({ ok: true, output: "" }) })).toEqual([]);
+    expect(readTask(task.id)?.sessionModel).toBe("claude-sonnet-5-6");
+    // A later session in the same log (a backup model after a refusal) replaces it.
+    writeFileSync(task.log, `${init("claude-sonnet-5-6")}${init("claude-opus-5-6")}`);
+    await superviseCrew({ alive: () => true, runCommand: async () => ({ ok: true, output: "" }) });
+    expect(readTask(task.id)?.sessionModel).toBe("claude-opus-5-6");
+    expect(sessionModel(join(home, "missing.log"))).toBeUndefined();
   });
 
   it("denies publishing and destructive commands to unattended crewmates", () => {

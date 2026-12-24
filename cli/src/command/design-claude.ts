@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
-import { modelRoutes } from "../runtime/model-routing.js";
+import { modelRoutes, type ClaudeCodeEffort } from "../runtime/model-routing.js";
 
 // The design team runs on Claude Opus through George's Claude subscription: the `claude` CLI, never Flyd's
 // metered API key. 88a96085 put the team on Flyd's pay-as-you-go Claude chain and George had it reverted the
@@ -14,6 +14,26 @@ import { modelRoutes } from "../runtime/model-routing.js";
 /** The model the whole team (Creative Director, Flyd's review, Designers) works on: the design job's first Claude Code entry in the model-routing config. */
 export function designModel(): string {
   return modelRoutes("design").find((route) => route.provider === "claude")?.model ?? "opus";
+}
+
+/** The design job's effort for a Designer's session: its first Claude Code entry's, else the worker default. */
+export function designEffort(): ClaudeCodeEffort {
+  return modelRoutes("design").find((route) => route.provider === "claude")?.effort ?? DEFAULT_WORKER_EFFORT;
+}
+
+/** A worker session's effort when its route names none: what the crew and the Designer inherited from George's editor settings before Flyd chose. */
+export const DEFAULT_WORKER_EFFORT: ClaudeCodeEffort = "xhigh";
+
+/**
+ * The fixed setup of every Claude Code worker session Flyd starts (a crewmate, a Designer editing a project),
+ * so none picks up George's personal setup: no connector (MCP) server is reachable, none of his hooks run
+ * (a speaking-style hook changes how the worker writes the report Flyd reads), and the model and effort are
+ * the ones Flyd's config names, not whatever his own editor last used. His skills still load: Flyd writes
+ * his taste skills there for workers to follow (council/taste-skills.ts).
+ */
+export function claudeWorkerArgs(model: string, effort: ClaudeCodeEffort = DEFAULT_WORKER_EFFORT): string[] {
+  if (!model.trim()) throw new Error("A Claude Code worker needs a named model");
+  return ["--model", model, "--effort", effort, "--strict-mcp-config", "--settings", JSON.stringify({ disableAllHooks: true })];
 }
 
 /** Variables that would switch the CLI from George's subscription to metered billing. */
@@ -244,7 +264,7 @@ export function makeWithClaude(cwd: string, prompt: string, options: { timeoutMs
   const binary = options.binary !== undefined ? options.binary : claudeBinary(env);
   if (!binary) return Promise.reject(new DesignModelError("missing", "Claude Code is not installed on this Mac"));
   // "auto" runs routine commands and still blocks risky ones; nobody is there to approve a prompt.
-  const args = ["-p", "--model", designModel(), "--permission-mode", "auto", "--output-format", "stream-json", "--verbose", prompt];
+  const args = ["-p", ...claudeWorkerArgs(designModel(), designEffort()), "--permission-mode", "auto", "--output-format", "stream-json", "--verbose", "--", prompt];
   const child = (options.spawnClaude ?? spawnClaudeProcess)(binary, args, { cwd, env: subscriptionEnv(env) });
   return new Promise((resolve, reject) => {
     let settled = false;
