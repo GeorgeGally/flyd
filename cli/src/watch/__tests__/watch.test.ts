@@ -451,6 +451,7 @@ describe("senses", () => {
       "/repos/g/flyd/actions/runs?branch=main&per_page=30": { workflow_runs: [
         { id: 1, workflow_id: 10, name: "Core", head_branch: "main", head_sha: "abc1234", status: "completed", conclusion: "failure", html_url: "u1", created_at: "2026-12-24T06:00:00Z" },
         { id: 2, workflow_id: 11, name: "Audit", head_branch: "main", head_sha: "abc1234", status: "completed", conclusion: "success", html_url: "u2", created_at: "2026-12-24T05:00:00Z" },
+        { id: 4, workflow_id: 12, name: "Dependency audit", head_branch: "main", head_sha: "abc1234", status: "completed", conclusion: "success", html_url: "u4", created_at: "2026-12-24T05:30:00Z" },
       ] },
       "/repos/g/flyd/pulls?state=open&sort=updated&direction=desc&per_page=5": [{ number: 531, title: "docs", updated_at: "2026-12-24T06:00:00Z", head: { sha: "def" }, html_url: "pr" }],
       "/repos/g/flyd/actions/runs?head_sha=def&per_page=20": { workflow_runs: [
@@ -465,8 +466,26 @@ describe("senses", () => {
     const { facts, prUnread } = await readRepoCi({ root: "/x", owner: "g", repo: "flyd" }, { fetch }, "t", new Date("2026-12-24T08:00:00Z"));
     expect(prUnread).toBe(false);
     expect(facts.map((item) => [item.key, item.kind, item.severity])).toEqual([
-      ["ci:g/flyd:10", "broke", 1], ["ci:g/flyd:11", "recovered", 1], ["ci:g/flyd:12:not-the-pr", "broke", 1],
+      ["ci:g/flyd:10", "broke", 1], ["ci:g/flyd:11", "recovered", 1], ["ci:g/flyd:12", "recovered", 1], ["ci:g/flyd:12:not-the-pr", "broke", 1],
     ]);
+  });
+
+  it("code: a docs-only pull request failing a workflow with no main run, or not green on main, is not repo-wide", async () => {
+    const run = (id: number, workflow: number, branch: string, sha: string, conclusion: string) =>
+      ({ id, workflow_id: workflow, name: `W${workflow}`, head_branch: branch, head_sha: sha, status: "completed", conclusion, html_url: `u${id}`, created_at: "2026-12-24T06:00:00Z" });
+    const responses: Record<string, unknown> = {
+      "/repos/g/flyd": { default_branch: "main" },
+      "/repos/g/flyd/actions/runs?branch=main&per_page=30": { workflow_runs: [run(1, 20, "main", "abc", "failure")] },
+      "/repos/g/flyd/pulls?state=open&sort=updated&direction=desc&per_page=5": [{ number: 9, title: "docs", updated_at: "2026-12-24T06:00:00Z", head: { sha: "def" }, html_url: "pr" }],
+      "/repos/g/flyd/actions/runs?head_sha=def&per_page=20": { workflow_runs: [run(2, 20, "docs", "def", "failure"), run(3, 21, "docs", "def", "failure")] },
+      "/repos/g/flyd/pulls/9/files?per_page=100": [{ filename: "docs/x.md" }],
+    };
+    const fetch = (async (url: string) => {
+      const path = url.replace("https://api.github.com", "");
+      return path in responses ? { ok: true, json: async () => responses[path] } : { ok: false, status: 404, json: async () => ({}) };
+    }) as unknown as typeof globalThis.fetch;
+    const { facts } = await readRepoCi({ root: "/x", owner: "g", repo: "flyd" }, { fetch }, "t", new Date("2026-12-24T08:00:00Z"));
+    expect(facts.map((item) => item.key)).toEqual(["ci:g/flyd:20"]);
   });
 
   it("code: a pulls call that fails keeps the not-the-pr loop open, while main-branch facts still arrive", async () => {

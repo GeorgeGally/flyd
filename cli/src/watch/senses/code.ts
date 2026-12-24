@@ -84,16 +84,16 @@ export async function readRepoCi({ owner, repo }: Repo, deps: CodeDeps, token: s
   const meta = await api<{ default_branch: string }>(`/repos/${owner}/${repo}`, deps, token);
   const main = meta.default_branch;
   const runs = await api<{ workflow_runs: WorkflowRun[] }>(`/repos/${owner}/${repo}/actions/runs?branch=${encodeURIComponent(main)}&per_page=30`, deps, token);
-  const broken = new Set<number>();
+  const green = new Set<number>();
   for (const item of latestPerWorkflow(runs.workflow_runs ?? [], main)) {
     const key = `ci:${owner}/${repo}:${item.workflow_id}`;
     const name = item.name ?? item.path ?? "CI";
     if (item.conclusion && FAILED.has(item.conclusion)) {
-      broken.add(item.workflow_id);
       facts.push({ key, sense: "code", kind: "broke", severity: 1, subject: `${repo} CI`, since: item.created_at,
         title: `${name} is failing on ${repo}'s ${main} branch.`, detail: `Latest run on ${main} failed at ${item.head_sha.slice(0, 7)}.`,
         evidenceRefs: [item.html_url], data: { owner, repo, workflowId: item.workflow_id, runId: item.id, sha: item.head_sha } });
     } else if (item.conclusion === "success") {
+      green.add(item.workflow_id);
       facts.push({ key, sense: "code", kind: "recovered", severity: 1, subject: `${repo} CI`, since: item.created_at,
         title: `${name} is green again on ${repo}'s ${main} branch.`, detail: "", evidenceRefs: [item.html_url], data: {} });
     }
@@ -104,7 +104,7 @@ export async function readRepoCi({ owner, repo }: Repo, deps: CodeDeps, token: s
   for (const pull of pulls) {
     if (now.getTime() - Date.parse(pull.updated_at) > 3 * 86_400_000) continue;
     const prRuns = await api<{ workflow_runs: WorkflowRun[] }>(`/repos/${owner}/${repo}/actions/runs?head_sha=${pull.head.sha}&per_page=20`, deps, token).catch(unread({ workflow_runs: [] as WorkflowRun[] }));
-    const failing = latestPerWorkflow(prRuns.workflow_runs ?? []).filter((item) => item.conclusion && FAILED.has(item.conclusion) && !broken.has(item.workflow_id));
+    const failing = latestPerWorkflow(prRuns.workflow_runs ?? []).filter((item) => item.conclusion && FAILED.has(item.conclusion) && green.has(item.workflow_id));
     if (!failing.length) continue;
     const files = await api<Array<{ filename: string }>>(`/repos/${owner}/${repo}/pulls/${pull.number}/files?per_page=100`, deps, token).catch(unread(null));
     if (!files?.length || !files.every((file) => INERT.test(file.filename))) continue;
