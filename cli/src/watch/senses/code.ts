@@ -77,8 +77,10 @@ function latestPerWorkflow(runs: WorkflowRun[], branch?: string): WorkflowRun[] 
 }
 
 /** What one repository's CI says now. */
-export async function readRepoCi({ owner, repo }: Repo, deps: CodeDeps, token: string | undefined, now: Date): Promise<Fact[]> {
+export async function readRepoCi({ owner, repo }: Repo, deps: CodeDeps, token: string | undefined, now: Date): Promise<{ facts: Fact[]; prUnread: boolean }> {
   const facts: Fact[] = [];
+  let prUnread = false;
+  const unread = <T>(fallback: T) => (): T => { prUnread = true; return fallback; };
   const meta = await api<{ default_branch: string }>(`/repos/${owner}/${repo}`, deps, token);
   const main = meta.default_branch;
   const runs = await api<{ workflow_runs: WorkflowRun[] }>(`/repos/${owner}/${repo}/actions/runs?branch=${encodeURIComponent(main)}&per_page=30`, deps, token);
@@ -98,13 +100,13 @@ export async function readRepoCi({ owner, repo }: Repo, deps: CodeDeps, token: s
   }
   // His open pull requests from the last few days: a red check that cannot be the pull request's own doing is everyone's problem.
   const pulls = await api<Array<{ number: number; title: string; updated_at: string; head: { sha: string }; html_url: string }>>(
-    `/repos/${owner}/${repo}/pulls?state=open&sort=updated&direction=desc&per_page=5`, deps, token).catch(() => []);
+    `/repos/${owner}/${repo}/pulls?state=open&sort=updated&direction=desc&per_page=5`, deps, token).catch(unread([]));
   for (const pull of pulls) {
     if (now.getTime() - Date.parse(pull.updated_at) > 3 * 86_400_000) continue;
-    const prRuns = await api<{ workflow_runs: WorkflowRun[] }>(`/repos/${owner}/${repo}/actions/runs?head_sha=${pull.head.sha}&per_page=20`, deps, token).catch(() => ({ workflow_runs: [] }));
+    const prRuns = await api<{ workflow_runs: WorkflowRun[] }>(`/repos/${owner}/${repo}/actions/runs?head_sha=${pull.head.sha}&per_page=20`, deps, token).catch(unread({ workflow_runs: [] as WorkflowRun[] }));
     const failing = latestPerWorkflow(prRuns.workflow_runs ?? []).filter((item) => item.conclusion && FAILED.has(item.conclusion) && !broken.has(item.workflow_id));
     if (!failing.length) continue;
-    const files = await api<Array<{ filename: string }>>(`/repos/${owner}/${repo}/pulls/${pull.number}/files?per_page=100`, deps, token).catch(() => null);
+    const files = await api<Array<{ filename: string }>>(`/repos/${owner}/${repo}/pulls/${pull.number}/files?per_page=100`, deps, token).catch(unread(null));
     if (!files?.length || !files.every((file) => INERT.test(file.filename))) continue;
     for (const item of failing) {
       const name = item.name ?? item.path ?? "CI";
@@ -114,7 +116,7 @@ export async function readRepoCi({ owner, repo }: Repo, deps: CodeDeps, token: s
         evidenceRefs: [item.html_url, pull.html_url], data: { owner, repo, workflowId: item.workflow_id, pull: pull.number } });
     }
   }
-  return facts;
+  return { facts, prUnread };
 }
 
 export function codeSense(deps: CodeDeps = {}): Sense {
@@ -129,7 +131,11 @@ export function codeSense(deps: CodeDeps = {}): Sense {
       const keep: string[] = [];
       const failed: string[] = [];
       for (const repo of repos) {
-        try { facts.push(...await readRepoCi(repo, deps, token, now)); }
+        try {
+          const read = await readRepoCi(repo, deps, token, now);
+          facts.push(...read.facts);
+          if (read.prUnread) keep.push(`ci:${repo.owner}/${repo.repo}:`);
+        }
         // One repository GitHub would not answer for keeps its loops as they were.
         catch (error) { keep.push(`ci:${repo.owner}/${repo.repo}:`); failed.push(`${repo.owner}/${repo.repo}: ${error instanceof Error ? error.message : String(error)}`); }
       }

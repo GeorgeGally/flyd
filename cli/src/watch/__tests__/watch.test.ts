@@ -9,7 +9,7 @@ import { markSeen } from "../reach.js";
 import { readTradingPc, seedFromHourly, UNREACHABLE_CHECKS } from "../senses/machines.js";
 import { teamFacts, decisionSeverity } from "../senses/team.js";
 import { errorClass, failingStreak, readDrift, readHermesJobs } from "../senses/jobs.js";
-import { readRepoCi } from "../senses/code.js";
+import { codeSense, readRepoCi } from "../senses/code.js";
 import { followUpFacts, wordsSense } from "../senses/words.js";
 import { addAgendaItem, disableAgendaItem, readAgenda } from "../../runtime/agenda.js";
 import { changeNoticed, readNoticed } from "../../runtime/noticed.js";
@@ -390,10 +390,31 @@ describe("senses", () => {
       const path = url.replace("https://api.github.com", "");
       return path in responses ? { ok: true, json: async () => responses[path] } : { ok: false, status: 404, json: async () => ({}) };
     }) as unknown as typeof globalThis.fetch;
-    const facts = await readRepoCi({ root: "/x", owner: "g", repo: "flyd" }, { fetch }, "t", new Date("2026-12-24T08:00:00Z"));
+    const { facts, prUnread } = await readRepoCi({ root: "/x", owner: "g", repo: "flyd" }, { fetch }, "t", new Date("2026-12-24T08:00:00Z"));
+    expect(prUnread).toBe(false);
     expect(facts.map((item) => [item.key, item.kind, item.severity])).toEqual([
       ["ci:g/flyd:10", "broke", 1], ["ci:g/flyd:11", "recovered", 1], ["ci:g/flyd:12:not-the-pr", "broke", 1],
     ]);
+  });
+
+  it("code: a pulls call that fails keeps the not-the-pr loop open, while main-branch facts still arrive", async () => {
+    const responses: Record<string, unknown> = {
+      "/repos/g/flyd": { default_branch: "main" },
+      "/repos/g/flyd/actions/runs?branch=main&per_page=30": { workflow_runs: [
+        { id: 1, workflow_id: 10, name: "Core", head_branch: "main", head_sha: "abc1234", status: "completed", conclusion: "failure", html_url: "u1", created_at: "2026-12-24T06:00:00Z" },
+      ] },
+    };
+    const fetch = (async (url: string) => {
+      const path = url.replace("https://api.github.com", "");
+      return path in responses ? { ok: true, json: async () => responses[path] } : { ok: false, status: 502, json: async () => ({}) };
+    }) as unknown as typeof globalThis.fetch;
+    const sense = codeSense({ fetch, token: "t", repos: async () => [{ root: "/x", owner: "g", repo: "flyd" }] });
+    const reading = await sense.read(undefined, new Date("2026-12-24T08:00:00Z"));
+    expect(reading.facts.map((item) => item.key)).toEqual(["ci:g/flyd:10"]);
+    const old = fact({ key: "ci:g/flyd:12:not-the-pr", sense: "code" });
+    let loops = foldFacts([], [{ sense: "code", status: "ok", facts: [old] }], at(9)).loops;
+    for (const hour of [10, 11, 12]) loops = foldFacts(loops, [{ sense: "code", status: "ok", facts: reading.facts, keep: reading.keep }], at(hour)).loops;
+    expect(loops.find((loop) => loop.factKey === old.key)?.state).not.toBe("closed");
   });
 
   it("words: things he said he would do, a day to a week old, with what he said since", () => {
