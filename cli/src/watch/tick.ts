@@ -99,14 +99,18 @@ let running = false;
 
 /** One watch. Returns what it saw and what it said; null when switched off or another run holds it. */
 export async function runWatch(deps: WatchDeps = {}): Promise<WatchSummary | null> {
-  if (!watchOn() || running) return null;
+  if (running) return null;
   const dir = deps.dir ?? watchDir();
+  if (!watchOn()) {
+    if (deps.migrate ?? !deps.senses) await handBack(dir, deps.dryRun);
+    return null;
+  }
   const release = deps.dryRun ? () => {} : claimWatch(dir);
   if (!release) return null;
   running = true;
   try {
     const now = deps.now?.() ?? new Date();
-    if (deps.migrate ?? !deps.senses) await migrate(readWatch(dir), dir, deps.dryRun);
+    if (deps.migrate ?? !deps.senses) await takeOver(dir, deps.dryRun);
     const state = readWatch(dir);
     const cursors = readCursors(dir);
     const senses = deps.senses ?? await defaultSenses();
@@ -145,10 +149,11 @@ export async function runWatch(deps: WatchDeps = {}): Promise<WatchSummary | nul
     const candidates = worthLooking(next.loops, now);
     const decisions = candidates.filter((loop) => loop.fact.kind === "waiting_on_him").sort((a, b) => a.fact.since.localeCompare(b.fact.since)).slice(0, DECISIONS_LOOKED);
     const urgent = candidates.filter((loop) => loop.tier === 1 && loop.fact.kind !== "waiting_on_him");
+    const ordinary = Boolean(touch.at) && allowance.today > 0;
     const looked = quiet || stopped ? []
-      : touch.at && allowance.today > 0 ? rankForLook([...candidates.filter((loop) => loop.fact.kind !== "waiting_on_him"), ...decisions])
+      : ordinary ? rankForLook([...candidates.filter((loop) => loop.fact.kind !== "waiting_on_him"), ...decisions])
       : allowance.now > 0 ? rankForLook(urgent) : [];
-    const fixed = touch.at && !stopped ? next.loops.filter((loop) => loop.owesFixed) : [];
+    const fixed = ordinary && !stopped ? next.loops.filter((loop) => loop.owesFixed) : [];
     summary.open = next.loops.filter(isOpen).length;
 
     if (looked.length || fixed.length) {
@@ -162,12 +167,12 @@ export async function runWatch(deps: WatchDeps = {}): Promise<WatchSummary | nul
       // 4. What to say: most pressing first, within the caps; the rest stay candidates for next time.
       const chosen = result.decisions
         // Tier 3 is "on request": it is in the list when he asks, never pushed at him.
-        .filter((item) => (item.decision === "tell" || item.decision === "ask") && item.tier < 3 && (touch.at || item.tier === 1))
+        .filter((item) => (item.decision === "tell" || item.decision === "ask") && item.tier < 3 && (ordinary || item.tier === 1))
         .map((decision) => ({ decision, loop: byId.get(decision.loopId)! }))
         .sort((a, b) => a.decision.tier - b.decision.tier || (a.decision.decision === "ask" ? 1 : 0) - (b.decision.decision === "ask" ? 1 : 0))
         .slice(0, MAX_ITEMS);
       const text = chosen.length || fixed.length ? compose(chosen, fixed) : "";
-      const urgentPost = !touch.at;
+      const urgentPost = !ordinary;
       let postId = "", confirmed: Surface | null = null;
       if (text && !deps.dryRun) {
         const kind: GeorgeKind = chosen.some((item) => item.decision.decision === "ask") ? "decision" : "spotted";
@@ -224,12 +229,25 @@ export async function runWatch(deps: WatchDeps = {}): Promise<WatchSummary | nul
   }
 }
 
-/** The old hourly trading check said its news once and then nothing: the watch takes it over. Done once. */
-async function migrate(state: WatchState, dir: string, dryRun?: boolean): Promise<void> {
-  if (state.migrated.includes("polybot-hourly") || dryRun) return;
+/** The old hourly trading check said its news once and then nothing: while the watch is on it takes that over, and records which items it switched off. */
+async function takeOver(dir: string, dryRun?: boolean): Promise<void> {
+  if (dryRun) return;
   const { readAgenda, disableAgendaItem } = await import("../runtime/agenda.js");
+  const switched: string[] = [];
   for (const item of readAgenda().filter((candidate) => candidate.command === "polybot" && candidate.enabled)) {
-    disableAgendaItem(item.id, "The watch now keeps an eye on the trading PC and says when it changes.");
+    if (disableAgendaItem(item.id, "The watch now keeps an eye on the trading PC and says when it changes.")) switched.push(item.id);
   }
-  writeWatch({ ...readWatch(dir), migrated: [...state.migrated, "polybot-hourly"] }, dir);
+  if (!switched.length) return;
+  const state = readWatch(dir);
+  writeWatch({ ...state, migrated: [...new Set([...state.migrated, ...switched])] }, dir);
+}
+
+/** The watch is off: exactly the agenda items it switched off go back on, so the old check works again. Items he switched off himself are not recorded and stay off. */
+async function handBack(dir: string, dryRun?: boolean): Promise<void> {
+  if (dryRun) return;
+  const state = readWatch(dir);
+  if (!state.migrated.length) return;
+  const { enableAgendaItem } = await import("../runtime/agenda.js");
+  for (const id of state.migrated) enableAgendaItem(id);
+  writeWatch({ ...state, migrated: [] }, dir);
 }

@@ -288,6 +288,17 @@ export function disableAgendaItem(id: string, reason: string, paths = agendaPath
   return disabled;
 }
 
+/** Undoes disableAgendaItem: back on, its stopped note cleared. Returns it, or null. */
+export function enableAgendaItem(id: string, paths = agendaPaths()): AgendaItem | null {
+  const items = readAgenda(paths);
+  const found = items.find((item) => item.id === id);
+  if (!found) return null;
+  const { endedReason: _ended, ...rest } = found;
+  const enabled: AgendaItem = { ...rest, enabled: true };
+  writeAgenda(items.map((item) => (item.id === id ? enabled : item)), paths);
+  return enabled;
+}
+
 export function upcomingAgenda(paths = agendaPaths()): AgendaItem[] {
   return readAgenda(paths)
     .filter((item) => item.enabled || item.retry)

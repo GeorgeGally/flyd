@@ -37,11 +37,12 @@ export function wordsSense(deps: { due?: (now: Date) => Promise<Finding[]>; line
     everyMs: 60 * 60_000,
     async read(cursor, now): Promise<SenseReading> {
       const due = await (deps.due ?? dueFindings)(now);
-      const lines = await (deps.lines ?? hisLines)(now).catch(() => []);
+      let linesRead = true;
+      const lines = await (deps.lines ?? hisLines)(now).catch(() => { linesRead = false; return [] as ChatLine[]; });
       // When each due thing was first seen, so the same to-do is not news again each day.
       const seen = (cursor && typeof cursor === "object" ? (cursor as { seen?: Record<string, string> }).seen : undefined) ?? {};
       const facts = due.map((finding) => dueFact(finding, seen[finding.key] ?? now.toISOString()));
-      return { status: "ok", facts: [...facts, ...followUpFacts(lines, now)], cursor: { seen: Object.fromEntries(facts.map((fact) => [fact.key, fact.since])) } };
+      return { status: "ok", facts: [...facts, ...followUpFacts(lines, now)], ...(linesRead ? {} : { keep: ["follow:"] }), cursor: { seen: Object.fromEntries(facts.map((fact) => [fact.key, fact.since])) } };
     },
   };
 }

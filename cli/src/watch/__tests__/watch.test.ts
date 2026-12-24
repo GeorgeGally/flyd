@@ -2,7 +2,6 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { readNoticed } from "../../runtime/noticed.js";
 import type { Fact, Sense, SenseReading } from "../facts.js";
 import { lookPrompt, parseLook, templateLook } from "../look.js";
 import { describeLoops, dismissLoops, foldFacts, nextRung, purgeWordsBefore, readWatch, type Loop } from "../loops.js";
@@ -11,7 +10,9 @@ import { readTradingPc, seedFromHourly, UNREACHABLE_CHECKS } from "../senses/mac
 import { teamFacts, decisionSeverity } from "../senses/team.js";
 import { errorClass, failingStreak, readDrift, readHermesJobs } from "../senses/jobs.js";
 import { readRepoCi } from "../senses/code.js";
-import { followUpFacts } from "../senses/words.js";
+import { followUpFacts, wordsSense } from "../senses/words.js";
+import { addAgendaItem, disableAgendaItem, readAgenda } from "../../runtime/agenda.js";
+import { changeNoticed, readNoticed } from "../../runtime/noticed.js";
 import { compose, dueTouchpoint, runWatch, type WatchDeps } from "../tick.js";
 
 // Everything here is invented. Local times, as he lives them.
@@ -221,6 +222,47 @@ describe("the watch", () => {
     const noPhone = vi.fn(async () => 0);
     await runWatch({ ...deps({ now: at(18, 0, 22), senses: [fixed("code", () => ({ status: "ok", facts: [fact({ key: "ci:a/b:1", sense: "code" })], cursor: null }))] }), reach: { path: noticedPath, session: async () => "window:main", windowOpen: () => false, notify, away: async () => true, push: noPhone } });
     expect(notify).toHaveBeenCalledTimes(1);
+  });
+
+  it("at a check-in with the day's four used, says only tier-1 things and counts them as urgent; no settled lines", async () => {
+    const used = Array.from({ length: 4 }, (_, index) => ({ id: `n${index}`, key: `k${index}`, kind: "spotted" as const, at: at(9, index).toISOString(), text: "x", why: "w" }));
+    changeNoticed((state) => ({ ...state, posts: used }), noticedPath);
+    const complete = async (prompt: string) => JSON.stringify({ decisions: [...prompt.matchAll(/"id":"([^"]+)"/g)].map((match) => ({ id: match[1], decision: "tell", tier: /trading/.test(match[1]) ? 2 : 1, why: "w", message: `About ${match[1]}.` })) });
+    const senses = [fixed("machines", () => ({ status: "ok", facts: [fact(), fact({ key: "job:h", sense: "jobs", severity: 2, title: "A job keeps failing." })], cursor: null }))];
+    const summary = await runWatch(deps({ now: at(13, 5), senses, complete }));
+    expect(summary?.said?.match(/About/g)).toHaveLength(1);
+    expect(summary?.said).not.toMatch(/Sorted/);
+    const posts = readNoticed(noticedPath).posts;
+    expect(posts.filter((post) => !post.now)).toHaveLength(4);
+    expect(posts.at(-1)).toMatchObject({ now: true });
+  });
+
+  it("with the watch off, puts back exactly the agenda items it switched off, and takes them again when on", async () => {
+    const mine = addAgendaItem({ task: "polybot hourly", when: "2030-01-01 09:00", repeat: "hourly", command: "polybot" });
+    const his = addAgendaItem({ task: "polybot weekly", when: "2030-01-01 10:00", repeat: "weekly", command: "polybot" });
+    disableAgendaItem(his.id, "George turned it off");
+    const enabled = () => Object.fromEntries(readAgenda().map((item) => [item.id, item.enabled]));
+    const senses = [fixed("jobs", () => ({ status: "ok", facts: [], cursor: null }))];
+    await runWatch({ ...deps({ now: at(10), senses }), migrate: true });
+    expect(enabled()).toEqual({ [mine.id]: false, [his.id]: false });
+    expect(readWatch(dir).migrated).toEqual([mine.id]);
+    vi.stubEnv("FLYD_WATCH", "0");
+    expect(await runWatch({ ...deps({ now: at(11), senses }), migrate: true })).toBeNull();
+    expect(enabled()).toEqual({ [mine.id]: true, [his.id]: false });
+    expect(readWatch(dir).migrated).toEqual([]);
+    vi.stubEnv("FLYD_WATCH", "1");
+    await runWatch({ ...deps({ now: at(12), senses }), migrate: true });
+    expect(enabled()).toEqual({ [mine.id]: false, [his.id]: false });
+    expect(readWatch(dir).migrated).toEqual([mine.id]);
+  });
+
+  it("does not close his follow-ups when his chat cannot be read", async () => {
+    const line = { sequence: 7, at: at(9, 0, 19).toISOString(), text: "I will call the plumber tomorrow" };
+    const sense = (lines: () => Promise<typeof line[]>) => wordsSense({ due: async () => [], lines });
+    const first = await runWatch(deps({ now: at(10), senses: [{ ...sense(async () => [line]), everyMs: 0 }] }));
+    expect(first?.open).toBe(1);
+    for (const hour of [11, 12, 14]) await runWatch(deps({ now: at(hour), senses: [{ ...sense(async () => { throw new Error("store locked"); }), everyMs: 0 }] }));
+    expect(readWatch(dir).loops.filter((loop) => loop.state !== "closed")).toHaveLength(1);
   });
 
   it("counts a post shown in the open window as told", async () => {

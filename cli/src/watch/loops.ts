@@ -59,7 +59,7 @@ export interface WatchState {
   loops: Loop[];
   /** Per touchpoint, the local day it last ran: "08:00" → "2026-12-24". */
   touchpoints: Record<string, string>;
-  /** One-time migrations already done. */
+  /** Ids of agenda items the watch itself switched off, so switching the watch off can switch exactly those back on. */
   migrated: string[];
   /** When the watch last ran. */
   ranAt?: string;
