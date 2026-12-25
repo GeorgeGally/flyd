@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { chatModelChain, oneShotModelChain, resolveModelConnection, usesOpenAITransport } from "../config.js";
 import { classifyProviderFailure, openAIAgentTransport, resetProviderCooldowns, runWithModelFailover } from "../llm.js";
 import { setModelRouting } from "../../runtime/model-routing.js";
+import { KEYED_PROVIDERS } from "../../runtime/__tests__/keyed-providers.js";
 
 function providerError(status: number, message: string): Error {
   return Object.assign(new Error(message), { status });
@@ -42,7 +43,7 @@ describe("provider-qualified models", () => {
   });
 
   it("builds the chat chain from the model config, in its order", () => {
-    setModelRouting({ jobs: { chat: [
+    setModelRouting({ payPerUse: KEYED_PROVIDERS, jobs: { chat: [
       { provider: "openai", model: "gpt-5.6-sol" },
       { provider: "openai", model: "gpt-5.6-luna" },
       { provider: "commandcode", model: "moonshot/kimi-k3" },
@@ -74,12 +75,12 @@ describe("one-shot model chain", () => {
     rmSync(spendDir, { recursive: true, force: true });
   });
 
-  it("runs on DeepSeek by default, with Haiku behind it", () => {
-    expect(oneShotModelChain()).toEqual(["opencode-go:deepseek-v4.1-flash", "anthropic:claude-haiku-5-5"]);
+  it("runs on DeepSeek by default, with nothing that bills per call behind it", () => {
+    expect(oneShotModelChain()).toEqual(["opencode-go:deepseek-v4.1-flash"]);
   });
 
   it("follows the config's order, and drops Claude while it is off and CommandCode without its key", () => {
-    setModelRouting({ jobs: { background: [{ provider: "commandcode", model: "moonshot/kimi-k3" }, { provider: "anthropic", model: "claude-haiku-5-5" }] } });
+    setModelRouting({ payPerUse: KEYED_PROVIDERS, jobs: { background: [{ provider: "commandcode", model: "moonshot/kimi-k3" }, { provider: "anthropic", model: "claude-haiku-5-5" }] } });
     vi.stubEnv("COMMANDCODE_API_KEY", "cc-key");
     expect(oneShotModelChain()).toEqual(["commandcode:moonshot/kimi-k3", "anthropic:claude-haiku-5-5"]);
     vi.stubEnv("FLYD_CLAUDE", "0");

@@ -1,6 +1,6 @@
 import { chatModelChain, checkerModelChain, quickModelChain } from "./config.js";
 import { claudeApiKey, claudeHeaders, spendStatus, type SpendStatus } from "./claude-spend.js";
-import { modelRoutes, routeTarget } from "../runtime/model-routing.js";
+import { loadModelRouting, modelRoutes, routeTarget } from "../runtime/model-routing.js";
 
 /** Which model does which job right now, and where this month's Claude spend stands. */
 export interface ModelSetup {
@@ -15,6 +15,8 @@ export interface ModelSetup {
   /** Image work: the only job allowed on the ChatGPT/Codex allowance. */
   images: string[];
   claude: { key: boolean; workspace: boolean; spend: SpendStatus };
+  /** Providers George has allowed to bill per call; none unless he says so. */
+  payPerUse: string[];
 }
 
 function safe<T>(read: () => T, fallback: T): T {
@@ -36,6 +38,7 @@ export async function modelSetup(): Promise<ModelSetup> {
     design: safe(() => `claude CLI ${designModel()} on the subscription${claudeBinary() ? "" : " (claude CLI not found)"}`, "claude CLI opus on the subscription"),
     images: safe(() => modelRoutes("images").map((route) => routeTarget("images", route)), []),
     claude: { key: Boolean(claudeApiKey()), workspace: Object.keys(claudeHeaders()).length > 0, spend: spendStatus() },
+    payPerUse: safe(() => loadModelRouting().payPerUse, []),
   };
 }
 
@@ -54,6 +57,7 @@ export function formatModelSetup(setup: ModelSetup): string {
     `  checker  ${setup.checker.join(" → ") || "(none)"}   reviews other models' work; another family when one is configured`,
     `  design   ${setup.design}`,
     `  images   ${setup.images.join(" → ") || "(none)"}`,
-    `Claude: ${setup.claude.key ? "key set" : "no CLAUDE_API_KEY"}${setup.claude.workspace ? ", workspace set" : ""}; ${spend.month} spend $${spend.usd.toFixed(2)} of $${spend.cap}${spend.capped ? " (cap reached: on fallbacks until the 1st)" : ""}${sources ? ` (${sources})` : ""}`,
+    `Pay-per-use keys: ${setup.payPerUse.length ? `allowed for ${setup.payPerUse.join(", ")}` : "none used; every model runs on a plan"}`,
+    `Claude API: ${setup.claude.key ? "key set" : "no CLAUDE_API_KEY"}${setup.claude.workspace ? ", workspace set" : ""}; ${spend.month} spend $${spend.usd.toFixed(2)} of $${spend.cap}${spend.capped ? " (cap reached: on fallbacks until the 1st)" : ""}${sources ? ` (${sources})` : ""}`,
   ].join("\n");
 }

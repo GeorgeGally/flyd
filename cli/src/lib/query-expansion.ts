@@ -2,7 +2,7 @@ import { usesOpenAITransport, defaultModel, getKey, quickModelChain } from "./co
 import { openAITokens, recordTokenUsage } from "./token-usage.js";
 import { meteredCall, meteredEnabled } from "./metered-budget.js";
 import { apiModelId } from "./config.js";
-import { refuseOpenCodeRule } from "../runtime/model-routing.js";
+import { billsPerCall, refuseOpenCodeRule, refusePayPerUse } from "../runtime/model-routing.js";
 
 export interface ExpandedQuery {
   type: "lex" | "vec" | "hyde";
@@ -29,6 +29,7 @@ async function queryOpenAI(prompt: string, model: string): Promise<string> {
   const client = new OpenAI({ apiKey: getKey("OPENAI_API_KEY"), ...(meteredEnabled() ? { maxRetries: 0 } : {}) });
   const modelId = apiModelId(model);
   refuseOpenCodeRule(process.env.OPENAI_BASE_URL, modelId, "a search rewrite");
+  refusePayPerUse(process.env.OPENAI_BASE_URL ?? "https://api.openai.com/v1", modelId, "a search rewrite");
   const res = await meteredCall("openai:" + modelId, "query-expansion",
     { prompt }, 400, () => client.chat.completions.create({
       model: modelId,
@@ -40,9 +41,9 @@ async function queryOpenAI(prompt: string, model: string): Promise<string> {
   return res.choices[0].message.content ?? "";
 }
 
-/** The OpenAI fallback model for a rewrite, when its key is set. */
+/** The OpenAI fallback model for a rewrite, when its key is set and George has allowed OpenAI to bill per call. */
 function openAIRewriteModel(model?: string): string | null {
-  if (!getKey("OPENAI_API_KEY")) return null;
+  if (!getKey("OPENAI_API_KEY") || billsPerCall(process.env.OPENAI_BASE_URL ?? "openai")) return null;
   const m = model ?? defaultModel();
   return usesOpenAITransport(m) && !/^opencode(?:-go)?[:/]/i.test(m) ? m : "gpt-4o-mini";
 }

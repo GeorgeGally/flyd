@@ -25,6 +25,7 @@ import { boundedOutputTokens, boundedThinking } from "../../runtime/claude-think
 import { isIncompleteReply } from "../../runtime/claude-reply.js";
 import { anthropicProvider } from "../../conversation-view/summaries.js";
 import { completePrediction, predictionPrompt, type PredictionInput } from "../../conversation-view/composer-predictions.js";
+import { KEYED_PROVIDERS } from "../../runtime/__tests__/keyed-providers.js";
 
 const usage = { input_tokens: 10, output_tokens: 5 };
 const thinkingOnly = (stop_reason: string) => ({ stop_reason, content: [{ type: "thinking", thinking: "" }], usage });
@@ -38,7 +39,7 @@ beforeEach(() => {
   vi.stubEnv("FLYD_CLAUDE", "1");
   vi.stubEnv("CLAUDE_API_KEY", "claude-key");
   vi.stubEnv("COMMANDCODE_API_KEY", "");
-  setModelRouting({ jobs: { quick: [{ provider: "anthropic", model: "claude-sonnet-5-6" }] } });
+  setModelRouting({ payPerUse: KEYED_PROVIDERS, jobs: { quick: [{ provider: "anthropic", model: "claude-sonnet-5-6" }] } });
   state.calls.length = 0;
   state.replies.length = 0;
   resetProviderCooldowns();
@@ -86,14 +87,14 @@ describe("a one-shot Claude reply", () => {
   });
 
   it("lets the next configured model answer when one comes back empty", async () => {
-    setModelRouting({ jobs: { quick: [{ provider: "anthropic", model: "claude-sonnet-5-6" }, { provider: "anthropic", model: "claude-haiku-5-5" }] } });
+    setModelRouting({ payPerUse: KEYED_PROVIDERS, jobs: { quick: [{ provider: "anthropic", model: "claude-sonnet-5-6" }, { provider: "anthropic", model: "claude-haiku-5-5" }] } });
     state.replies.push(thinkingOnly("end_turn"));
     expect(await quickQuery("summarise")).toBe("final answer");
     expect(state.calls.map((call) => call.params.model)).toEqual(["claude-sonnet-5-6", "claude-haiku-5-5"]);
   });
 
   it("still never passes a refusal to another model", async () => {
-    setModelRouting({ jobs: { quick: [{ provider: "anthropic", model: "claude-sonnet-5-6" }, { provider: "anthropic", model: "claude-haiku-5-5" }] } });
+    setModelRouting({ payPerUse: KEYED_PROVIDERS, jobs: { quick: [{ provider: "anthropic", model: "claude-sonnet-5-6" }, { provider: "anthropic", model: "claude-haiku-5-5" }] } });
     state.replies.push({ stop_reason: "refusal", content: [], usage });
     const failure = await quickQuery("summarise").catch((error: unknown) => error);
     expect(classifyProviderFailure(failure)).toBe("refusal");

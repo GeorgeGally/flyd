@@ -28,6 +28,7 @@ import { agentLoop, agentLoopWithFailover, PROMPT_CACHE_BREAK, quickQuery, reset
 import { readSpendLedger } from "../claude-spend.js";
 import { quickModelChain } from "../config.js";
 import { setModelRouting } from "../../runtime/model-routing.js";
+import { KEYED_PROVIDERS } from "../../runtime/__tests__/keyed-providers.js";
 
 const tool = {
   name: "web_search",
@@ -44,7 +45,7 @@ beforeEach(() => {
   vi.stubEnv("CLAUDE_WORKSPACE_ID", "wrkspc_1");
   vi.stubEnv("COMMANDCODE_API_KEY", "");
   vi.stubEnv("FLYD_CLAUDE_CHAT_EFFORT", "");
-  setModelRouting({ jobs: {
+  setModelRouting({ payPerUse: KEYED_PROVIDERS, jobs: {
     chat: [{ provider: "anthropic", model: "claude-sonnet-5-5" }],
     quick: [{ provider: "anthropic", model: "claude-haiku-5-5" }, { provider: "openai", model: "gpt-4o-mini" }],
   } });

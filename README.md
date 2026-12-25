@@ -77,8 +77,8 @@ Copyright (c) 2026 Kit Langton, under the MIT license. The full notice is in
 
 | Variable | Default | Purpose |
 |----------|---------|---------|
-| `CLAUDE_API_KEY` | required | Anthropic key; every text and code job runs on Claude by default |
-| `~/.flyd/models.json` | Claude for text and code, Codex for images | Which provider and model does each job, plus banned providers ([docs/product/flyd-models.md](docs/product/flyd-models.md)) |
+| `OPENCODE_API_KEY` | required | OpenCode Go plan key; every text and code job runs on DeepSeek there by default |
+| `~/.flyd/models.json` | DeepSeek on OpenCode Go for text and code (Codex on the ChatGPT plan behind it for chat), Claude Code for crew and design, Codex for images | Which provider and model does each job, banned providers, and the only switch that lets a pay-per-use key be used ([docs/product/flyd-models.md](docs/product/flyd-models.md)) |
 | `FLYD_TRANSCRIPTION_MODEL` | `gpt-4o-mini-transcribe-2025-12-15` | Voice transcription model |
 | `FLYD_REALTIME_MODEL` | `gpt-realtime-2.1` | LIVE session model |
 | `FLYD_CLI_DIR` | (auto-detected) | Path to cli/ directory — overrides the baked-in repo path if set |

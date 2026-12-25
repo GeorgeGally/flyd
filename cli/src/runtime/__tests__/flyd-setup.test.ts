@@ -9,7 +9,8 @@ const MODELS_PATH = join(mkdtempSync(join(tmpdir(), "flyd-setup-models-")), "mod
 const sol = { provider: "openai", model: "gpt-5.6-sol" };
 const claude = (model: string) => ({ provider: "anthropic", model });
 function writeModels(chatFirst = sol): void {
-  writeFileSync(MODELS_PATH, JSON.stringify({ jobs: {
+  // His config names the keyed providers it lists as allowed to bill per call, or the subscription rule drops them.
+  writeFileSync(MODELS_PATH, JSON.stringify({ payPerUse: ["anthropic", "openai", "openrouter", "commandcode", "xai"], jobs: {
     chat: [claude("claude-sonnet-5-5"), chatFirst, { provider: "openai", model: "gpt-5.6-luna" }, { provider: "commandcode", model: "moonshot/kimi-k3" }],
     quick: [claude("claude-haiku-5-5"), sol],
     background: [claude("claude-haiku-5-5"), sol],

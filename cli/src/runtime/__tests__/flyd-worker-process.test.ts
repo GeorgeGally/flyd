@@ -1,8 +1,12 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { completionClient, meteredWorkerIdentity } from "../flyd-worker-process.js";
+import { setModelRouting } from "../model-routing.js";
+import { KEYED_PROVIDERS } from "./keyed-providers.js";
 
 describe("Flyd worker model fallback", () => {
-  afterEach(() => vi.unstubAllEnvs());
+  // These endpoints bill per call, so the config under test names them as allowed.
+  beforeEach(() => setModelRouting({ payPerUse: [...KEYED_PROVIDERS, "models-a.example.com", "models-b.example.com", "models.example.test"] }));
+  afterEach(() => { setModelRouting(null); vi.unstubAllEnvs(); });
 
   it("refuses a paid coding model with missing price before executing a provider request", async () => {
     vi.stubEnv("FLYD_TOTAL_METERED_MONTHLY_CAP_USD", "1");
