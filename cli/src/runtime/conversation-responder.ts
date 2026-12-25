@@ -1743,7 +1743,6 @@ export async function respondToConversation(
         return (dependencies.runAgentLoop ?? agentLoop)(...args);
       },
     );
-    if (visited) recordProjectVisit(visited.repo.root, { ...visitDeps, ...(input.now ? { now: input.now() } : {}) });
     // What he is told stays on screen while the team works; its result joins it when it lands.
     if (deferredAnswer) {
       if (!extractFinal(answer)) { input.onDeferred?.(); return ""; }
@@ -1810,6 +1809,7 @@ export async function respondToConversation(
     if (lookups.length) input.onLookups?.(lookups);
     emit(final);
     await record(connection, toolCalls, final, "succeeded");
+    if (visited) recordProjectVisit(visited.repo.root, { ...visitDeps, ...(input.now ? { now: input.now() } : {}) });
 
     if (reviewCheck?.mode === "ask") {
       // Only a question that reached him starts the cooldown and his reply window;

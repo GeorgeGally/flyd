@@ -1739,6 +1739,10 @@ describe("conversation action tools", () => {
       expect(failed.sent).toMatch(/after 6 days away/);
       expect(failed.outcome).toBe("failed");
       expect(readFileSync(visitsFile, "utf8")).toBe(before);
+      const refused = await ask(async () => "<final><||DSML||calls></final>");
+      expect(refused.sent).toMatch(/after 6 days away/);
+      expect(refused.outcome).toBe("failed");
+      expect(readFileSync(visitsFile, "utf8")).toBe(before);
       const retry = await ask(async () => "<final>Back on it.</final>");
       expect(retry.sent).toMatch(/after 6 days away/);
       expect(retry.outcome).toBe("ok");
