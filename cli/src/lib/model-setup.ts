@@ -57,7 +57,7 @@ export function formatModelSetup(setup: ModelSetup): string {
     `  checker  ${setup.checker.join(" → ") || "(none)"}   reviews other models' work; another family when one is configured`,
     `  design   ${setup.design}`,
     `  images   ${setup.images.join(" → ") || "(none)"}`,
-    `Pay-per-use keys: ${setup.payPerUse.length ? `allowed for ${setup.payPerUse.join(", ")}` : "none used; every model runs on a plan"}`,
+    `Pay-per-use keys: ${setup.payPerUse.length ? `allowed for ${setup.payPerUse.join(", ")}` : "none used; text and vision models run on a plan"}`,
     `Claude API: ${setup.claude.key ? "key set" : "no CLAUDE_API_KEY"}${setup.claude.workspace ? ", workspace set" : ""}; ${spend.month} spend $${spend.usd.toFixed(2)} of $${spend.cap}${spend.capped ? " (cap reached: on fallbacks until the 1st)" : ""}${sources ? ` (${sources})` : ""}`,
   ].join("\n");
 }
