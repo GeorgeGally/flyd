@@ -4,7 +4,8 @@ import { join } from "node:path";
 import { apiModelId, FLYD_DIR, getKey, quickModelChain, resolveModelConnection } from "../lib/config.js";
 import { qualifiedModelProvider } from "../runtime/flyd-worker-config.js";
 import { opencodeHeaders } from "../runtime/opencode-headers.js";
-import { boundedThinking, deepseekShortAnswer } from "../runtime/claude-thinking.js";
+import { boundedOutputTokens, boundedThinking, deepseekShortAnswer } from "../runtime/claude-thinking.js";
+import { readClaudeReply } from "../runtime/claude-reply.js";
 import { claudeHeaders, recordClaudeUsage, recordCompatibleClaudeUsage, type ClaudeUsage } from "../lib/claude-spend.js";
 import { EgressPolicyGateway } from "../intelligence/egress-policy-gateway.js";
 import { IntelligenceEventStore } from "../intelligence/event-store.js";
@@ -107,11 +108,12 @@ async function completeWithClaude(model: string, input: PredictionInput, signal:
   const { default: Anthropic } = await import("@anthropic-ai/sdk");
   const client = new Anthropic({ apiKey, maxRetries: 0, defaultHeaders: claudeHeaders() });
   const id = apiModelId(model);
+  const maxTokens = boundedOutputTokens(id, 96);
   const res = await meteredCall(model, "prediction",
-    { system: SYSTEM, context: predictionContext(input), draft: input.draft }, 96,
+    { system: SYSTEM, context: predictionContext(input), draft: input.draft }, maxTokens,
     () => client.messages.create({
       model: id,
-      max_tokens: 96,
+      max_tokens: maxTokens,
       ...boundedThinking(id),
       system: [
         { type: "text", text: SYSTEM },
@@ -123,8 +125,10 @@ async function completeWithClaude(model: string, input: PredictionInput, signal:
     answer => anthropicTokens(answer.usage));
   const usage = res.usage as ClaudeUsage;
   const cost = recordClaudeUsage(id, usage, "prediction");
-  const text = res.content.map((block) => (block.type === "text" ? block.text : "")).join("");
-  const { suffix, confidence } = parseSuggestion(text);
+  // A cut-off or empty reply is no suggestion, never half of one.
+  const reply = readClaudeReply(res, id);
+  if (reply.kind === "cut_off") throw new Error(`${id} was cut off before it finished a suggestion`);
+  const { suffix, confidence } = parseSuggestion(reply.text);
   const input_tokens = (usage.input_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0);
   return { text: suffix, ...(confidence !== undefined ? { confidence } : {}), inputTokens: input_tokens, outputTokens: usage.output_tokens ?? 0, cost };
 }

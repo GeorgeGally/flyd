@@ -10,6 +10,7 @@ import { opencodeHeaders } from "../runtime/opencode-headers.js";
 import { deepseekShortAnswer } from "../runtime/claude-thinking.js";
 import { refuseForText } from "../runtime/provider-policy.js";
 import { codexComplete, codexPrompt, codexSignedIn, isCodexModel, type CodexTurn } from "./codex-chat.js";
+import { CLAUDE_RETRY_TOKEN_CEILING, claudeAnswer, claudeText, cutOffReply, emptyReply, IncompleteReplyError, isIncompleteReply, readClaudeReply } from "../runtime/claude-reply.js";
 
 /** A text answer from the Codex CLI on the ChatGPT plan; the provider policy still decides whether it may be used. */
 async function codexText(model: string, system: string | undefined, prompt: string, history?: CodexTurn[], signal?: AbortSignal): Promise<string> {
@@ -158,7 +159,13 @@ function claudeShape(model: string, connection: ModelConnection, role: ClaudeRol
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function anthropicText(content: any[]): string {
-  return content.filter((block) => block.type === "text").map((block) => block.text as string).join("");
+  return claudeText(content);
+}
+
+/** A tool loop's final answer: empty only when a tool already ran (its effect was the delivery); otherwise never an empty string. */
+function answerOrThrow(answer: string, model: string, toolCallsUsed: number): string {
+  if (!answer.trim() && toolCallsUsed === 0) throw emptyReply(apiModelId(model));
+  return answer;
 }
 
 /** A declined request is a provider failure: the next model in the chain answers instead. */
@@ -452,10 +459,12 @@ function isAbort(error: unknown, signal?: AbortSignal): boolean {
 }
 
 export type ProviderFailureKind =
-  | "quota" | "outage" | "auth" | "refusal" | "invalid_request" | "model_unavailable" | "budget" | "unknown";
+  | "quota" | "outage" | "auth" | "refusal" | "invalid_request" | "model_unavailable" | "budget" | "incomplete" | "unknown";
 /** A refusal or invalid payload must NEVER be laundered through a different model. */
 export function classifyProviderFailure(error: unknown): ProviderFailureKind {
   if ((error as { code?: string })?.code === "FLYD_METERED_BUDGET") return "budget";
+  // Cut off or empty: no answer came back, so another model may give one.
+  if (isIncompleteReply(error)) return "incomplete";
   const status = providerStatus(error);
   const raw = error instanceof Error ? error.message : String(error);
   if (/\b(?:policy refusal|safety refusal|content.?policy|declined this request|refusal)\b/i.test(raw)) return "refusal";
@@ -468,7 +477,7 @@ export function classifyProviderFailure(error: unknown): ProviderFailureKind {
 }
 function safeToFailOver(error: unknown): boolean {
   const kind = classifyProviderFailure(error);
-  return kind === "quota" || kind === "outage" || kind === "budget" || kind === "model_unavailable";
+  return kind === "quota" || kind === "outage" || kind === "budget" || kind === "model_unavailable" || kind === "incomplete";
 }
 function shouldCoolDown(error: unknown): boolean {
   const kind = classifyProviderFailure(error);
@@ -683,7 +692,7 @@ async function queryOpenAIWithConfig(
   }
   const content = res.choices[0].message.content ?? "";
   if (!content.trim() && res.choices[0].finish_reason === "length") {
-    throw new Error(`${model} used its whole output budget without answering`);
+    throw new IncompleteReplyError(`${model} used its whole output budget without answering`, "cut_off");
   }
   return content;
 }
@@ -698,24 +707,26 @@ async function queryAnthropic(prompt: string, model: string, system?: string, op
   const connection = resolveModelConnection(model);
   const client = new Anthropic({ apiKey: connection.apiKey, baseURL: connection.baseURL, defaultHeaders: anthropicHeaders(connection), ...(meteredEnabled() ? { maxRetries: 0 } : {}) });
   const shape = claudeShape(model, connection, "quick");
-  const res = await meteredCall(model, options.source ?? "quick",
-    { prompt, system, images: options.images, shape: shape.params },
-    options.maxTokens ?? (options.json ? 8192 : 4096),
-    () => client.messages.create({
-      model: apiModelId(model),
-      max_tokens: options.maxTokens ?? (options.json ? 8192 : 4096),
-      ...shape.params,
-      system,
-      messages: [{ role: "user", content: anthropicUserContent(prompt, options.images) }],
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    } as any, {
-      headers: shape.headers,
-      ...(options.maxTokens && options.maxTokens > 16_000 ? { timeout: 20 * 60_000 } : {}),
-    }) as Promise<import("@anthropic-ai/sdk").default.Message>, answer => anthropicTokens(answer.usage));
-  recordUsage(model, connection, res.usage, options.source ?? "quick");
-  throwOnRefusal(res.stop_reason, model);
-  if (!res.content.length) throw new Error("Anthropic returned empty content");
-  return anthropicText(res.content);
+  const ask = async (maxTokens: number) => {
+    const res = await meteredCall(model, options.source ?? "quick",
+      { prompt, system, images: options.images, shape: shape.params },
+      maxTokens,
+      () => client.messages.create({
+        model: apiModelId(model),
+        max_tokens: maxTokens,
+        ...shape.params,
+        system,
+        messages: [{ role: "user", content: anthropicUserContent(prompt, options.images) }],
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      } as any, {
+        headers: shape.headers,
+        ...(maxTokens > 16_000 ? { timeout: 20 * 60_000 } : {}),
+      }) as Promise<import("@anthropic-ai/sdk").default.Message>, answer => anthropicTokens(answer.usage));
+    recordUsage(model, connection, res.usage, options.source ?? "quick");
+    return res;
+  };
+  // A cut-off reply is asked for again with more room; a JSON caller never parses half an object.
+  return claudeAnswer(apiModelId(model), options.maxTokens ?? (options.json ? 8192 : 4096), ask);
 }
 
 async function streamOpenAI(
@@ -784,7 +795,8 @@ async function streamAnthropic(
       return { full, final };
     }, answer => anthropicTokens(answer.final.usage));
   recordUsage(model, connection, outcome.final.usage, "chat");
-  throwOnRefusal(outcome.final.stop_reason, model);
+  // What was streamed is already shown, so a cut-off one is a failure rather than a retry.
+  if (readClaudeReply(outcome.final, apiModelId(model)).kind === "cut_off") throw cutOffReply(apiModelId(model));
   return outcome.full;
 }
 
@@ -818,14 +830,18 @@ async function agentLoopAnthropic(
   let toolCallsUsed = 0;
   let written = "";
   let continuations = 0;
+  const outputTokens = isCurrentClaude(model) ? AGENT_OUTPUT_TOKENS * 2 : AGENT_OUTPUT_TOKENS;
+  // Room for the one retry a turn gets when it is cut off before any text (thinking, or half a tool call).
+  let roomyRetry = false;
   for (let i = 0; i < ceiling; i++) {
     // Last call drops tools so the model must answer with what it gathered
     // instead of the loop discarding everything at budget exhaustion.
     const lastCall = i === ceiling - 1 || pastAnswerBy(options, toolCallsUsed);
     const history = elideToolHistory(messages, { ...(options.contextPolicy || {}), overhead: system + JSON.stringify(tools) }, options.contextPolicy !== false, options.onContextManaged).messages;
+    const maxTokens = roomyRetry ? Math.min(outputTokens * 3, CLAUDE_RETRY_TOKEN_CEILING) : outputTokens;
     const params = {
       model: apiModelId(model),
-      max_tokens: isCurrentClaude(model) ? AGENT_OUTPUT_TOKENS * 2 : AGENT_OUTPUT_TOKENS,
+      max_tokens: maxTokens,
       ...shape.params,
       system: cachedSystem(lastCall ? `${system}${TOOL_CEILING_NOTE}` : system, cache),
       ...(lastCall ? {} : { tools: anthropicTools }),
@@ -834,26 +850,37 @@ async function agentLoopAnthropic(
     const onText = options.onText;
     const res = await meteredCall(model, options.source ?? "chat", {
       system, history, tools: lastCall ? [] : anthropicTools, shape: shape.params,
-    }, isCurrentClaude(model) ? AGENT_OUTPUT_TOKENS * 2 : AGENT_OUTPUT_TOKENS,
+    }, maxTokens,
     () => (onText
       // The same request, streamed: each piece of text is passed on as it arrives, and the finished message is the same.
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       ? client.messages.stream(params as any, { signal: options.signal, headers: shape.headers }).on("text", (delta) => { try { onText(delta); } catch { /* showing the draft never breaks the turn */ } }).finalMessage()
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      : client.messages.create(params as any, { signal: options.signal, headers: shape.headers })) as Promise<import("@anthropic-ai/sdk").default.Message>,
+      : client.messages.create(params as any, { signal: options.signal, headers: shape.headers, ...(maxTokens > 16_000 ? { timeout: 20 * 60_000 } : {}) })) as Promise<import("@anthropic-ai/sdk").default.Message>,
     answer => anthropicTokens(answer.usage));
     recordUsage(model, connection, res.usage, options.source ?? "chat");
     throwOnRefusal(res.stop_reason, model);
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const resContent = res.content as any[];
+    // Newer API versions also stop at the context window; the SDK's type does not name that yet.
+    const stopReason = res.stop_reason as string | null;
+    const cutOff = stopReason === "max_tokens" || stopReason === "model_context_window_exceeded";
+    if (cutOff && !anthropicText(resContent).trim()) {
+      // Cut off before a word of the answer (all thinking, or half a tool call): ask once more with more room, then fail.
+      if (roomyRetry || stopReason !== "max_tokens" || maxTokens >= CLAUDE_RETRY_TOKEN_CEILING) throw cutOffReply(apiModelId(model));
+      roomyRetry = true;
+      i -= 1;
+      continue;
+    }
+    roomyRetry = false;
     messages.push({ role: "assistant", content: resContent });
 
     if (res.stop_reason === "end_turn") {
-      return written + anthropicText(resContent);
+      return answerOrThrow(written + anthropicText(resContent), model, toolCallsUsed);
     }
 
-    if (res.stop_reason === "max_tokens" && !resContent.some((block) => block.type === "tool_use") && anthropicText(resContent).trim()) {
+    if (res.stop_reason === "max_tokens" && !resContent.some((block) => block.type === "tool_use")) {
       written += anthropicText(resContent);
       if (continuations >= MAX_CONTINUATIONS) return written + CUT_OFF_NOTICE;
       continuations += 1;
@@ -884,7 +911,9 @@ async function agentLoopAnthropic(
       continue;
     }
 
-    return written + anthropicText(res.content);
+    // Cut off part-way through a tool call, or out of context window: never passed on as the answer.
+    if (cutOff) throw cutOffReply(apiModelId(model));
+    return answerOrThrow(written + anthropicText(res.content), model, toolCallsUsed);
   }
 
   throw new Error("agentLoop: exceeded max iterations");
@@ -942,7 +971,7 @@ async function agentLoopOpenAI(
         messages.push({ role: "user", content: SERIALIZED_TOOL_PROTOCOL_RETRY });
         continue;
       }
-      return written + (choice.message.content ?? "");
+      return answerOrThrow(written + (choice.message.content ?? ""), model, toolCallsUsed);
     }
 
     if (choice.finish_reason === "length" && !choice.message.tool_calls?.length && choice.message.content?.trim()) {
@@ -974,7 +1003,7 @@ async function agentLoopOpenAI(
       continue;
     }
 
-    return written + (choice.message.content ?? "");
+    return answerOrThrow(written + (choice.message.content ?? ""), model, toolCallsUsed);
   }
 
   throw new Error("agentLoop: exceeded max iterations");
@@ -1033,7 +1062,7 @@ async function agentLoopOpenAIResponses(
         iteration -= 1;
         continue;
       }
-      return written + (response.output_text ?? "");
+      return answerOrThrow(written + (response.output_text ?? ""), model, toolCallsUsed);
     }
 
     const outputs = await runToolBatch(
