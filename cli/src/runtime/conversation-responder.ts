@@ -53,7 +53,7 @@ import { chatInstruction, CODE_CHANGES, offCode } from "./turn-plan.js";
 import { privateNotes } from "./room-context.js";
 import { workIndexBlock, type WorkPicture } from "./delivery.js";
 import { consultLibrarian, conversationTurns, keepLookups } from "./librarian-consult.js";
-import { projectReturn } from "./project-return.js";
+import { projectReturn, recordProjectVisit } from "./project-return.js";
 import { defaultRouteTurn, finishInFlydsVoice, settleReading, turnBriefParts, turnExtras, type FastRouteReading, type RouteTurn, type TurnReading } from "./turn-stages.js";
 import { contractError } from "./tool-contracts.js";
 import { flydSetupReport, isFlydSetupQuestion } from "./flyd-setup.js";
@@ -1492,9 +1492,9 @@ export async function respondToConversation(
   })();
   const savedBrief = savedNotice ? (await import("../council/memory-saved-notice.js")).savedNoticeBrief(savedNotice) : "";
   // Back on a project after days away: this answer opens with one line catching him up (runtime/project-return.ts).
-  const backOn = mentioned && owner === "george" && !unattended && !input.article
-    ? await projectReturn({ root: mentioned.repo.root, label: mentioned.label }, { ...(input.now ? { now: input.now() } : {}), ...(dependencies.readOnly ? { readOnly: true } : {}) })
-    : null;
+  const visited = mentioned && owner === "george" && !unattended && !input.article ? mentioned : null;
+  const visitDeps = { ...(input.now ? { now: input.now() } : {}), ...(dependencies.readOnly ? { readOnly: true } : {}) };
+  const backOn = visited ? await projectReturn({ root: visited.repo.root, label: visited.label }, visitDeps) : null;
   input.signal?.throwIfAborted();
   const planBlock = [
     owner === "george" && !input.article ? (mobile ? MOBILE_MESSAGE : chatInstruction()) : "",
@@ -1743,6 +1743,7 @@ export async function respondToConversation(
         return (dependencies.runAgentLoop ?? agentLoop)(...args);
       },
     );
+    if (visited) recordProjectVisit(visited.repo.root, { ...visitDeps, ...(input.now ? { now: input.now() } : {}) });
     // What he is told stays on screen while the team works; its result joins it when it lands.
     if (deferredAnswer) {
       if (!extractFinal(answer)) { input.onDeferred?.(); return ""; }

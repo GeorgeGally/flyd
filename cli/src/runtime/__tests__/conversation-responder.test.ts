@@ -1715,6 +1715,41 @@ describe("conversation action tools", () => {
     }
   });
 
+  it("records the visit only once a reply exists, so a failed turn still gets the catch-up next time", async () => {
+    const root = mkdtempSync(join(tmpdir(), "flyd-back-on-fail-"));
+    const repo = { root, name: "goodneighboursmarket", branch: "main", dirty: false, lastCommitRelative: "2 weeks ago", isForeground: false };
+    mkdirSync(process.env.FLYD_DIR!, { recursive: true });
+    const visitsFile = join(process.env.FLYD_DIR!, "project-visits.json");
+    const before = JSON.stringify({ [root]: { at: new Date(Date.now() - 6 * 86_400_000).toISOString() } });
+    writeFileSync(visitsFile, before);
+    const ask = async (runAgentLoop: (system: string, prompt: string) => Promise<string>) => {
+      let sent = "";
+      const outcome = await respondToConversation({
+        message: "ok what's left on goodneighboursmarket?", history: [], memory: { verdict: "insufficient", matches: [] }, situation: null,
+        crossRepo: [repo], onToken: () => undefined,
+      }, {
+        routeTurn: async () => ({ route: "answer", commandKind: "question", confidence: 1, source: "jev", decided: true, needsCode: false }),
+        runAgentLoop: async (system, prompt) => { sent = `${system}\n${prompt}`; return runAgentLoop(system, prompt); },
+        persistReceipt: async (input) => input as never,
+      }).then(() => "ok", () => "failed");
+      return { sent, outcome };
+    };
+    try {
+      const failed = await ask(async () => { throw new Error("model down"); });
+      expect(failed.sent).toMatch(/after 6 days away/);
+      expect(failed.outcome).toBe("failed");
+      expect(readFileSync(visitsFile, "utf8")).toBe(before);
+      const retry = await ask(async () => "<final>Back on it.</final>");
+      expect(retry.sent).toMatch(/after 6 days away/);
+      expect(retry.outcome).toBe("ok");
+      expect(JSON.parse(readFileSync(visitsFile, "utf8"))[root].at).not.toBe(JSON.parse(before)[root].at);
+      expect((await ask(async () => "<final>Again.</final>")).sent).not.toContain("days away");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+      rmSync(visitsFile, { force: true });
+    }
+  });
+
   it("keeps a status follow-up about existing work in the chat instead of handing it off again", async () => {
     const { output } = await writtenOnWork("how's it going?", "status", { status: "working" });
     expect(output).toMatch(/^Not approved: hand off "how's it going\?" \(this work is already under way\)/);

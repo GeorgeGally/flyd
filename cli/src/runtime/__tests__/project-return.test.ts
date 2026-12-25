@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { catchUpBlock, projectPicture, projectReturn, readVisits, RETURN_AFTER_MS, type ProjectPicture } from "../project-return.js";
+import { catchUpBlock, projectPicture, projectReturn, readVisits, recordProjectVisit, RETURN_AFTER_MS, type ProjectPicture } from "../project-return.js";
 
 // Everything here is invented.
 const DAY = 86_400_000;
@@ -29,11 +29,15 @@ function commitAt(repo: string, file: string, subject: string, at: Date): void {
 }
 
 describe("back on a project", () => {
-  it("says nothing while he has been on it lately, and records each visit", async () => {
+  it("says nothing while he has been on it lately, and records a visit only when told to", async () => {
     const path = join(home, "visits.json");
     const picture = vi.fn(async () => empty);
     expect(await projectReturn({ root: "/p/logan", label: "Logan" }, { now, path, picture, lastCommitAt: () => new Date(now.getTime() - DAY) })).toBeNull();
+    expect(readVisits(path)).toEqual({});
+    recordProjectVisit("/p/logan", { now, path });
     expect(readVisits(path)["/p/logan"]?.at).toBe(now.toISOString());
+    recordProjectVisit("/p/other", { now, path, readOnly: true });
+    expect(readVisits(path)["/p/other"]).toBeUndefined();
     const soon = new Date(now.getTime() + RETURN_AFTER_MS - 60_000);
     expect(await projectReturn({ root: "/p/logan", label: "Logan" }, { now: soon, path, picture })).toBeNull();
     expect(picture).not.toHaveBeenCalled();
@@ -49,7 +53,8 @@ describe("back on a project", () => {
     expect(block).toContain("2 files with edits not committed");
     expect(block).toContain("Next step on record: Answer: Which hero image?");
     expect(picture).toHaveBeenCalledWith("/p/logan", new Date(now.getTime() - 5 * DAY));
-    // The next turn the same day is not a return.
+    expect(readVisits(path)["/p/logan"]?.at).toBe(new Date(now.getTime() - 5 * DAY).toISOString());
+    recordProjectVisit("/p/logan", { now, path });
     expect(await projectReturn({ root: "/p/logan", label: "Logan" }, { now: new Date(now.getTime() + 60_000), path, picture })).toBeNull();
   });
 

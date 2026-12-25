@@ -53,7 +53,7 @@ export interface ProjectPicture {
 
 export interface ReturnDeps {
   now?: Date;
-  /** Read and judge, write nothing. */
+  /** Record nothing. */
   readOnly?: boolean;
   path?: string;
   picture?: (root: string, since: Date) => ProjectPicture | Promise<ProjectPicture>;
@@ -150,9 +150,18 @@ export function catchUpBlock(label: string, awayMs: number, since: Date, picture
   ].join("\n");
 }
 
+/** The answer has been produced: record that he was on this project. Never throws. */
+export function recordProjectVisit(root: string, deps: Pick<ReturnDeps, "now" | "path" | "readOnly"> = {}): void {
+  if (deps.readOnly) return;
+  try {
+    const path = deps.path ?? visitsPath();
+    writeVisits({ ...readVisits(path), [root]: { at: (deps.now ?? new Date()).toISOString() } }, path);
+  } catch { /* a visit that cannot be recorded never breaks a turn */ }
+}
+
 /**
- * The turn names a project: record that he is on it, and when he had been away from it for some days, the catch-up
- * instruction for this answer. Never throws; nothing to say is null.
+ * The turn names a project: when he had been away from it for some days, the catch-up instruction for this answer.
+ * Reads the visit record, never writes it (recordProjectVisit does, once the answer exists). Never throws; nothing to say is null.
  */
 export async function projectReturn(project: { root: string; label: string }, deps: ReturnDeps = {}): Promise<string | null> {
   try {
@@ -161,7 +170,6 @@ export async function projectReturn(project: { root: string; label: string }, de
     const visits = readVisits(path);
     const recorded = Date.parse(visits[project.root]?.at ?? "");
     const last = Number.isFinite(recorded) ? new Date(recorded) : (deps.lastCommitAt ?? lastCommitAt)(project.root);
-    if (!deps.readOnly) writeVisits({ ...visits, [project.root]: { at: now.toISOString() } }, path);
     if (!last || now.getTime() - last.getTime() < RETURN_AFTER_MS) return null;
     const picture = await (deps.picture ?? ((root, since) => projectPicture(root, since, now)))(project.root, last);
     return catchUpBlock(project.label, now.getTime() - last.getTime(), last, picture);
