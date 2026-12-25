@@ -10,13 +10,13 @@ import { opencodeHeaders } from "../runtime/opencode-headers.js";
 import { deepseekShortAnswer } from "../runtime/claude-thinking.js";
 import { refuseForText } from "../runtime/provider-policy.js";
 import { codexComplete, codexPrompt, codexSignedIn, isCodexModel, type CodexTurn } from "./codex-chat.js";
+import { CLAUDE_RETRY_TOKEN_CEILING, claudeAnswer, claudeText, cutOffReply, emptyReply, IncompleteReplyError, isIncompleteReply, readClaudeReply } from "../runtime/claude-reply.js";
 
 /** A text answer from the Codex CLI on the ChatGPT plan; the provider policy still decides whether it may be used. */
 async function codexText(model: string, system: string | undefined, prompt: string, history?: CodexTurn[], signal?: AbortSignal): Promise<string> {
   refuseForText(model, "this call");
   return codexComplete(model, codexPrompt(system ? withoutCacheBreak(system) : system, prompt, history), { signal });
 }
-import { CLAUDE_RETRY_TOKEN_CEILING, claudeAnswer, claudeText, cutOffReply, emptyReply, IncompleteReplyError, isIncompleteReply, readClaudeReply } from "../runtime/claude-reply.js";
 
 interface FixtureRule {
   /** Prompt must contain this substring. */
