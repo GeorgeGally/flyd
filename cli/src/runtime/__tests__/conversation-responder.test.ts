@@ -1687,6 +1687,34 @@ describe("conversation action tools", () => {
     }
   });
 
+  it("opens with one catch-up line when he comes back to a project after days away, and only the once", async () => {
+    const root = mkdtempSync(join(tmpdir(), "flyd-back-on-"));
+    const repo = { root, name: "goodneighboursmarket", branch: "main", dirty: false, lastCommitRelative: "2 weeks ago", isForeground: false };
+    mkdirSync(process.env.FLYD_DIR!, { recursive: true });
+    writeFileSync(join(process.env.FLYD_DIR!, "project-visits.json"), JSON.stringify({ [root]: { at: new Date(Date.now() - 6 * 86_400_000).toISOString() } }));
+    const ask = async () => {
+      let sent = "";
+      await respondToConversation({
+        message: "ok what's left on goodneighboursmarket?", history: [], memory: { verdict: "insufficient", matches: [] }, situation: null,
+        crossRepo: [repo], onToken: () => undefined,
+      }, {
+        routeTurn: async () => ({ route: "answer", commandKind: "question", confidence: 1, source: "jev", decided: true, needsCode: false }),
+        runAgentLoop: async (system, prompt) => { sent = `${system}\n${prompt}`; return "<final>Back on it.</final>"; },
+        persistReceipt: async (input) => input as never,
+      });
+      return sent;
+    };
+    try {
+      const first = await ask();
+      expect(first).toMatch(/He is back on .+ after 6 days away/);
+      expect(first).toContain("what is stuck");
+      expect(await ask()).not.toContain("days away");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+      rmSync(join(process.env.FLYD_DIR!, "project-visits.json"), { force: true });
+    }
+  });
+
   it("keeps a status follow-up about existing work in the chat instead of handing it off again", async () => {
     const { output } = await writtenOnWork("how's it going?", "status", { status: "working" });
     expect(output).toMatch(/^Not approved: hand off "how's it going\?" \(this work is already under way\)/);
