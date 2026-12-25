@@ -2,7 +2,7 @@ import { resolvePerson } from "../people/people.js";
 import { peopleView, refreshPeopleSources } from "../council/librarian.js";
 
 /**
- * `flyd people`: how many people Flyd can name from George's own memory, profile and projects,
+ * `flyd people`: how many people Flyd can name from George's own memory, profile, projects, letters and email,
  * counted on his Mac. `flyd people <name>` shows what it holds about one of them. The Librarian
  * keeps the letters read; nothing leaves the machine.
  */
@@ -40,6 +40,8 @@ export async function runPeopleCommand(name?: string): Promise<void> {
     `Notes with no original behind them ("saved note, unverified"): ${unverified} of ${notes}`,
     `First names shared by more than one person: ${view.unresolved.length ? view.unresolved.map((item) => item.name).join(", ") : "none"}`,
     `Hidden by you: ${view.hidden.length}`,
+    ...(count.mail?.notes ? [`From your email: ${count.mail.notes} import notes, ${count.mail.shown} people shown (${count.mail.merged} joined someone already known, ${view.people.filter((person) => person.email && !person.email.confirmed).length} not yet kept)`
+      + `; left out: ${count.mail.noPerson} with no person, ${count.mail.noName} with no name, ${count.mail.notAName} not read as a name, ${count.mail.sharedFirstName} only a first name someone else shares, ${count.mail.hidden} hidden by you`] : []),
     ...(view.people.length ? ["", ...view.people.map((person) => `- ${person.name}${person.relation ? " — " + person.relation : ""}`)] : ["", "Nobody yet. Flyd picks people up as you talk about them."]),
   ].join("\n"));
 }

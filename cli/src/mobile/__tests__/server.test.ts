@@ -377,7 +377,7 @@ describe("a stuck turn", () => {
 
 // Bug: the phone's People was only the WhatsApp page, so with accounts off it showed "Accounts are not enabled".
 describe("People", () => {
-  const person = { id: "p1", name: "Tomas Vale", relation: "Fabrication partner", notes: [{ text: "Builds the sets." }], open: [], projects: ["Atrium"] };
+  const person = { id: "p1", name: "Tomas Vale", relation: "Fabrication partner", notes: [{ text: "Builds the sets." }], open: [], projects: ["Atrium"], from: ["your own words" as const] };
   it("lists the host's people with accounts off, and sends the old address there", async () => {
     await start({ people: async () => ({ people: [person] }) });
     expect(await (await request("/api/people")).json()).toEqual({ people: [person], messages: false });
@@ -394,9 +394,9 @@ describe("People", () => {
     log.mockRestore();
   });
   it("leaves out file paths and lapsed commitments", () => {
-    const view = { people: [{ id: "p1", name: "Tomas Vale", aliases: [], objectives: [], letters: ["/Users/g/letter.pdf"], projects: [{ id: "a", name: "Atrium", status: "active" }],
+    const view = { people: [{ id: "p1", name: "Tomas Vale", aliases: [], objectives: [], letters: ["/Users/g/letter.pdf"], from: ["your own words" as const, "a letter in your documents" as const], projects: [{ id: "a", name: "Atrium", status: "active" }],
       notes: [{ text: "Builds the sets.", source: "memory" as const, provenance: "from your own words" as const, matchedBy: "name" as const }],
       openLoops: [{ text: "Old", date: "2026-01-01", stale: true, matchedBy: "name" as const }, { text: "Send drawings", date: "2026-12-20", due: "2026-12-23", stale: false, matchedBy: "name" as const }] }] };
-    expect(projectPeople(view).people[0]).toEqual({ id: "p1", name: "Tomas Vale", notes: [{ text: "Builds the sets." }], open: [{ text: "Send drawings", due: "2026-12-23" }], projects: ["Atrium"] });
+    expect(projectPeople(view).people[0]).toEqual({ id: "p1", name: "Tomas Vale", notes: [{ text: "Builds the sets." }], open: [{ text: "Send drawings", due: "2026-12-23" }], projects: ["Atrium"], from: ["your own words", "a letter in your documents"] });
   });
 });

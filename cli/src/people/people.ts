@@ -2,8 +2,10 @@
  * People: who is in George's life, read out of what Flyd already knows.
  *
  * Nothing here is a second memory. A person is a name that leads an entry in MEMORY.md's People
- * section, a bullet under USER.md's People heading, a name on a project, or the full name signed
- * under a letter about George in his documents. Their notes, open
+ * section, a bullet under USER.md's People heading, a name on a project, the full name signed
+ * under a letter about George in his documents, or someone his mail import wrote a note about.
+ * Someone found only in that mail is unconfirmed: they are drawn on the People page, marked as
+ * from email, and reach nothing else until George keeps them. Their notes, open
  * loops, projects and Objectives are joined at read time from those stores, through the stores'
  * own effective readers, so a correction or a revoked source disappears from every People read
  * without any cleanup of its own.
@@ -22,6 +24,7 @@ import { memoryEntryIsStale, memoryPaths, parseMemory, readMemoryEntries, readMe
 import { projectsPath, readProjects, type Project } from "../council/projects.js";
 import { listObjectives } from "../command/cos/objectives.js";
 import { letterWriters, type LetterWriter } from "./document-index.js";
+import { readMailPeople, type MailPerson, type MailRead } from "./mail-people.js";
 
 export type MatchedBy = "name" | "alias" | "first-name";
 
@@ -47,6 +50,20 @@ export interface PersonLoop {
 
 export interface PersonObjective { id: string; words: string; status: string }
 
+/** Where Flyd learned of someone, said plainly on the page. */
+export type PersonSource = "your own words" | "a saved note" | "your profile" | "a project" | "a letter in your documents" | "your email";
+
+/** What the mail import wrote about someone. Read from its notes, never from mail. */
+export interface PersonEmail {
+  addresses: string[];
+  about: string[];
+  count: number;
+  first?: string;
+  last?: string;
+  /** George kept them. Until then they are unconfirmed and only the People page shows them. */
+  confirmed: boolean;
+}
+
 export interface PersonView {
   id: string;
   name: string;
@@ -59,6 +76,9 @@ export interface PersonView {
   objectives: PersonObjective[];
   /** Letters they signed, as paths from his documents folder. */
   letters: string[];
+  /** Every kind of place they were found, in the order above. */
+  from: PersonSource[];
+  email?: PersonEmail;
   lastEvidence?: string;
 }
 
@@ -73,11 +93,19 @@ export interface PeopleView {
   lapsed: { id: string; alias: string }[];
   /** Who each first name could mean, counted over everyone including the hidden. */
   firstNames: FirstName[];
-  inventory: { memoryPeopleEntries: number; profilePeopleLines: number; projectPeople: number; commitments: number; attributed: number; unattributed: number };
+  inventory: {
+    memoryPeopleEntries: number; profilePeopleLines: number; projectPeople: number; commitments: number; attributed: number; unattributed: number;
+    /** Mail-import notes read, and why any did not become someone on the page. Counts only. */
+    mail?: { notes: number; people: number; shown: number; merged: number; noPerson: number; noName: number; notAName: number; sharedFirstName: number; hidden: number };
+  };
 }
 
 export interface PersonRecord {
   id: string; name: string; aliases: string[]; hidden?: boolean; updated: string;
+  /** George kept someone Flyd knew only from his email. */
+  confirmed?: boolean;
+  /** Known only from email when George corrected them: hiding them leaves everyone else's first name alone. */
+  email?: boolean;
   /** For a one-word alias: who else answered to it when George gave it. Someone new reopens the question. */
   namesakes?: Record<string, string[]>;
 }
@@ -95,6 +123,12 @@ export interface PeopleDeps {
   registry?: PersonRecord[];
   registryPath?: string;
   writers?: LetterWriter[];
+  mail?: MailRead;
+  /**
+   * Also everyone the mail import names that George has not kept: for the People page and its
+   * corrections only. Every other reader leaves it off, so unconfirmed mail reaches no prompt.
+   */
+  unconfirmedEmail?: boolean;
 }
 
 export type Resolution =
@@ -125,6 +159,8 @@ export function readPeopleRegistry(path = peoplePath()): PersonRecord[] {
     return [{
       id: record.id, name: record.name.trim(), aliases: strings(record.aliases),
       ...(record.hidden === true ? { hidden: true } : {}),
+      ...(record.confirmed === true ? { confirmed: true } : {}),
+      ...(record.email === true ? { email: true } : {}),
       ...(namesakes.length ? { namesakes: Object.fromEntries(namesakes) } : {}),
       updated: typeof record.updated === "string" ? record.updated : "",
     }];
@@ -358,7 +394,7 @@ export function derivePeople(deps: PeopleDeps = {}): PeopleView {
     .filter((person): person is string => typeof person === "string").map((person) => ({ project, raw: person })));
 
   // 1. Every name some line is about.
-  type Evidence = { lead: Lead; note?: Omit<PersonNote, "matchedBy">; project?: Project; letter?: string };
+  type Evidence = { lead: Lead; note?: Omit<PersonNote, "matchedBy">; project?: Project; letter?: string; mail?: MailPerson };
   const evidence: Evidence[] = [];
   let unattributed = 0;
   for (const entry of peopleEntries) {
@@ -385,13 +421,38 @@ export function derivePeople(deps: PeopleDeps = {}): PeopleView {
     if (!notPeople.has(writer.name.toLowerCase())) evidence.push({ lead: { name: writer.name }, letter: writer.source });
   }
 
+  // Someone the mail import wrote about joins the person of the same full name, and is someone of
+  // their own otherwise. Not yet kept, they are read for the People page alone.
+  const lower = (name: string): string => name.toLowerCase();
+  const standing = registry.filter((record) => !record.email || record.confirmed);
+  const confirmedNames = new Set(registry.filter((record) => record.confirmed && !record.hidden).flatMap((record) => [record.name, ...record.aliases]).map(lower));
+  const mail: MailRead = deps.mail ?? (deps.unconfirmedEmail || confirmedNames.size ? readMailPeople() : { people: [], notes: 0, skipped: { noPerson: 0, noName: 0 } });
+  const mailCount = { notAName: 0, sharedFirstName: 0, hidden: 0 };
+  const knownKeys = new Set([...evidence.map((item) => lower(item.lead.name)), ...standing.flatMap((record) => [record.name, ...record.aliases]).map(lower)]);
+  const bareMail = new Map<string, number>();
+  for (const one of mail.people) if (isBare(one.name)) bareMail.set(lower(one.name), (bareMail.get(lower(one.name)) ?? 0) + 1);
+  const weakKeys = new Set<string>();
+  for (const one of mail.people) {
+    const key = lower(one.name);
+    // A mail header names the sender, so "George" there is a George, not a line about him.
+    if ((NOT_NAMES.has(firstNameOf(one.name)) && firstNameOf(one.name) !== "George") || (!titled(one.name) && HONORIFICS.has(tokens(one.name)[0]!)) || notPeople.has(key)) { mailCount.notAName++; continue; }
+    // A first name alone that anyone else goes by could be either of them: never joined on a guess.
+    if (isBare(one.name) && ((bareMail.get(key) ?? 0) > 1 || (knownKeys.has(key) && !confirmedNames.has(key)))) { mailCount.sharedFirstName++; continue; }
+    if (!knownKeys.has(key)) {
+      if (!deps.unconfirmedEmail && !confirmedNames.has(key)) continue;
+      if (!confirmedNames.has(key)) weakKeys.add(key);
+    } else if (!deps.unconfirmedEmail && !confirmedNames.has(key)) continue;
+    evidence.push({ lead: { name: one.name, ...(one.relation ? { relation: one.relation } : {}) }, mail: one });
+  }
+  const weakItem = (item: Evidence): boolean => !!item.mail && weakKeys.has(lower(item.lead.name));
+
   // 2. Names become people. A corrected identity wins; otherwise the name is the person.
   type Identity = { id: string; name: string; aliases: string[] };
   // A one-word alias holds only while the people who answer to it are the ones George was choosing
   // between. A new namesake makes the bare word ambiguous again.
   const fullNamed = [
     ...registry.filter((record) => !isBare(record.name)).map((record) => ({ id: record.id, name: record.name })),
-    ...evidence.filter((item) => !isBare(item.lead.name) && !registry.some((record) => [record.name, ...record.aliases].some((name) => name.toLowerCase() === item.lead.name.toLowerCase())))
+    ...evidence.filter((item) => !weakItem(item) && !isBare(item.lead.name) && !registry.some((record) => [record.name, ...record.aliases].some((name) => name.toLowerCase() === item.lead.name.toLowerCase())))
       .map((item) => ({ id: personIdFor(item.lead.name), name: item.lead.name })),
   ];
   const stands = (record: PersonRecord, alias: string): boolean => !isBare(alias) || fullNamed.every((other) =>
@@ -413,24 +474,27 @@ export function derivePeople(deps: PeopleDeps = {}): PeopleView {
     byName.set(key, { id: registryIds.has(plain) ? personIdFor(item.lead.name + " #2") : plain, name: item.lead.name, aliases: [] });
   }
   const identities = [...new Map([...byName.values()].map((person) => [person.id, person])).values()];
+  // Someone known only from mail George has not kept takes no first name from anyone else.
+  const strongIds = new Set(evidence.filter((item) => !weakItem(item)).flatMap((item) => byName.get(lower(item.lead.name))?.id ?? []));
+  const weakIds = new Set(evidence.filter(weakItem).flatMap((item) => byName.get(lower(item.lead.name))?.id ?? []).filter((id) => !strongIds.has(id)));
 
   // 3. A bare first name that someone with a longer name also answers to is nobody's until George
   //    says so. Hidden people still count: hiding one Chris does not hand "Chris" to the other.
   const answersTo = (first: string, except?: string): { shown: Identity[]; others: number } => ({
-    shown: identities.filter((person) => person.id !== except && !isBare(person.name) && firstNameOf(person.name).toLowerCase() === first.toLowerCase()),
-    others: hiddenRecords.filter((record) => firstNameOf(record.name).toLowerCase() === first.toLowerCase() || record.aliases.some((alias) => alias.toLowerCase() === first.toLowerCase())).length,
+    shown: identities.filter((person) => person.id !== except && !weakIds.has(person.id) && !isBare(person.name) && firstNameOf(person.name).toLowerCase() === first.toLowerCase()),
+    others: hiddenRecords.filter((record) => !record.email).filter((record) => firstNameOf(record.name).toLowerCase() === first.toLowerCase() || record.aliases.some((alias) => alias.toLowerCase() === first.toLowerCase())).length,
   });
   const pending = new Map<string, { name: string; candidates: Identity[]; others: number; notes: number }>();
   const held = new Set<string>();
   for (const person of identities) {
-    if (!isBare(person.name) || registryIds.has(person.id)) continue;
+    if (!isBare(person.name) || registryIds.has(person.id) || weakIds.has(person.id)) continue;
     const namesakes = answersTo(person.name, person.id);
     if (!namesakes.shown.length && !namesakes.others) continue;
     held.add(person.id);
     pending.set(person.name.toLowerCase(), { name: person.name, candidates: namesakes.shown, others: namesakes.others, notes: 0 });
   }
   const kept = identities.filter((person) => !held.has(person.id));
-  const names: Named[] = kept.flatMap((person) => [
+  const names: Named[] = kept.filter((person) => !(weakIds.has(person.id) && isBare(person.name))).flatMap((person) => [
     { id: person.id, value: person.name, by: "name" as const },
     ...person.aliases.map((alias) => ({ id: person.id, value: alias, by: "alias" as const })),
   ]);
@@ -438,7 +502,7 @@ export function derivePeople(deps: PeopleDeps = {}): PeopleView {
   const firstNames = (shownIds: ReadonlySet<string>): FirstName[] => {
     const firsts = new Map<string, FirstName>();
     for (const person of kept) {
-      if (isBare(person.name)) continue;
+      if (isBare(person.name) || weakIds.has(person.id)) continue;
       const first = firstNameOf(person.name);
       // A first name George has given to someone as an alias, or that is someone's whole name, is theirs.
       if (claimed.has(first.toLowerCase())) continue;
@@ -450,12 +514,16 @@ export function derivePeople(deps: PeopleDeps = {}): PeopleView {
   };
 
   const views = new Map<string, PersonView>(kept.map((person) => [person.id, {
-    id: person.id, name: person.name, aliases: person.aliases, notes: [], openLoops: [], projects: [], objectives: [], letters: [],
+    id: person.id, name: person.name, aliases: person.aliases, notes: [], openLoops: [], projects: [], objectives: [], letters: [], from: [],
   }]));
+  const SOURCES: PersonSource[] = ["your own words", "a saved note", "your profile", "a project", "a letter in your documents", "your email"];
+  const found = (view: PersonView, source: PersonSource): void => {
+    if (!view.from.includes(source)) view.from = [...view.from, source].sort((a, b) => SOURCES.indexOf(a) - SOURCES.indexOf(b));
+  };
   let attributed = 0;
   for (const item of evidence) {
     const key = item.lead.name.toLowerCase();
-    if (hiddenNames.has(key)) continue;
+    if (hiddenNames.has(key)) { if (item.mail) mailCount.hidden++; continue; }
     const identity = byName.get(key);
     if (!identity) continue;
     if (held.has(identity.id)) { pending.get(key)!.notes++; continue; }
@@ -466,11 +534,32 @@ export function derivePeople(deps: PeopleDeps = {}): PeopleView {
     if (item.note) {
       view.notes.push({ ...item.note, matchedBy });
       if (item.lead.relation && !view.relation) view.relation = oneLine(item.lead.relation, 120);
+      found(view, item.note.source === "profile" ? "your profile" : item.note.provenance === "from your own words" ? "your own words" : "a saved note");
     }
-    if (item.letter) view.letters.push(item.letter);
+    if (item.letter) { view.letters.push(item.letter); found(view, "a letter in your documents"); }
+    if (item.project) found(view, "a project");
     if (item.project && !view.projects.some((project) => project.id === item.project!.id)) {
       view.projects.push({ id: item.project.id, name: item.project.name, status: item.project.status });
     }
+    if (item.mail) {
+      const one = item.mail;
+      const was = view.email;
+      const record = registry.find((entry) => entry.id === identity.id);
+      view.email = {
+        addresses: [...new Set([...(was?.addresses ?? []), ...one.emails])],
+        about: [...new Set([...(was?.about ?? []), ...one.about])],
+        count: (was?.count ?? 0) + one.count,
+        ...((was?.first ?? one.first) ? { first: [was?.first, one.first].filter((month): month is string => !!month).sort()[0] } : {}),
+        ...((was?.last ?? one.last) ? { last: [was?.last, one.last].filter((month): month is string => !!month).sort().at(-1) } : {}),
+        confirmed: !!record?.confirmed || confirmedNames.has(key),
+      };
+      found(view, "your email");
+    }
+  }
+  // Mail is the weakest word on how he knows someone: it fills in only where nothing else does.
+  for (const item of evidence) {
+    const view = item.mail && item.lead.relation ? views.get(byName.get(lower(item.lead.name))?.id ?? "") : undefined;
+    if (view && !view.relation && !hiddenNames.has(lower(item.lead.name))) view.relation = oneLine(item.lead.relation!, 120);
   }
 
   // 4. Commitments and Objectives that name them in full, or by a name George confirmed. A bare
@@ -497,16 +586,20 @@ export function derivePeople(deps: PeopleDeps = {}): PeopleView {
     for (const id of found.people.keys()) views.get(id)?.objectives.push({ id: objective.id, words: oneLine(objective.words, 160), status: objective.status });
   }
 
+  const unkept = (view: PersonView): boolean => !!view.email && !view.email.confirmed && view.from.length === 1;
   const people = [...views.values()]
     // An identity with nothing behind it any more is not shown: a person is what Flyd can show for them.
-    .filter((view) => view.notes.length || view.openLoops.length || view.projects.length || view.objectives.length || view.letters.length)
+    .filter((view) => view.notes.length || view.openLoops.length || view.projects.length || view.objectives.length || view.letters.length || view.email)
     .map((view) => {
       const dates = [...view.notes.map((note) => note.date), ...view.openLoops.map((loop) => loop.date)].filter((date): date is string => !!date).sort();
       view.notes.sort((a, b) => (b.date ?? "").localeCompare(a.date ?? ""));
       view.openLoops.sort((a, b) => Number(a.stale) - Number(b.stale) || (a.due ?? "9999").localeCompare(b.due ?? "9999"));
       return { ...view, ...(dates.length ? { lastEvidence: dates.at(-1)! } : {}) };
     })
-    .sort((a, b) => (b.lastEvidence ?? "").localeCompare(a.lastEvidence ?? "") || a.name.localeCompare(b.name));
+    // Everyone George knows first; then those known only from mail he has not kept, the most written to first.
+    .sort((a, b) => Number(unkept(a)) - Number(unkept(b))
+      || (unkept(a) && unkept(b) ? (b.email!.count - a.email!.count) || (b.email!.last ?? "").localeCompare(a.email!.last ?? "") : 0)
+      || (b.lastEvidence ?? "").localeCompare(a.lastEvidence ?? "") || a.name.localeCompare(b.name));
   const shown = new Set(people.map((person) => person.id));
   const firsts = firstNames(shown);
   // A hidden person's other name still points at them too.
@@ -529,6 +622,11 @@ export function derivePeople(deps: PeopleDeps = {}): PeopleView {
     inventory: {
       memoryPeopleEntries: peopleEntries.length, profilePeopleLines: profileLines.length, projectPeople: projectNames.length,
       commitments: commitments.length, attributed, unattributed,
+      ...(deps.unconfirmedEmail ? { mail: {
+        notes: mail.notes, people: mail.people.length,
+        shown: people.filter((person) => person.email).length, merged: people.filter((person) => person.email && person.from.length > 1).length,
+        noPerson: mail.skipped.noPerson, noName: mail.skipped.noName, ...mailCount,
+      } } : {}),
     },
   };
 }
@@ -646,7 +744,9 @@ export type PeopleCorrection =
   | { action: "alias"; id: string; value: string }
   | { action: "unalias"; id: string; value: string }
   | { action: "hide"; id: string }
-  | { action: "unhide"; id: string };
+  | { action: "unhide"; id: string }
+  /** Keep someone Flyd knows from his email: they are no longer unconfirmed. */
+  | { action: "confirm"; id: string };
 
 const cleanName = (value: unknown): string => typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, 60) : "";
 
@@ -656,12 +756,12 @@ export function correctPerson(change: PeopleCorrection, deps: PeopleDeps = {}): 
   let registry: PersonRecord[];
   try { registry = deps.registry ?? readPeopleRegistry(path); }
   catch (error) { return { ok: false, error: (error as Error).message }; }
-  const view = derivePeople({ ...deps, registry });
+  const view = derivePeople({ ...deps, registry, unconfirmedEmail: true });
   let record = registry.find((item) => item.id === change.id);
+  const shown = view.people.find((item) => item.id === change.id);
   if (!record) {
-    const person = view.people.find((item) => item.id === change.id);
-    if (!person) return { ok: false, error: "That person is not on record any more." };
-    record = { id: person.id, name: person.name, aliases: [...person.aliases], updated: "" };
+    if (!shown) return { ok: false, error: "That person is not on record any more." };
+    record = { id: shown.id, name: shown.name, aliases: [...shown.aliases], updated: "", ...(shown.from.length === 1 && shown.from[0] === "your email" ? { email: true } : {}) };
     registry.push(record);
   }
   // Another person's own name can never become this person's: that would move their notes here.
@@ -691,6 +791,10 @@ export function correctPerson(change: PeopleCorrection, deps: PeopleDeps = {}): 
     record.aliases = record.aliases.filter((name) => name.toLowerCase() !== cleanName(change.value).toLowerCase());
   } else if (change.action === "hide") record.hidden = true;
   else if (change.action === "unhide") delete record.hidden;
+  else if (change.action === "confirm") {
+    if (!shown?.email) return { ok: false, error: "Only someone found in your email needs keeping." };
+    record.confirmed = true;
+  }
   else return { ok: false, error: "Unknown correction." };
   record.updated = (deps.now ?? new Date()).toISOString();
   writePeopleRegistry(registry, path);

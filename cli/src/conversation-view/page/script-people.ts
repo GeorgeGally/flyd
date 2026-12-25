@@ -1,7 +1,8 @@
 /**
  * The People tab beside the chat: who Flyd can name from what it already holds, and for one person
  * what it holds about them. A reference to read, opened on purpose. It never speaks: the two buttons
- * that ask or correct only put words in the message box for George to send.
+ * that ask or correct only put words in the message box for George to send. Each person says where
+ * they were found; someone known only from his email is marked unconfirmed until he keeps them.
  * Every name and note is drawn with textContent. Borrows VIEW_TOKEN, showTab, orgEl, orgBar, orgTree, input,
  * grow and composer from the page's closure.
  */
@@ -99,13 +100,27 @@ export const PEOPLE_SCRIPT = `
     // Start at their name, whichever box is the one that scrolls at this width.
     orgEl.scrollTop = 0; orgTree.scrollTop = 0;
   }
+  function peopleUnkept(person) { return !!person.email && !person.email.confirmed && person.from.length === 1; }
+  function peopleFrom(person) {
+    var from = (person.from || []).slice();
+    if (!from.length) return "";
+    var last = from.pop();
+    var unsure = person.email && !person.email.confirmed;
+    if (unsure && !from.length) return "From your email, not yet confirmed.";
+    return "From " + (from.length ? from.join(", ") + " and " + last : last) + (unsure ? " (not yet confirmed)" : "") + ".";
+  }
+  function peopleMonth(month) {
+    var date = new Date(month + "-01T00:00:00");
+    return isNaN(date.getTime()) ? month : date.toLocaleDateString(undefined, { month: "short", year: "numeric" });
+  }
   function peopleRow(person) {
     var row = pButton("person-row", "", function () { peopleOpenPerson(person.id); });
     var who = pNode("span", "person-who");
     who.append(pNode("span", "person-name", person.name));
     if (person.relation) who.append(pNode("span", "person-how", person.relation));
     var open = person.openLoops.filter(function (loop) { return !loop.stale; }).length;
-    var meta = [open ? open + " open" : "", person.lastEvidence ? "noted " + pDay(person.lastEvidence) : ""].filter(Boolean).join(" \\u00b7 ");
+    var meta = peopleUnkept(person) ? "from email, unconfirmed"
+      : [open ? open + " open" : "", person.lastEvidence ? "noted " + pDay(person.lastEvidence) : ""].filter(Boolean).join(" \\u00b7 ");
     row.append(who, pNode("span", "person-meta", meta));
     var item = pNode("li");
     item.append(row);
@@ -115,7 +130,7 @@ export const PEOPLE_SCRIPT = `
     var query = peopleSearch.value.trim().toLowerCase();
     var people = peopleData.people.filter(function (person) {
       if (!query) return true;
-      return [person.name, person.relation || ""].concat(person.aliases, person.projects.map(function (p) { return p.name; })).join(" ").toLowerCase().indexOf(query) >= 0;
+      return [person.name, person.relation || ""].concat(person.aliases, person.projects.map(function (p) { return p.name; }), person.email ? person.email.addresses : []).join(" ").toLowerCase().indexOf(query) >= 0;
     });
     peopleList.replaceChildren.apply(peopleList, people.map(peopleRow));
     peopleSearch.hidden = peopleData.people.length < 6;
@@ -137,7 +152,7 @@ export const PEOPLE_SCRIPT = `
       return box;
     }));
     peopleFoot.replaceChildren();
-    if (peopleData.people.length) peopleFoot.append(pNode("span", "", "Read from your memory, your profile, your projects and letters in your documents. "));
+    if (peopleData.people.length) peopleFoot.append(pNode("span", "", "Read from your memory, your profile, your projects, letters in your documents and your email. "));
     peopleData.hidden.forEach(function (person) {
       peopleFoot.append(pNode("span", "", "Hidden: " + person.name + " "), pButton("plink", "Restore", function () {
         peopleCorrect({ action: "unhide", id: person.id }).catch(function (error) { peopleFail(error.message); });
@@ -199,7 +214,8 @@ export const PEOPLE_SCRIPT = `
     var list = pNode("ul", "person-lines");
     lines.forEach(function (line) {
       var item = pNode("li");
-      item.append(pNode("span", "person-line", line.text), pNode("span", "person-src" + (line.warn ? " warn" : ""), line.meta));
+      item.append(pNode("span", "person-line", line.text));
+      if (line.meta) item.append(pNode("span", "person-src" + (line.warn ? " warn" : ""), line.meta));
       list.append(item);
     });
     section.append(list);
@@ -220,6 +236,8 @@ export const PEOPLE_SCRIPT = `
       });
       head.append(also);
     }
+    var from = peopleFrom(person);
+    if (from) head.append(pNode("p", "person-also", from));
     var parts = [head];
     if (person.openLoops.length) parts.push(peopleLines(peopleSection("Open loops"), person.openLoops.map(function (loop) {
       return { text: loop.text, warn: loop.stale, meta: "noted " + pDay(loop.date) + (loop.due ? " \\u00b7 dated " + pDay(loop.due) : "") + (loop.stale ? " \\u00b7 not re-confirmed since, may be out of date" : "") + (loop.matchedBy === "first-name" ? " \\u00b7 matched on first name" : "") };
@@ -230,6 +248,14 @@ export const PEOPLE_SCRIPT = `
     if (person.notes.length) parts.push(peopleLines(peopleSection("What you've told Flyd"), person.notes.map(function (note) {
       return { text: note.text, meta: note.provenance + (note.date ? " \\u00b7 " + pDay(note.date) : "") + (note.matchedBy === "first-name" ? " \\u00b7 matched on first name" : "") };
     })));
+    if (person.email) {
+      var mail = peopleSection("What your email says");
+      if (person.email.about.length) peopleLines(mail, person.email.about.map(function (line) { return { text: line, meta: "" }; }));
+      var span = [person.email.count ? person.email.count + (person.email.count === 1 ? " email" : " emails") : "",
+        person.email.first && person.email.last ? peopleMonth(person.email.first) + " to " + peopleMonth(person.email.last) : ""].filter(Boolean).join(", ");
+      mail.append(pNode("p", "person-src person-mail", [span, person.email.addresses.join(", ")].filter(Boolean).join(" \\u00b7 ")));
+      parts.push(mail);
+    }
     var documents = pNode("div", "person-documents");
     parts.push(documents);
     peopleDocuments(person.id, documents);
@@ -239,6 +265,9 @@ export const PEOPLE_SCRIPT = `
       parts.push(shared);
     }
     var acts = pNode("div", "person-acts");
+    if (person.email && !person.email.confirmed) acts.append(pButton("pbtn", "Keep this person", function () {
+      peopleCorrect({ action: "confirm", id: person.id }).catch(function (error) { peopleFail(error.message); });
+    }));
     if (canSay) {
       acts.append(pButton("pbtn", "Ask Flyd", function () { peopleSaying("What should I keep in mind about " + person.name + "?"); }));
       acts.append(pButton("pbtn", "Correct something", function () { peopleSaying("A correction about " + person.name + ": "); }));
@@ -344,7 +373,8 @@ export const PEOPLE_STYLE = `
 .person-lines li + li { border-top: 1px solid var(--faint); }
 .person-src { color: var(--muted); font-size: 13px; line-height: 1.4; }
 .person-src.warn { color: var(--bad); }
-.person-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 28px; }
+.person-mail { margin: 8px 0 0; overflow-wrap: anywhere; }
+.person-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 36px; }
 .people-unsure .person-acts { margin-top: 0; }
 .pbtn { min-height: 40px; padding: 0 14px; border: 1px solid var(--faint); border-radius: 10px; background: var(--bg); color: var(--strong); font: 500 14px/1 var(--sans); cursor: pointer; }
 .pbtn:hover { background: var(--tint); }

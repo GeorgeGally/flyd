@@ -14,9 +14,10 @@ People is a read over stores that already exist. It keeps no facts.
 | Work under way | CoS Objectives (read only, user-worded ones) | CoS |
 | Projects together | `projects.json` `people` | Librarian project ops |
 | Who signed a letter about him | `~/Documents`, indexed by path and signer name in `~/.flyd/people-documents.json` | George, by editing or deleting the letter |
+| Who he has emailed | The mail import's notes in `~/.flyd/raw/` (`source: mail-import`, one `Person: Name <address>` line each) | Nobody: the raw archive is not rewritten |
 | Identity he corrected | `~/.flyd/people.json` | Only George, from the People tab |
 
-`people.json` holds, per person: their name, other names George has confirmed for them, who else answered to a one-word name when he gave it, and a hidden flag. It is not written until he corrects something. Until then a person's id is a hash of their name. A file that cannot be parsed is never read as empty or written over: People says so, and no meeting name is sent out for research.
+`people.json` holds, per person: their name, other names George has confirmed for them, who else answered to a one-word name when he gave it, a hidden flag, and for someone found in his email whether he kept them. It is not written until he corrects something. Until then a person's id is a hash of their name. A file that cannot be parsed is never read as empty or written over: People says so, and no meeting name is sent out for research.
 
 Code: `cli/src/people/people.ts`. Everything goes through `derivePeople()`.
 
@@ -39,6 +40,16 @@ George says "Tomas Vale is the studio's fabrication partner" in chat.
   - Google Calendar (`meeting-prep.ts`): a meeting whose title names one known person, with something recent to show, gets status `known`. It is never sent for outside research, whatever the title looks like: no Objective, no outside request. The record keeps title, time and revision only; the note text is read from memory when the chat line is drawn. With nothing recent to show, the meeting is handled exactly as before this change, including public research when the title has a full name and research is permitted.
 - **His documents** (`cli/src/people/documents.ts`): the person page, and a chat turn George types that asks about them (never an agenda or job turn), read `~/Documents` live for their full name or a full-name alias, never a first name. A letter they signed comes first, then files named for them, then lines that name them, each quoted verbatim with its path. Skipped: hidden files and folders, dependency and build folders, `Library`, `firstmate`, and files over 3 MB. At most four excerpts per person. A chat turn that carries file text is treated as having read outside content, like mail or the web. Types: md, txt, html, rtf, docx, pdf (PDF needs `pdftotext`). Extracted text stays in process memory only; nothing is written to memory. A revisit first re-reads the files that named them last time, then searches again in the background. The first read of a large folder takes about 15 seconds; chat waits at most 12 and says when the search was incomplete. Not on the phone surface. Mail and Drive are not read by the page; the chat block asks the model to check them if connected.
 - **CLI**: `flyd people` first refreshes the local letter index (`~/.flyd/people-documents.json`), then counts what is on record; `flyd people <name>` shows one person.
+
+## People from his email
+
+`cli/src/people/mail-people.ts` reads the import's notes, never mail. Each person shows where they were found: his own words, a saved note, his profile, a project, a letter in his documents, his email.
+
+- Someone known only from email is shown on the People page (Mac and phone) as from email and unconfirmed, below everyone else, the most emailed first. Search covers names, how he knows them and addresses (addresses are not sent to the phone).
+- A note joins the person with the same full name. Two notes under one full name are one person with both addresses. A first name alone never joins anyone: a one-word name that anyone else goes by is left out.
+- Until George keeps them, they reach nothing but the People page and its corrections: no chat block, no meeting note, no reminder. They also take no first name from anyone, so a line that says only "Chris" is settled exactly as before. `derivePeople()` includes them only with `unconfirmedEmail`; the Librarian's page read passes it.
+- "Keep this person" (`confirm`) marks them kept in `people.json`; from then on they are a person like any other, and chat can name them. "Not someone to keep" hides them. Hiding someone known only from email does not hold back anyone else's first name. Neither writes `MEMORY.md` or `USER.md`.
+- Left out, and counted by `flyd people`: a note with no `Person:` line, a name that is only an address, a header that is not read as a name ("The …", "Team …"), a one-word name someone else shares, and names he hid.
 
 ## Rules that are deliberate
 
@@ -80,4 +91,4 @@ George says "Tomas Vale is the studio's fabrication partner" in chat.
 - Aliases and hiding are changed only from the People tab, not from chat.
 - Google Calendar was not connected. Events were injected into the real `runGoogleMeetingPrep`.
 - The phone surface (`cli/src/mobile/`) still links People to the WhatsApp page. Known-person meeting notes do reach its chat.
-- A further source (Gmail, attendees, WhatsApp), identity linking across sources and any relationship graph are not started. The plan allows them only after measured use shows what is missing, with George's opt-in.
+- Mail is read only through the one-off import's notes. Live Gmail, attendees, WhatsApp, linking one person across different names, and any relationship graph are not started. The plan allows them only after measured use shows what is missing, with George's opt-in.

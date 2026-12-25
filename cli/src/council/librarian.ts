@@ -16,6 +16,7 @@ import { applyProjectOps, describeProject, PROJECT_KINDS, PROJECT_STATUSES, read
 import { documentsRoot, documentIndexPath, readDocumentIndex } from "../people/document-index.js";
 import { knownPersonDocuments, refreshLetterWriters, searchPersonDocuments, type DocumentSearch, type LetterRead } from "../people/documents.js";
 import { derivePeople, peoplePath, type PeopleView, type PersonView } from "../people/people.js";
+import { mailNotesDir } from "../people/mail-people.js";
 import { commandDir } from "../command/store.js";
 import { listObjectives } from "../command/cos/objectives.js";
 import { defaultIntelligenceDbPath } from "../intelligence/event-store.js";
@@ -532,7 +533,7 @@ export async function reprocessSources(
 
 /** What the summary was built from. Any change to one of these rebuilds it; nothing else does. */
 export function peopleSummaryKey(): string {
-  const files = [memoryPaths().memory, memoryPaths().sources, userProfilePath(), projectsPath(), peoplePath(), documentIndexPath()];
+  const files = [memoryPaths().memory, memoryPaths().sources, userProfilePath(), projectsPath(), peoplePath(), documentIndexPath(), mailNotesDir() ?? ""];
   const stamps = files.map((file) => {
     try { const info = statSync(file); return `${info.mtimeMs}:${info.size}`; } catch { return "-"; }
   });
@@ -565,7 +566,8 @@ export function peopleLettersStored(): boolean {
 export function peopleView(): PeopleView {
   const key = peopleSummaryKey();
   if (peopleSummary?.key === key) { console.log("[people] summary served from the last read"); return peopleSummary.view; }
-  const view = derivePeople();
+  // The page also shows who his mail import found, marked unconfirmed until he keeps them.
+  const view = derivePeople({ unconfirmedEmail: true });
   peopleSummary = { key, view };
   console.log(`[people] summary rebuilt: ${view.people.length} people`);
   return view;

@@ -1312,7 +1312,7 @@ export class ConversationViewServer {
       try { change = JSON.parse(await readBody(req, 4 * 1024)) as Record<string, unknown>; } catch { sendJson(res, 400, { error: "invalid request" }); return; }
       if (!change || typeof change !== "object" || Array.isArray(change)) { sendJson(res, 400, { error: "invalid request" }); return; }
       const action = String(change.action ?? "");
-      if (!["alias", "unalias", "hide", "unhide"].includes(action) || typeof change.id !== "string" || !/^[A-Za-z0-9-]{3,64}$/.test(change.id)) { sendJson(res, 400, { error: "invalid correction" }); return; }
+      if (!["alias", "unalias", "hide", "unhide", "confirm"].includes(action) || typeof change.id !== "string" || !/^[A-Za-z0-9-]{3,64}$/.test(change.id)) { sendJson(res, 400, { error: "invalid correction" }); return; }
       const outcome = people.correctPerson({ action, id: change.id, value: typeof change.value === "string" ? change.value : "" } as import("../people/people.js").PeopleCorrection);
       if (!outcome.ok) { sendJson(res, 409, { error: outcome.error }); return; }
       librarian.forgetPeopleSummary();
