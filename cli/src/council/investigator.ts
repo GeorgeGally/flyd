@@ -1,14 +1,19 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { FLYD_DIR, RAW_DIR } from "../lib/config.js";
 import { parse } from "../lib/frontmatter.js";
 import { readUserProfile } from "../lib/user-profile.js";
 import { applyMemoryOps, localDay, readMemoryEntries, type MemoryOp } from "./memory-store.js";
 import { profileSections } from "../runtime/room-context.js";
+import {
+  INVESTIGATOR_OTHER_ASSISTANTS_CONTRACT, INVESTIGATOR_REMINDERS_CONTRACT, SourceContractRegistry, type SourceContract,
+} from "../intelligence/sensors/source-contracts.js";
 
 // Backstage and unhurried: where Flyd knows little about George, it goes and
-// looks — in his own calendar, reminders, captures, and past conversations —
-// rather than waiting to be told. Findings land in curated memory with their
+// looks — in his captures and past conversations, and in his reminders or
+// other assistants' notes only once he has said yes to each — rather than
+// waiting to be told. It never reads his calendar. Findings land in curated memory with their
 // source, never in USER.md (George's own words), and nothing is said about
 // it: Flyd simply knows him a little better next time.
 
@@ -51,14 +56,39 @@ export function nextArea(profile: string | null, memoryTexts: string[], lastArea
   return order.find((index) => index !== lastArea) ?? order[0];
 }
 
+/** Sources outside Flyd's own memory, each read only under its own explicit grant (default off). */
+export const INVESTIGATOR_SOURCES: Readonly<Record<"reminders" | "other-assistants", SourceContract>> = {
+  reminders: INVESTIGATOR_REMINDERS_CONTRACT,
+  "other-assistants": INVESTIGATOR_OTHER_ASSISTANTS_CONTRACT,
+};
+
+/** Whether he has granted this source. Any doubt (no grant, paused, revoked, unreadable consent) reads as no. */
+export function investigatorSourceAllowed(sourceId: string, registry?: SourceContractRegistry): boolean {
+  const contract = Object.values(INVESTIGATOR_SOURCES).find((item) => item.sourceId === sourceId);
+  if (!contract) return false;
+  try {
+    const grants = registry ?? new SourceContractRegistry();
+    if (!grants.status(sourceId)) grants.register(contract);
+    return grants.status(sourceId) === "enabled";
+  } catch { return false; }
+}
+
+const OTHER_ASSISTANT_FILES = [".hermes/memories/USER.md", ".hermes/memories/MEMORY.md", ".openclaw/workspace/USER.md", ".openclaw/workspace/MEMORY.md"];
+
+/** What George's other assistants (Hermes, OpenClaw) wrote about him. Callers read it only under its grant. */
+export async function readOtherAssistantNotes(home = homedir()): Promise<string> {
+  return OTHER_ASSISTANT_FILES.map((file) => { try { return readFileSync(join(home, file), "utf8"); } catch { return ""; } }).join("\n\n");
+}
+
 export interface InvestigatorDependencies {
   complete(prompt: string): Promise<string>;
   /** Evidence sources; each returns plain text and may fail. */
-  calendar?: (from: string, days: number) => Promise<string>;
   reminders?: () => Promise<string>;
   recall?: (query: string) => Promise<string>;
   /** What George's other assistants (Hermes, OpenClaw) learned about him. */
   otherAssistants?: () => Promise<string>;
+  /** Whether a source outside Flyd's own memory is granted; defaults to his recorded consent. */
+  allowed?: (sourceId: string) => boolean;
   now?: () => Date;
   dir?: string;
   force?: boolean;
@@ -72,7 +102,7 @@ export function investigatorPrompt(area: string, known: string, evidence: string
     "What Flyd already knows:",
     known || "(very little)",
     "",
-    "Evidence from George's own calendar, reminders, notes and conversations:",
+    "Evidence from George's own notes and conversations, and any sources he has allowed:",
     ...evidence.map((item, index) => `[e${index + 1}] ${item}`),
     "",
     "Write down only what the evidence clearly supports and a close friend would genuinely know about the focus area — or core facts about who he is (where he lives, his timezone, how his mind works, what he loves).",
@@ -139,29 +169,31 @@ export async function investigate(deps: InvestigatorDependencies): Promise<Inves
   const area = LIFE_AREAS[index];
 
   const evidence: InvestigatorEvidence[] = [];
-  // Recall can provide original canonical event references. Calendar, reminders,
-  // and imported assistant summaries do not expose durable source IDs through
+  // Recall can provide original canonical event references. Reminders and
+  // imported assistant summaries do not expose durable source IDs through
   // this adapter, so they may guide investigation but cannot author a
-  // permanent personal claim by themselves.
+  // permanent personal claim by themselves. Neither is read, let alone sent
+  // to a model, without its own grant; consent is checked per run, so a
+  // revocation stops the next read.
   const add = (label: string, text: string | undefined) => {
     for (const line of (text ?? "").split("\n").map((item) => item.trim()).filter(Boolean).slice(0, 25)) {
       const original = label.startsWith("his notes") ? line.match(/event:(?:\d+|[a-f0-9-]{32,})\b/)?.[0] : undefined;
       evidence.push({ text: `${label}: ${line.slice(0, 200)}`, ...(original ? { sourceRef: original } : {}) });
     }
   };
-  const back = new Date(now.getTime() - 30 * 86_400_000);
+  const allowed = deps.allowed ?? ((sourceId: string) => investigatorSourceAllowed(sourceId));
+  const remindersAllowed = (area.profile === "People" || area.profile === "Routines") && allowed(INVESTIGATOR_REMINDERS_CONTRACT.sourceId);
+  const assistantsAllowed = allowed(INVESTIGATOR_OTHER_ASSISTANTS_CONTRACT.sourceId);
   await Promise.all([
-    deps.calendar?.(localDay(back), 31).then((text) => add("calendar (past month)", text)).catch(() => undefined),
-    deps.calendar?.(localDay(now), 31).then((text) => add("calendar (next month)", text)).catch(() => undefined),
-    area.profile === "People" || area.profile === "Routines" ? deps.reminders?.().then((text) => add("reminders", text)).catch(() => undefined) : undefined,
+    remindersAllowed ? deps.reminders?.().then((text) => add("reminders", text)).catch(() => undefined) : undefined,
     ...area.probes.slice(0, 3).map((probe) => deps.recall?.(probe).then((text) => add(`his notes on "${probe}"`, text)).catch(() => undefined)),
-    deps.otherAssistants?.().then((text) => {
+    !assistantsAllowed ? undefined : deps.otherAssistants?.().then((text) => {
       for (const note of text.split(/\n\s*§\s*\n|\n{2,}/).map((item) => item.replace(/\s+/g, " ").trim()).filter((item) => item.length > 20).slice(0, 40)) {
         evidence.push({ text: `what his other assistant learned: ${note.slice(0, 400)}` });
       }
     }).catch(() => undefined),
   ]);
-  const useful = evidence.filter((line) => !/No calendar events|No open reminders|Error/i.test(line.text));
+  const useful = evidence.filter((line) => !/No open reminders|Error/i.test(line.text));
   if (useful.length === 0) {
     writeState({ lastRunAt: now.toISOString(), lastArea: index }, dir);
     return { status: "no_evidence", area: area.area };

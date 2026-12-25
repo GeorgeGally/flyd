@@ -238,6 +238,29 @@ export const INITIATIVE_MANDATE_CONTRACT: SourceContract = {
   enabledByDefault: false,
 };
 
+/** The background Investigator reads nothing beyond Flyd's own memory without one of these. Off until he says yes. */
+export const INVESTIGATOR_REMINDERS_CONTRACT: SourceContract = {
+  sourceId: "investigator.reminders",
+  displayName: "Let the background Investigator read Apple Reminders",
+  sensitivity: "medium",
+  scopes: ["investigator.reminders"],
+  retentionClass: "ephemeral",
+  egressDestinations: ["configured.background.model"],
+  purpose: "Read open Apple Reminder titles while getting to know George, and pass them to Flyd's background model; only facts tied to his own words are kept.",
+  enabledByDefault: false,
+};
+
+export const INVESTIGATOR_OTHER_ASSISTANTS_CONTRACT: SourceContract = {
+  sourceId: "investigator.other-assistants",
+  displayName: "Let the background Investigator read other assistants' memory files",
+  sensitivity: "medium",
+  scopes: ["investigator.other-assistants"],
+  retentionClass: "ephemeral",
+  egressDestinations: ["configured.background.model"],
+  purpose: "Read the Hermes and OpenClaw USER.md and MEMORY.md files while getting to know George, and pass them to Flyd's background model; only facts tied to his own words are kept.",
+  enabledByDefault: false,
+};
+
 export const EXPERIENCE_RUNTIME_CONTRACT: SourceContract = {
   sourceId: "experience.runtime",
   displayName: "Runtime experience traces",

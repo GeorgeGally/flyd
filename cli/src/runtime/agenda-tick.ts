@@ -223,18 +223,13 @@ export async function defaultTickJobs(options: { now?: () => Date; backoffPath?:
     {
       name: "investigator", usesModel: true,
       run: async () => {
-        const [{ investigate }, { runPersonalTool }] = await Promise.all([import("../council/investigator.js"), import("./personal-tools.js")]);
+        // Reminders and other assistants' notes only under their own grants (investigator.ts); never the calendar.
+        const [{ investigate, readOtherAssistantNotes }, { runPersonalTool }] = await Promise.all([import("../council/investigator.js"), import("./personal-tools.js")]);
         const learned = await investigate({
           complete: completeFor("investigator"),
-          calendar: (from, days) => runPersonalTool("calendar_events", { from, days }, { background: true }),
           reminders: () => runPersonalTool("reminders", { action: "list" }, { background: true }),
           recall: (text) => runPersonalTool("recall", { query: text }),
-          otherAssistants: async () => {
-            const { readFileSync } = await import("node:fs");
-            const { homedir } = await import("node:os");
-            const files = [".hermes/memories/USER.md", ".hermes/memories/MEMORY.md", ".openclaw/workspace/USER.md", ".openclaw/workspace/MEMORY.md"];
-            return files.map((file) => { try { return readFileSync(`${homedir()}/${file}`, "utf8"); } catch { return ""; } }).join("\n\n");
-          },
+          otherAssistants: () => readOtherAssistantNotes(),
         });
         return learned.status === "not_due" ? undefined : learned.status;
       },

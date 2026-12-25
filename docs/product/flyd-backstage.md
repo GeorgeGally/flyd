@@ -20,7 +20,7 @@ Reference for the processes behind Flyd's one voice. Product authority: [persona
 
 ## Investigator
 
-`cli/src/council/investigator.ts`, `flyd council investigate|backfill`: fills gaps from George's own data — calendar, reminders, captures, past conversations, and his other assistants' memories (Hermes/OpenClaw) — into MEMORY.md, never USER.md.
+`cli/src/council/investigator.ts`, `flyd council investigate|backfill`: fills gaps from George's own data — captures and past conversations — into MEMORY.md, never USER.md. Apple Reminders and his other assistants' memories (Hermes/OpenClaw) are read, and passed to the background model, only under their own explicit grants, off by default (`flyd council sources`, `flyd council allow|disallow reminders|other-assistants`). It never reads the calendar.
 
 ## Agenda (`flyd agenda [list|add|cancel|renew|inbox|run-due|install]`)
 

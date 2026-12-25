@@ -99,23 +99,40 @@ export async function runCouncilCommand(action = "status", options: { all?: bool
       return;
     }
     case "investigate": {
-      const [{ investigate }, { runPersonalTool }, { query }] = await Promise.all([
+      const [{ investigate, readOtherAssistantNotes }, { runPersonalTool }, { query }] = await Promise.all([
         import("../council/investigator.js"), import("../runtime/personal-tools.js"), import("../lib/llm.js"),
       ]);
       const result = await investigate({
         complete: (prompt) => query(prompt, undefined, undefined, undefined, undefined, { json: true, source: "commands/council" }),
-        calendar: (from, days) => runPersonalTool("calendar_events", { from, days }, { background: true }),
         reminders: () => runPersonalTool("reminders", { action: "list" }, { background: true }),
         recall: (text) => runPersonalTool("recall", { query: text }),
-        otherAssistants: async () => {
-          const { readFileSync } = await import("node:fs");
-          const { homedir } = await import("node:os");
-          const files = [".hermes/memories/USER.md", ".hermes/memories/MEMORY.md", ".openclaw/workspace/USER.md", ".openclaw/workspace/MEMORY.md"];
-          return files.map((file) => { try { return readFileSync(`${homedir()}/${file}`, "utf8"); } catch { return ""; } }).join("\n\n");
-        },
+        otherAssistants: () => readOtherAssistantNotes(),
         force: true,
       });
       process.stdout.write(`${result.status}${result.area ? ` — ${result.area}` : ""}${result.added !== undefined ? `: ${result.added} new fact${result.added === 1 ? "" : "s"}` : ""}\n`);
+      return;
+    }
+    case "sources":
+    case "allow":
+    case "disallow": {
+      // His explicit grant is the only way the background Investigator reads beyond Flyd's own memory.
+      const [{ INVESTIGATOR_SOURCES, investigatorSourceAllowed }, { SourceContractRegistry }] = await Promise.all([
+        import("../council/investigator.js"), import("../intelligence/sensors/source-contracts.js"),
+      ]);
+      const registry = new SourceContractRegistry();
+      const names = Object.keys(INVESTIGATOR_SOURCES) as Array<keyof typeof INVESTIGATOR_SOURCES>;
+      if (action !== "sources") {
+        const name = options.stage as keyof typeof INVESTIGATOR_SOURCES | undefined;
+        const contract = name ? INVESTIGATOR_SOURCES[name] : undefined;
+        if (!contract) throw new Error(`Name a source: flyd council ${action} ${names.join("|")}`);
+        if (!registry.status(contract.sourceId)) registry.register(contract);
+        if (action === "allow" && registry.status(contract.sourceId) === "revoked") registry.renew(contract.sourceId);
+        if (registry.status(contract.sourceId) !== "revoked") registry.setStatus(contract.sourceId, action === "allow" ? "enabled" : "disabled");
+      }
+      for (const name of names) {
+        const contract = INVESTIGATOR_SOURCES[name];
+        process.stdout.write(`${name}: ${investigatorSourceAllowed(contract.sourceId, registry) ? "allowed" : "not allowed"} — ${contract.purpose}\n`);
+      }
       return;
     }
     case "backfill": {
@@ -125,6 +142,6 @@ export async function runCouncilCommand(action = "status", options: { all?: bool
       return;
     }
     default:
-      throw new Error(`Unknown council action: ${action} (status|memory-audit|run|advisories|investigate|backfill)`);
+      throw new Error(`Unknown council action: ${action} (status|memory-audit|run|advisories|investigate|sources|allow|disallow|backfill)`);
   }
 }
