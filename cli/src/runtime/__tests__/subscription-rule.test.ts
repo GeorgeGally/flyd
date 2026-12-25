@@ -6,6 +6,7 @@ import { queryExpansionModel } from "../../lib/query-expansion.js";
 import { summaryModels } from "../../conversation-view/summaries.js";
 import { webSearchOrder } from "../../evidence/web-search.js";
 import { loadFlydWorkerConfigs } from "../flyd-worker-config.js";
+import { allowedForText } from "../provider-policy.js";
 import { completionClient } from "../flyd-worker-process.js";
 import {
   billingProvider, billsPerCall, DEFAULT_MODEL_ROUTING, MODEL_JOBS, modelRoutes, refusePayPerUse, setModelRouting, SUBSCRIPTION_RULE,
@@ -55,6 +56,9 @@ describe("the subscription rule", () => {
     expect(oneShotModelChain()).toEqual(["opencode-go:deepseek-v4.1-flash"]);
     expect(modelRoutes("worker")).toEqual([DEEPSEEK]);
     expect(resolveModelConnection("codex:default").providerIdentity).toBe("chatgpt.com/codex/default");
+    // Codex answers text; a coding worker on the same ChatGPT plan is still never picked.
+    expect(allowedForText("codex:default")).toBe(true);
+    for (const worker of ["codex", "codex/gpt-5.6-luna", "openai/gpt-5.6-luna"]) expect(allowedForText(worker), worker).toBe(false);
     // A config may still keep Codex to images.
     setModelRouting({ imagesOnly: ["codex"] });
     expect(chatModelChain()).toEqual(["opencode-go:deepseek-v4.1-flash"]);
