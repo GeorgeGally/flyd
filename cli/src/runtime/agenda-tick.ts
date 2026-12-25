@@ -83,12 +83,15 @@ export async function defaultTickJobs(options: { now?: () => Date; backoffPath?:
     {
       // Ambient personal care: local source-consent checks, sourced references
       // and metadata-only meeting preparation. No notifications or model calls.
+      // News matched to his projects does not wait on this: the watch's news sense
+      // says it as one line at a check-in without any calendar (watch/senses/news.ts).
       name: "proactive-care", usesModel: false,
       run: async () => {
         // Its meeting notes need a calendar he does not use: off unless FLYD_CALENDAR=1 (runtime/noticed.ts).
-        if (!(await import("./noticed.js")).calendarOn()) return;
+        const { calendarOn, watchOn } = await import("./noticed.js");
+        if (!calendarOn()) return;
         const { runProactiveCare } = await import("./proactive-care.js");
-        const result = await runProactiveCare({ ...(options.now ? { now: options.now } : {}) });
+        const result = await runProactiveCare({ ...(options.now ? { now: options.now } : {}), references: !watchOn() });
         return result.meetings || result.inspiration || result.commitments
           ? `Prepared ${result.meetings} meeting notes, ${result.inspiration} visual reference cards and ${result.commitments} due commitment cards`
           : undefined;

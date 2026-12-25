@@ -144,6 +144,17 @@ describe("proactive local personal care", () => {
     expect(calendarReads).toBe(0);
   });
 
+  it("leaves the day's references to the watch's chat line when asked, so they are not carded as well", async () => {
+    vi.stubEnv("FLYD_PERSONAL_BRIEFING", "0");
+    const made: ActivityRecord[] = [];
+    const out = await runProactiveCare({
+      now: () => now, projects: () => [project], edition: () => edition, memory: () => [],
+      record: (record: ActivityRecord) => made.push(record), alreadyRecorded: () => false, references: false,
+    });
+    expect(out.inspiration).toBe(0);
+    expect(made).toEqual([]);
+  });
+
   it("prepares quiet cards once and never pushes notifications", async () => {
     vi.stubEnv("FLYD_PERSONAL_BRIEFING", "1");
     const keys = new Set<string>();

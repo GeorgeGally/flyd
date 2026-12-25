@@ -22,6 +22,8 @@ export interface CareDeps {
   alreadyRecorded?: (key: string, day: string) => boolean;
   /** Number of existing, distinct conversation galleries today; for daily attention budget. */
   countConversationCards?: (day: string) => number;
+  /** False while the watch says the day's references as a chat line (watch/senses/news.ts), so they are not carded too. */
+  references?: boolean;
 }
 export interface CareResult { meetings: number; inspiration: number; commitments: number; skipped: string[] }
 const CREATIVE = /\b(?:design|graphic|visual|art|creative|identity|branding|typography|animation|render|website|interface|ui|3d|generative)\b/i;
@@ -238,7 +240,7 @@ export async function runProactiveCare(deps: CareDeps = {}): Promise<CareResult>
   const day = dayOf(now);
   const write = deps.record ?? recordActivity;
   const seen = deps.alreadyRecorded ?? alreadyRecorded;
-  const creative = creativeCard((deps.projects ?? readProjects)(), (deps.edition ?? latestEdition)(), now);
+  const creative = deps.references === false ? null : creativeCard((deps.projects ?? readProjects)(), (deps.edition ?? latestEdition)(), now);
   if (creative?.key && !seen(creative.key, day)) { write(creative); result.inspiration++; }
   // Reuse already consented curated memory only; no calendar, contact or model lookup.
   const memory = (deps.memory ?? readMemoryEntries)();
