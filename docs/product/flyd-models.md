@@ -97,6 +97,10 @@ the OpenCode Go plan is down or at its limit, Codex answers, and DeepSeek leads
 again once it can (a failed provider is retried after ten minutes). The quick,
 background and coding-worker jobs have no fallback: while DeepSeek cannot
 answer they fail or wait, so routine calls never drain the ChatGPT plan. The
+one exception is the Chief of Staff's own reading of handed-off work (intake,
+joining results, the wording of a report: `cosModelChain` in
+`cli/src/command/cos/tick.ts`), which runs on the quick models and then chat's,
+so work George hands off is not left unread while the quick model is out. The
 `claude` and `cursor` crew/design runners remain their existing CLI
 subprocesses. The checks live in `cli/src/runtime/provider-policy.ts` and read
 the config. Flyd's own `openai:…` models bill the separate `OPENAI_API_KEY`, so
@@ -105,10 +109,15 @@ the subscription rule refuses them; they are not the ChatGPT plan.
 A `codex:default` (or `codex:<model>`) entry in a text job is one ephemeral
 `codex exec` on the host's signed-in Codex CLI per call
 (`cli/src/lib/codex-chat.ts`): read-only sandbox, no approvals, Codex's apps,
-plugins, hooks, browser, computer use, image generation and web search off, and
-no Flyd tools, so it answers in text from the prompt. While Codex is answering,
-chat cannot hand work off, save a memory or look anything up. A used-up plan
-counts as a quota wall and the chain moves on. `FLYD_CODEX_BIN` names the CLI.
+plugins, hooks, browser, computer use, image generation and web search off.
+Codex only writes text, so it asks for one of Flyd's tools by ending its reply
+with a `<tool_call>` block (`cli/src/lib/codex-tools.ts`). Core reads the block,
+runs the tool through the same handler and policy as any other model's call
+and shows Codex the result in its next run, so handing work off, saving a
+memory and looking things up work whichever model answers. A tool not on offer
+or a block that cannot be read runs nothing, a tool's result is never read for
+blocks, and a turn gets at most four tool rounds, each a whole Codex run. A
+used-up plan counts as a quota wall and the chain moves on. `FLYD_CODEX_BIN` names the CLI.
 The coding worker cannot use Codex. `"imagesOnly": ["codex"]` keeps Codex to
 images. The phone server on apps1 lists Codex behind DeepSeek for every text
 job (`deploy/mobile/models.subscriptions.json`).
@@ -117,7 +126,7 @@ job (`deploy/mobile/models.subscriptions.json`).
 
 | Job (`jobs.<name>`) | Default | Notes |
 | --- | --- | --- |
-| `chat`: Flyd window, TUI, overlay invocations, background agenda runs, the watch's one judgement | DeepSeek V4.1 Flash on OpenCode Go, then Codex on the ChatGPT plan | Codex answers in text only: no tools while it is the one answering |
+| `chat`: Flyd window, TUI, overlay invocations, background agenda runs, the watch's one judgement | DeepSeek V4.1 Flash on OpenCode Go, then Codex on the ChatGPT plan | Codex uses Flyd's tools through a text protocol, a few rounds a turn |
 | `quick`: query rewrites, the view's routing, retold answers, status lines, typing prediction, reply summaries | DeepSeek V4.1 Flash on OpenCode Go | Reply summaries fall back to Claude or xAI Grok only where `payPerUse` names `anthropic` or `xai` |
 | `background`: learning, synthesis, curation, the news edition, the council, taste | DeepSeek V4.1 Flash on OpenCode Go | |
 | `worker`: overlay questions (fn key, text and voice), LIVE's look-ups and actions, `flyd code` | DeepSeek V4.1 Flash on OpenCode Go | Each entry needs its provider's key. Screenshots go to this job: DeepSeek V4.1 Flash on OpenCode Go reads images (checked live 2026-12-15) |

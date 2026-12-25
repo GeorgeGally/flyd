@@ -11,8 +11,8 @@ import { join } from "node:path";
  *
  * Each call is one fresh, ephemeral Codex run in an empty directory with every Codex
  * extra (apps, plugins, hooks, browser, computer use, image generation, web search) off,
- * a read-only sandbox and no approvals. Flyd's own tools are not offered: the answer is
- * text from what the prompt already holds.
+ * a read-only sandbox and no approvals. Codex itself runs nothing: it writes text, and
+ * asks for one of Flyd's own tools in that text (codex-tools.ts), which Core runs.
  */
 
 export const CODEX_PREFIX = /^codex:/i;
@@ -51,17 +51,25 @@ export function codexExecArgs(model: string, cwd: string, outputFile: string): s
 
 export interface CodexTurn { role: "user" | "assistant"; content: string }
 
+/** Flyd's tools in a Codex prompt (codex-tools.ts): how to ask for one, and what those asked for this turn returned. */
+export interface CodexToolText { offer?: string; results?: string }
+
 /** One prompt holding the instructions, the conversation so far and the new message. */
-export function codexPrompt(system: string | undefined, userMessage: string, history: CodexTurn[] = []): string {
+export function codexPrompt(system: string | undefined, userMessage: string, history: CodexTurn[] = [], tools: CodexToolText = {}): string {
   const parts = [
-    "Answer the last message as the assistant described below. Do not run commands, read files or browse: reply with text only, from what is written here.",
+    tools.offer
+      // Told only "text only", Codex takes the assistant's tools to be out of reach and says it cannot hand work off.
+      ? "Answer the last message as the assistant described below. Do not run commands, read files or browse yourself. The assistant's own tools are listed under <tools>: they are real, and one runs when your reply asks for it the way that section says."
+      : "Answer the last message as the assistant described below. Do not run commands, read files or browse: reply with text only, from what is written here.",
   ];
   if (system?.trim()) parts.push(`<instructions>\n${system.trim()}\n</instructions>`);
+  if (tools.offer) parts.push(tools.offer);
   const turns = history.filter((turn) => turn.content.trim());
   if (turns.length) {
     parts.push(`<conversation>\n${turns.map((turn) => `${turn.role === "user" ? "User" : "Assistant"}: ${turn.content.trim()}`).join("\n\n")}\n</conversation>`);
   }
   parts.push(`<message>\n${userMessage}\n</message>`);
+  if (tools.results) parts.push(tools.results);
   return parts.join("\n\n");
 }
 

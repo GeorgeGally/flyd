@@ -10,13 +10,14 @@ import { opencodeHeaders } from "../runtime/opencode-headers.js";
 import { deepseekShortAnswer } from "../runtime/claude-thinking.js";
 import { refuseForText } from "../runtime/provider-policy.js";
 import { refusePayPerUse } from "../runtime/model-routing.js";
-import { codexComplete, codexPrompt, codexSignedIn, isCodexModel, type CodexTurn } from "./codex-chat.js";
+import { codexComplete, codexPrompt, codexSignedIn, isCodexModel, type CodexToolText, type CodexTurn } from "./codex-chat.js";
+import { CODEX_TOOL_ROUNDS, readTextToolCall, textToolInstructions, textToolResults, withoutTextToolCall, type TextToolResult } from "./codex-tools.js";
 import { CLAUDE_RETRY_TOKEN_CEILING, claudeAnswer, claudeText, cutOffReply, emptyReply, IncompleteReplyError, isIncompleteReply, readClaudeReply } from "../runtime/claude-reply.js";
 
 /** A text answer from the Codex CLI on the ChatGPT plan; the provider policy still decides whether it may be used. */
-async function codexText(model: string, system: string | undefined, prompt: string, history?: CodexTurn[], signal?: AbortSignal): Promise<string> {
+async function codexText(model: string, system: string | undefined, prompt: string, history?: CodexTurn[], signal?: AbortSignal, tools?: CodexToolText): Promise<string> {
   refuseForText(model, "this call");
-  return codexComplete(model, codexPrompt(system ? withoutCacheBreak(system) : system, prompt, history), { signal });
+  return codexComplete(model, codexPrompt(system ? withoutCacheBreak(system) : system, prompt, history, tools), { signal });
 }
 
 interface FixtureRule {
@@ -333,13 +334,49 @@ export async function agentLoop(
   maxIterations = TOOL_CALL_CEILING,
   options: AgentLoopOptions = {},
 ): Promise<string> {
-  // Codex answers in text from the prompt; Flyd's tools are not offered to it.
-  if (isCodexModel(model)) return codexText(model, system, userMessage, options.history, options.signal);
+  // Codex only writes text, so it asks for Flyd's tools in its reply (agentLoopCodex).
+  if (isCodexModel(model)) return agentLoopCodex(system, userMessage, tools, onToolCall, model, maxIterations, options);
   return usesOpenAITransport(model)
     ? openAIAgentTransport(model) === "responses"
       ? agentLoopOpenAIResponses(withoutCacheBreak(system), userMessage, tools, onToolCall, model, maxIterations, options)
       : agentLoopOpenAI(withoutCacheBreak(system), userMessage, tools, onToolCall, model, maxIterations, options)
     : agentLoopAnthropic(system, userMessage, tools, onToolCall, model, maxIterations, options);
+}
+
+/**
+ * The tool loop for Codex, which only writes text: it asks for a tool by ending its reply with a block
+ * (lib/codex-tools.ts), Core runs that tool through the caller's own handler and policy, and the next Codex run is
+ * shown the result. So handing work off, saving a memory and the rest work whichever model answers. Each round is
+ * one whole Codex run, so a turn gets few of them.
+ */
+async function agentLoopCodex(
+  system: string,
+  userMessage: string,
+  tools: AgentTool[],
+  onToolCall: ToolHandler,
+  model: string,
+  maxIterations: number,
+  options: AgentLoopOptions,
+): Promise<string> {
+  if (!tools.length) return codexText(model, system, userMessage, options.history, options.signal);
+  const call = abortableToolCall(onToolCall, options.signal);
+  const results: TextToolResult[] = [];
+  const ceiling = Math.max(1, Math.min(maxIterations, CODEX_TOOL_ROUNDS + 1));
+  let toolCallsUsed = 0;
+  for (let round = 0; round < ceiling; round += 1) {
+    const lastCall = round === ceiling - 1 || pastAnswerBy(options, toolCallsUsed);
+    const reply = await codexText(model, lastCall ? `${system}${TOOL_CEILING_NOTE}` : system, userMessage, options.history, options.signal, {
+      ...(lastCall ? {} : { offer: textToolInstructions(tools) }),
+      ...(results.length ? { results: textToolResults(results) } : {}),
+    });
+    const asked = lastCall ? null : readTextToolCall(reply, tools);
+    // He never reads a tool block: on the last round whatever the model left in is taken out.
+    if (!asked) return answerOrThrow(withoutTextToolCall(reply), model, toolCallsUsed);
+    if ("error" in asked) { results.push({ call: null, output: asked.error }); continue; }
+    results.push({ call: asked, output: await call(asked.name, asked.input) });
+    toolCallsUsed += 1;
+  }
+  return answerOrThrow("", model, toolCallsUsed);
 }
 
 /** An earlier turn of the conversation, sent to the model as a message of its own. */
