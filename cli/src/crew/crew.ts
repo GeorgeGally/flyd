@@ -11,7 +11,7 @@ import { normalizeCriteria, parseVerdicts, unmetChecks, unresolvedItems, VERDICT
 import { verificationCommandsForRepository } from "../runtime/verification-commands.js";
 import { allowedForText, refuseForText } from "../runtime/provider-policy.js";
 import { modelRoutes, routeTarget } from "../runtime/model-routing.js";
-import { claudeBinary, subscriptionEnv } from "../command/design-claude.js";
+import { claudeBinary, claudeWorkerArgs, DEFAULT_WORKER_EFFORT, subscriptionEnv } from "../command/design-claude.js";
 
 // Flyd as first mate. George states the outcome once; Flyd briefs an
 // Claude Code crewmate, gives it a clean git worktree, supervises it to
@@ -86,6 +86,8 @@ export interface CrewTask {
   afterLandStarted?: AfterLandStep;
   /** The model the crewmate runs on ("provider/model"; "cursor/…" runs Cursor's agent); unset means the crew default. */
   model?: string;
+  /** The model the crewmate's session says it runs on, from the latest session start in its log. */
+  sessionModel?: string;
   /** Models this task already ran on before its provider refused and it moved to a backup. */
   triedModels?: string[];
   /** Set once a failed or discarded task's worktree is gone from disk (its branch is kept while it holds commits). */
@@ -378,13 +380,28 @@ export function launchCursor(task: CrewTask, brief: string): number | undefined 
   return child.pid;
 }
 
-/** Claude Code's arguments for a crewmate: unattended, every denied command still refused, on the CLI's own model unless one is named. */
+/**
+ * The Claude model a "claude/default" crewmate runs on. It is named rather than left to Claude Code, which
+ * would take George's own editor choice: Sonnet is what that choice was when Flyd started naming it.
+ */
+export const CREW_DEFAULT_CLAUDE_MODEL = "sonnet";
+
+/** A crew model's effort: its entry in the crew job's routes, else the worker default. */
+export function crewEffort(model: string) {
+  return modelRoutes("crew").find((route) => routeTarget("crew", route) === model)?.effort ?? DEFAULT_WORKER_EFFORT;
+}
+
+/**
+ * Claude Code's arguments for a crewmate: unattended, every denied command still refused, on Flyd's fixed
+ * worker setup (an explicit model and effort, no connectors, none of George's hooks; claudeWorkerArgs).
+ */
 export function crewClaudeArgs(model: string, brief: string): string[] {
   const named = model.replace(CLAUDE_PREFIX, "");
+  const claudeModel = named && named !== "claude" && named !== "default" ? named : CREW_DEFAULT_CLAUDE_MODEL;
   return [
     "-p", "--output-format", "stream-json", "--verbose", "--dangerously-skip-permissions",
+    ...claudeWorkerArgs(claudeModel, crewEffort(model)),
     "--disallowedTools", ...CREW_DENIED_COMMANDS.map((command) => `Bash(${command}:*)`),
-    ...(named && named !== "claude" && named !== "default" ? ["--model", named] : []),
     "--", brief,
   ];
 }
@@ -459,6 +476,20 @@ export function lastSummary(logPath: string): string {
     } catch { /* not an event */ }
   }
   return (texts.at(-1) ?? "").slice(0, 1_500);
+}
+
+/** The model the latest session in a crewmate's log says it runs on: its init event's own model. */
+export function sessionModel(logPath: string): string | undefined {
+  if (!existsSync(logPath)) return undefined;
+  let found: string | undefined;
+  for (const line of readFileSync(logPath, "utf8").split("\n")) {
+    if (!line.trim().startsWith("{")) continue;
+    try {
+      const event = JSON.parse(line) as { type?: string; subtype?: string; model?: unknown };
+      if (event.type === "system" && event.subtype === "init" && typeof event.model === "string" && event.model.trim()) found = event.model.trim();
+    } catch { /* not an event */ }
+  }
+  return found;
 }
 
 function completedIterations(logPath: string): number {
@@ -853,6 +884,8 @@ async function superviseCrewPass(deps: SuperviseDependencies, dir: string): Prom
   for (const task of listTasks(dir).filter((item) => item.status === "running")) {
     const processIsAlive = alive(task.pid);
     let observed = task;
+    const ranOn = sessionModel(task.log);
+    if (ranOn && ranOn !== task.sessionModel) observed = { ...task, sessionModel: ranOn };
     const iterations = completedIterations(task.log);
     const newIterations = iterations - (task.completedIterations ?? 0);
     if (newIterations > 0) {
@@ -861,7 +894,7 @@ async function superviseCrewPass(deps: SuperviseDependencies, dir: string): Prom
         const noProgressIterations = !task.progressSignature || signature === task.progressSignature
           ? (task.noProgressIterations ?? 0) + newIterations
           : 0;
-        observed = { ...task, progressSignature: signature, completedIterations: iterations, noProgressIterations };
+        observed = { ...observed, progressSignature: signature, completedIterations: iterations, noProgressIterations };
         if (noProgressIterations >= MAX_NO_PROGRESS_ITERATIONS) {
           if (processIsAlive) {
             try { (deps.kill ?? ((pid: number) => process.kill(-pid, "SIGTERM")))(task.pid!); } catch {}
@@ -883,9 +916,11 @@ async function superviseCrewPass(deps: SuperviseDependencies, dir: string): Prom
           continue;
         }
       } else {
-        observed = { ...task, completedIterations: iterations };
+        observed = { ...observed, completedIterations: iterations };
       }
       if (!saveFrom(observed, ["running"], dir)) continue;
+    } else if (observed !== task && !saveFrom(observed, ["running"], dir)) {
+      continue;
     }
     if (processIsAlive) {
       if (now.getTime() - Date.parse(observed.attemptStartedAt ?? observed.createdAt) > MAX_RUNTIME_MS) {

@@ -18,6 +18,17 @@ export type ModelJob = typeof MODEL_JOBS[number];
 export interface ModelRoute {
   provider: string;
   model: string;
+  /** Claude Code's effort for a crew or design session (`claude` routes only); unset means the job's default. */
+  effort?: ClaudeCodeEffort;
+}
+
+/** The effort levels the `claude` CLI accepts for `--effort`. */
+export const CLAUDE_CODE_EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
+export type ClaudeCodeEffort = typeof CLAUDE_CODE_EFFORTS[number];
+
+function claudeCodeEffort(value: unknown): ClaudeCodeEffort | undefined {
+  const effort = typeof value === "string" ? value.trim().toLowerCase() : "";
+  return (CLAUDE_CODE_EFFORTS as readonly string[]).includes(effort) ? effort as ClaudeCodeEffort : undefined;
 }
 
 export interface ModelRouting {
@@ -42,8 +53,9 @@ export const DEFAULT_MODEL_ROUTING: ModelRouting = {
     quick: [{ provider: "opencode-go", model: DEEPSEEK_MODEL_ID }, { provider: "anthropic", model: CLAUDE_QUICK_MODEL_ID }],
     background: [{ provider: "opencode-go", model: DEEPSEEK_MODEL_ID }, { provider: "anthropic", model: CLAUDE_QUICK_MODEL_ID }],
     worker: [{ provider: "opencode-go", model: DEEPSEEK_MODEL_ID }, { provider: "anthropic", model: CLAUDE_QUICK_MODEL_ID }],
-    crew: [{ provider: "claude", model: "default" }],
-    design: [{ provider: "claude", model: "opus" }],
+    // Effort xhigh is what both worker sessions inherited from George's own editor settings before Flyd set it.
+    crew: [{ provider: "claude", model: "default", effort: "xhigh" }],
+    design: [{ provider: "claude", model: "opus", effort: "xhigh" }],
     images: [{ provider: "codex", model: "default" }],
     // Empty: the checker picks from the text jobs' models, another family than the builder's (checkerModelChain).
     checker: [],
@@ -74,7 +86,8 @@ function routes(value: unknown): ModelRoute[] | null {
   return value.flatMap((item) => {
     const provider = typeof item?.provider === "string" ? item.provider.trim().toLowerCase() : "";
     const model = typeof item?.model === "string" ? item.model.trim() : "";
-    return provider && model ? [{ provider, model }] : [];
+    const effort = provider === "claude" ? claudeCodeEffort(item?.effort) : undefined;
+    return provider && model ? [{ provider, model, ...(effort ? { effort } : {}) }] : [];
   });
 }
 

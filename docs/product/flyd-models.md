@@ -22,8 +22,8 @@ dropping a provider is a one-line edit, picked up on the next call:
     "quick":      [{ "provider": "opencode-go", "model": "deepseek-v4.1-flash" }, { "provider": "anthropic", "model": "claude-haiku-5-5" }],
     "background": [{ "provider": "opencode-go", "model": "deepseek-v4.1-flash" }, { "provider": "anthropic", "model": "claude-haiku-5-5" }],
     "worker":     [{ "provider": "opencode-go", "model": "deepseek-v4.1-flash" }, { "provider": "anthropic", "model": "claude-haiku-5-5" }],
-    "crew":       [{ "provider": "claude", "model": "default" }],
-    "design":     [{ "provider": "claude", "model": "opus" }],
+    "crew":       [{ "provider": "claude", "model": "default", "effort": "xhigh" }],
+    "design":     [{ "provider": "claude", "model": "opus", "effort": "xhigh" }],
     "images":     [{ "provider": "codex", "model": "default" }],
     "checker":    []
   }
@@ -36,6 +36,15 @@ That is the default, written out. Providers: `anthropic`, `openai`,
 (the ChatGPT/Codex allowance). `banned` entries match anywhere in `provider:model`, so a model
 family name bans it through any provider; nothing is banned by default. A broken file is reported and the defaults
 are used. `FLYD_MODELS_PATH` points at another file.
+
+A `claude` entry in `crew` or `design` may name an `effort` (`low`, `medium`,
+`high`, `xhigh`, `max`); without one it is `xhigh`. Every Claude Code session
+that works in a folder (a crewmate, a Designer editing a project) starts on
+Flyd's fixed setup, not George's personal one: an explicit `--model` and
+`--effort`, no connector (MCP) server, and none of his hooks
+(`claudeWorkerArgs` in `cli/src/command/design-claude.ts`). His skills still
+load, so the taste skills Flyd writes reach the workers. A crew task records
+the model its session reported (`sessionModel`).
 
 ## OpenCode is only for DeepSeek
 
@@ -73,7 +82,7 @@ DeepSeek on OpenCode Go first, Codex on the ChatGPT plan behind it, no metered k
 | `quick`: query rewrites, the view's routing, retold answers, status lines, typing prediction, reply summaries | DeepSeek V4.1 Flash on OpenCode Go, then Claude Haiku 5.5 | Reply summaries can fall back to xAI Grok (`XAI_API_KEY` or the grok CLI's key) |
 | `background`: learning, synthesis, curation, the news edition, the council, taste | DeepSeek V4.1 Flash on OpenCode Go, then Claude Haiku 5.5 | |
 | `worker`: overlay questions (fn key, text and voice), LIVE's look-ups and actions, `flyd code` | DeepSeek V4.1 Flash on OpenCode Go, then Claude Haiku 5.5 | Each entry needs its provider's key; `/free` models are dropped when a paid one is listed. Screenshots go to this job: DeepSeek V4.1 Flash on OpenCode Go reads images (checked live 2026-12-15) |
-| `crew`: `flyd crew`, `start_coding_task` | Claude Code (`claude -p`) on George's subscription, its own default model | `claude/<model>` or `cursor/<model>`; later entries are backups a refused crewmate moves to in the same worktree. None by default: a limited Claude waits |
+| `crew`: `flyd crew`, `start_coding_task` | Claude Code (`claude -p`) on George's subscription; `default` means Sonnet | `claude/<model>` or `cursor/<model>`; later entries are backups a refused crewmate moves to in the same worktree. None by default: a limited Claude waits |
 | `design`: the Creative Director, Flyd's review of a lab, the Designers | Claude Opus through the `claude` CLI on George's subscription, never the metered `CLAUDE_API_KEY` | The first `claude` entry is used; `FLYD_CLAUDE_BIN` names the CLI. A plan limit or missing login stops the lab and George is told why |
 | `images` | Codex (the ChatGPT/Codex allowance) | The only job allowed on `imagesOnly` providers |
 | `checker`: the Chief of Staff's acceptance check, the crew's independent diff review, a background job's checker turn | Empty: another model family than the one that built the work, picked from the text jobs' models (`chat`, `quick`, `background`) | A checker of the builder's own family shares its blind spots (`checkerModelChain` in `cli/src/lib/config.ts`, families from `modelFamily` in `model-routing.ts`). Listing entries here limits the choice to them. Only when no other family is configured does each check run on the models it used before (quick, background, chat). |

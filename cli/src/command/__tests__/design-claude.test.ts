@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { claudeArgs, claudeBinary, claudeMessage, classifyClaudeFailure, completeWithClaude, DesignModelError, designModel, makeWithClaude, subscriptionEnv, type SpawnClaude } from "../design-claude.js";
+import { setModelRouting } from "../../runtime/model-routing.js";
+import { claudeArgs, claudeBinary, claudeWorkerArgs, claudeMessage, classifyClaudeFailure, completeWithClaude, DesignModelError, designModel, makeWithClaude, subscriptionEnv, type SpawnClaude } from "../design-claude.js";
 
 // The design team on Claude Opus through George's subscription (the claude CLI), never the metered API key.
 
@@ -131,6 +132,39 @@ describe("the design team's Claude", () => {
       spawnClaude: cli([INIT, { type: "result", subtype: "success", is_error: true, result: "You've hit your limit · resets 9pm (Asia/Singapore)" }]),
     }).catch((error: unknown) => error);
     expect((limit as DesignModelError).kind).toBe("limit");
+  });
+
+  it("starts a build Designer on Flyd's fixed worker setup, never George's personal one", async () => {
+    const result = { type: "result", subtype: "success", is_error: false, result: "built" };
+    const flag = (args: string[], name: string) => args[args.indexOf(name) + 1];
+    const seen: { args?: string[] } = {};
+    await makeWithClaude("/site", "-Build V2.", { binary: "/bin/claude", env: {}, spawnClaude: cli([INIT, result], seen) });
+    const args = seen.args!;
+    // The model and effort Flyd names, not whatever his editor last used.
+    expect(flag(args, "--model")).toBe("opus");
+    expect(flag(args, "--effort")).toBe("xhigh");
+    // No connector reachable and none of his hooks run, yet his skills (Flyd's taste skills among them) still load.
+    expect(args).toContain("--strict-mcp-config");
+    expect(JSON.parse(flag(args, "--settings"))).toEqual({ disableAllHooks: true });
+    expect(args).not.toContain("--setting-sources");
+    // The prompt is the one positional, even when it starts with a dash.
+    expect(args.slice(-2)).toEqual(["--", "-Build V2."]);
+
+    try {
+      setModelRouting({ jobs: { design: [{ provider: "claude", model: "sonnet", effort: "high" }] } });
+      const configured: { args?: string[] } = {};
+      await makeWithClaude("/site", "Build V2.", { binary: "/bin/claude", env: {}, spawnClaude: cli([INIT, result], configured) });
+      expect(flag(configured.args!, "--model")).toBe("sonnet");
+      expect(flag(configured.args!, "--effort")).toBe("high");
+      // An entry without an effort keeps the worker default rather than inheriting his own.
+      setModelRouting({ jobs: { design: [{ provider: "claude", model: "opus" }] } });
+      const bare: { args?: string[] } = {};
+      await makeWithClaude("/site", "Build V2.", { binary: "/bin/claude", env: {}, spawnClaude: cli([INIT, result], bare) });
+      expect(flag(bare.args!, "--effort")).toBe("xhigh");
+    } finally {
+      setModelRouting(null);
+    }
+    expect(() => claudeWorkerArgs(" ")).toThrow(/named model/);
   });
 
   it("never calls the real CLI under tests", async () => {
