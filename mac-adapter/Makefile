@@ -24,6 +24,9 @@ bundle: build
 	cp Notices/Scrawl-MIT.txt "$(APP_DIR)/Contents/Resources/Scrawl-MIT.txt"
 	/usr/libexec/PlistBuddy -c "Add :FlydRepoRoot string $(REPO_ROOT)" "$(APP_DIR)/Contents/Info.plist" 2>/dev/null || \
 		/usr/libexec/PlistBuddy -c "Set :FlydRepoRoot $(REPO_ROOT)" "$(APP_DIR)/Contents/Info.plist"
+	@# The commit the app is built from, only from a clean adapter tree: Core reads it to tell whether merged app work is installed.
+	@commit=$$( { git -C "$(REPO_ROOT)" status --porcelain --untracked-files=no -- mac-adapter 2>/dev/null | grep -q . ; } || git -C "$(REPO_ROOT)" rev-parse HEAD 2>/dev/null ); \
+	if [ -n "$$commit" ]; then /usr/libexec/PlistBuddy -c "Add :FlydBuildCommit string $$commit" "$(APP_DIR)/Contents/Info.plist"; fi
 	@if [ -n "$(FLYD_CODESIGN_IDENTITY)" ]; then \
 		/usr/bin/security unlock-keychain -p "$(FLYD_CODESIGN_KEYCHAIN_PASSWORD)" "$(FLYD_CODESIGN_KEYCHAIN)"; \
 		/usr/bin/security set-key-partition-list -S apple-tool:,apple: -s -k "$(FLYD_CODESIGN_KEYCHAIN_PASSWORD)" "$(FLYD_CODESIGN_KEYCHAIN)" >/dev/null 2>&1 || true; \

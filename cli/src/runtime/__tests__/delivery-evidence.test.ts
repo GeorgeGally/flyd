@@ -3,10 +3,12 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { assessDelivery, assessLiveDelivery, gitContainsCommit, resolveBuildCommit } from "../delivery-evidence.js";
+import { assessDelivery, gitContainsCommit, gitHasCommit, observeRunningBuild, readBuildCommit, resolveBuildCommit, surfacesFor } from "../delivery-evidence.js";
 
 const TEST_PORT = 14821;
 const CORE_URL = `http://127.0.0.1:${TEST_PORT}`;
+const assessLiveDelivery = async (pr: Parameters<typeof assessDelivery>[0], url: string, contains: Parameters<typeof assessDelivery>[2]) =>
+  assessDelivery(pr, await observeRunningBuild(`${url}/health`), contains);
 
 function git(repo: string, ...args: string[]): string {
   return execFileSync("git", ["-C", repo, "-c", "user.name=Test", "-c", "user.email=test@example.test", "-c", "commit.gpgsign=false", ...args], {
@@ -42,6 +44,38 @@ describe("delivery evidence", () => {
       .toEqual({ attribution: "direct_verified", completed: true });
     expect(assessDelivery({ merged: true, mergeCommitSha: sha, changedPaths: ["mac-adapter/Sources/main.swift"] }, { buildCommit: sha }, () => true))
       .toEqual({ attribution: "unknown", completed: false });
+  });
+
+  it("asks one surface only whether its running build carries the merge", () => {
+    const sha = "a".repeat(40);
+    const pr = { merged: true, mergeCommitSha: sha, changedPaths: ["cli/src/server.ts", "mac-adapter/Sources/main.swift"] };
+    expect(assessDelivery(pr, { buildCommit: sha }, () => true).completed).toBe(false);
+    expect(assessDelivery(pr, { buildCommit: sha }, () => true, "core").completed).toBe(true);
+    expect(assessDelivery(pr, { buildCommit: sha }, () => false, "app").completed).toBe(false);
+    expect(assessDelivery(pr, { buildCommit: null }, () => true, "phone").completed).toBe(false);
+  });
+
+  it("knows which running builds a change needs, and that tests and docs need none", () => {
+    expect(surfacesFor(["cli/src/server.ts"])).toEqual(["core", "phone"]);
+    expect(surfacesFor(["mac-adapter/Sources/main.swift", "mac-adapter/Tests/FlydTests/X.swift"])).toEqual(["app"]);
+    expect(surfacesFor(["deploy/mobile/install-tailnet-host.sh"])).toEqual(["phone"]);
+    expect(surfacesFor(["docs/product/x.md", "cli/src/watch/__tests__/watch.test.ts", "cli/src/a.test.ts", "AGENTS.md"])).toEqual([]);
+  });
+
+  it("reads a stamped build first, and tells a commit the checkout has from one it never fetched", () => {
+    const root = mkdtempSync(join(tmpdir(), "flyd-build-stamp-"));
+    try {
+      const repo = makeRepo(root);
+      const head = commit(repo, "one");
+      writeFileSync(join(root, "BUILD_COMMIT"), "b".repeat(40) + "\n", "utf8");
+      expect(readBuildCommit(root)).toBe("b".repeat(40));
+      writeFileSync(join(repo, "BUILD_COMMIT"), "not a commit\n", "utf8");
+      expect(readBuildCommit(repo)).toBe(head);
+      expect(gitHasCommit(repo)(head)).toBe(true);
+      expect(gitHasCommit(repo)("c".repeat(40))).toBe(false);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it("stamps no build commit while tracked source differs from HEAD", () => {
