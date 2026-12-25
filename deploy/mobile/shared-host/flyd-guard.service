@@ -1,0 +1,14 @@
+[Unit]
+Description=Keep Flyd away from this host's other services
+Before=flyd-mobile.service
+After=network-pre.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStartPre=-/usr/sbin/nft delete table inet flyd_guard
+ExecStart=/usr/sbin/nft -f /etc/flyd/flyd-guard.nft
+ExecStop=/usr/sbin/nft delete table inet flyd_guard
+
+[Install]
+WantedBy=multi-user.target

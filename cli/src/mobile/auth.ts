@@ -26,10 +26,12 @@ export class MobileAuth {
       }).immediate();
     } finally { db.close(); }
   }
-  pair(): string {
+  /** A one-use code, valid for `minutes` (1-60, default 10); a new code replaces any earlier one. */
+  pair(minutes = 10): string {
+    if (!Number.isInteger(minutes) || minutes < 1 || minutes > 60) throw new Error("A pairing code lasts 1 to 60 minutes");
     return this.use(state => {
       const code = randomBytes(24).toString("base64url");
-      state.pairing = { digest: hash(code), expires: this.now() + 10 * 60_000 }; return code;
+      state.pairing = { digest: hash(code), expires: this.now() + minutes * 60_000 }; return code;
     });
   }
   login(code: string): { token: string; session: Session } | null {

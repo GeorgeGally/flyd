@@ -8,6 +8,14 @@ import { anthropicTokens, openAITokens, recordTokenUsage } from "./token-usage.j
 import { meteredCall, meteredEnabled, MeteredBudgetError } from "./metered-budget.js";
 import { opencodeHeaders } from "../runtime/opencode-headers.js";
 import { deepseekShortAnswer } from "../runtime/claude-thinking.js";
+import { refuseForText } from "../runtime/provider-policy.js";
+import { codexComplete, codexPrompt, codexSignedIn, isCodexModel, type CodexTurn } from "./codex-chat.js";
+
+/** A text answer from the Codex CLI on the ChatGPT plan; the provider policy still decides whether it may be used. */
+async function codexText(model: string, system: string | undefined, prompt: string, history?: CodexTurn[], signal?: AbortSignal): Promise<string> {
+  refuseForText(model, "this call");
+  return codexComplete(model, codexPrompt(system ? withoutCacheBreak(system) : system, prompt, history), { signal });
+}
 
 interface FixtureRule {
   /** Prompt must contain this substring. */
@@ -260,7 +268,9 @@ export async function query(
   if (system) system = withoutCacheBreak(system);
   const enriched = await enrichResolutionPromptWithEvidence(prompt, system);
   const resolvedPrompt = enriched.prompt;
-  const once = (candidate: string) => usesOpenAITransport(candidate)
+  const once = (candidate: string) => isCodexModel(candidate)
+    ? codexText(candidate, system, resolvedPrompt)
+    : usesOpenAITransport(candidate)
     ? queryOpenAI(resolvedPrompt, candidate, system, options)
     : queryAnthropic(resolvedPrompt, candidate, system, options);
   let response: string;
@@ -296,6 +306,11 @@ export async function streamQuery(
   system?: string,
 ): Promise<string> {
   const m = model ?? defaultModel();
+  if (isCodexModel(m)) {
+    const answer = await codexText(m, system, prompt);
+    onToken(answer);
+    return answer;
+  }
   return usesOpenAITransport(m)
     ? streamOpenAI(prompt, onToken, m, system)
     : streamAnthropic(prompt, onToken, m, system);
@@ -310,6 +325,8 @@ export async function agentLoop(
   maxIterations = TOOL_CALL_CEILING,
   options: AgentLoopOptions = {},
 ): Promise<string> {
+  // Codex answers in text from the prompt; Flyd's tools are not offered to it.
+  if (isCodexModel(model)) return codexText(model, system, userMessage, options.history, options.signal);
   return usesOpenAITransport(model)
     ? openAIAgentTransport(model) === "responses"
       ? agentLoopOpenAIResponses(withoutCacheBreak(system), userMessage, tools, onToolCall, model, maxIterations, options)
@@ -535,6 +552,13 @@ export async function probeChatModel(model: string, timeoutMs = 15_000): Promise
   const started = Date.now();
   let provider = "unconfigured";
   try {
+    if (isCodexModel(model)) {
+      refuseForText(model, "this call");
+      provider = resolveModelConnection(model).providerIdentity;
+      // A sign-in check, not a model call: probing must not spend the plan.
+      if (!(await codexSignedIn())) throw new Error("Codex is not signed in on this host (run codex login)");
+      return { model, provider, ok: true, latencyMs: Date.now() - started };
+    }
     const connection = resolveModelConnection(model);
     provider = connection.providerIdentity;
     const signal = AbortSignal.timeout(timeoutMs);
@@ -588,6 +612,7 @@ export async function boundedQuery(input: BoundedQueryInput): Promise<string> {
   const connection = resolveModelConnection(input.model);
   if (connection.providerIdentity !== input.providerIdentity) throw new Error("Preparation provider changed");
   if (!Number.isInteger(input.maxTokens) || input.maxTokens < 1) throw new Error("Invalid preparation output budget");
+  if (isCodexModel(input.model)) return codexText(input.model, undefined, input.prompt, undefined, input.signal);
   if (usesOpenAITransport(input.model)) {
     const { default: OpenAI } = await import("openai");
     const client = new OpenAI({ ...openAIClientOptions(connection.apiKey, connection.baseURL), maxRetries: 0 });

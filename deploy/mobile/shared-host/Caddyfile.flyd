@@ -1,0 +1,16 @@
+# >>> flyd (managed by deploy/mobile/shared-host/install.sh)
+# Flyd phone: Node on 127.0.0.1:4819, for tailnet devices only. The certificate for this
+# machine's *.ts.net name comes from flyd-ts-cert (dns-01 through tailscaled), renewed by
+# flyd-ts-cert.timer. Caddy keeps the Host header, which Flyd checks against its exact
+# FLYD_MOBILE_ORIGIN. Anyone reaching this name from outside the tailnet is dropped. No access log.
+{$FLYD_HOSTS} {
+	tls /etc/flyd/ts-cert/{$FLYD_HOSTS}.crt /etc/flyd/ts-cert/{$FLYD_HOSTS}.key
+	@outside not remote_ip 100.64.0.0/10 fd7a:115c:a1e0::/48
+	abort @outside
+	encode zstd gzip
+	request_body {
+		max_size 3MB
+	}
+	reverse_proxy 127.0.0.1:4819
+}
+# <<< flyd

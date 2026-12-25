@@ -1,9 +1,10 @@
-const ROUTE_NAMES: Record<string, string> = { opencode: "OpenCode", "opencode-go": "OpenCode Go", openrouter: "OpenRouter", commandcode: "CommandCode", cursor: "Cursor" };
+const ROUTE_NAMES: Record<string, string> = { opencode: "OpenCode", "opencode-go": "OpenCode Go", openrouter: "OpenRouter", commandcode: "CommandCode", cursor: "Cursor", codex: "Codex" };
 
 /** A provider/model id as people say it: "anthropic:claude-sonnet-5-5" reads "Claude Sonnet 5.5", "opencode-go/gpt-6-luna" reads "GPT-6 Luna through OpenCode Go". */
 export function modelName(id: string): string {
   const route = /^([a-z-]+)[:/]/i.exec(id)?.[1]?.toLowerCase();
   const bare = id.replace(/^[a-z-]+[:/]/i, "").split("/").pop() ?? id;
+  if (route === "codex" && /^default$/i.test(bare)) return "Codex";
   const claude = /^claude-(opus|sonnet|haiku|fable)-(\d+)(?:-(\d+))?/i.exec(bare);
   const alias = /^(opus|sonnet|haiku|fable)$/i.exec(bare);
   const gpt = /^gpt-(\d[\d.]*[a-z]?)(?:-(.+))?$/i.exec(bare);

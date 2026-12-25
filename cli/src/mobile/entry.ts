@@ -115,8 +115,9 @@ export async function runMobile(args: string[] = []): Promise<void> {
   if (resolve(FLYD_DIR) !== dir) throw new Error("A cached Flyd configuration points at another state directory; launch the mobile entry in a fresh process");
   const privateDir = join(dir, "mobile"), auth = new MobileAuth(privateDir);
   const action = args[0] ?? "serve";
-  if (args.length > 1 || !["serve", "pair", "revoke", "connect", "disconnect"].includes(action)) throw new Error("Usage: flyd mobile [connect|disconnect|serve|pair|revoke]");
-  if (action === "pair") { console.log(`Pairing code (one use, expires in 10 minutes):\n${auth.pair()}`); return; }
+  const pairMinutes = action === "pair" && args.length === 2 && /^\d+$/.test(args[1]!) ? Number(args[1]) : undefined;
+  if ((args.length > 1 && pairMinutes === undefined) || !["serve", "pair", "revoke", "connect", "disconnect"].includes(action)) throw new Error("Usage: flyd mobile [connect|disconnect|serve|pair [minutes]|revoke]");
+  if (action === "pair") { const minutes = pairMinutes ?? 10; const code = auth.pair(minutes); console.log(`Pairing code (one use, expires in ${minutes} minutes):\n${code}`); return; }
   if (action === "revoke") { auth.revokeAll(); console.log("All mobile sessions and pairing codes revoked."); return; }
   if (action === "connect") {
     const { origin: phone } = connectPhone(dir);

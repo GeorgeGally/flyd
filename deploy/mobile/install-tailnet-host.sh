@@ -2,31 +2,41 @@
 # Installs or updates Flyd mobile on a systemd host and publishes it to the tailnet only.
 # Run from a copy of this repository:
 #   sudo bash deploy/mobile/install-tailnet-host.sh [--label "your PC"] [--timezone Area/City] [--seed DIR]
+#     [--models FILE] [--codex] [--no-serve]
+# --seed DIR    memory made by export-memory-seed.sh (or the four Markdown files), copied once
+# --models FILE the host's models.json, copied once
+# --codex       installs the Codex CLI for the service, so models.json can route text to the
+#               ChatGPT plan; sign it in with `sudo flyd-mobile-admin codex login`
+# --no-serve    leaves publishing to the host's own HTTPS proxy (see shared-host/) instead of
+#               Tailscale Serve, for a host whose 443 already belongs to a web server
 set -euo pipefail
 umask 022
 
-label="your PC"; zone=""; seed=""
+label="your PC"; zone=""; seed=""; models=""; codex=""; serve=1
 while [ $# -gt 0 ]; do
   case "$1" in
     --label) label="$2"; shift 2 ;;
     --timezone) zone="$2"; shift 2 ;;
     --seed) seed="$2"; shift 2 ;;
+    --models) models="$2"; shift 2 ;;
+    --codex) codex=1; shift ;;
+    --no-serve) serve=""; shift ;;
     *) echo "Unknown option $1" >&2; exit 2 ;;
   esac
 done
 [ "$(id -u)" = 0 ] || { echo "Run with sudo." >&2; exit 1; }
 repo="$(cd "$(dirname "$0")/../.." && pwd)"
 port=4819
-seed_files="USER.md SOUL.md TASTE.md MEMORY.md"
+codex_version="0.162.0"
+. "$(dirname "$0")/seed-lib.sh"
 if [ -n "$seed" ]; then
-  found=""
-  for file in $seed_files; do [ -f "$seed/$file" ] && found=1; done
-  [ -n "$found" ] || { echo "No seed file ($seed_files) in $seed. Nothing was changed." >&2; exit 1; }
+  seed_has_content "$seed" || { echo "No seed file ($seed_files $seed_databases) in $seed. Nothing was changed." >&2; exit 1; }
 fi
+if [ -n "$models" ] && [ ! -f "$models" ]; then echo "No models file at $models. Nothing was changed." >&2; exit 1; fi
 
 # Refuse to take over a Serve or Funnel entry someone else set up, before changing anything.
 serving="$(tailscale serve status --json)"
-if [ "$(printf '%s' "$serving" | tr -d '[:space:]')" != "{}" ] && ! printf '%s' "$serving" | grep -q "127.0.0.1:$port"; then
+if [ -n "$serve" ] && [ "$(printf '%s' "$serving" | tr -d '[:space:]')" != "{}" ] && ! printf '%s' "$serving" | grep -q "127.0.0.1:$port"; then
   echo "Tailscale Serve already publishes something else on this host. Nothing was changed." >&2; exit 1
 fi
 if printf '%s' "$serving" | tr -d '[:space:]' | grep -q '"AllowFunnel":{[^}]*true'; then
@@ -37,6 +47,10 @@ if [ ! -x /usr/bin/node ] || [ ! -x /usr/bin/npm ]; then
   { apt-get update && apt-get install -y nodejs npm build-essential python3; } </dev/null
 fi
 [ "$(/usr/bin/node -p 'process.versions.node.split(".")[0]')" -ge 22 ] || { echo "Flyd needs Node 22 or newer at /usr/bin/node." >&2; exit 1; }
+if [ -n "$models" ]; then
+  /usr/bin/node -e 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))' "$models" 2>/dev/null \
+    || { echo "$models is not valid JSON. Stopped before installing Flyd." >&2; exit 1; }
+fi
 id flyd >/dev/null 2>&1 || useradd --system --user-group --home-dir /var/lib/flyd --shell /usr/sbin/nologin flyd
 install -d -o flyd -g flyd -m 0700 /var/lib/flyd /var/lib/flyd/.flyd
 install -d -m 0700 /etc/flyd
@@ -74,21 +88,37 @@ ENV
 fi
 
 # A one-time copy of these files only: never overwrite what the phone has since learned.
-if [ -n "$seed" ]; then
-  for file in $seed_files; do
-    target="/var/lib/flyd/.flyd/$file"
-    if [ -f "$seed/$file" ] && [ ! -e "$target" ]; then install -o flyd -g flyd -m 0600 "$seed/$file" "$target"; fi
-  done
+if [ -n "$seed" ]; then install_seed "$seed" /var/lib/flyd/.flyd flyd; fi
+if [ -n "$models" ] && [ ! -e /var/lib/flyd/.flyd/models.json ]; then
+  install -o flyd -g flyd -m 0600 "$models" /var/lib/flyd/.flyd/models.json
+fi
+
+# The Codex CLI, built as the service user like Flyd, outside the release so an update keeps it.
+if [ -n "$codex" ]; then
+  if [ "$(/opt/flyd/codex/bin/codex --version 2>/dev/null || true)" != "codex-cli $codex_version" ]; then
+    tmp="$(mktemp -d)"; chown flyd:flyd "$tmp"
+    runuser -u flyd -- env HOME="$tmp" PATH=/usr/bin:/bin npm install --prefix "$tmp/codex" --no-audit --no-fund "@openai/codex@$codex_version" </dev/null
+    rm -rf /opt/flyd/codex.new && mv "$tmp/codex" /opt/flyd/codex.new && rm -rf "$tmp"
+    install -d -m 0755 /opt/flyd/codex.new/bin
+    ln -sfn ../node_modules/.bin/codex /opt/flyd/codex.new/bin/codex
+    chown -R root:root /opt/flyd/codex.new && chmod -R a+rX,go-w /opt/flyd/codex.new
+    rm -rf /opt/flyd/codex && mv /opt/flyd/codex.new /opt/flyd/codex
+  fi
+  install -d -o flyd -g flyd -m 0700 /var/lib/flyd/.codex
+  grep -q '^FLYD_CODEX_BIN=' /etc/flyd/mobile.env || echo "FLYD_CODEX_BIN=/opt/flyd/codex/bin/codex" >> /etc/flyd/mobile.env
+  grep -q '^CODEX_HOME=' /etc/flyd/mobile.env || echo "CODEX_HOME=/var/lib/flyd/.codex" >> /etc/flyd/mobile.env
 fi
 
 install -m 0644 "$repo/deploy/mobile/flyd-mobile.service" /etc/systemd/system/flyd-mobile.service
 cat > /usr/local/bin/flyd-mobile-admin <<'ADMIN'
 #!/usr/bin/env bash
-# sudo flyd-mobile-admin pair|revoke|whatsapp connect
+# sudo flyd-mobile-admin pair [minutes]|revoke|whatsapp connect|codex login|codex status
 case "$*" in
-  pair|revoke) entry=dist/mobile/entry.js ;;
+  pair|revoke|"pair "[1-9]|"pair "[1-5][0-9]|"pair 60") entry=dist/mobile/entry.js ;;
   "whatsapp connect") entry=dist/entry.js ;;
-  *) echo "Usage: sudo flyd-mobile-admin pair|revoke|whatsapp connect" >&2; exit 2 ;;
+  "codex login") exec runuser -u flyd -- env HOME=/var/lib/flyd CODEX_HOME=/var/lib/flyd/.codex /opt/flyd/codex/bin/codex login --device-auth ;;
+  "codex status") exec runuser -u flyd -- env HOME=/var/lib/flyd CODEX_HOME=/var/lib/flyd/.codex /opt/flyd/codex/bin/codex login status ;;
+  *) echo "Usage: sudo flyd-mobile-admin pair [minutes]|revoke|whatsapp connect|codex login|codex status" >&2; exit 2 ;;
 esac
 cd /opt/flyd/current/cli && exec runuser -u flyd -- env HOME=/var/lib/flyd /usr/bin/node "$entry" "$@"
 ADMIN
@@ -104,5 +134,9 @@ for _ in $(seq 1 30); do
 done
 curl -fsS -H "Host: $host" "http://127.0.0.1:$port/healthz" >/dev/null || { journalctl -u flyd-mobile -n 30 --no-pager >&2; exit 1; }
 
-tailscale serve --bg --https=443 "http://127.0.0.1:$port"
-echo "Flyd is at $origin (tailnet only). For a one-use pairing code: sudo flyd-mobile-admin pair"
+if [ -n "$serve" ]; then
+  tailscale serve --bg --https=443 "http://127.0.0.1:$port"
+  echo "Flyd is at $origin (tailnet only). For a one-use pairing code: sudo flyd-mobile-admin pair"
+else
+  echo "Flyd answers on 127.0.0.1:$port for $origin. Publish it with this host's proxy (deploy/mobile/shared-host/), then: sudo flyd-mobile-admin pair"
+fi
