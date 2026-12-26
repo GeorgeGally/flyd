@@ -64,6 +64,12 @@ chown -R flyd:flyd "$build"
 # Ubuntu's npm 9 rejects the file: override in package.json, so build with a pinned npm 10.
 # `hash -r` makes bash pick it up. No standard input: it may carry the model key.
 runuser -u flyd -- env HOME="$build" PATH="$build/npm/node_modules/.bin:/usr/bin:/bin" bash -c 'cd "$HOME" && npm install --prefix "$HOME/npm" --no-audit --no-fund npm@10.9.9 && hash -r && cd cli && npm ci --no-audit --no-fund && npm run build' </dev/null
+# The commit this release is built from, when the copy is a clean Git checkout, so the Mac can tell whether merged
+# work has reached the phone (served on /healthz). No stamp otherwise: the Mac then says it cannot tell.
+if commit="$(git -c safe.directory="$repo" -C "$repo" rev-parse HEAD 2>/dev/null)" \
+  && [ -z "$(git -c safe.directory="$repo" -C "$repo" status --porcelain --untracked-files=no -- cli 2>/dev/null)" ]; then
+  printf '%s\n' "$commit" > "$build/cli/BUILD_COMMIT"
+fi
 release="/opt/flyd/releases/$(date -u +%Y%m%d%H%M%S)"
 install -d -m 0755 "$release"
 mv "$build/cli" "$release/cli"

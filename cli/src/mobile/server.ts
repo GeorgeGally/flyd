@@ -18,6 +18,8 @@ export interface MobileServerOptions {
   origin: string;
   /** What the phone calls the machine serving it, such as "your PC". */
   hostLabel?: string;
+  /** The commit this server was built from, if known: build identity, no personal content, shown on /healthz. */
+  buildCommit?: string | null;
   auth: MobileAuth;
   requests: MobileRequests;
   /** Read-only projection from the canonical local meeting-prep store, never mobile task authority. */
@@ -164,7 +166,7 @@ export class MobileServer {
     const path = url.pathname;
     const asset = (type: string, content: string | Buffer): void => { res.writeHead(200, { "Content-Type": type }); res.end(content); };
     if (req.method === "GET") {
-      if (path === "/healthz") { json(res, 200, { ok: true }); return; }
+      if (path === "/healthz") { json(res, 200, { ok: true, buildCommit: this.options.buildCommit ?? null }); return; }
       if (path === "/mobile.css") { asset("text/css", MOBILE_STYLE); return; }
       if (path === "/people.js") { asset("text/javascript", PEOPLE_SCRIPT); return; }
       if (path === "/mail.js") { asset("text/javascript", MAIL_SCRIPT); return; }

@@ -8,7 +8,8 @@ import { describeLoops, dismissLoops, foldFacts, nextRung, purgeWordsBefore, rea
 import { markSeen } from "../reach.js";
 import { readTradingPc, seedFromHourly, UNREACHABLE_CHECKS } from "../senses/machines.js";
 import { teamFacts, decisionSeverity } from "../senses/team.js";
-import { errorClass, failingStreak, readDrift, readHermesJobs } from "../senses/jobs.js";
+import { errorClass, failingStreak, readHermesJobs } from "../senses/jobs.js";
+import { deliveryFacts, deliverySense, plainTitle, type DeliveryGit, type MergedPull } from "../senses/delivery.js";
 import { codeSense, readRepoCi } from "../senses/code.js";
 import { followUpFacts, wordsSense } from "../senses/words.js";
 import { addAgendaItem, disableAgendaItem, readAgenda } from "../../runtime/agenda.js";
@@ -435,14 +436,73 @@ describe("senses", () => {
     expect(errorClass("RuntimeError: HTTP 404: anthropic/x is no longer available")).toBe("HTTP 404, the model it names is no longer available");
   });
 
-  it("jobs: merged work not running is a fact after six hours", async () => {
-    const health = async () => ({ buildCommit: "aaaaaaa1" });
-    const head = async () => "bbbbbbb2";
-    const first = await readDrift({}, at(9), { health, head });
-    expect(first.facts).toHaveLength(0);
-    const later = await readDrift(first.cursor, at(16), { health, head });
-    expect(later.facts[0]).toMatchObject({ kind: "drift", since: at(9).toISOString() });
-    expect((await readDrift(later.cursor, at(17), { health, head: async () => "aaaaaaa1" })).facts).toHaveLength(0);
+  it("delivery: merged work a place does not run yet is one fact per place, after six hours, said the same way while it lasts", () => {
+    // Commits as a line: c1 <- c2 <- c3. The running builds and merges point into it.
+    const order = ["c1", "c2", "c3"];
+    const git = (head: string | null = "c3"): DeliveryGit => ({
+      contains: (ancestor, descendant) => order.includes(ancestor) && order.includes(descendant) && order.indexOf(ancestor) <= order.indexOf(descendant),
+      has: (sha) => order.includes(sha), head,
+    });
+    const pull = (number: number, sha: string, surfaces: MergedPull["surfaces"], hour: number): MergedPull => ({
+      number, title: `fix(watch): thing ${number} (#${number})`, url: `https://github.com/g/flyd/pull/${number}`, mergedAt: at(hour).toISOString(), sha, surfaces,
+    });
+    const pulls = [pull(1, "c2", ["core", "phone"], 8), pull(2, "c3", ["app"], 9), pull(3, "c3", [], 9)];
+    const fresh = deliveryFacts(pulls, { core: "c1", app: "c2", phone: undefined }, git(), {}, at(10));
+    expect(fresh.facts).toHaveLength(0);
+    expect(Object.keys(fresh.since).sort()).toEqual(["app", "core"]);
+    const later = deliveryFacts(pulls, { core: "c1", app: "c2", phone: undefined }, git(), fresh.since, at(16));
+    expect(later.facts.map((item) => item.key).sort()).toEqual(["delivery:app", "delivery:core"]);
+    const core = later.facts.find((item) => item.key === "delivery:core")!;
+    expect(core).toMatchObject({ kind: "drift", severity: 2, since: at(10).toISOString(), data: { pulls: [1], pulled: true } });
+    expect(core.detail).toContain("#1 thing 1");
+    expect(core.detail).toContain("Restarting Flyd");
+    // A newer merge while still behind keeps the same words: no second telling.
+    const more = deliveryFacts([...pulls, pull(4, "c3", ["core"], 15)], { core: "c1", app: "c2", phone: undefined }, git(), later.since, at(18));
+    expect(more.facts.find((item) => item.key === "delivery:core")).toMatchObject({ title: core.title, since: core.since });
+    // Running it: nothing to say. Unreadable, or built from a commit this checkout never saw: unknown, kept.
+    const caught = deliveryFacts(pulls, { core: "c3", app: null, phone: "elsewhere" }, git(), later.since, at(18));
+    expect(caught.facts).toHaveLength(0);
+    expect(caught.keep.sort()).toEqual(["delivery:app", "delivery:phone"]);
+    expect(caught.since).toEqual({ app: at(10).toISOString() });
+  });
+
+  it("delivery: a checkout that has not pulled the merge says so, and the phone is only checked when named", () => {
+    const git: DeliveryGit = { contains: (ancestor, descendant) => ancestor === descendant, has: (sha) => sha === "old", head: "old" };
+    const pulls: MergedPull[] = [{ number: 7, title: "feat: phone alerts", url: "u", mergedAt: at(1).toISOString(), sha: "new", surfaces: ["core", "phone"] }];
+    const { facts } = deliveryFacts(pulls, { core: "old", app: undefined, phone: "old" }, git, {}, at(12));
+    expect(facts.map((item) => item.key)).toEqual(["delivery:core", "delivery:phone"]);
+    expect(facts[0]!.detail).toContain("has not pulled it yet");
+    expect(facts[1]!.title).toContain("not on your phone yet");
+    expect(plainTitle("fix(llm)!: reject cut-off replies (#536)")).toBe("reject cut-off replies");
+  });
+
+  it("delivery: reads merged pull requests once, and is unknown when GitHub does not answer", async () => {
+    const calls: string[] = [];
+    const responses: Record<string, unknown> = {
+      "/repos/g/flyd": { default_branch: "main" },
+      "/repos/g/flyd/pulls?state=closed&base=main&sort=updated&direction=desc&per_page=30": [
+        { number: 9, title: "fix: x", html_url: "https://github.com/g/flyd/pull/9", merged_at: at(1).toISOString(), merge_commit_sha: "new" },
+        { number: 8, title: "closed unmerged", html_url: "u", merged_at: null, merge_commit_sha: "z" },
+      ],
+      "/repos/g/flyd/pulls/9/files?per_page=100": [{ filename: "cli/src/server.ts" }],
+    };
+    const fetcher = (async (url: string) => {
+      const path = url.replace("https://api.github.com", "");
+      calls.push(path);
+      return path in responses ? new Response(JSON.stringify(responses[path])) : new Response("{}", { status: 500 });
+    }) as typeof fetch;
+    const sense = deliverySense({
+      fetch: fetcher, token: "t", repo: async () => ({ owner: "g", repo: "flyd" }),
+      builds: async () => ({ core: "old", app: undefined, phone: undefined }),
+      git: async () => ({ contains: (a, b) => a === b, has: () => true, head: "new" }),
+    });
+    const first = await sense.read(undefined, at(12));
+    expect(first.facts.map((item) => item.key)).toEqual(["delivery:core"]);
+    const second = await sense.read(first.cursor, at(13));
+    expect(second.facts).toHaveLength(1);
+    expect(calls.filter((path) => path.endsWith("/files?per_page=100"))).toHaveLength(1);
+    const down = deliverySense({ fetch: (async () => new Response("{}", { status: 502 })) as typeof fetch, token: "t", repo: async () => ({ owner: "g", repo: "flyd" }), builds: async () => ({ core: "old", app: undefined, phone: undefined }), git: async () => ({ contains: () => false, has: () => true, head: null }) });
+    await expect(down.read(first.cursor, at(14))).rejects.toThrow("GitHub 502");
   });
 
   it("code: red on main is everyone's; a red check on a docs-only pull request is too", async () => {

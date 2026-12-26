@@ -54,10 +54,11 @@ export interface WatchSummary {
 }
 
 export async function defaultSenses(): Promise<Sense[]> {
-  const [{ teamSense }, { codeSense }, { machinesSense }, { jobsSense }, { wordsSense }] = await Promise.all([
+  const [{ teamSense }, { codeSense }, { machinesSense }, { jobsSense }, { wordsSense }, { deliverySense }] = await Promise.all([
     import("./senses/team.js"), import("./senses/code.js"), import("./senses/machines.js"), import("./senses/jobs.js"), import("./senses/words.js"),
+    import("./senses/delivery.js"),
   ]);
-  return [teamSense(), codeSense(), machinesSense(), jobsSense(), wordsSense()];
+  return [teamSense(), codeSense(), machinesSense(), jobsSense(), wordsSense(), deliverySense()];
 }
 
 const minutesOf = (clock: string): number => { const [hours, minutes] = clock.split(":").map(Number) as [number, number]; return hours * 60 + minutes; };
