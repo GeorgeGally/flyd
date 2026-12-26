@@ -25,7 +25,7 @@ export interface CodeDeps extends GitHubDeps {
 let cachedToken: { value: string | undefined; at: number } | undefined;
 
 /** The token `gh` holds, when there is none in the environment. Never logged or stored. */
-async function githubToken(): Promise<string | undefined> {
+export async function githubToken(): Promise<string | undefined> {
   const env = process.env.GITHUB_TOKEN ?? process.env.GH_TOKEN;
   if (env) return env;
   if (cachedToken && Date.now() - cachedToken.at < 3_600_000) return cachedToken.value;

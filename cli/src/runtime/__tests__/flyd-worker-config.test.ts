@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { loadFlydWorkerConfig, loadFlydWorkerConfigs, parseEnvFile } from "../flyd-worker-config.js";
 import { DEFAULT_MODEL_ROUTING, type ModelRoute, type ModelRouting } from "../model-routing.js";
+import { KEYED_PROVIDERS } from "./keyed-providers.js";
 
-const worker = (...routes: ModelRoute[]): ModelRouting => ({ ...DEFAULT_MODEL_ROUTING, jobs: { ...DEFAULT_MODEL_ROUTING.jobs, worker: routes } });
+const worker = (...routes: ModelRoute[]): ModelRouting => ({ ...DEFAULT_MODEL_ROUTING, payPerUse: KEYED_PROVIDERS, jobs: { ...DEFAULT_MODEL_ROUTING.jobs, worker: routes } });
 
 describe("Flyd worker configuration", () => {
   it("loads the configured model without exposing the credential in its identity", () => {

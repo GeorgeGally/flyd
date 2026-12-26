@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { KEYED_PROVIDERS } from "../../runtime/__tests__/keyed-providers.js";
 
 const query = vi.fn();
 vi.mock("../../lib/llm.js", async (importOriginal) => ({ ...(await importOriginal<typeof import("../../lib/llm.js")>()), query }));
@@ -25,7 +26,7 @@ describe("flyd ask", () => {
   beforeEach(() => {
     query.mockReset();
     vi.stubEnv("COMMANDCODE_API_KEY", "cc-key");
-    setModelRouting({ jobs: { chat: [{ provider: "commandcode", model: "moonshot/kimi-k3" }] } });
+    setModelRouting({ payPerUse: KEYED_PROVIDERS, jobs: { chat: [{ provider: "commandcode", model: "moonshot/kimi-k3" }] } });
   });
   afterEach(() => { setModelRouting(null); vi.unstubAllEnvs(); process.exitCode = undefined; });
 

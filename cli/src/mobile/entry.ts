@@ -37,8 +37,9 @@ export async function createMobileServer({ origin, hostLabel }: { origin: string
   const scout = await import("../council/scout.js");
   const decisions = process.env.FLYD_DECISION_LOOP === "1" && process.env.FLYD_MOBILE_DECISIONS === "1"
     ? await import("./decision-offers.js") : undefined;
+  const { readBuildCommit } = await import("../runtime/delivery-evidence.js");
   const server = new Server({
-    origin, auth, requests, hostLabel, people: readMobilePeople,
+    origin, auth, requests, hostLabel, people: readMobilePeople, buildCommit: readBuildCommit(fileURLToPath(new URL("../..", import.meta.url))),
     ...(decisions ? { decisionCards: decisions.mobileDecisionCards, decide: decisions.mobileDecisionAction,
       decisionReceipt: decisions.mobileDecisionReceipt } : {}),
     // A canonical-owner's Google meeting attempts also appear in mobile Flyd chat.

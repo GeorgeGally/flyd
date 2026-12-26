@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { dirname, join } from "node:path";
 import { FLYD_DIR, getKey } from "./config.js";
 import { anthropicTokens, openAITokens, recordTokenUsage } from "./token-usage.js";
+import { billsPerCall } from "../runtime/model-routing.js";
 
 /**
  * Flyd's own Claude spend: every direct Anthropic API call is priced from its
@@ -137,8 +138,9 @@ export function spendStatus(now = new Date(), path = spendLedgerPath()): SpendSt
   return { month: ledger.month, usd: ledger.usd, cap, fraction, capped: ledger.usd >= cap, calls: ledger.calls, bySource: ledger.bySource };
 }
 
-/** Flyd's Claude calls are on: a key is present, FLYD_CLAUDE isn't 0, and this month is under the cap. */
+/** Flyd's pay-per-use Claude calls are on: George has allowed them, a key is present, FLYD_CLAUDE isn't 0, and this month is under the cap. */
 export function claudeAvailable(now = new Date()): boolean {
+  if (billsPerCall("anthropic")) return false;
   if (env("FLYD_CLAUDE") === "0") return false;
   if (!claudeApiKey()) return false;
   return !spendStatus(now).capped;

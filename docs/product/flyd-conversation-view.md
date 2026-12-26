@@ -93,7 +93,7 @@ Reference for the calm conversation view. Product authority: [personal-intellige
 ## Long-reply summaries (`summaries.ts`)
 
 - Long replies lead with a summary of at most three lines, outcome first, how the work was done left out. A reply of 700 characters or fewer is shown whole, with no summary or "more" (`summarize`, `page/script-messages.ts`).
-- Source order: the reply's own leading `» ` lines, else Claude Haiku → xAI Grok (from `CLAUDE_API_KEY`/`ANTHROPIC_API_KEY` or `XAI_API_KEY`/`~/.grok`). Cached in `~/.flyd/view/summaries.json`, newest 20 only.
+- Source order: the reply's own leading `» ` lines, else the quick job's DeepSeek on OpenCode Go; Claude and xAI Grok (from `CLAUDE_API_KEY`/`ANTHROPIC_API_KEY` or `XAI_API_KEY`/`~/.grok`) follow only where `payPerUse` in `~/.flyd/models.json` names them. Cached in `~/.flyd/view/summaries.json`, newest 20 only.
 - Until then: a local digest of the lead sentence and every point or paragraph. With no key: Flyd's whole briefing of the reply (stubs out, status card, every sentence).
 - Sends reply text to that provider. `FLYD_VIEW_SUMMARIES=0` turns it off; `FLYD_SUMMARY_ALWAYS=1` compares.
 - Routine replies (acks, status pings, a model's ROUTINE) are muted and never announced on the island.

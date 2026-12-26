@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { modelRoutes, refuseOpenCodeRule } from "../runtime/model-routing.js";
+import { billsPerCall, modelRoutes, refuseOpenCodeRule, refusePayPerUse } from "../runtime/model-routing.js";
 import { boundedOutputTokens, boundedThinking, deepseekShortAnswer } from "../runtime/claude-thinking.js";
 import { cutOffReply, readClaudeReply } from "../runtime/claude-reply.js";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
@@ -378,6 +378,7 @@ export function xaiProvider(apiKey: string, model: string, fetchFn: FetchFn = fe
   return {
     name: `xai:${model}`,
     async summarize(text, signal) {
+      refusePayPerUse("xai", model, "a summary");
       const request = {
         model, max_tokens: 320, temperature: 0.2,
         messages: [{ role: "system", content: SUMMARY_PROMPT }, { role: "user", content: text }],
@@ -397,6 +398,7 @@ export function anthropicProvider(apiKey: string, model: string, fetchFn: FetchF
   return {
     name: `anthropic:${model}`,
     async summarize(text, signal) {
+      refusePayPerUse("anthropic", model, "a summary");
       // Past the month's Claude cap the next provider summarises instead.
       // Loaded on use: this module also runs in the page's test environment, where Flyd's config cannot load.
       const { claudeHeaders, recordClaudeUsage, spendStatus } = await import("../lib/claude-spend.js");
@@ -464,13 +466,14 @@ export function summaryModels(options: { env?: NodeJS.ProcessEnv; home?: string;
     models.push({ provider: "opencode-go", model: openCode.model, key: openCodeKey });
   }
   const anthropic = env.CLAUDE_API_KEY?.trim() || env.ANTHROPIC_API_KEY?.trim() || options.anthropicKey?.trim();
-  if (anthropic && env.FLYD_CLAUDE !== "0") {
+  // The keyed fallbacks bill per call, so they are listed only where George has allowed their provider.
+  if (anthropic && env.FLYD_CLAUDE !== "0" && !billsPerCall("anthropic")) {
     const route = modelRoutes("quick").find((candidate) => candidate.provider === "anthropic");
     const model = env.FLYD_VIEW_ANTHROPIC_MODEL?.trim() || route?.model;
     if (model) models.push({ provider: "anthropic", model, key: anthropic });
   }
   const xai = findXaiKey(env, options.home);
-  if (xai) models.push({ provider: "xai", model: env.FLYD_VIEW_XAI_MODEL?.trim() || "grok-4-fast-non-reasoning", key: xai });
+  if (xai && !billsPerCall("xai")) models.push({ provider: "xai", model: env.FLYD_VIEW_XAI_MODEL?.trim() || "grok-4-fast-non-reasoning", key: xai });
   return models;
 }
 

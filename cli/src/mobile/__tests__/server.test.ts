@@ -52,6 +52,14 @@ describe("remote boundary", () => {
     expect(page.headers.get("cache-control")).toBe("no-store");
     expect((await request("/shutdown", {})).status).toBe(404);
   });
+  it("says which build it runs on /healthz without a session, and nothing else", async () => {
+    await start({ buildCommit: "a".repeat(40) });
+    const health = await request("/healthz", undefined, { Cookie: "" });
+    expect(await health.json()).toEqual({ ok: true, buildCommit: "a".repeat(40) });
+    await server!.close(); server = undefined;
+    await start();
+    expect(await (await request("/healthz", undefined, { Cookie: "" })).json()).toEqual({ ok: true, buildCommit: null });
+  });
   it("rejects forged Host, origins, CSRF and cross-site reads, ignoring forwarding headers", async () => {
     await start();
     expect((await request("/api/state", undefined, { Host: "attacker.test", "X-Forwarded-Host": "flyd.example.test" })).status).toBe(421);

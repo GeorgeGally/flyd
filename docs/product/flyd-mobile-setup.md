@@ -40,7 +40,7 @@ sudo flyd-mobile-admin pair      # once for Safari, again for the Home Screen ap
 sudo flyd-mobile-admin revoke    # signs every phone out
 ```
 
-The installer creates the `flyd` user, uses the system Node at `/usr/bin/node` (building with a pinned npm 10, because Ubuntu's npm 9 cannot read this package), asks for an OpenCode Go key at a hidden prompt, installs `flyd-mobile.service` with its CPU and memory limits, and publishes `127.0.0.1:4819` with `tailscale serve` on 443. It never uses Funnel. Run it again to update; it keeps the environment file and any state already there.
+The installer creates the `flyd` user, uses the system Node at `/usr/bin/node` (building with a pinned npm 10, because Ubuntu's npm 9 cannot read this package), asks for an OpenCode Go key at a hidden prompt, installs `flyd-mobile.service` with its CPU and memory limits, and publishes `127.0.0.1:4819` with `tailscale serve` on 443. It never uses Funnel. Run it again to update; it keeps the environment file and any state already there. Run from a clean Git checkout, it stamps the release with its commit, which `/healthz` reports; set `FLYD_PHONE_SERVER_ORIGIN` (the server's HTTPS origin) in the Mac's Flyd `.env` and the Mac's watch says once at a check-in when merged work has not reached the phone.
 
 `--seed` is optional: a folder holding `USER.md`, `TASTE.md`, `MEMORY.md`, `SOUL.md` (if you have one), copied once from `~/.flyd`. A hand-made folder copies only those four files. The Mac stays the canonical copy and keeps writing its own memory; the PC's copy is a separate fork, not a cutover. Nothing syncs afterwards: memories made from the phone stay on the PC. Conversations, accounts and WhatsApp are not copied. The PC does not run Scout, so the phone shows no news.
 

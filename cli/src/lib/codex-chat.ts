@@ -6,8 +6,8 @@ import { join } from "node:path";
 /**
  * Answers through the Codex CLI signed in to George's ChatGPT plan ("codex:<model>",
  * "codex:default" for the plan's default model). Only reached when ~/.flyd/models.json
- * lists a codex route for a text job and leaves codex out of `imagesOnly`: by default the
- * allowance is images-only and provider-policy.ts drops these routes before any call.
+ * lists a codex route for a text job and leaves codex out of `imagesOnly`. By default chat
+ * lists it behind DeepSeek; provider-policy.ts drops the route where a config keeps Codex to images.
  *
  * Each call is one fresh, ephemeral Codex run in an empty directory with every Codex
  * extra (apps, plugins, hooks, browser, computer use, image generation, web search) off,

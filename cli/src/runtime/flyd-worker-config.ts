@@ -120,7 +120,7 @@ export function loadFlydWorkerConfigs(input: {
 
   if (candidates.length === 0) {
     throw new Error(
-      "No coding model is available: the model config's worker list has none with a key (is Claude off or at its monthly cap?)",
+      "No coding model is available: the model config's worker list has none on a plan with a key",
     );
   }
 

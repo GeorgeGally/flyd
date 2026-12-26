@@ -18,9 +18,12 @@ mkdirSync(join(process.env.XDG_CACHE_HOME, "qmd"), { recursive: true });
 process.env.FLYD_DIR = join(sandbox, "flyd-home");
 // Tests' model config: Claude first while a test gives it a key, then the OpenAI test model
 // (OPENAI_API_KEY is a fake key in vitest.config.ts). Never George's ~/.flyd/models.json.
+// Both bill per call, so this config allows them by name: the API transports stay under test,
+// and the subscription rule's own tests run on the defaults, where nothing is allowed.
 process.env.FLYD_MODELS_PATH = join(sandbox, "models.json");
 const testRoutes = (claude: string) => [{ provider: "anthropic", model: claude }, { provider: "openai", model: "gpt-4o-mini" }];
 writeFileSync(process.env.FLYD_MODELS_PATH, JSON.stringify({
+  payPerUse: ["anthropic", "openai", "openrouter", "commandcode", "opencode", "xai"],
   jobs: {
     chat: testRoutes("claude-sonnet-5-5"),
     quick: testRoutes("claude-haiku-5-5"),

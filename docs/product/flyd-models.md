@@ -1,8 +1,9 @@
 # Flyd's models and their settings
 
-Which model does which job, how Claude's monthly spend is capped, and every
-setting that changes it. `flyd doctor` prints the live assignment and this
-month's Claude spend; `cli/src/lib/model-setup.ts` is the same answer in code.
+Which model does which job, the rule that keeps every text and vision model on a plan
+George already pays for, and every setting that changes it. `flyd doctor`
+prints the live assignment; `cli/src/lib/model-setup.ts` is the same answer in
+code.
 
 ## One config: `~/.flyd/models.json`
 
@@ -16,12 +17,13 @@ dropping a provider is a one-line edit, picked up on the next call:
 ```json
 {
   "banned": [],
-  "imagesOnly": ["codex"],
+  "imagesOnly": [],
+  "payPerUse": [],
   "jobs": {
-    "chat":       [{ "provider": "anthropic", "model": "claude-sonnet-5-5" }, { "provider": "opencode-go", "model": "deepseek-v4.1-flash" }],
-    "quick":      [{ "provider": "opencode-go", "model": "deepseek-v4.1-flash" }, { "provider": "anthropic", "model": "claude-haiku-5-5" }],
-    "background": [{ "provider": "opencode-go", "model": "deepseek-v4.1-flash" }, { "provider": "anthropic", "model": "claude-haiku-5-5" }],
-    "worker":     [{ "provider": "opencode-go", "model": "deepseek-v4.1-flash" }, { "provider": "anthropic", "model": "claude-haiku-5-5" }],
+    "chat":       [{ "provider": "opencode-go", "model": "deepseek-v4.1-flash" }, { "provider": "codex", "model": "default" }],
+    "quick":      [{ "provider": "opencode-go", "model": "deepseek-v4.1-flash" }],
+    "background": [{ "provider": "opencode-go", "model": "deepseek-v4.1-flash" }],
+    "worker":     [{ "provider": "opencode-go", "model": "deepseek-v4.1-flash" }],
     "crew":       [{ "provider": "claude", "model": "default", "effort": "xhigh" }],
     "design":     [{ "provider": "claude", "model": "opus", "effort": "xhigh" }],
     "images":     [{ "provider": "codex", "model": "default" }],
@@ -30,10 +32,12 @@ dropping a provider is a one-line edit, picked up on the next call:
 }
 ```
 
-That is the default, written out. Providers: `anthropic`, `openai`,
-`openrouter`, `commandcode`, `opencode`, `opencode-go` (APIs, by their keys); `claude`
-(Claude Code on George's subscription), `cursor` (`cursor-agent`), `codex`
-(the ChatGPT/Codex allowance). `banned` entries match anywhere in `provider:model`, so a model
+That is the default, written out. Providers on a plan: `opencode-go` (DeepSeek
+on the OpenCode Go plan), `claude` (Claude Code on George's subscription),
+`cursor` (`cursor-agent`), `codex` (the ChatGPT/Codex allowance). Providers that
+bill per call, by their keys: `anthropic`, `openai`, `openrouter`,
+`commandcode`, `opencode`; none is used unless `payPerUse` names it (next
+section). `banned` entries match anywhere in `provider:model`, so a model
 family name bans it through any provider; nothing is banned by default. A broken file is reported and the defaults
 are used. `FLYD_MODELS_PATH` points at another file.
 
@@ -46,6 +50,36 @@ Flyd's fixed setup, not George's personal one: an explicit `--model` and
 load, so the taste skills Flyd writes reach the workers. A crew task records
 the model its session reported (`sessionModel`).
 
+## Subscriptions only
+
+George's standing rule: every text and vision model call runs on a plan he
+already pays for, never on a key that bills per call. Voice and Jev are not
+covered yet (see the end of this section). The guard is code, not configuration
+(`billsPerCall` and `refusePayPerUse` in `cli/src/runtime/model-routing.ts`):
+
+- No default lists a pay-per-use provider, and a `models.json` entry that does
+  is dropped from its job. A job left with no model fails and says so; it never
+  moves to a paid one.
+- A connection to a pay-per-use endpoint is refused before any request is sent,
+  however it was named: a model id, `FLYD_PROVIDER`, `FLYD_MODEL_API_KEY`, a
+  base URL, a caller's own key. The same check sits in the coding worker, reply
+  summaries, typing prediction, search rewrites, dictation cleanup and
+  OpenAI's hosted web search.
+- What counts as a plan is a fixed list: `opencode-go`, `claude`, `cursor`,
+  `codex`, and a model on this machine (a loopback endpoint). Anything else,
+  including an endpoint nobody has named, bills per call.
+
+The only way through is `"payPerUse": ["anthropic"]` in `~/.flyd/models.json`:
+one named provider at a time, empty by default, and only George adds to it.
+Having a key in `.env` allows nothing.
+
+The rule covers the text and vision models only. It does NOT cover voice
+(transcription, dictation, LIVE and spoken replies), which still goes to OpenAI
+on `OPENAI_API_KEY` and bills per use, nor the hosted Jev System-1 predicates
+on TypeSafe (`TYPESAFE_API_KEY`), which also bill per use. No guard sits on
+either. Whether they stay exempt, since no plan serves voice, is George's
+decision and is still pending.
+
 ## OpenCode is only for DeepSeek
 
 George's standing rule: no route, fallback, default, typing prediction, summary
@@ -57,43 +91,49 @@ or a base URL at opencode.ai) is refused. DeepSeek itself is allowed.
 
 ## Which providers Flyd may use
 
-By default DeepSeek V4.1 Flash on OpenCode Go does quick, background and
-coding-worker calls, with Claude Haiku 5.5 as the fallback; chat runs on
-Sonnet 5.5 with that DeepSeek route as its fallback. The `claude` and `cursor`
-crew/design runners remain their existing CLI subprocesses. George's
-ChatGPT/Codex allowance is for images only. The checks live in
-`cli/src/runtime/provider-policy.ts` and read the config. Flyd's own `openai:…`
-models bill the separate `OPENAI_API_KEY` and are not that allowance.
+By default DeepSeek V4.1 Flash on OpenCode Go does chat, quick, background and
+coding-worker calls. Chat has Codex on George's ChatGPT plan behind it: when
+the OpenCode Go plan is down or at its limit, Codex answers, and DeepSeek leads
+again once it can (a failed provider is retried after ten minutes). The quick,
+background and coding-worker jobs have no fallback: while DeepSeek cannot
+answer they fail or wait, so routine calls never drain the ChatGPT plan. The
+`claude` and `cursor` crew/design runners remain their existing CLI
+subprocesses. The checks live in `cli/src/runtime/provider-policy.ts` and read
+the config. Flyd's own `openai:…` models bill the separate `OPENAI_API_KEY`, so
+the subscription rule refuses them; they are not the ChatGPT plan.
 
-A host whose `models.json` sets `"imagesOnly": []` may list `codex:default` (or
-`codex:<model>`) for the text jobs. Each such call is one ephemeral `codex exec` on
-the host's signed-in Codex CLI (`cli/src/lib/codex-chat.ts`): read-only sandbox, no
-approvals, Codex's apps, plugins, hooks, browser, computer use, image generation and
-web search off, and no Flyd tools, so it answers in text from the prompt. A used-up
-plan counts as a quota wall and the chain moves on. `FLYD_CODEX_BIN` names the CLI.
-The phone server on apps1 uses this (`deploy/mobile/models.subscriptions.json`):
-DeepSeek on OpenCode Go first, Codex on the ChatGPT plan behind it, no metered key.
+A `codex:default` (or `codex:<model>`) entry in a text job is one ephemeral
+`codex exec` on the host's signed-in Codex CLI per call
+(`cli/src/lib/codex-chat.ts`): read-only sandbox, no approvals, Codex's apps,
+plugins, hooks, browser, computer use, image generation and web search off, and
+no Flyd tools, so it answers in text from the prompt. While Codex is answering,
+chat cannot hand work off, save a memory or look anything up. A used-up plan
+counts as a quota wall and the chain moves on. `FLYD_CODEX_BIN` names the CLI.
+The coding worker cannot use Codex. `"imagesOnly": ["codex"]` keeps Codex to
+images. The phone server on apps1 lists Codex behind DeepSeek for every text
+job (`deploy/mobile/models.subscriptions.json`).
 
 ## Who answers what
 
 | Job (`jobs.<name>`) | Default | Notes |
 | --- | --- | --- |
-| `chat`: Flyd window, TUI, overlay invocations, background agenda runs | Claude Sonnet 5.5, then DeepSeek V4.1 Flash on OpenCode Go | |
-| `quick`: query rewrites, the view's routing, retold answers, status lines, typing prediction, reply summaries | DeepSeek V4.1 Flash on OpenCode Go, then Claude Haiku 5.5 | Reply summaries can fall back to xAI Grok (`XAI_API_KEY` or the grok CLI's key) |
-| `background`: learning, synthesis, curation, the news edition, the council, taste | DeepSeek V4.1 Flash on OpenCode Go, then Claude Haiku 5.5 | |
-| `worker`: overlay questions (fn key, text and voice), LIVE's look-ups and actions, `flyd code` | DeepSeek V4.1 Flash on OpenCode Go, then Claude Haiku 5.5 | Each entry needs its provider's key; `/free` models are dropped when a paid one is listed. Screenshots go to this job: DeepSeek V4.1 Flash on OpenCode Go reads images (checked live 2026-12-15) |
+| `chat`: Flyd window, TUI, overlay invocations, background agenda runs, the watch's one judgement | DeepSeek V4.1 Flash on OpenCode Go, then Codex on the ChatGPT plan | Codex answers in text only: no tools while it is the one answering |
+| `quick`: query rewrites, the view's routing, retold answers, status lines, typing prediction, reply summaries | DeepSeek V4.1 Flash on OpenCode Go | Reply summaries fall back to Claude or xAI Grok only where `payPerUse` names `anthropic` or `xai` |
+| `background`: learning, synthesis, curation, the news edition, the council, taste | DeepSeek V4.1 Flash on OpenCode Go | |
+| `worker`: overlay questions (fn key, text and voice), LIVE's look-ups and actions, `flyd code` | DeepSeek V4.1 Flash on OpenCode Go | Each entry needs its provider's key. Screenshots go to this job: DeepSeek V4.1 Flash on OpenCode Go reads images (checked live 2026-12-15) |
 | `crew`: `flyd crew`, `start_coding_task` | Claude Code (`claude -p`) on George's subscription; `default` means Sonnet | `claude/<model>` or `cursor/<model>`; later entries are backups a refused crewmate moves to in the same worktree. None by default: a limited Claude waits |
 | `design`: the Creative Director, Flyd's review of a lab, the Designers | Claude Opus through the `claude` CLI on George's subscription, never the metered `CLAUDE_API_KEY` | The first `claude` entry is used; `FLYD_CLAUDE_BIN` names the CLI. A plan limit or missing login stops the lab and George is told why |
-| `images` | Codex (the ChatGPT/Codex allowance) | The only job allowed on `imagesOnly` providers |
+| `images` | Codex (the ChatGPT/Codex allowance) | The only job allowed on a provider listed in `imagesOnly` |
 | `checker`: the Chief of Staff's acceptance check, the crew's independent diff review, a background job's checker turn | Empty: another model family than the one that built the work, picked from the text jobs' models (`chat`, `quick`, `background`) | A checker of the builder's own family shares its blind spots (`checkerModelChain` in `cli/src/lib/config.ts`, families from `modelFamily` in `model-routing.ts`). Listing entries here limits the choice to them. Only when no other family is configured does each check run on the models it used before (quick, background, chat). |
 
 DeepSeek thinks by default, so a call whose answer is capped at 1,024 tokens
 or fewer (typing prediction, reply summaries, short quick calls) is sent with
 thinking disabled; longer calls keep it.
 
-OpenCode Go entries need `OPENCODE_API_KEY`; Anthropic entries run while
-`CLAUDE_API_KEY` is set, `FLYD_CLAUDE` isn't `0` and the month is under its
-cap; CommandCode entries need `COMMANDCODE_API_KEY`. Fallback is allowed for
+OpenCode Go entries need `OPENCODE_API_KEY`. Where `payPerUse` allows them,
+Anthropic entries run while `CLAUDE_API_KEY` is set, `FLYD_CLAUDE` isn't `0`
+and the month is under its cap, and CommandCode entries need
+`COMMANDCODE_API_KEY`. Fallback is allowed for
 safe quota, provider-outage, or explicitly configured budget denials only while
 no unrepeatable effect has occurred. **Policy refusals, invalid requests and
 authentication errors never trigger a model switch.** Quota/outage failures
@@ -101,12 +141,14 @@ cool down for ten minutes.
 
 ## What must be set
 
-With `OPENCODE_API_KEY` and `CLAUDE_API_KEY` set (in `flyd/.env` or
-`~/.flyd/config.json`), every text and coding-worker job runs on the default
-models. OpenCode Go uses its OpenAI-compatible API at
-`https://opencode.ai/inference/go/v1` (requests need a flyd user agent plus
-`x-opencode-session` or the API returns 400 MissingSessionID, so Flyd sends
-both). A **user-level key**
+With `OPENCODE_API_KEY` set (in `flyd/.env` or `~/.flyd/config.json`), every
+text and coding-worker job runs on the default models. OpenCode Go uses its
+OpenAI-compatible API at `https://opencode.ai/inference/go/v1` (requests need a
+flyd user agent plus `x-opencode-session` or the API returns 400
+MissingSessionID, so Flyd sends both).
+
+The rest of this section, prompt caching and the monthly cap apply only where
+`payPerUse` names `anthropic`. A **user-level key**
 (`sk-ant-usr…`, not scoped to a workspace) is rejected by the API unless each
 request names a workspace, so such a key also needs `CLAUDE_WORKSPACE_ID`
 (console.anthropic.com → Settings → Workspaces). A workspace-scoped key needs
@@ -122,7 +164,7 @@ the conversation) follow the cached prefix.
 
 ## Monthly spend cap
 
-Every Claude call Flyd makes is priced
+Every pay-per-use Claude call Flyd makes is priced
 from its reported token usage and added to this calendar month's total in
 `~/.flyd/claude-spend.json`. At 80% of the cap George gets one notification and
 an inbox note for his next briefing; at 100% Claude drops out of every chain

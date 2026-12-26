@@ -1,20 +1,15 @@
-// Jobs: scheduled work that keeps failing (his Hermes jobs, Flyd's own agenda), and merged work that is not running.
+// Jobs: scheduled work that keeps failing (his Hermes jobs, Flyd's own agenda). Merged work not running yet is the
+// delivery sense's (watch/senses/delivery.ts).
 // From Hermes it reads only each job's name, schedule, status and error class, and the first line of its run files;
 // never a prompt or a result.
 
-import { execFile } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, openSync, readSync, closeSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { promisify } from "node:util";
 import type { Fact, Sense, SenseReading } from "../facts.js";
-
-const run = promisify(execFile);
 
 /** Runs in a row a job must fail before it is worth anything. */
 export const FAILING_RUNS = 3;
-/** Merged work not running this long is a fact: a restart within hours is normal. */
-export const DRIFT_MS = 6 * 3_600_000;
 
 interface HermesJob {
   id?: string; name?: string; enabled?: boolean; last_status?: string; last_error?: string | null;
@@ -86,52 +81,18 @@ export async function readAgendaFailures(): Promise<Fact[]> {
   });
 }
 
-export interface DriftCursor { since?: string; head?: string }
-
-/** Merged work that is not running: the serving Core's build against its checkout's HEAD. */
-export async function readDrift(previous: DriftCursor, now: Date, deps: {
-  health?: () => Promise<{ buildCommit?: string | null } | null>; head?: () => Promise<string | null>;
-} = {}): Promise<{ facts: Fact[]; cursor: DriftCursor; known: boolean }> {
-  const health = await (deps.health ?? (async () => {
-    const response = await fetch("http://127.0.0.1:4815/health", { signal: AbortSignal.timeout(5_000) });
-    return response.ok ? await response.json() as { buildCommit?: string | null } : null;
-  }))().catch(() => null);
-  const head = await (deps.head ?? (async () => {
-    const { FLYD_APPLICATION_ROOT } = await import("../../lib/config.js");
-    return (await run("git", ["-C", FLYD_APPLICATION_ROOT, "rev-parse", "HEAD"], { timeout: 10_000 })).stdout.trim() || null;
-  }))().catch(() => null);
-  const running = health?.buildCommit ?? null;
-  if (!running || !head) return { facts: [], cursor: previous, known: false };
-  if (running === head) return { facts: [], cursor: {}, known: true };
-  const since = previous.head === head && previous.since ? previous.since : now.toISOString();
-  const cursor = { since, head };
-  if (now.getTime() - Date.parse(since) < DRIFT_MS) return { facts: [], cursor, known: true };
-  return {
-    cursor, known: true,
-    facts: [{
-      key: `drift:core:${head.slice(0, 12)}`, sense: "jobs", kind: "drift", severity: 2, subject: "Flyd", since,
-      title: "Work merged into Flyd is not running yet: the running Flyd is an older build.",
-      detail: `Running ${running.slice(0, 7)}; the checkout is at ${head.slice(0, 7)}. A restart of Flyd would pick it up.`,
-      evidenceRefs: [`commit:${head}`], data: { running, head },
-    }],
-  };
-}
-
-export function jobsSense(deps: { home?: string; drift?: Parameters<typeof readDrift>[2] } = {}): Sense {
+export function jobsSense(deps: { home?: string } = {}): Sense {
   return {
     id: "jobs",
     everyMs: 30 * 60_000,
-    async read(cursor, now): Promise<SenseReading> {
-      const previous = (cursor && typeof cursor === "object" ? cursor : {}) as { drift?: DriftCursor };
+    async read(): Promise<SenseReading> {
       const facts: Fact[] = [];
       const failures: string[] = [];
       try { facts.push(...readHermesJobs(deps.home)); } catch (error) { failures.push(`hermes: ${error instanceof Error ? error.message : String(error)}`); }
       try { facts.push(...await readAgendaFailures()); } catch (error) { failures.push(`agenda: ${error instanceof Error ? error.message : String(error)}`); }
-      const drift = await readDrift(previous.drift ?? {}, now, deps.drift);
-      facts.push(...drift.facts);
       // An unreadable part never reads as "all clear": its loops stay as they were.
-      return { status: failures.length === 2 ? "unknown" : "ok", ...(failures.length ? { reason: failures.join("; ") } : {}), facts, cursor: { drift: drift.cursor },
-        keep: [...(failures.some((line) => line.startsWith("hermes")) ? ["job:hermes:"] : []), ...(failures.some((line) => line.startsWith("agenda")) ? ["job:agenda:"] : []), ...(drift.known ? [] : ["drift:"])] };
+      return { status: failures.length === 2 ? "unknown" : "ok", ...(failures.length ? { reason: failures.join("; ") } : {}), facts, cursor: null,
+        keep: [...(failures.some((line) => line.startsWith("hermes")) ? ["job:hermes:"] : []), ...(failures.some((line) => line.startsWith("agenda")) ? ["job:agenda:"] : [])] };
     },
   };
 }
