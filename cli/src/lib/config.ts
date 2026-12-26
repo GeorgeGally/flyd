@@ -12,7 +12,7 @@ import {
   qualifiedModelProvider,
 } from "../runtime/flyd-worker-config.js";
 import { allowedForText, refuseForText } from "../runtime/provider-policy.js";
-import { CLAUDE_CHAT_MODEL_ID, CLAUDE_QUICK_MODEL_ID, modelFamily, modelRoutes, refuseOpenCodeRule } from "../runtime/model-routing.js";
+import { CLAUDE_CHAT_MODEL_ID, CLAUDE_QUICK_MODEL_ID, modelFamily, modelRoutes, refuseOpenCodeRule, refusePayPerUse } from "../runtime/model-routing.js";
 export { apiModelId, opencodeProviderFor } from "../runtime/flyd-worker-config.js";
 import { claudeApiKey, claudeAvailable } from "./claude-spend.js";
 import { resolveFlydDir } from "./flyd-dir.js";
@@ -158,8 +158,9 @@ export function getKey(key: keyof FlydConfig): string | undefined {
 /**
  * The API jobs' models come from the model-routing config (runtime/model-routing.ts,
  * ~/.flyd/models.json): each job's list in order, provider-qualified
- * ("anthropic:claude-sonnet-5-5"), never a banned provider or the images-only allowance.
- * Claude entries drop out while Claude is off or at its monthly cap, CommandCode ones
+ * ("opencode-go:deepseek-v4.1-flash"), never a banned provider, one that bills per call
+ * or the images-only allowance. Where George has allowed a pay-per-use provider, Claude
+ * entries drop out while Claude is off or at its monthly cap, CommandCode ones
  * without its key. An empty list is an error rather than a quiet hop elsewhere.
  */
 function availableChain(job: "chat" | "quick" | "background" | "checker"): string[] {
@@ -172,7 +173,7 @@ function availableChain(job: "chat" | "quick" | "background" | "checker"): strin
 function apiModelChain(job: "chat" | "quick" | "background"): string[] {
   const chain = availableChain(job);
   if (chain.length === 0) {
-    throw new Error(`No model can do Flyd's ${job} jobs: the model config lists none that is available (is Claude off or at its monthly cap?)`);
+    throw new Error(`No model can do Flyd's ${job} jobs: the model config lists none on a plan that is available`);
   }
   return [...new Set(chain)];
 }
@@ -303,6 +304,8 @@ export function resolveModelConnection(model = defaultChatModel()): ModelConnect
   const endpoint = connection.baseURL
     ?? process.env[connection.providerIdentity.startsWith("api.openai.com/") ? "OPENAI_BASE_URL" : "ANTHROPIC_BASE_URL"];
   refuseOpenCodeRule(endpoint, apiModelId(model), "this call");
+  // Codex signs in to the ChatGPT plan itself; every other connection is a key at an endpoint, which must be a plan's.
+  if (!isCodexModel(model)) refusePayPerUse(endpoint ?? `https://${connection.providerIdentity.split("/")[0]}`, apiModelId(model), "this call");
   return connection;
 }
 

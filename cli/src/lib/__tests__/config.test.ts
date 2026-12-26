@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import { resolve } from "path";
+import { KEYED_PROVIDERS } from "../../runtime/__tests__/keyed-providers.js";
 
 describe("Flyd directory configuration", () => {
   afterEach(() => {
@@ -26,7 +27,7 @@ describe("Flyd directory configuration", () => {
 
     const config = await import("../config.js");
     const routing = await import("../../runtime/model-routing.js");
-    routing.setModelRouting({ jobs: { chat: [{ provider: "anthropic", model: "claude-sonnet-5-5" }] } });
+    routing.setModelRouting({ payPerUse: KEYED_PROVIDERS, jobs: { chat: [{ provider: "anthropic", model: "claude-sonnet-5-5" }] } });
 
     expect(() => config.defaultChatModel()).toThrow("No model can do Flyd's chat jobs");
   });
@@ -61,6 +62,10 @@ describe("Flyd directory configuration", () => {
     vi.resetModules();
 
     const config = await import("../config.js");
+    const routing = await import("../../runtime/model-routing.js");
+    // An endpoint nobody has named bills per call until the config allows its host.
+    expect(() => config.resolveModelConnection("gpt-4.6")).toThrow(routing.SUBSCRIPTION_RULE);
+    routing.setModelRouting({ payPerUse: ["models.example.test"] });
 
     expect(config.resolveModelConnection("gpt-4.6")).toEqual({
       model: "gpt-4.6",
@@ -82,7 +87,7 @@ describe("Flyd directory configuration", () => {
     expect(() => config.resolveModelConnection("opencode:kimi-k3")).toThrow(/only for DeepSeek/);
     expect(config.resolveModelConnection("opencode-go/deepseek-v4-flash").baseURL).toBe("https://opencode.ai/inference/go/v1");
     const routing = await import("../../runtime/model-routing.js");
-    routing.setModelRouting({ banned: ["deepseek"], jobs: { chat: [{ provider: "opencode-go", model: "deepseek-v4-flash" }] } });
+    routing.setModelRouting({ payPerUse: KEYED_PROVIDERS, banned: ["deepseek"], jobs: { chat: [{ provider: "opencode-go", model: "deepseek-v4-flash" }] } });
     expect(() => config.resolveModelConnection()).toThrow(/No model can do Flyd's chat jobs/);
   });
 

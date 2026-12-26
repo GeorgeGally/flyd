@@ -22,6 +22,7 @@ import {
 } from "../summaries.js";
 import { setModelRouting } from "../../runtime/model-routing.js";
 import { ABOUT_FIXES, KINSTA_RULES, KINSTA_TABLE } from "./fixtures/replies.js";
+import { KEYED_PROVIDERS } from "../../runtime/__tests__/keyed-providers.js";
 
 let dir: string;
 beforeEach(() => {
@@ -314,10 +315,18 @@ describe("ReplySummarizer", () => {
 });
 
 describe("providers", () => {
-  beforeEach(() => setModelRouting({}));
+  // The keyed fallbacks are listed only where the config allows their providers to bill per call.
+  beforeEach(() => setModelRouting({ payPerUse: KEYED_PROVIDERS, jobs: { quick: [{ provider: "opencode-go", model: "deepseek-v4.1-flash" }, { provider: "anthropic", model: "claude-haiku-5-5" }] } }));
   afterEach(() => setModelRouting(null));
 
-  it("tries DeepSeek on OpenCode Go, then Claude, then xAI", () => {
+  it("by default summarises on DeepSeek on OpenCode Go only, whatever keys this machine has", () => {
+    setModelRouting({});
+    expect(defaultProviders({ env: { OPENCODE_API_KEY: "o", XAI_API_KEY: "x", ANTHROPIC_API_KEY: "a" }, home: dir }).map((p) => p.name))
+      .toEqual(["opencode-go:deepseek-v4.1-flash"]);
+    expect(defaultProviders({ env: { CLAUDE_API_KEY: "c", XAI_API_KEY: "x" }, home: dir })).toEqual([]);
+  });
+
+  it("tries DeepSeek on OpenCode Go, then Claude, then xAI, where the config allows the keyed ones", () => {
     expect(defaultProviders({ env: { OPENAI_API_KEY: "o" }, home: dir })).toEqual([]);
     expect(defaultProviders({ env: {}, home: dir })).toEqual([]);
     expect(defaultProviders({ env: { OPENCODE_API_KEY: "o" }, home: dir }).map((p) => p.name))

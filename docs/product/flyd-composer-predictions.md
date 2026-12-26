@@ -30,7 +30,7 @@ apps, rewrite dictation, or automatically draft complete follow-up messages.
   is, or the event store will not open, nothing is sent.
 - The model returns a confidence with each suggestion; below 0.55 the box shows
   nothing, since a wrong guess costs more than no guess.
-- Provider calls have a 1.5 second deadline (Claude Haiku answers in about 0.9–1.3s), 96 output-token ceiling, 12-word /
+- Provider calls have a 1.5 second deadline , 96 output-token ceiling, 12-word /
   160-character visible ceiling, no tools, no retries and no paid fallback.
   Global request spacing is at least 650 ms, at most two active calls and 600
   requests per process-hour. Provider errors cool down for 30 seconds.
@@ -40,10 +40,11 @@ apps, rewrite dictation, or automatically draft complete follow-up messages.
 
 ## Model and setup
 
-While Flyd's Claude is on and under its monthly cap (see
-`docs/product/flyd-models.md`), predictions use Claude Haiku 5.5 with thinking
-off. The conversation rides in a cached system block, so every keystroke after
-the first re-reads it from cache and only the draft is new input. Past the cap, or with `FLYD_CLAUDE=0`, it falls back to:
+Predictions use the first model of the quick job (DeepSeek V4.1 Flash on
+OpenCode Go by default; see `docs/product/flyd-models.md`), with thinking off. A
+model that bills per call is refused unless `payPerUse` in `~/.flyd/models.json`
+names its provider; then typing has no suggestions rather than a paid one. An
+OpenRouter model can be pinned the same way:
 
 ```dotenv
 OPENROUTER_API_KEY=...
@@ -51,7 +52,7 @@ FLYD_PREDICTION_MODEL=openrouter:inception/mercury-2.5
 ```
 
 `FLYD_PREDICTION_MODEL` pins an exact provider-qualified model and wins over
-both. No Meta model is selected. OpenRouter requests disable reasoning, choose
+the quick job. No Meta model is selected. OpenRouter requests disable reasoning, choose
 latency-oriented provider routing, disable provider fallback and exclude
 providers that collect data. Unavailable credentials/provider support means
 local matches only. Nothing falls back to the general chat model.

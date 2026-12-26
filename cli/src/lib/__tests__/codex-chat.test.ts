@@ -101,13 +101,13 @@ describe("codex chat route", () => {
     expect(await codexSignedIn(bin)).toBe(false);
   });
 
-  it("stays images-only unless the model config frees it for text", async () => {
+  it("answers text behind DeepSeek unless the model config keeps it to images", async () => {
     fakeCodex();
-    setModelRouting({ jobs: { chat: [{ provider: "opencode-go", model: "deepseek-v4.1-flash" }, { provider: "codex", model: "default" }] } });
+    setModelRouting({ imagesOnly: ["codex"], jobs: { chat: [{ provider: "opencode-go", model: "deepseek-v4.1-flash" }, { provider: "codex", model: "default" }] } });
     expect(chatModelChain()).not.toContain("codex:default");
     await expect(query("Hi", "codex:default")).rejects.toThrow(/images only/);
 
-    setModelRouting({ imagesOnly: [], jobs: { chat: [{ provider: "opencode-go", model: "deepseek-v4.1-flash" }, { provider: "codex", model: "default" }] } });
+    setModelRouting({});
     expect(chatModelChain()).toEqual(["opencode-go:deepseek-v4.1-flash", "codex:default"]);
     expect(resolveModelConnection("codex:default").providerIdentity).toBe("chatgpt.com/codex/default");
     const answer = await agentLoop("System", "Hi", [], async () => "unused", "codex:default", 4, { history: [{ role: "user", content: "Before" }] });

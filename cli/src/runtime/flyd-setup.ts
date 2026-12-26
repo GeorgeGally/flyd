@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chatModelChain, FLYD_APPLICATION_ROOT, FLYD_DIR, getKey, oneShotModelChain, quickModelChain } from "../lib/config.js";
-import { modelRoutingSource, OPENCODE_RULE, type ModelJob } from "./model-routing.js";
+import { billsPerCall, modelRoutingSource, OPENCODE_RULE, type ModelJob } from "./model-routing.js";
 import { claudeApiKey, spendStatus } from "../lib/claude-spend.js";
 import { cosEnabled } from "../command/cos/objectives.js";
 
@@ -67,6 +67,7 @@ function routingSettings(job: ModelJob): string[] {
 
 /** Why Claude leads a chain, or why it is missing from one. */
 function claudeState(): string {
+  if (billsPerCall("anthropic")) return "Claude's pay-per-use key is not used: subscriptions only";
   if (setting("FLYD_CLAUDE") === "0") return "Claude off (FLYD_CLAUDE=0)";
   if (!claudeApiKey()) return "Claude off (no CLAUDE_API_KEY)";
   const spend = attempt(() => spendStatus());
@@ -116,7 +117,7 @@ export async function flydModelAssignments(): Promise<ModelAssignment[]> {
   const chain = attempt(chatModelChain) ?? [];
   add({
     job: "Chat: talking with George in the conversation window and the CLI, plus background jobs and scheduled agenda runs",
-    model: chain[0] ?? "none available (is Claude off or at its cap?)",
+    model: chain[0] ?? "none available on a plan",
     ...(chain.length > 1 ? { fallbacks: chain.slice(1) } : {}),
     settings: routingSettings("chat"),
     setBy: modelRoutingSource("chat"),
@@ -125,7 +126,7 @@ export async function flydModelAssignments(): Promise<ModelAssignment[]> {
   const oneShot = attempt(oneShotModelChain) ?? [];
   add({
     job: "One-shot thinking: memory curation and the council, the news edition and the morning brief",
-    model: oneShot[0] ?? "none available (is Claude off or at its cap?)",
+    model: oneShot[0] ?? "none available on a plan",
     ...(oneShot.length > 1 ? { fallbacks: oneShot.slice(1) } : {}),
     settings: routingSettings("background"),
     setBy: modelRoutingSource("background"),
@@ -147,7 +148,7 @@ export async function flydModelAssignments(): Promise<ModelAssignment[]> {
     const overridden = override ? setting(override) : undefined;
     add({
       job,
-      model: overridden ?? quick[0] ?? "none available (is Claude off or at its cap?)",
+      model: overridden ?? quick[0] ?? "none available on a plan",
       ...(!overridden && quick.length > 1 ? { fallbacks: quick.slice(1) } : {}),
       settings: [...(override ? [override] : []), ...routingSettings("quick")],
       setBy: overridden ? override! : modelRoutingSource("quick"),

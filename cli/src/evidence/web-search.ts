@@ -1,3 +1,4 @@
+import { billsPerCall } from "../runtime/model-routing.js";
 import { JinaSearchAdapter } from "./adapters/web-jina.js";
 import { BROWSER_HEADERS, type FetchLike } from "./adapters/common.js";
 import { READER, readThroughJina } from "./jina-reader.js";
@@ -217,7 +218,8 @@ const PROVIDERS: readonly Provider[] = [
 ];
 
 function configured(env: NodeJS.ProcessEnv): Provider[] {
-  return PROVIDERS.filter((provider) => !provider.key || env[provider.key]?.trim());
+  // OpenAI's hosted search is a model call on a pay-per-use key, so it follows the subscription rule.
+  return PROVIDERS.filter((provider) => (!provider.key || env[provider.key]?.trim()) && !(provider.name === "openai" && billsPerCall("openai")));
 }
 
 /** The search providers this machine can use, in the order they are tried; names only. */

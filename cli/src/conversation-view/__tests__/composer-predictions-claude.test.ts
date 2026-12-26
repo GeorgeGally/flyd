@@ -19,6 +19,7 @@ import { ComposerPredictions, completePrediction, predictionModel, predictionPro
 import { IntelligenceEventStore } from "../../intelligence/event-store.js";
 import { setModelRouting } from "../../runtime/model-routing.js";
 import type { ConversationMessage } from "../types.js";
+import { KEYED_PROVIDERS } from "../../runtime/__tests__/keyed-providers.js";
 
 const conversation: ConversationMessage[] = [
   { id: "1", role: "user", text: "the island keeps showing routine pings" },
@@ -33,7 +34,8 @@ beforeEach(() => {
   vi.stubEnv("FLYD_CLAUDE", "1");
   vi.stubEnv("CLAUDE_API_KEY", "claude-key");
   vi.stubEnv("FLYD_PREDICTION_MODEL", "");
-  setModelRouting({});
+  // The Claude transport is under test here, so its provider is named as allowed to bill per call.
+  setModelRouting({ payPerUse: KEYED_PROVIDERS });
   sent.length = 0;
 });
 

@@ -5,14 +5,18 @@ import { breaksOpenCodeRule, isBanned, isImagesOnly, refuseOpenCodeRule } from "
  * (runtime/model-routing.ts, ~/.flyd/models.json), so these checks follow it:
  *
  * - `banned` providers and model families are never used, not even as a fallback.
- * - `imagesOnly` providers (default Codex, George's ChatGPT/Codex allowance) do images
- *   only. An OpenCode-style "openai/…" id is that allowance's ChatGPT login too.
+ * - `imagesOnly` providers do images only. None by default: Codex on George's ChatGPT plan does
+ *   the images and answers chat behind DeepSeek; a config that lists it here keeps it to images.
+ * - A coding worker on that same ChatGPT plan (the Codex worker by name, a "codex/…" target, an
+ *   OpenCode-style "openai/…" id) is never used, whatever the config says: coding would drain the
+ *   plan. Only a "codex:<model>" text route answers.
  *
  * Flyd's own "openai:…" models go through the separately billed OPENAI_API_KEY, not the
- * ChatGPT allowance, so this rule leaves them alone.
+ * ChatGPT allowance: the subscription rule (model-routing.ts) refuses those, not this file.
  */
 export function spendsChatGptAllowance(target: string | undefined): boolean {
-  return isImagesOnly(target) || (target ?? "").trim().toLowerCase().startsWith("openai/");
+  const name = (target ?? "").trim().toLowerCase();
+  return isImagesOnly(target) || name === "codex" || name.startsWith("codex/") || name.startsWith("openai/");
 }
 
 /** Throws before any text, code, review or chat work is sent to the ChatGPT/Codex allowance. */

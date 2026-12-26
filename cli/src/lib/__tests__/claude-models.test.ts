@@ -14,6 +14,7 @@ import {
   spendWarning,
   usageCostUsd,
 } from "../claude-spend.js";
+import { KEYED_PROVIDERS } from "../../runtime/__tests__/keyed-providers.js";
 
 let dir: string;
 const notices: string[] = [];
@@ -26,7 +27,7 @@ beforeEach(() => {
   vi.stubEnv("ANTHROPIC_API_KEY", "");
   vi.stubEnv("FLYD_PROVIDER", "");
   const luna = { provider: "openai", model: "gpt-5.6-luna" };
-  setModelRouting({ jobs: {
+  setModelRouting({ payPerUse: KEYED_PROVIDERS, jobs: {
     chat: [{ provider: "anthropic", model: "claude-sonnet-5-5" }, luna],
     quick: [{ provider: "anthropic", model: "claude-haiku-5-5" }, luna],
   } });
@@ -54,7 +55,7 @@ describe("model chains with Claude", () => {
   });
 
   it("takes Claude's models from the model config", () => {
-    setModelRouting({ jobs: { chat: [{ provider: "anthropic", model: "claude-opus-5-5" }], quick: [{ provider: "anthropic", model: "claude-sonnet-5-5" }] } });
+    setModelRouting({ payPerUse: KEYED_PROVIDERS, jobs: { chat: [{ provider: "anthropic", model: "claude-opus-5-5" }], quick: [{ provider: "anthropic", model: "claude-sonnet-5-5" }] } });
     expect(chatModelChain()[0]).toBe("anthropic:claude-opus-5-5");
     expect(quickModelChain()[0]).toBe("anthropic:claude-sonnet-5-5");
   });
@@ -83,10 +84,10 @@ describe("model chains with Claude", () => {
     expect(claudeHeaders()).toEqual({ "anthropic-workspace-id": "wrkspc_123" });
   });
 
-  it("uses DeepSeek for quick jobs, Haiku behind it, and Sonnet for chat by default", () => {
+  it("by default uses no pay-per-use Claude at all: DeepSeek for quick jobs, and for chat with Codex behind it", () => {
     setModelRouting({});
-    expect(quickModelChain()).toEqual(["opencode-go:deepseek-v4.1-flash", "anthropic:claude-haiku-5-5"]);
-    expect(chatModelChain()).toEqual(["anthropic:claude-sonnet-5-5", "opencode-go:deepseek-v4.1-flash"]);
+    expect(quickModelChain()).toEqual(["opencode-go:deepseek-v4.1-flash"]);
+    expect(chatModelChain()).toEqual(["opencode-go:deepseek-v4.1-flash", "codex:default"]);
   });
 });
 

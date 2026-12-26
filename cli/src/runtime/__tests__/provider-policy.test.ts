@@ -10,6 +10,7 @@ import { routeWorker } from "../worker-router.js";
 import type { WorkerHealth } from "../worker-adapter.js";
 import { designModel } from "../../command/design-claude.js";
 import { DEFAULT_MODEL_ROUTING, modelRoutes, setModelRouting, type ModelRoute } from "../model-routing.js";
+import { KEYED_PROVIDERS } from "./keyed-providers.js";
 
 const claudeThen = (claude: string, ...rest: ModelRoute[]): ModelRoute[] => [{ provider: "anthropic", model: claude }, ...rest];
 // A model George has banned (DeepSeek here) and image-only routes must stay out of text jobs.
@@ -31,7 +32,7 @@ beforeEach(() => {
   vi.stubEnv("COMMANDCODE_API_KEY", "cc-key");
   vi.stubEnv("FLYD_MODEL_API_KEY", "");
   vi.stubEnv("OPENROUTER_API_KEY", "");
-  setModelRouting({ banned: ["deepseek"], jobs: {
+  setModelRouting({ payPerUse: KEYED_PROVIDERS, imagesOnly: ["codex"], banned: ["deepseek"], jobs: {
     chat: [...RETIRED, ...claudeThen("claude-sonnet-5-5")],
     quick: [...RETIRED, ...claudeThen("claude-haiku-5-5")],
     background: [...RETIRED, ...claudeThen("claude-haiku-5-5")],
@@ -123,21 +124,21 @@ describe("the Claude coding worker counts against Flyd's monthly Claude cap", ()
 });
 
 describe("one model config", () => {
-  it("routes default text jobs to Claude and DeepSeek and keeps Claude Code and Codex assignments", () => {
+  it("routes default text jobs to DeepSeek, chat to Codex behind it, and keeps Claude Code and Codex assignments", () => {
     setModelRouting({});
     expect(DEFAULT_MODEL_ROUTING.banned).toEqual([]);
-    expect(chatModelChain()).toEqual(["anthropic:claude-sonnet-5-5", "opencode-go:deepseek-v4.1-flash"]);
-    expect(quickModelChain()).toEqual(["opencode-go:deepseek-v4.1-flash", "anthropic:claude-haiku-5-5"]);
-    expect(oneShotModelChain()).toEqual(["opencode-go:deepseek-v4.1-flash", "anthropic:claude-haiku-5-5"]);
+    expect(chatModelChain()).toEqual(["opencode-go:deepseek-v4.1-flash", "codex:default"]);
+    expect(quickModelChain()).toEqual(["opencode-go:deepseek-v4.1-flash"]);
+    expect(oneShotModelChain()).toEqual(["opencode-go:deepseek-v4.1-flash"]);
     expect(modelRoutes("images", DEFAULT_MODEL_ROUTING)).toEqual([{ provider: "codex", model: "default" }]);
     expect(modelRoutes("crew", DEFAULT_MODEL_ROUTING)).toEqual([{ provider: "claude", model: "default", effort: "xhigh" }]);
     expect(modelRoutes("design", DEFAULT_MODEL_ROUTING)).toEqual([{ provider: "claude", model: "opus", effort: "xhigh" }]);
   });
 
   it("swaps a model with one edit, and bans a provider everywhere with one more", () => {
-    setModelRouting({ jobs: { chat: [{ provider: "openai", model: "gpt-5.6-luna" }, ...claudeThen("claude-sonnet-5-5")] } });
+    setModelRouting({ payPerUse: KEYED_PROVIDERS, jobs: { chat: [{ provider: "openai", model: "gpt-5.6-luna" }, ...claudeThen("claude-sonnet-5-5")] } });
     expect(chatModelChain()).toEqual(["openai:gpt-5.6-luna", "anthropic:claude-sonnet-5-5"]);
-    setModelRouting({ banned: ["opencode", "deepseek", "openai"], jobs: { chat: [{ provider: "openai", model: "gpt-5.6-luna" }, ...claudeThen("claude-sonnet-5-5")] } });
+    setModelRouting({ payPerUse: KEYED_PROVIDERS, banned: ["opencode", "deepseek", "openai"], jobs: { chat: [{ provider: "openai", model: "gpt-5.6-luna" }, ...claudeThen("claude-sonnet-5-5")] } });
     expect(chatModelChain()).toEqual(["anthropic:claude-sonnet-5-5"]);
     expect(() => resolveModelConnection("openai:gpt-5.6-luna")).toThrow(/no longer uses/);
   });
@@ -147,9 +148,9 @@ describe("one model config", () => {
     const { writeFileSync } = await import("node:fs");
     const path = join(dir, "models.json");
     vi.stubEnv("FLYD_MODELS_PATH", path);
-    writeFileSync(path, JSON.stringify({ jobs: { quick: [{ provider: "anthropic", model: "claude-sonnet-5-5" }] } }));
+    writeFileSync(path, JSON.stringify({ payPerUse: ["anthropic"], jobs: { quick: [{ provider: "anthropic", model: "claude-sonnet-5-5" }] } }));
     expect(quickModelChain()).toEqual(["anthropic:claude-sonnet-5-5"]);
-    expect(chatModelChain()).toEqual(["anthropic:claude-sonnet-5-5", "opencode-go:deepseek-v4.1-flash"]);
+    expect(chatModelChain()).toEqual(["opencode-go:deepseek-v4.1-flash", "codex:default"]);
     // A Claude Code entry may name its effort; a level the CLI doesn't take, or one on another provider, is dropped.
     writeFileSync(path, JSON.stringify({ jobs: {
       crew: [{ provider: "claude", model: "opus", effort: "High" }, { provider: "claude", model: "sonnet", effort: "turbo" }, { provider: "cursor", model: "auto", effort: "max" }],
@@ -159,7 +160,7 @@ describe("one model config", () => {
     expect(modelRoutes("design")).toEqual([{ provider: "claude", model: "opus", effort: "medium" }]);
     writeFileSync(path, "{ not json");
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
-    expect(quickModelChain()).toEqual(["opencode-go:deepseek-v4.1-flash", "anthropic:claude-haiku-5-5"]);
+    expect(quickModelChain()).toEqual(["opencode-go:deepseek-v4.1-flash"]);
     expect(error).toHaveBeenCalled();
     error.mockRestore();
   });

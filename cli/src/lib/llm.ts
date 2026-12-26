@@ -9,6 +9,7 @@ import { meteredCall, meteredEnabled, MeteredBudgetError } from "./metered-budge
 import { opencodeHeaders } from "../runtime/opencode-headers.js";
 import { deepseekShortAnswer } from "../runtime/claude-thinking.js";
 import { refuseForText } from "../runtime/provider-policy.js";
+import { refusePayPerUse } from "../runtime/model-routing.js";
 import { codexComplete, codexPrompt, codexSignedIn, isCodexModel, type CodexTurn } from "./codex-chat.js";
 import { CLAUDE_RETRY_TOKEN_CEILING, claudeAnswer, claudeText, cutOffReply, emptyReply, IncompleteReplyError, isIncompleteReply, readClaudeReply } from "../runtime/claude-reply.js";
 
@@ -663,6 +664,8 @@ async function queryOpenAIWithConfig(
   baseURL?: string,
   options: QueryOptions = {}
 ): Promise<string> {
+  // A caller's own key and endpoint obey the same rule as a configured route.
+  refusePayPerUse(baseURL ?? process.env.OPENAI_BASE_URL ?? "https://api.openai.com/v1", apiModelId(model), "this call");
   const { default: OpenAI } = await import("openai");
   const client = new OpenAI({ ...openAIClientOptions(apiKey, baseURL), defaultHeaders: { ...opencodeHeaders(baseURL), ...compatibleClaudeHeaders(baseURL) } });
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
