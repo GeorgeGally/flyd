@@ -83,12 +83,15 @@ export async function defaultTickJobs(options: { now?: () => Date; backoffPath?:
     {
       // Ambient personal care: local source-consent checks, sourced references
       // and metadata-only meeting preparation. No notifications or model calls.
+      // News matched to his projects does not wait on this: the watch's news sense
+      // says it as one line at a check-in without any calendar (watch/senses/news.ts).
       name: "proactive-care", usesModel: false,
       run: async () => {
         // Its meeting notes need a calendar he does not use: off unless FLYD_CALENDAR=1 (runtime/noticed.ts).
-        if (!(await import("./noticed.js")).calendarOn()) return;
+        const { calendarOn, watchOn } = await import("./noticed.js");
+        if (!calendarOn()) return;
         const { runProactiveCare } = await import("./proactive-care.js");
-        const result = await runProactiveCare({ ...(options.now ? { now: options.now } : {}) });
+        const result = await runProactiveCare({ ...(options.now ? { now: options.now } : {}), references: !watchOn() });
         return result.meetings || result.inspiration || result.commitments
           ? `Prepared ${result.meetings} meeting notes, ${result.inspiration} visual reference cards and ${result.commitments} due commitment cards`
           : undefined;
@@ -223,18 +226,13 @@ export async function defaultTickJobs(options: { now?: () => Date; backoffPath?:
     {
       name: "investigator", usesModel: true,
       run: async () => {
-        const [{ investigate }, { runPersonalTool }] = await Promise.all([import("../council/investigator.js"), import("./personal-tools.js")]);
+        // Reminders and other assistants' notes only under their own grants (investigator.ts); never the calendar.
+        const [{ investigate, readOtherAssistantNotes }, { runPersonalTool }] = await Promise.all([import("../council/investigator.js"), import("./personal-tools.js")]);
         const learned = await investigate({
           complete: completeFor("investigator"),
-          calendar: (from, days) => runPersonalTool("calendar_events", { from, days }, { background: true }),
           reminders: () => runPersonalTool("reminders", { action: "list" }, { background: true }),
           recall: (text) => runPersonalTool("recall", { query: text }),
-          otherAssistants: async () => {
-            const { readFileSync } = await import("node:fs");
-            const { homedir } = await import("node:os");
-            const files = [".hermes/memories/USER.md", ".hermes/memories/MEMORY.md", ".openclaw/workspace/USER.md", ".openclaw/workspace/MEMORY.md"];
-            return files.map((file) => { try { return readFileSync(`${homedir()}/${file}`, "utf8"); } catch { return ""; } }).join("\n\n");
-          },
+          otherAssistants: () => readOtherAssistantNotes(),
         });
         return learned.status === "not_due" ? undefined : learned.status;
       },

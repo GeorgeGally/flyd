@@ -205,9 +205,9 @@ program
 
 program
   .command("council")
-  .description("Flyd's council — Librarian (curator), Critic, Strategist, Muse: status | run [--all] | advisories | reprocess [identity|journal|captures|all]")
-  .argument("[action]", "status, run, advisories, reprocess")
-  .argument("[stage]", "reprocess: identity (CV, profiles, other assistants), journal, captures, or all")
+  .description("Flyd's council — Librarian (curator), Critic, Strategist, Muse: status | run [--all] | advisories | reprocess [identity|journal|captures|all] | sources | allow|disallow <reminders|other-assistants>")
+  .argument("[action]", "status, run, advisories, reprocess, sources, allow, disallow")
+  .argument("[stage]", "reprocess: identity (CV, profiles, other assistants), journal, captures, or all; allow/disallow: reminders or other-assistants")
   .option("--all", "run: work through the whole backlog")
   .action(async (action: string | undefined, stage: string | undefined, opts: { all?: boolean }) => {
     const { runCouncilCommand } = await import("./commands/council.js");

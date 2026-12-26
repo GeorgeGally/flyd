@@ -2,6 +2,7 @@
 // only when something changed that could be said now does it make one model call (watch/look.ts). Something broken or
 // losing money is told at once; the rest waits for the next of three check-ins a day (about 08:00, 13:00 and 18:30)
 // and goes out as one message of at most three things, most important first. Quiet hours and daily caps hold.
+// News matched to his projects is never judged by the model: it waits for a check-in and is said as its own line.
 // FLYD_WATCH=0 switches it off and hands things due back to the speak-first job.
 
 import type { GeorgeKind } from "../lib/reaches-george.js";
@@ -54,11 +55,11 @@ export interface WatchSummary {
 }
 
 export async function defaultSenses(): Promise<Sense[]> {
-  const [{ teamSense }, { codeSense }, { machinesSense }, { jobsSense }, { wordsSense }, { deliverySense }] = await Promise.all([
+  const [{ teamSense }, { codeSense }, { machinesSense }, { jobsSense }, { wordsSense }, { newsSense }, { deliverySense }] = await Promise.all([
     import("./senses/team.js"), import("./senses/code.js"), import("./senses/machines.js"), import("./senses/jobs.js"), import("./senses/words.js"),
-    import("./senses/delivery.js"),
+    import("./senses/news.js"), import("./senses/delivery.js"),
   ]);
-  return [teamSense(), codeSense(), machinesSense(), jobsSense(), wordsSense(), deliverySense()];
+  return [teamSense(), codeSense(), machinesSense(), jobsSense(), wordsSense(), newsSense(), deliverySense()];
 }
 
 const minutesOf = (clock: string): number => { const [hours, minutes] = clock.split(":").map(Number) as [number, number]; return hours * 60 + minutes; };
@@ -71,6 +72,14 @@ export function dueTouchpoint(state: Pick<WatchState, "touchpoints">, now: Date)
   const latest = passed.at(-1);
   if (!latest || state.touchpoints[latest] === today) return { at: null, held: [] };
   return { at: latest, held: passed.filter((clock) => state.touchpoints[clock] !== today) };
+}
+
+/** News he would like, said as its own sourced line at a check-in, with no model. Pure. */
+export function spottedDecision(loop: Loop): LookDecision {
+  const line = typeof loop.fact.data?.line === "string" ? loop.fact.data.line : "";
+  return line
+    ? { loopId: loop.id, decision: "tell", tier: 2, why: "It fits what you're making.", message: line }
+    : { loopId: loop.id, decision: "note", tier: loop.tier, why: loop.fact.title };
 }
 
 /** One message from what the look chose: told things first, then the one question, then what settled. Pure. */
@@ -151,17 +160,21 @@ export async function runWatch(deps: WatchDeps = {}): Promise<WatchSummary | nul
     const decisions = candidates.filter((loop) => loop.fact.kind === "waiting_on_him" && loop.tier < 3).sort((a, b) => a.fact.since.localeCompare(b.fact.since)).slice(0, DECISIONS_LOOKED);
     const urgent = candidates.filter((loop) => loop.tier === 1 && loop.fact.kind !== "waiting_on_him");
     const ordinary = Boolean(touch.at) && allowance.today > 0;
+    // News never goes to the model and never interrupts: it waits for an ordinary check-in.
+    const judged = (loop: Loop): boolean => loop.sense !== "news";
+    const news = ordinary && !quiet && !stopped ? candidates.filter((loop) => !judged(loop)) : [];
     const looked = quiet || stopped ? []
-      : ordinary ? rankForLook([...candidates.filter((loop) => loop.fact.kind !== "waiting_on_him"), ...decisions])
-      : allowance.now > 0 ? rankForLook(urgent) : [];
+      : ordinary ? rankForLook([...candidates.filter((loop) => loop.fact.kind !== "waiting_on_him" && judged(loop)), ...decisions])
+      : allowance.now > 0 ? rankForLook(urgent.filter(judged)) : [];
     const fixed = ordinary && !stopped ? next.loops.filter((loop) => loop.owesFixed) : [];
     summary.open = next.loops.filter(isOpen).length;
 
-    if (looked.length || fixed.length) {
+    if (looked.length || fixed.length || news.length) {
       const recent = noticed.posts.slice(-10).map((post) => post.text);
-      const result = looked.length
+      const judgedNow = looked.length
         ? await look({ loops: looked, rungs, now, touchpoint: touch.at, recent, allowance }, deps.complete)
         : { decisions: [], by: null };
+      const result = { ...judgedNow, decisions: [...judgedNow.decisions, ...news.map(spottedDecision)] };
       summary.looked = result.by;
       summary.decisions = result.decisions;
       const byId = new Map(next.loops.map((loop) => [loop.id, loop]));

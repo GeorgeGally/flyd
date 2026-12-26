@@ -12,6 +12,9 @@ import { errorClass, failingStreak, readHermesJobs } from "../senses/jobs.js";
 import { deliveryFacts, deliverySense, plainTitle, type DeliveryGit, type MergedPull } from "../senses/delivery.js";
 import { codeSense, readRepoCi } from "../senses/code.js";
 import { followUpFacts, wordsSense } from "../senses/words.js";
+import { newsFacts, newsSense } from "../senses/news.js";
+import type { Project } from "../../council/projects.js";
+import type { Edition } from "../../council/scout.js";
 import { addAgendaItem, disableAgendaItem, readAgenda } from "../../runtime/agenda.js";
 import { changeNoticed, readNoticed } from "../../runtime/noticed.js";
 import { compose, dueTouchpoint, runWatch, type WatchDeps } from "../tick.js";
@@ -577,5 +580,72 @@ describe("senses", () => {
     expect(facts).toHaveLength(1);
     expect(facts[0]).toMatchObject({ key: "follow:1", kind: "due", severity: 2 });
     expect(facts[0]!.detail).toContain("what's the weather");
+  });
+});
+
+describe("news matched to what he is making", () => {
+  const project: Project = {
+    id: "typo", name: "Generative Typography", kind: "creative", status: "active",
+    what: "Visual generative typography branding", now: "Exploring experimental typography", people: [], repos: [], updated: "2026-12-21",
+  };
+  const edition = (day = 21): Edition => ({
+    date: `2026-12-${day}`, generatedAt: at(7, 0, day).toISOString(), topics: ["design"],
+    items: [
+      { n: 1, title: "Generative Typography design archive", topic: "visual design", why: "Generative typography work", kind: "relevant", url: "https://studio.example.org/generative-typography", source: "Studio A" },
+      { n: 2, title: "Visual Generative Typography experiments", topic: "visual design", why: "Visual lettering and typography", kind: "relevant", url: "https://archive.example.org/typography", source: "Studio B" },
+      { n: 3, title: "Unrelated travel story", topic: "travel", why: "A place to visit", kind: "relevant", url: "https://news.example.org/travel", source: "News" },
+    ],
+  });
+
+  it("makes one fact from today's matching references, and none without a match or on another day", () => {
+    const facts = newsFacts([project], edition(), at(9));
+    expect(facts).toHaveLength(1);
+    expect(facts[0]).toMatchObject({ sense: "news", kind: "arrived", severity: 2, subject: "Generative Typography" });
+    expect(String(facts[0]!.data?.line)).toMatch(/^Spotted for Generative Typography: “.+” \(https:\/\/.+\)/);
+    expect(String(facts[0]!.data?.line)).not.toContain("travel");
+    expect(newsFacts([project], edition(20), at(9))).toEqual([]);
+    expect(newsFacts([{ ...project, status: "done" }], edition(), at(9))).toEqual([]);
+    expect(newsFacts([project], null, at(9))).toEqual([]);
+  });
+
+  it("reads no calendar: with the calendar switched off it still says the references, once, at a check-in, with no model call", async () => {
+    vi.stubEnv("FLYD_CALENDAR", "0");
+    const complete = vi.fn(async () => JSON.stringify({ decisions: [] }));
+    const senses = [newsSense({ projects: () => [project], edition: () => edition() })];
+    // Before the day's first check-in it waits.
+    expect((await runWatch(deps({ now: at(7, 30), senses, complete })))?.said).toBeNull();
+    const noon = await runWatch(deps({ now: at(13, 5), senses, complete }));
+    expect(noon?.said).toMatch(/^Spotted for Generative Typography: /);
+    expect(noon?.said?.split("\n")).toHaveLength(1);
+    expect(complete).not.toHaveBeenCalled();
+    const post = readNoticed(noticedPath).posts.at(-1);
+    expect(post).toMatchObject({ kind: "spotted" });
+    expect(post?.now).toBeFalsy();
+    // Said once: not again at the next check-in.
+    expect((await runWatch(deps({ now: at(18, 35), senses, complete })))?.said).toBeNull();
+  });
+
+  it("never goes to the model's look, and joins the check-in as its own line beside what the look told", async () => {
+    const prompts: string[] = [];
+    const complete = async (prompt: string) => {
+      prompts.push(prompt);
+      return JSON.stringify({ decisions: [...prompt.matchAll(/"id":"([^"]+)"/g)].map((match) => ({ id: match[1], decision: "tell", tier: 2, why: "w", message: "A job keeps failing." })) });
+    };
+    const senses = [
+      newsSense({ projects: () => [project], edition: () => edition() }),
+      fixed("jobs", () => ({ status: "ok", facts: [fact({ key: "job:h", sense: "jobs", severity: 2, title: "A job keeps failing." })], cursor: null })),
+    ];
+    const summary = await runWatch(deps({ now: at(13, 5), senses, complete }));
+    expect(prompts).toHaveLength(1);
+    expect(prompts[0]).not.toContain("Typography");
+    expect(summary?.said?.split("\n\n")).toEqual(["A job keeps failing.", expect.stringMatching(/^Spotted for Generative Typography: /)]);
+  });
+
+  it("holds the line in quiet hours and when he has stopped spotted lines, and respects the care kill switch", async () => {
+    const senses = [newsSense({ projects: () => [project], edition: () => edition() })];
+    changeNoticed((state) => ({ ...state, stopped: [...state.stopped, "spotted"] }), noticedPath);
+    expect((await runWatch(deps({ now: at(13, 5), senses })))?.said).toBeNull();
+    vi.stubEnv("FLYD_PROACTIVE_CARE", "0");
+    expect((await newsSense({ projects: () => [project], edition: () => edition() }).read(null, at(13))).facts).toEqual([]);
   });
 });

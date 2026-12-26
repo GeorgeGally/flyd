@@ -9,7 +9,7 @@
 import { createHash } from "node:crypto";
 import type { Fact as SignalFact } from "../command/entourage/signals.js";
 
-export type SenseId = "team" | "code" | "machines" | "jobs" | "words" | "delivery";
+export type SenseId = "team" | "code" | "machines" | "jobs" | "words" | "news" | "delivery";
 
 export type FactKind =
   | "broke" | "recovered" | "arrived" | "finished" | "stalled"
