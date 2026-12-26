@@ -162,8 +162,8 @@ export function refuseOpenCodeRule(via: string | undefined, model: string, work:
 }
 
 /**
- * George's standing rule: every text and vision model call runs on a plan (voice and Jev are not covered) he already pays for, never on a key that bills
- * per call. It is code: a job's list, a fallback, an environment variable or a base URL cannot lift it.
+ * George's standing rule: every text and vision model call runs on a plan he already pays for, never on a key
+ * that bills per call. Voice is exempt by his choice, and Jev is not covered. It is code: a job's list, a fallback, an environment variable or a base URL cannot lift it.
  * Only `payPerUse` in ~/.flyd/models.json does, one named provider at a time, and it is empty unless he says so.
  */
 export const SUBSCRIPTION_RULE = "Flyd's models run on George's subscriptions, never on a pay-per-use key";

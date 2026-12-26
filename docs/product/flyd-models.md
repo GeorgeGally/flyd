@@ -53,8 +53,8 @@ the model its session reported (`sessionModel`).
 ## Subscriptions only
 
 George's standing rule: every text and vision model call runs on a plan he
-already pays for, never on a key that bills per call. Voice and Jev are not
-covered yet (see the end of this section). The guard is code, not configuration
+already pays for, never on a key that bills per call. Voice is exempt by his
+choice, and Jev is not covered (see the end of this section). The guard is code, not configuration
 (`billsPerCall` and `refusePayPerUse` in `cli/src/runtime/model-routing.ts`):
 
 - No default lists a pay-per-use provider, and a `models.json` entry that does
@@ -73,12 +73,12 @@ The only way through is `"payPerUse": ["anthropic"]` in `~/.flyd/models.json`:
 one named provider at a time, empty by default, and only George adds to it.
 Having a key in `.env` allows nothing.
 
-The rule covers the text and vision models only. It does NOT cover voice
-(transcription, dictation, LIVE and spoken replies), which still goes to OpenAI
-on `OPENAI_API_KEY` and bills per use, nor the hosted Jev System-1 predicates
-on TypeSafe (`TYPESAFE_API_KEY`), which also bill per use. No guard sits on
-either. Whether they stay exempt, since no plan serves voice, is George's
-decision and is still pending.
+The rule covers the text and vision models only. Voice (transcription,
+dictation, LIVE and spoken replies) is exempt by George's choice: it goes to
+OpenAI on `OPENAI_API_KEY` and bills per use, since no plan serves it. The
+hosted Jev System-1 predicates on TypeSafe (`TYPESAFE_API_KEY`) are not covered
+either and also bill per use; no decision has been made on them. No guard sits
+on either.
 
 ## OpenCode is only for DeepSeek
 
