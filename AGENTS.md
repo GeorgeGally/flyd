@@ -289,7 +289,7 @@ General questions must resolve to `requires_augment`, not insert answers into th
 ## Known issues
 
 - Local dev signing can require re-granting Accessibility/Input Monitoring/Screen Recording/Microphone after rebuilds.
-- Without `OPENCODE_API_KEY` in the project `.env` (or another provider on a plan listed in `~/.flyd/models.json`), model-backed resolution cannot answer normally (Core configuration issue). A pay-per-use key such as `CLAUDE_API_KEY` is refused unless `payPerUse` in that file names its provider. That guard covers text and vision models only; voice on `OPENAI_API_KEY` and Jev on TypeSafe are not covered and still bill per use, pending George's decision.
+- Without `OPENCODE_API_KEY` in the project `.env` (or another provider on a plan listed in `~/.flyd/models.json`), model-backed resolution cannot answer normally (Core configuration issue). A pay-per-use key such as `CLAUDE_API_KEY` is refused unless `payPerUse` in that file names its provider. That guard covers text and vision models only; voice on `OPENAI_API_KEY` is exempt by George's choice, and Jev on TypeSafe is not covered: both still bill per use.
 - GUI-launched processes inherit a minimal `PATH` and may start with `/` as the working directory. Never assume Homebrew/nvm/local bin paths; native startup must resolve them explicitly.
 - Launching the raw adapter binary from Terminal can make macOS attribute TCC checks to the wrong process; test with `make run`.
 - `swift test` needs full Xcode; with only Command Line Tools selected it fails with `no such module 'XCTest'`. Then the PR's `mac-adapter` CI job is the Swift proof; say the local run was not possible.

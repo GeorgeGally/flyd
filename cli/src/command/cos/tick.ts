@@ -602,12 +602,12 @@ async function intake(objective: Objective, deps: CosTickDeps, store: Intelligen
     ? await (async () => {
       const { reviewCoSPlan } = await import("./preflight.js");
       const checker = deps.check ?? defaultCheck;
-      const [{ quickModelChain, checkerModelChain }, { modelFamily }] = await Promise.all([
+      const [{ checkerModelChain }, { modelFamily }] = await Promise.all([
         import("../../lib/config.js"), import("../../runtime/model-routing.js"),
       ]);
       // An intake may have failed over. A checker is independently validated
       // only if its family differs from EVERY eligible intake model family.
-      const possibleBuilders = quickModelChain();
+      const possibleBuilders = await cosModelChain();
       const independent = checkerModelChain(possibleBuilders, () => []).filter(model =>
         possibleBuilders.every(builder => modelFamily(builder) !== modelFamily(model)));
       return reviewCoSPlan(claimed, brief, prompt => independent.length
@@ -1910,7 +1910,17 @@ async function close(objective: Objective, plan: PlannedRun[], stalled: string, 
   await report(objective, made, deps, store, async () => (deps.say ?? defaultSay)(made), "done", undefined, { caveat, result: found }, "short");
 }
 
-const defaultComplete: Complete = async (prompt) => (await import("../../lib/llm.js")).quickQuery(prompt, { json: true, source: "command/cos/tick" });
+/**
+ * The Chief of Staff's own judgement runs on the quick models, then on chat's: work George handed off must not sit
+ * unread because the quick model's plan is out. These calls are few (a brief, a join, a check per piece of work).
+ */
+export async function cosModelChain(): Promise<string[]> {
+  const { chatModelChain, quickModelChain } = await import("../../lib/config.js");
+  const listed = (chain: () => string[]): string[] => { try { return chain(); } catch { return []; } };
+  return [...new Set([...listed(quickModelChain), ...listed(chatModelChain)])];
+}
+
+const defaultComplete: Complete = async (prompt) => (await import("../../lib/llm.js")).quickQuery(prompt, { json: true, chain: await cosModelChain(), source: "command/cos/tick" });
 
 /** The models that built a result, by the team that ran each final step: coding on the crew's, creative on design's, the rest on chat's. */
 async function builders(finals: PlannedRun[]): Promise<string[]> {
@@ -1926,8 +1936,8 @@ async function builders(finals: PlannedRun[]): Promise<string[]> {
 
 /** Acceptance on another model family than the builders' when one is configured; otherwise the quick models, as before. */
 const defaultCheck = async (prompt: string, builtBy: string[], images: string[] = []): Promise<string> => {
-  const [{ quickQuery }, { checkerModelChain, quickModelChain }] = await Promise.all([import("../../lib/llm.js"), import("../../lib/config.js")]);
-  return quickQuery(prompt, { json: true, ...(images.length ? { images } : {}), chain: checkerModelChain(builtBy, quickModelChain), source: "command/cos/tick" });
+  const [{ quickQuery }, { checkerModelChain }, chain] = await Promise.all([import("../../lib/llm.js"), import("../../lib/config.js"), cosModelChain()]);
+  return quickQuery(prompt, { json: true, ...(images.length ? { images } : {}), chain: checkerModelChain(builtBy, () => chain), source: "command/cos/tick" });
 };
 const defaultDecide = async (run: DomainRun): Promise<ExecutiveDecisionRecord> => (await import("../scheduler.js")).decideRun(run, sendRunMessage);
 const defaultTell = async (run: DomainRun, decision: ExecutiveDecisionRecord, key: string, line?: string): Promise<unknown> => (await import("../scheduler.js")).tellRun(run, decision, { key, hisCall: decision.disposition === "ask_george", ...(line ? { line } : {}) });
