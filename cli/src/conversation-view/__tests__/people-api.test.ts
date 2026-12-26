@@ -87,3 +87,23 @@ it("waits for the first letters read, so a cold first visit already lists the le
     });
   } finally { vi.unstubAllEnvs(); rmSync(home, { recursive: true, force: true }); }
 });
+
+it("lists who the mail import found as from email, and keeps one when asked", async () => {
+  const raw = join(process.env.FLYD_DIR!, "raw");
+  mkdirSync(raw, { recursive: true });
+  const file = join(raw, "2026-12-24-15-00-10-mail.md");
+  writeFileSync(file, ["---", "source: mail-import", "provenance: outside", "---", "", "Person: Ines Moreau <ines@example.test> — the framer. Based on 4 emails, 2025-02 to 2026-03.", "About them:", "- Frames the large prints."].join("\n"));
+  try {
+    await withServer(async (base, token) => {
+      const headers = { "x-flyd-view-token": token, "content-type": "application/json" };
+      const view = await (await fetch(base + "/api/people", { headers })).json();
+      const ines = view.people.find((one: { name: string }) => one.name === "Ines Moreau");
+      expect(ines).toEqual(expect.objectContaining({ from: ["your email"], relation: "the framer", email: expect.objectContaining({ confirmed: false, about: ["Frames the large prints."] }) }));
+      // Known people come first.
+      expect(view.people[0].name).toBe("Tomas Vale");
+      const kept = await fetch(base + "/api/people", { method: "POST", headers, body: JSON.stringify({ action: "confirm", id: ines.id }) });
+      expect(kept.status).toBe(200);
+      expect((await kept.json()).people.find((one: { id: string }) => one.id === ines.id).email.confirmed).toBe(true);
+    });
+  } finally { rmSync(file, { force: true }); }
+});
